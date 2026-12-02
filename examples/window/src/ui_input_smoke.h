@@ -1,0 +1,162 @@
+#pragma once
+
+namespace ui_input_smoke {
+
+    struct Button : xx::Button {
+        void ApplyCfg() override {}
+    };
+
+    struct Slider : xx::Slider {
+        void ApplyCfg() override {}
+    };
+
+    inline int Run(xx::GameBase& game) {
+        game.uiGrid.Init(64, 128);
+        for (auto& button : game.mouse) button.globalTime = &game.time;
+        auto root = xx::MakeShared<xx::Node>();
+        root->InitRoot(1);
+        auto makeButton = [&](int z, float y) {
+            auto button = root->Make<Button>();
+            button->onFocus = [] {};
+            button->InitDerived<Button>(z, { 0, y }, { 0.5f, 0.5f }, 1, { 200, 88 });
+            return button;
+        };
+        auto low = makeButton(2, 60);
+        auto middle = makeButton(3, 0);
+        auto high = makeButton(4, -60);
+        auto owns = [&](xx::Node* node) { return game.uiHandler.TryGetPointer() == node; };
+        auto reset = [&] {
+            for (auto& button : game.mouse) button.Release();
+            low->LostFocus();
+            middle->LostFocus();
+            high->LostFocus();
+            game.uiHandler.Reset();
+            game.HandleMouseMove({ 500, 300 });
+        };
+        int checks{}, failures{};
+        auto check = [&](bool passed, char const* name) {
+            ++checks;
+            if (!passed) ++failures;
+            std::printf("%s: %s\n", passed ? "PASS" : "FAIL", name);
+        };
+
+        game.HandleMouseMove({ 0, 60 });
+        check(owns(low), "lower button receives exclusive hover");
+        game.HandleMouseMove({ 0, 30 });
+        check(owns(middle) && middle->focused && !low->focused, "z3 replaces z2 in their overlap");
+        low->Update();
+        check(owns(middle), "old button update does not clear new hover");
+        game.HandleMouseMove({ 0, -30 });
+        check(owns(high) && high->focused && !middle->focused, "z4 replaces z3 in their overlap");
+        game.HandleMouseMove({ 0, -60 });
+        game.HandleMouseMove({ 0, -30 });
+        check(owns(high) && !middle->focused, "lower z cannot replace higher z in overlap");
+        game.HandleMouseMove({ 0, 0 });
+        high->Update();
+        game.HandleMouseMove({ 0, 0 });
+        check(owns(middle) && !high->focused, "hover recovers after leaving the higher button");
+
+        for (int button = 0; button <= GLFW_MOUSE_BUTTON_LAST; ++button) {
+            reset();
+            game.HandleMouseMove({ 0, 60 });
+            game.mouse[button].Press();
+            game.HandleMouseMove({ 0, 30 });
+            check(owns(low) && !middle->focused, "held mouse button prevents hover takeover");
+            game.mouse[button].Release();
+            game.HandleMouseMove({ 0, 30 });
+            check(owns(middle) && !low->focused, "hover takeover resumes after mouse release");
+        }
+
+        reset();
+        game.HandleMouseMove({ 0, 60 });
+        game.mouse[GLFW_MOUSE_BUTTON_WHEEL_UP].Press();
+        game.HandleMouseMove({ 0, 30 });
+        check(owns(middle), "wheel pseudo-button does not block hover takeover");
+        game.mouse[GLFW_MOUSE_BUTTON_WHEEL_UP].Release();
+
+        reset();
+        game.HandleMouseMove({ 0, 60 });
+        middle->enabled = false;
+        game.HandleMouseMove({ 0, 30 });
+        check(owns(low) && !middle->focused, "disabled higher button does not take hover");
+        middle->enabled = true;
+        middle->z = low->z;
+        game.HandleMouseMove({ 0, 30 });
+        check(owns(low), "equal z preserves the existing hover");
+        middle->z = 3;
+
+        auto clip = root->Make<xx::Node>();
+        clip->Init(0, { -100, -100 }, 0, 1, { 200, 300 });
+        reset();
+        low->scissor = clip;
+        game.HandleMouseMove({ 0, 60 });
+        game.HandleMouseMove({ 0, 30 });
+        check(owns(low) && !middle->focused, "scissored old button keeps its handler");
+        low->scissor.Reset();
+        reset();
+        middle->scissor = clip;
+        game.HandleMouseMove({ 0, 60 });
+        game.HandleMouseMove({ 0, 30 });
+        check(owns(low) && !middle->focused, "scissored target does not take ordinary hover");
+        middle->scissor.Reset();
+
+        reset();
+        auto slider = root->Make<Slider>();
+        slider->onFocus = [] {};
+        slider->InitDerived<Slider>(1, { 300, 0 }, 0, 1, { 100, 100 });
+        slider->focused = true;
+        slider->blockMoving = true;
+        slider->valueBak = 0.25;
+        slider->value = 0.75;
+        int sliderChanges{};
+        slider->onChanged = [&](double) { ++sliderChanges; };
+        slider->SetToUIHandler(true);
+        game.mouse[GLFW_MOUSE_BUTTON_LEFT].Press();
+        game.HandleMouseMove({ 0, 0 });
+        check(owns(slider) && !middle->focused, "active slider capture is preserved");
+        game.mouse[GLFW_MOUSE_BUTTON_LEFT].Release();
+        game.HandleMouseMove({ 0, 0 });
+        check(owns(slider), "slider retains capture until release cleanup runs");
+        slider->Update();
+        check(!game.uiHandler && !slider->blockMoving && sliderChanges == 1,
+            "slider release clears drag and submits its final value");
+        game.HandleMouseMove({ 0, 0 });
+        check(owns(middle), "button can hover after slider release cleanup");
+
+        reset();
+        auto scroll = root->Make<xx::ScrollView>();
+        scroll->InitDerived<xx::ScrollView>(1, { 300, 0 }, 0, 1, { 100, 100 });
+        scroll->SetToUIHandler(true);
+        game.mouse[GLFW_MOUSE_BUTTON_LEFT].Press();
+        game.HandleMouseMove({ 0, 0 });
+        check(owns(scroll) && !middle->focused, "scroll capture is preserved outside its bounds");
+        game.mouse[GLFW_MOUSE_BUTTON_LEFT].Release();
+        game.HandleMouseMove({ 0, 0 });
+        check(owns(scroll), "scroll retains capture until its release update");
+        scroll->Update();
+        check(!game.uiHandler, "scroll release cleanup still runs");
+
+        reset();
+        int lowClicks{}, middleClicks{}, highClicks{};
+        low->onClicked = [&] { ++lowClicks; };
+        middle->onClicked = [&] { ++middleClicks; };
+        high->onClicked = [&] { ++highClicks; };
+        game.HandleMouseMove({ 0, 60 });
+        game.HandleMouseMove({ 0, 30 });
+        game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+        game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+        check(middleClicks == 1 && lowClicks == 0 && highClicks == 0,
+            "click in z2/z3 overlap reaches only z3");
+        game.HandleMouseMove({ 0, 0 });
+        game.HandleMouseMove({ 0, -30 });
+        game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+        game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+        check(highClicks == 1 && middleClicks == 1 && lowClicks == 0,
+            "click in z3/z4 overlap reaches only z4");
+
+        reset();
+        game.uiAutoUpdates.Clear();
+        std::printf("UI input smoke: %d checks, %d failures\n", checks, failures);
+        return failures ? 1 : 0;
+    }
+}
