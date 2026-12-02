@@ -1,0 +1,36 @@
+[submodule "stb"]
+	path = stb
+	url = https://github.com/nothings/stb.git
+[submodule "nameof"]
+	path = nameof
+	url = https://github.com/Neargye/nameof.git
+[submodule "soloud"]
+	path = soloud
+	url = https://github.com/denghe/soloud.git
+[submodule "lmdb"]
+	path = lmdb
+	url = https://github.com/denghe/lmdb.git
+[submodule "zstd"]
+	path = zstd
+	url = https://github.com/facebook/zstd.git
+[submodule "spine-runtimes-cpp-38"]
+	path = spine-runtimes-cpp-38
+	url = https://github.com/denghe/spine-runtimes-cpp-38.git
+[submodule "pugixml"]
+	path = pugixml
+	url = https://github.com/zeux/pugixml.git
+[submodule "enkiTS"]
+	path = enkiTS
+	url = https://github.com/dougbinks/enkiTS.git
+[submodule "ogg"]
+	path = ogg
+	url = https://github.com/xiph/ogg.git
+[submodule "box2d"]
+	path = box2d
+	url = https://github.com/erincatto/box2d.git
+[submodule "opusfile"]
+	path = opusfile
+	url = https://github.com/xiph/opusfile.git
+[submodule "opus"]
+	path = opus
+	url = https://github.com/xiph/opus.git
