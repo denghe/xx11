@@ -24,6 +24,8 @@ namespace xx {
 
     enum class DX11OutputMode : uint8_t { Auto, SDR, HDR };
 
+    char const* DX11OutputModeName(DX11OutputMode mode);
+
     struct DX11OutputConfig {
         DX11OutputMode mode{ DX11OutputMode::Auto };
         bool vsync{};

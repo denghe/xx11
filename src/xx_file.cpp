@@ -1,5 +1,4 @@
 ﻿#include <xx_file.h>
-#include <fstream>
 
 namespace xx {
 

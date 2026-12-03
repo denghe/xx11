@@ -1,5 +1,4 @@
 #include "xx_gamebase.h"
-#include <cstddef>
 
 namespace xx {
 

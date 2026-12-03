@@ -34,10 +34,10 @@ namespace ui_input_smoke {
             game.HandleMouseMove({ 500, 300 });
         };
         int checks{}, failures{};
-        auto check = [&](bool passed, char const* name) {
+        auto check = [&](bool passed, std::string_view name) {
             ++checks;
             if (!passed) ++failures;
-            std::printf("%s: %s\n", passed ? "PASS" : "FAIL", name);
+            std::println(std::cout, "{}: {}", passed ? "PASS" : "FAIL", name);
         };
 
         game.HandleMouseMove({ 0, 60 });
@@ -156,7 +156,7 @@ namespace ui_input_smoke {
 
         reset();
         game.uiAutoUpdates.Clear();
-        std::printf("UI input smoke: %d checks, %d failures\n", checks, failures);
+        std::println(std::cout, "UI input smoke: {} checks, {} failures", checks, failures);
         return failures ? 1 : 0;
     }
 }

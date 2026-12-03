@@ -32,19 +32,9 @@
 // Adds strict mapping validation, bounded DIJOYSTATE objects, cached polling,
 // deferred hotplug enumeration, system-directory DLL loading and diagnostics.
 
+#include "xx_includes.h"
 #include "xx_gamepad.h"
 #include "../deps/xx_gamepad_mappings.h"
-
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <cstdio>
-#include <cstring>
-#include <cwchar>
-#include <string>
-#include <string_view>
-#include <utility>
-#include <vector>
 
 #if defined(_WIN32) && !defined(XX_GAMEPAD_NO_WIN32)
 #define XX_GAMEPAD_WINDOWS 1

@@ -1,3 +1,4 @@
+#include "xx_includes.h"
 #include "xx_platform.h"
 
 #ifndef _WIN32
@@ -22,14 +23,6 @@
 #define WM_MOUSEHWHEEL 0x020e
 #endif
 
-#include <algorithm>
-#include <array>
-#include <atomic>
-#include <exception>
-#include <limits>
-#include <string>
-#include <utility>
-
 #ifdef _MSC_VER
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
@@ -37,7 +30,7 @@
 #endif
 
 namespace xx {
-    // Reuse the engine's clock without importing its broad include graph here.
+    // Reuse the engine's clock for the platform time origin.
     double NowSteadyEpochSeconds();
 
     namespace {

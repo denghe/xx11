@@ -1,11 +1,5 @@
+#include "xx_includes.h"
 #include "xx_log.h"
-
-#include <chrono>
-#include <cstdio>
-#include <filesystem>
-#include <fstream>
-#include <mutex>
-#include <string>
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN

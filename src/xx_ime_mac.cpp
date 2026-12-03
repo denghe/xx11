@@ -1,4 +1,5 @@
 #ifdef __APPLE__
+#include "xx_includes.h"
 #include <Carbon/Carbon.h>
 
 namespace xx {

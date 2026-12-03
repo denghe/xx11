@@ -55,7 +55,7 @@ def main() -> int:
         executable = build / ("gamepad_tests.exe" if os.name == "nt" else "gamepad_tests")
         if args.compiler == "msvc":
             vcvars = args.vcvars or find_vcvars()
-            command = ["cl.exe", "/nologo", "/std:c++17", "/EHsc", "/utf-8", "/W4", "/WX",
+            command = ["cl.exe", "/nologo", "/std:c++latest", "/Zc:preprocessor", "/EHsc", "/utf-8", "/W4", "/WX",
                        f"/I{root / 'include'}", str(source), f"/Fo:{build / 'gamepad_tests.obj'}", f"/Fe:{executable}"]
             if args.no_win32:
                 command.append("/DXX_GAMEPAD_NO_WIN32")
@@ -69,7 +69,7 @@ def main() -> int:
             cxx = args.cxx or shutil.which("g++")
             if not cxx:
                 raise RuntimeError("g++ not found; pass --cxx")
-            command = [str(cxx), "-std=c++17", "-Wall", "-Wextra", "-Werror", "-pedantic",
+            command = [str(cxx), "-std=c++23", "-Wall", "-Wextra", "-Werror", "-pedantic",
                        "-I", str(root / "include"), str(source), "-o", str(executable)]
             if args.no_win32:
                 command.append("-DXX_GAMEPAD_NO_WIN32")

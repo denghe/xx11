@@ -1,7 +1,4 @@
 #pragma once
-#include <cstdio>
-#include <cstdlib>
-#include <cstddef>
 
 inline float HDRHalfToFloat(uint16_t half) {
     uint32_t sign = static_cast<uint32_t>(half & 0x8000u) << 16;
@@ -19,9 +16,7 @@ inline float HDRHalfToFloat(uint16_t half) {
     }
     else if (exponent == 31) bits = sign | 0x7f800000u | (mantissa << 13);
     else bits = sign | ((exponent + 112u) << 23) | (mantissa << 13);
-    float value{};
-    std::memcpy(&value, &bits, sizeof(value));
-    return value;
+    return std::bit_cast<float>(bits);
 }
 
 inline std::array<float, 4> ReadOutputPixel(int x, int y) {
@@ -71,8 +66,8 @@ inline int RunRenderSmoke(char const* readbackPath, unsigned frameLimit,
     xx::DX11SetVSync(vsync);
     xx::DX11RefreshOutput();
     auto outputInfo = xx::DX11GetOutputInfo();
-    std::printf("output: requested=%u effective=%s format=%u colorspace=%u hdrDisplay=%u vsync=%u tearing=%u\n",
-        static_cast<unsigned>(outputInfo.requested), outputInfo.status.c_str(),
+    std::println(std::cout, "output: requested={} effective={} format={} colorspace={} hdrDisplay={:d} vsync={:d} tearing={:d}",
+        static_cast<unsigned>(outputInfo.requested), outputInfo.status,
         static_cast<unsigned>(outputInfo.format), static_cast<unsigned>(outputInfo.colorSpace),
         outputInfo.hdrAvailable, outputInfo.vsync, outputInfo.tearingSupported);
     struct Cleanup {
@@ -112,7 +107,7 @@ float4 main(float4 position : SV_POSITION) : SV_TARGET {
     return float4(value.xxx, 1.0);
 })", {}, sizeof(xx::XY), sizeof(xx::XY));
     }
-    std::printf("instance layout: Quad.rect=%zu, QuadEx.rect=%zu, QuadEx.tiling=%zu\n",
+    std::println(std::cout, "instance layout: Quad.rect={}, QuadEx.rect={}, QuadEx.tiling={}",
         offsetof(xx::Shader_QuadData, texRect), offsetof(xx::Shader_QuadExData, texRect),
         offsetof(xx::Shader_QuadExData, tiling));
     // Check both first allocation and growth after Bind, as used by Commit.
@@ -135,7 +130,7 @@ float4 main(float4 position : SV_POSITION) : SV_TARGET {
             || instanceStride != sizeof(xx::XY) || vertexOffset || instanceOffset || indexOffset
             || indexFormat != DXGI_FORMAT_R16_UINT) XX_THROW("Dynamic buffer binding regression");
     }
-    std::puts("buffer binding: first allocation and growth passed (vertex/instance/index)");
+    std::println(std::cout, "buffer binding: first allocation and growth passed (vertex/instance/index)");
     unsigned frame{};
     int width = desc.width, height = desc.height;
     while (!window.ShouldClose() && (!frameLimit || frame < frameLimit)) {
@@ -184,49 +179,52 @@ float4 main(float4 position : SV_POSITION) : SV_TARGET {
             D3D11_MAPPED_SUBRESOURCE mapped{};
             hr = context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped);
             if (FAILED(hr)) XX_THROW("Triangle back buffer readback failed");
-            auto file = std::fopen(readbackPath, "wb");
-            if (!file) {
-                context->Unmap(staging.Get(), 0);
-                XX_THROW("Cannot open triangle readback output");
-            }
-            bool written = std::fprintf(file, "P6\n%d %d\n255\n", width, height) > 0;
-            unsigned colored{};
-            for (int y = 0; y < height; ++y) {
-                auto row = static_cast<unsigned char const*>(mapped.pData) + size_t(y) * mapped.RowPitch;
-                for (int x = 0; x < width; ++x) {
-                    uint8_t rgb[3]{};
-                    if (stagingDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT) {
-                        auto pixel = reinterpret_cast<uint16_t const*>(row) + size_t(x) * 4;
-                        for (int channel = 0; channel < 3; ++channel) {
-                            auto value = (std::clamp)(HDRHalfToFloat(pixel[channel]), 0.f, 1.f);
-                            rgb[channel] = static_cast<uint8_t>(value * 255.f + 0.5f);
-                        }
-                    }
-                    else {
-                        auto pixel = row + size_t(x) * 4;
-                        std::memcpy(rgb, pixel, 3);
-                    }
-                    written = (std::fwrite(rgb, 1, 3, file) == 3) && written;
-                    colored += rgb[0] != 24 || rgb[1] != 32 || rgb[2] != 64;
-                }
-            }
             auto rowPitch = mapped.RowPitch;
-            context->Unmap(staging.Get(), 0);
-            written = (std::fclose(file) == 0) && written;
-            if (!written) XX_THROW("Cannot write triangle readback output");
-            std::printf("triangle readback: %dx%d, RowPitch=%u, coloredPixels=%u\n", width, height, rowPitch, colored);
-            std::fflush(stdout);
+            unsigned colored{};
+            {
+                struct UnmapReadback {
+                    ID3D11DeviceContext* context;
+                    ID3D11Texture2D* texture;
+                    ~UnmapReadback() { context->Unmap(texture, 0); }
+                } unmap{ context, staging.Get() };
+                std::ofstream file(readbackPath, std::ios::binary);
+                if (!file) XX_THROW("Cannot open triangle readback output");
+                file << std::format("P6\n{} {}\n255\n", width, height);
+                for (int y = 0; y < height; ++y) {
+                    auto row = static_cast<uint8_t const*>(mapped.pData) + size_t(y) * mapped.RowPitch;
+                    for (int x = 0; x < width; ++x) {
+                        std::array<uint8_t, 3> rgb{};
+                        if (stagingDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT) {
+                            auto pixel = reinterpret_cast<uint16_t const*>(row) + size_t(x) * 4;
+                            for (int channel = 0; channel < 3; ++channel) {
+                                auto value = (std::clamp)(HDRHalfToFloat(pixel[channel]), 0.f, 1.f);
+                                rgb[channel] = static_cast<uint8_t>(value * 255.f + 0.5f);
+                            }
+                        }
+                        else {
+                            auto pixel = row + size_t(x) * 4;
+                            std::copy_n(pixel, rgb.size(), rgb.begin());
+                        }
+                        file.write(reinterpret_cast<char const*>(rgb.data()), static_cast<std::streamsize>(rgb.size()));
+                        colored += rgb[0] != 24 || rgb[1] != 32 || rgb[2] != 64;
+                    }
+                }
+                file.close();
+                if (!file) XX_THROW("Cannot write triangle readback output");
+            }
+            std::println(std::cout, "triangle readback: {}x{}, RowPitch={}, coloredPixels={}", width, height, rowPitch, colored);
+            std::cout.flush();
             if (colored < unsigned(width * height / 10)) XX_THROW("Triangle did not reach the back buffer");
             xx::DX11Compose();
             auto outputPixel = ReadOutputPixel(width / 2, height / 2);
             outputInfo = xx::DX11GetOutputInfo();
-            std::printf("composited center: %.4f %.4f %.4f %.4f format=%u hdr=%u paperWhite=%.0f nits\n",
+            std::println(std::cout, "composited center: {:.4f} {:.4f} {:.4f} {:.4f} format={} hdr={:d} paperWhite={:.0f} nits",
                 outputPixel[0], outputPixel[1], outputPixel[2], outputPixel[3],
                 static_cast<unsigned>(outputInfo.format), outputInfo.hdrActive, outputInfo.paperWhiteNits);
             if (hdrPattern) {
                 for (unsigned column = 3; column < 7; ++column) {
                     auto sample = ReadOutputPixel(static_cast<int>((column + 0.5f) * width / 7.f), height / 2);
-                    std::printf("HDR patch %ux: %.4f %.4f %.4f\n", 1u << (column - 3), sample[0], sample[1], sample[2]);
+                    std::println(std::cout, "HDR patch {}x: {:.4f} {:.4f} {:.4f}", 1u << (column - 3), sample[0], sample[1], sample[2]);
                     if (outputInfo.hdrActive && column == 5 && sample[0] <= 1.f)
                         XX_THROW("HDR 4x patch did not exceed SDR white in output buffer");
                 }
@@ -235,7 +233,7 @@ float4 main(float4 position : SV_POSITION) : SV_TARGET {
         xx::DX11Present();
         ++frame;
     }
-    std::printf("triangle finished: frames=%u, client=%dx%d\n", frame, width, height);
+    std::println(std::cout, "triangle finished: frames={}, client={}x{}", frame, width, height);
     return 0;
 }
 
@@ -246,6 +244,14 @@ inline int RunRenderSmoke(int argc, char** argv) {
     char const* readbackPath{};
     unsigned frameLimit{};
     bool haveFrameLimit{};
+    auto parseFrameLimit = [&](std::string_view value) {
+        auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), frameLimit);
+        if (error != std::errc{} || end != value.data() + value.size()) {
+            std::println(std::cout, "Invalid render smoke frame limit: {}", value);
+            return false;
+        }
+        return true;
+    };
     for (int i = 2; i < argc; ++i) {
         std::string_view arg(argv[i]);
         if (arg == "--auto") mode = xx::DX11OutputMode::Auto;
@@ -254,17 +260,30 @@ inline int RunRenderSmoke(int argc, char** argv) {
         else if (arg == "--vsync") vsync = true;
         else if (arg == "--no-vsync") vsync = false;
         else if (arg == "--hdr-pattern") hdrPattern = true;
-        else if (arg == "--frames" && i + 1 < argc) {
-            frameLimit = static_cast<unsigned>(std::strtoul(argv[++i], nullptr, 10));
+        else if (arg == "--frames") {
+            if (++i >= argc) {
+                std::println(std::cout, "--frames requires an unsigned frame count");
+                return 1;
+            }
+            if (!parseFrameLimit(argv[i])) return 1;
             haveFrameLimit = true;
         }
-        else if (arg == "--readback" && i + 1 < argc) readbackPath = argv[++i];
-        else if (!readbackPath) readbackPath = argv[i];
-        else if (!haveFrameLimit) {
-            frameLimit = static_cast<unsigned>(std::strtoul(argv[i], nullptr, 10));
+        else if (arg == "--readback") {
+            if (++i >= argc || !*argv[i] || std::string_view(argv[i]).starts_with("--")) {
+                std::println(std::cout, "--readback requires an output path");
+                return 1;
+            }
+            readbackPath = argv[i];
+        }
+        else if (!arg.starts_with("--") && !readbackPath) readbackPath = argv[i];
+        else if (!arg.starts_with("--") && !haveFrameLimit) {
+            if (!parseFrameLimit(arg)) return 1;
             haveFrameLimit = true;
         }
-        else XX_THROW(std::string("Unknown render smoke argument: ") + argv[i]);
+        else {
+            std::println(std::cout, "Unknown render smoke argument: {}", arg);
+            return 1;
+        }
     }
     return RunRenderSmoke(readbackPath, frameLimit, mode, vsync, hdrPattern);
 }

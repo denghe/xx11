@@ -1,4 +1,5 @@
 ﻿#pragma once
+#include "xx_includes.h"
 #include "xx_embeds.h"
 
 namespace xx::embeds::png {

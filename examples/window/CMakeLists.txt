@@ -39,6 +39,10 @@ source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src FILES ${sources})
 add_subdirectory(../../ xx)
 target_link_libraries(${name} xx)
 
+target_precompile_headers(${name}
+	PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/pch.h>
+)
+
 if(MSVC)
 
 	# target_link_options(${name} PRIVATE "/SUBSYSTEM:WINDOWS")
@@ -83,16 +87,9 @@ if(MSVC)
 
 	set_target_properties(${name} PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
-	set_source_files_properties(src/pch.cpp PROPERTIES COMPILE_FLAGS "/Ycpch.h")
-	target_compile_options(${name} PRIVATE $<$<PLATFORM_ID:Windows>:/Yupch.h>)
-	
 	#target_compile_options(${name} PRIVATE $<$<PLATFORM_ID:Windows>:/arch:AVX2>)
 else()
 
-	target_precompile_headers(${name}
-		PUBLIC $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/pch.h>
-	)
-	
 	target_compile_options(${name} PRIVATE -Wno-invalid-offsetof)
 
 endif()

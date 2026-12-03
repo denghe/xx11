@@ -1,14 +1,6 @@
 #include "xx_dx11.h"
 #include "xx_prims.h"
 
-#include <dxgi1_6.h>
-
-#include <algorithm>
-#include <cstdio>
-#include <cstring>
-#include <string>
-#include <vector>
-
 namespace xx {
 namespace {
 
@@ -337,6 +329,14 @@ namespace {
         return code;
     }
 
+}
+
+char const* DX11OutputModeName(DX11OutputMode mode) {
+    switch (mode) {
+    case DX11OutputMode::SDR: return "SDR";
+    case DX11OutputMode::HDR: return "HDR";
+    default: return "Auto";
+    }
 }
 
 bool DX11Init(void* hwnd, int width, int height, DX11OutputConfig const& config) {

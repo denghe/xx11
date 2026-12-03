@@ -24,28 +24,36 @@
 #include <bit>
 #include <algorithm>
 #include <charconv>
+#include <fstream>
+#include <print>
+#include <system_error>
+#include <atomic>
+#include <exception>
+#include <limits>
 //#include <sstream>
 //#include <concepts>
 //#include <stdexcept>
-//#include <iostream>
+#include <iostream>
 //#include <thread>
-//#include <mutex>
+#include <mutex>
 //#include <condition_variable>
 //#include <coroutine>
 //#include <span>
-//#include <format>
+#include <format>
 
 
 #define _USE_MATH_DEFINES  // needed for M_PI and M_PI2
 #include <math.h>          // M_PI
+#include <cmath>
 #undef _USE_MATH_DEFINES
 #include <cstring>
 #include <cstdint>
 #include <cassert>
 #include <cstdlib>
-//#include <cstddef>
+#include <cstddef>
+#include <cwchar>
 //#include <ctime>
-//#include <cstdio>
+#include <cstdio>
 //#include <cerrno>
 
 using namespace std::string_literals;

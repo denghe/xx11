@@ -1,27 +1,11 @@
 ﻿#include "pch.h"
 #include "game.h"
 #include "monster.h"
-#include "render_smoke.h"
-#include "ui_input_smoke.h"
-#include <cerrno>
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
 Game gg;
 
 namespace {
-	char const* OutputModeName(xx::DX11OutputMode mode) {
-		switch (mode) {
-		case xx::DX11OutputMode::SDR: return "SDR";
-		case xx::DX11OutputMode::HDR: return "HDR";
-		default: return "Auto";
-		}
-	}
-
 	std::string NitsText(float nits) {
-		char text[48];
-		std::snprintf(text, sizeof(text), nits >= 10.f ? "%.0f nits" : "%.2f nits", nits);
-		return text;
+		return std::format("{:.{}f} nits", nits, nits >= 10.f ? 0 : 2);
 	}
 
 	void CenterButtonText(xx::LabelButton& button) {
@@ -52,50 +36,6 @@ namespace {
 		label.position = paddings.LeftBottom() + (contentSize - (glyphMax - glyphMin)) * 0.5f - glyphMin;
 		label.FillTrans();
 	}
-}
-
-int32_t main(int argc, char** argv) {
-	for (int i = 1; i < argc; ++i) {
-		if (std::string_view(argv[i]) == "--triangle") return RunRenderSmoke(argc, argv);
-		if (std::string_view(argv[i]) == "--ui-input-smoke") return ui_input_smoke::Run(gg);
-	}
-	for (int i = 1; i < argc; ++i) {
-		auto arg = std::string_view(argv[i]);
-		if (arg == "--sdr") gg.outputConfig.mode = xx::DX11OutputMode::SDR;
-		else if (arg == "--hdr") gg.outputConfig.mode = xx::DX11OutputMode::HDR;
-		else if (arg == "--auto") gg.outputConfig.mode = xx::DX11OutputMode::Auto;
-		else if (arg == "--vsync") gg.outputConfig.vsync = true;
-		else if (arg == "--test") gg.hdrPattern = true;
-		else if (arg == "--seconds") {
-			if (++i >= argc) {
-				std::printf("--seconds requires a positive duration in seconds\n");
-				return 1;
-			}
-			char* end{};
-			errno = 0;
-			gg.runSeconds = std::strtod(argv[i], &end);
-			if (end == argv[i] || *end || errno == ERANGE || !std::isfinite(gg.runSeconds) || gg.runSeconds <= 0) {
-				std::printf("Invalid --seconds value: %s\n", argv[i]);
-				return 1;
-			}
-		}
-		else if (arg == "--help") {
-			std::printf("examples_window [--auto|--sdr|--hdr] [--vsync] [--test] [--seconds N]\n"
-				"Defaults: Auto, VSync off, paper white 203 nits, original scene.\n"
-				"--test shows steady sample-only HDR patches; Hide test restores the scene.\n"
-				"--triangle forwards all arguments to RunRenderSmoke.\n"
-				"--ui-input-smoke checks UI hover priority and capture without creating a window.\n");
-			return 0;
-		}
-		else {
-			std::printf("Unknown option: %s (use --help)\n", argv[i]);
-			return 1;
-		}
-	}
-	std::printf("Output request=%s vsync=%s white=%.0f nits test=%s seconds=%.2f\n",
-		OutputModeName(gg.outputConfig.mode), gg.outputConfig.vsync ? "on" : "off",
-		gg.outputConfig.paperWhiteNits, gg.hdrPattern ? "shown" : "hidden (--test to show)", gg.runSeconds);
-	return gg.Run();
 }
 
 void Game::Init() {
@@ -157,30 +97,30 @@ void Game::GLInit() {
 	};
 	static constexpr xx::DX11OutputMode modes[]{ xx::DX11OutputMode::Auto, xx::DX11OutputMode::SDR, xx::DX11OutputMode::HDR };
 	for (size_t i = 0; i < outputModeButtons.size(); ++i) {
-		outputModeButtons[i] = makeButton({ 16.f + 124.f * i, -60 }, { 112, 44 }, OutputModeName(modes[i]));
+		outputModeButtons[i] = makeButton({ 16.f + 124.f * i, -60 }, { 112, 44 }, xx::DX11OutputModeName(modes[i]));
 		outputModeButtons[i]->onClicked = [this, mode = modes[i]] { SetOutputMode(mode); };
 	}
 	vsyncButton = makeButton({ 16, -112 }, { 176, 44 }, "VSync: Off");
 	vsyncButton->onClicked = [this] {
 		outputConfig.vsync = !outputConfig.vsync;
 		xx::DX11SetVSync(outputConfig.vsync);
-		std::printf("VSync: %s\n", outputConfig.vsync ? "on" : "off");
+		std::println("VSync: {}", outputConfig.vsync ? "on" : "off");
 		UpdateHDRControls(true);
 	};
 	patternButton = makeButton({ 204, -112 }, { 176, 44 }, "Show test");
 	patternButton->onClicked = [this] {
 		hdrPattern = !hdrPattern;
-		std::printf("HDR test: %s\n", hdrPattern ? "shown (steady patches)" : "hidden (original scene)");
+		std::println("HDR test: {}", hdrPattern ? "shown (steady patches)" : "hidden (original scene)");
 		UpdateHDRControls(true);
 	};
 	hdrPanel->Make<xx::Label>()->Init(101, { 16, -174 }, a7, 18)("Paper white (nits)");
 	for (size_t i = 0; i < paperWhiteButtons.size(); ++i) {
-		auto text = std::to_string(static_cast<int>(paperWhitePresets[i]));
+		auto text = std::format("{}", static_cast<int>(paperWhitePresets[i]));
 		paperWhiteButtons[i] = makeButton({ 16.f + 94.f * i, -202 }, { 86, 40 }, text.c_str());
 		paperWhiteButtons[i]->onClicked = [this, i] {
 			outputConfig.paperWhiteNits = paperWhitePresets[i];
 			xx::DX11SetPaperWhite(outputConfig.paperWhiteNits);
-			std::printf("Paper white: %.0f nits\n", outputConfig.paperWhiteNits);
+			std::println("Paper white: {:.0f} nits", outputConfig.paperWhiteNits);
 			UpdateHDRControls(true);
 		};
 	}
@@ -207,8 +147,7 @@ void Game::GLInit() {
 	patchLabel({ HDRPattern::left, -24 }, 28, "STEADY HDR / LINEAR-LIGHT TEST", a7);
 	patchLabel({ HDRPattern::left, -72 }, 20, "GRAYSCALE / NEAR BLACK", a7);
 	for (size_t i = 0; i < HDRPattern::grayLevels.size(); ++i) {
-		char text[32];
-		std::snprintf(text, sizeof(text), "%gx", HDRPattern::grayLevels[i]);
+		auto text = std::format("{:.6g}x", HDRPattern::grayLevels[i]);
 		auto x = HDRPattern::PatchCenter(static_cast<unsigned>(i), 8);
 		patchLabel({ x, -204 }, 17, text, a8);
 		grayNitsLabels[i] = patchLabel({ x, -228 }, 17, "", a8);
@@ -221,7 +160,7 @@ void Game::GLInit() {
 	patchLabel({ HDRPattern::left, -504 }, 20, "WHITE / EXTENDED RANGE", a7);
 	for (unsigned i = 0; i < whiteNitsLabels.size(); ++i) {
 		auto x = HDRPattern::PatchCenter(i, 4);
-		patchLabel({ x, -644 }, 22, "WHITE " + std::to_string(1u << i) + "x", a8);
+		patchLabel({ x, -644 }, 22, std::format("WHITE {}x", 1u << i), a8);
 		whiteNitsLabels[i] = patchLabel({ x, -674 }, 22, "", a8);
 	}
 	patchLabel({ HDRPattern::left, -736 }, 18, "Nits are target white luminance; SDR may clip values above 1x.", a7);
@@ -239,11 +178,11 @@ void Game::GLInit() {
 
 void Game::SetOutputMode(xx::DX11OutputMode mode) {
 	if (!xx::DX11SetOutputMode(mode)) {
-		std::printf("Could not queue output request: %s\n", OutputModeName(mode));
+		std::println("Could not queue output request: {}", xx::DX11OutputModeName(mode));
 		return;
 	}
 	outputConfig.mode = mode;
-	std::printf("Output request queued: %s (actual output updates next frame)\n", OutputModeName(mode));
+	std::println("Output request queued: {} (actual output updates next frame)", xx::DX11OutputModeName(mode));
 	UpdateHDRControls(true);
 }
 
@@ -281,17 +220,17 @@ void Game::UpdateHDRControls(bool force) {
 	patternUI->SetVisibleRecursive(hdrPattern);
 
 	std::array<std::string, 9> text;
-	text[0] = std::string("Request: ") + OutputModeName(outputConfig.mode)
-		+ (info.requested != outputConfig.mode ? " (queued)" : "");
-	text[1] = std::string("Active: ") + (info.hdrActive ? "HDR scRGB" : "SDR");
-	text[2] = std::string("Buffer: ") + (info.format == DXGI_FORMAT_R16G16B16A16_FLOAT ? "FP16 scRGB" : "RGBA8 SDR");
-	text[3] = std::string("Color space: ")
-		+ (info.colorSpace == DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 ? "scRGB linear" : "SDR G22 P709");
-	text[4] = std::string("Display HDR: ") + (info.hdrAvailable ? "available" : "unavailable");
-	text[5] = std::string("VSync: ") + (info.vsync ? "on" : "off")
-		+ " | Tearing: " + (info.tearingSupported && !info.vsync ? "allowed" : "off");
-	text[6] = "Paper white: " + NitsText(info.paperWhiteNits);
-	text[7] = "Status: " + info.status;
+	text[0] = std::format("Request: {}{}", xx::DX11OutputModeName(outputConfig.mode),
+		info.requested != outputConfig.mode ? " (queued)" : "");
+	text[1] = std::format("Active: {}", info.hdrActive ? "HDR scRGB" : "SDR");
+	text[2] = std::format("Buffer: {}", info.format == DXGI_FORMAT_R16G16B16A16_FLOAT ? "FP16 scRGB" : "RGBA8 SDR");
+	text[3] = std::format("Color space: {}",
+		info.colorSpace == DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 ? "scRGB linear" : "SDR G22 P709");
+	text[4] = std::format("Display HDR: {}", info.hdrAvailable ? "available" : "unavailable");
+	text[5] = std::format("VSync: {} | Tearing: {}", info.vsync ? "on" : "off",
+		info.tearingSupported && !info.vsync ? "allowed" : "off");
+	text[6] = std::format("Paper white: {}", NitsText(info.paperWhiteNits));
+	text[7] = std::format("Status: {}", info.status);
 	auto used = xx::Label::Calc(17.f, hdrPanelWidth - 32.f, text[7]).len;
 	if (used > 0 && static_cast<size_t>(used) < text[7].size()) {
 		text[8] = text[7].substr(used);
@@ -310,9 +249,9 @@ void Game::UpdateHDRControls(bool force) {
 	for (unsigned i = 0; i < whiteNitsLabels.size(); ++i) {
 		whiteNitsLabels[i]->SetText(NitsText((1u << i) * info.paperWhiteNits));
 	}
-	std::printf("Output actual: request=%s active=%s vsync=%s white=%.0f nits displayHDR=%s status=%s\n",
-		OutputModeName(info.requested), info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off",
-		info.paperWhiteNits, info.hdrAvailable ? "yes" : "no", info.status.c_str());
+	std::println("Output actual: request={} active={} vsync={} white={:.0f} nits displayHDR={} status={}",
+		xx::DX11OutputModeName(info.requested), info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off",
+		info.paperWhiteNits, info.hdrAvailable ? "yes" : "no", info.status);
 }
 
 void Game::GenTiledBG() {
@@ -320,8 +259,8 @@ void Game::GenTiledBG() {
 	XYi gridSize{ 4096, 4096 };
 	XYi tiledTexSize{ (gridSize.x + 7) & ~7u, (gridSize.y + 7) & ~7u };
 	tiledBGScale = designSize.y / (float)gridSize.y / 32;
-	xx::CoutN("gridSize: ", gridSize.x, " x ", gridSize.y);
-	xx::CoutN("tiledBGScale: ", tiledBGScale);
+	std::println("gridSize: {} x {}", gridSize.x, gridSize.y);
+	std::println("tiledBGScale: {}", tiledBGScale);
 	auto secs = xx::NowEpochSeconds();
 	auto d = std::make_unique<std::array<uint8_t, 2>[]>(tiledTexSize.x * tiledTexSize.y);
 	for (int y = 0; y < gridSize.y; ++y) {
@@ -336,8 +275,8 @@ void Game::GenTiledBG() {
 	XYi gridSize{ 9, 9 };
 	XYi tiledTexSize{ (gridSize.x + 7) & ~7u, (gridSize.y + 7) & ~7u };
 	tiledBGScale = designSize.y / (float)gridSize.y / 32;
-	xx::CoutN("gridSize: ", gridSize.x, " x ", gridSize.y);
-	xx::CoutN("tiledBGScale: ", tiledBGScale);
+	std::println("gridSize: {} x {}", gridSize.x, gridSize.y);
+	std::println("tiledBGScale: {}", tiledBGScale);
 	auto secs = xx::NowEpochSeconds();
 	auto d = std::make_unique<std::array<uint8_t, 2>[]>(tiledTexSize.x * tiledTexSize.y);
 	for (int y = 0; y < gridSize.y; ++y) {
@@ -348,9 +287,9 @@ void Game::GenTiledBG() {
 		}
 	}
 #endif
-	xx::CoutN("rnd fill data. secs = ", xx::NowEpochSeconds(secs));
+	std::println("rnd fill data. secs = {}", xx::NowEpochSeconds(secs));
 	tiledData.Emplace(xx::LoadGLTiledTexture(d.get(), tiledTexSize.x, tiledTexSize.y, gridSize));
-	xx::CoutN("load texture. secs = ", xx::NowEpochSeconds(secs));
+	std::println("load texture. secs = {}", xx::NowEpochSeconds(secs));
 }
 
 void Game::Update() {
@@ -359,19 +298,19 @@ void Game::Update() {
 		runStartTime = time;
 	}
 	if (runSeconds > 0 && time - runStartTime >= runSeconds) {
-		std::printf("Timed run complete: %.2f seconds\n", time - runStartTime);
+		std::println("Timed run complete: {:.2f} seconds", time - runStartTime);
 		running = false;
 		return;
 	}
 	UpdateHDRControls();
 #if 0
 	for (int i = 0; i <= GLFW_GAMEPAD_BUTTON_LAST; ++i) {
-		xx::Cout(joy.btns[i].pressed, " ");
+		std::print(std::cout, "{} ", joy.btns[i].pressed);
 	}
 	for (int i = 0; i <= GLFW_GAMEPAD_AXIS_LAST; ++i) {
-		xx::Cout(joy.axes[i], " ");
+		std::print(std::cout, "{} ", joy.axes[i]);
 	}
-	xx::CoutN();
+	std::println("");
 #endif
 
 	// handle inputs
@@ -447,17 +386,15 @@ void Game::OnResize(bool modeChanged_) {
 
 void Game::Stat() {
 #if 0
-	xx::CoutN("drawFPS = ", drawFPS, " drawCall = "
-		, drawCall, " drawVerts = ", drawVerts
-		, " delayUpdates.len = ", delayUpdates.len
-	);
+	std::println("drawFPS = {} drawCall = {} drawVerts = {} delayUpdates.len = {}",
+		drawFPS, drawCall, drawVerts, delayUpdates.len);
 #endif
-	fpsLabel->SetText("fps = " + std::to_string(drawFPS));
+	fpsLabel->SetText(std::format("fps = {}", drawFPS));
 	UpdateHDRControls();
 	auto info = xx::DX11GetOutputInfo();
-	std::printf("t=%.1fs fps=%d request=%s active=%s vsync=%s white=%.0f nits test=%s status=%s\n",
-		time - runStartTime, static_cast<int>(drawFPS), OutputModeName(info.requested),
+	std::println("t={:.1f}s fps={} request={} active={} vsync={} white={:.0f} nits test={} status={}",
+		time - runStartTime, static_cast<int>(drawFPS), xx::DX11OutputModeName(info.requested),
 		info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off", info.paperWhiteNits,
-		hdrPattern ? "shown" : "hidden", info.status.c_str());
-	std::fflush(stdout);
+		hdrPattern ? "shown" : "hidden", info.status);
+	std::cout.flush();
 }
