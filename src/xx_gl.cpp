@@ -18,7 +18,7 @@ namespace {
         switch (filter) {
         case GL_NEAREST: return D3D11_FILTER_MIN_MAG_MIP_POINT;
         case GL_LINEAR: return D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-        default: throw std::string("Unsupported texture filter: ") + std::to_string(filter);
+        default: throw std::format("Unsupported texture filter: {}", filter);
         }
     }
 
@@ -26,7 +26,7 @@ namespace {
         switch (mode) {
         case GL_REPEAT: return D3D11_TEXTURE_ADDRESS_WRAP;
         case GL_CLAMP_TO_EDGE: return D3D11_TEXTURE_ADDRESS_CLAMP;
-        default: throw std::string("Unsupported texture address mode: ") + std::to_string(mode);
+        default: throw std::format("Unsupported texture address mode: {}", mode);
         }
     }
 
@@ -70,7 +70,7 @@ namespace {
             initial.SysMemPitch = rowPitch;
         }
         auto hr = device->CreateTexture2D(&desc, subresources ? subresources : (data ? &initial : nullptr), &out.texture);
-        if (FAILED(hr)) throw std::string("CreateTexture2D failed (format ") + std::to_string(format) + ")";
+        if (FAILED(hr)) throw std::format("CreateTexture2D failed (format {})", static_cast<unsigned>(format));
 
         D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
         srvDesc.Format = format;
@@ -357,7 +357,7 @@ GLTexture LoadGLTexture(void* buf_, size_t len_, bool pngAutoPremultiplyAlpha_) 
         int width{}, height{}, components{};
         auto image = stbi_load_from_memory(reinterpret_cast<stbi_uc const*>(buf.data()), static_cast<int>(buf.size()),
             &width, &height, &components, 4);
-        if (!image) throw std::string("stb_image decode failed: ") + (stbi_failure_reason() ? stbi_failure_reason() : "unknown error");
+        if (!image) throw std::format("stb_image decode failed: {}", stbi_failure_reason() ? stbi_failure_reason() : "unknown error");
         std::vector<uint8_t> rgba(size_t(width) * height * 4);
         std::memcpy(rgba.data(), image, rgba.size());
         stbi_image_free(image);

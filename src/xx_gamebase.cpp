@@ -821,12 +821,9 @@ namespace xx {
         static unsigned loopCount{};
         auto traceLoop = loopCount < 3;
         if (traceLoop) {
-            XX_LOG_ERROR(std::string("TRACE Loop enter #") + std::to_string(loopCount + 1)
-                + " fromEvent=" + std::to_string(fromEvent)
-                + " minimized=" + std::to_string(minimized)
-                + " rendererReady=" + std::to_string(rendererReady)
-                + " window=" + std::to_string(static_cast<int>(windowSize.x)) + "x"
-                + std::to_string(static_cast<int>(windowSize.y)));
+            XX_LOG_ERROR_TRACE(std::format("TRACE Loop enter #{} fromEvent={} minimized={} rendererReady={} window={}x{}",
+                loopCount + 1, fromEvent ? 1 : 0, minimized ? 1 : 0, rendererReady ? 1 : 0,
+                static_cast<int>(windowSize.x), static_cast<int>(windowSize.y)));
         }
         ++loopCount;
         if (inLoop || minimized || !rendererReady) return;
@@ -843,9 +840,8 @@ namespace xx {
         ExecuteDelayUpdates();
         ShaderEnd();
         if (traceLoop) {
-            XX_LOG_ERROR(std::string("TRACE Loop after ShaderEnd drawCall=") + std::to_string(drawCall)
-                + " drawVerts=" + std::to_string(drawVerts)
-                + " shader=" + std::to_string(reinterpret_cast<std::uintptr_t>(shader)));
+            XX_LOG_ERROR_TRACE(std::format("TRACE Loop after ShaderEnd drawCall={} drawVerts={} shader={}",
+                drawCall, drawVerts, reinterpret_cast<std::uintptr_t>(shader)));
         }
 
         drawFPSTimePool += delta;

@@ -385,15 +385,13 @@ void Game::OnResize(bool modeChanged_) {
 }
 
 void Game::Stat() {
-#if 0
-	std::println("drawFPS = {} drawCall = {} drawVerts = {} delayUpdates.len = {}",
-		drawFPS, drawCall, drawVerts, delayUpdates.len);
-#endif
 	fpsLabel->SetText(std::format("fps = {}", drawFPS));
 	UpdateHDRControls();
 	auto info = xx::DX11GetOutputInfo();
-	std::println("t={:.1f}s fps={} request={} active={} vsync={} white={:.0f} nits test={} status={}",
-		time - runStartTime, static_cast<int>(drawFPS), xx::DX11OutputModeName(info.requested),
+	std::println("t={:.1f}s fps={} drawCall={} drawVerts={} delayUpdates.len={} "
+		"request={} active={} vsync={} white={:.0f} nits test={} status={}",
+		time - runStartTime, static_cast<int>(drawFPS), drawCall, drawVerts, delayUpdates.len,
+		xx::DX11OutputModeName(info.requested),
 		info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off", info.paperWhiteNits,
 		hdrPattern ? "shown" : "hidden", info.status);
 	std::cout.flush();

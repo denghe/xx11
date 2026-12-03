@@ -415,9 +415,8 @@ void LoadMappings() {
         } else ++rejected;
     }
     if (rejected) {
-        Diagnose("Built-in mappings: accepted " + std::to_string(accepted) +
-                 ", rejected " + std::to_string(rejected) +
-                 " (unsupported output modifiers or invalid syntax; snapshot is unchanged)");
+        Diagnose(std::format("Built-in mappings: accepted {}, rejected {} (unsupported output modifiers or invalid syntax; snapshot is unchanged)",
+            accepted, rejected));
     }
 }
 
@@ -803,7 +802,7 @@ bool GamepadInit(void* nativeHwnd) {
     filter.dbcc_classguid = HidInterface;
     context.notification = RegisterDeviceNotificationW(context.window, &filter, DEVICE_NOTIFY_WINDOW_HANDLE);
     if (!context.notification) {
-        Diagnose("GamepadInit: HID notification registration failed (Win32 " + std::to_string(GetLastError()) + ")");
+        Diagnose(std::format("GamepadInit: HID notification registration failed (Win32 {})", GetLastError()));
         GamepadTerminate();
         return false;
     }
@@ -898,7 +897,7 @@ bool GamepadUpdateMappingsFromText(char const* text, int* accepted, int* rejecte
             ++good;
         } else {
             ++bad;
-            Diagnose(std::string("Mapping rejected: ") + ParseReason(result));
+            Diagnose(std::format("Mapping rejected: {}", ParseReason(result)));
         }
     }
     RefreshMappings();

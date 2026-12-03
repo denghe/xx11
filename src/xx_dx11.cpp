@@ -46,11 +46,7 @@ namespace {
     } g;
 
     [[noreturn]] void ThrowHr(char const* what, HRESULT hr) {
-        auto message = std::string(what) + " failed (HRESULT 0x" + [] (HRESULT v) {
-            char buf[16]{};
-            std::snprintf(buf, sizeof(buf), "%08lx", static_cast<unsigned long>(v));
-            return std::string(buf);
-        }(hr) + ")";
+        auto message = std::format("{} failed (HRESULT 0x{:08x})", what, static_cast<unsigned long>(hr));
         XX_THROW(std::move(message));
     }
 
@@ -67,7 +63,7 @@ namespace {
         case 0x0300: return D3D11_BLEND_SRC_COLOR;
         case 0x0301: return D3D11_BLEND_INV_SRC_COLOR;
         case 0x0308: return D3D11_BLEND_SRC_ALPHA_SAT;
-        default: XX_THROW(std::string("Unsupported legacy blend factor: ") + std::to_string(value));
+        default: XX_THROW(std::format("Unsupported legacy blend factor: {}", value));
         }
     }
 
@@ -78,7 +74,7 @@ namespace {
         case 0x800B: return D3D11_BLEND_OP_REV_SUBTRACT;
         case 0x8007: return D3D11_BLEND_OP_MIN;
         case 0x8008: return D3D11_BLEND_OP_MAX;
-        default: XX_THROW(std::string("Unsupported legacy blend operation: ") + std::to_string(value));
+        default: XX_THROW(std::format("Unsupported legacy blend operation: {}", value));
         }
     }
 
@@ -247,7 +243,7 @@ namespace {
                             MakeBackBuffer();
                             MakeSceneBuffer(g.backBufferWidth, g.backBufferHeight);
                             BindBackBufferView();
-                            g.outputStatus = oldStatus + "; requested output failed, retained previous mode";
+                            g.outputStatus = std::format("{}; requested output failed, retained previous mode", oldStatus);
                             g.outputDirty = false;
                             return true;
                         }
@@ -321,8 +317,8 @@ namespace {
             std::string diagnostics = errors
                 ? std::string(static_cast<char const*>(errors->GetBufferPointer()), errors->GetBufferSize())
                 : "no compiler diagnostics";
-            auto message = std::string("D3DCompile ") + target + " failed: " + diagnostics;
-            auto logMessage = message + "\nshader source:\n" + NumberedSource(source);
+            auto message = std::format("D3DCompile {} failed: {}", target, diagnostics);
+            auto logMessage = std::format("{}\nshader source:\n{}", message, NumberedSource(source));
             XX_LOG_ERROR(logMessage);
             throw std::move(message);
         }
@@ -547,10 +543,8 @@ void DX11Present() {
     if (!g.swapChain) return;
     static unsigned presentCount{};
     if (presentCount < 3) {
-        XX_LOG_ERROR(std::string("TRACE DX11Present #") + std::to_string(presentCount + 1)
-            + " target=" + std::to_string(g.targetWidth) + "x" + std::to_string(g.targetHeight)
-            + " hdr=" + std::to_string(g.hdrActive)
-            + " vsync=" + std::to_string(g.vsync));
+        XX_LOG_ERROR_TRACE(std::format("TRACE DX11Present #{} target={}x{} hdr={} vsync={}",
+            presentCount + 1, g.targetWidth, g.targetHeight, g.hdrActive ? 1 : 0, g.vsync ? 1 : 0));
         ++presentCount;
     }
     DX11Compose();
@@ -559,9 +553,9 @@ void DX11Present() {
     if (FAILED(hr)) {
         BOOL fullscreen{};
         auto stateHr = g.swapChain->GetFullscreenState(&fullscreen, nullptr);
-        auto operation = std::string("IDXGISwapChain::Present [syncInterval=") + std::to_string(g.vsync ? 1 : 0)
-            + " flags=" + std::to_string(flags)
-            + " fullscreen=" + (SUCCEEDED(stateHr) ? std::to_string(fullscreen) : "unknown") + "]";
+        std::string fullscreenText = SUCCEEDED(stateHr) ? std::format("{}", fullscreen) : "unknown";
+        auto operation = std::format("IDXGISwapChain::Present [syncInterval={} flags={} fullscreen={}]",
+            g.vsync ? 1 : 0, flags, fullscreenText);
         ThrowHr(operation.c_str(), hr);
     }
 }
