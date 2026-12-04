@@ -5,7 +5,7 @@
 namespace xx {
 
 	struct ImageLabelButton : Button {
-		static constexpr int32_t cTypeId{ 18 };
+		static constexpr uint32_t cTypeId{ 0x00051111 };
 
 		XY fixedSize{};
 		float fontSize{}, marginLeft{};

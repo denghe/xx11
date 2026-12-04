@@ -4,7 +4,7 @@
 namespace xx {
 
 	struct ImageButton : Button {
-		static constexpr int32_t cTypeId{ 12 };
+		static constexpr uint32_t cTypeId{ 0x00021111 };
 		float borderWidth{};
 
 		ImageButton& Init(int32_t z_, XY position_, XY anchor_, float borderWidth_

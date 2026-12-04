@@ -12,7 +12,7 @@ namespace xx {
 	};
 
 	struct Label : Node {
-		static constexpr int32_t cTypeId{ 1 };
+		static constexpr uint32_t cTypeId{ 0x00000021 };
 
 		List<LabelChar> chars;
 		Shared<BMFont> bmf = GameBase::instance->embed.font_sys;

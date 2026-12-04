@@ -4,6 +4,8 @@
 namespace xx {
 
 	struct InteractionNode : MouseEventHandlerNode {
+        static constexpr uint32_t cTypeId{ 0x00000111 };
+
 		std::function<void()> onFocus = [] {
 			auto g = GameBase::instance;
 			g->PlayAudio(g->embed.ss_ui_focus);
@@ -25,7 +27,7 @@ namespace xx {
 	};
 
 	struct Button : InteractionNode {
-		static constexpr int32_t cTypeId{ 10 };
+		static constexpr uint32_t cTypeId{ 0x00001111 };
 
 		std::function<void()> onClicked = [] { printf("Button1 clicked.\n"); };
 		std::function<void()> onClicked2 = [] { printf("Button2 clicked.\n"); };

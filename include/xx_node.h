@@ -30,7 +30,14 @@ namespace xx {
     };
 
     struct alignas(8) Node {
-        static constexpr int32_t cTypeId{};							// need set typeId in Init
+        static constexpr uint32_t cTypeId{ 0x00000001 };				// need set typeId in Init
+        template<typename T, typename = std::enable_if_t<std::is_base_of_v<Node, T>>>
+        constexpr bool IsBaseOf() const noexcept {
+            static_assert(T::cTypeId != 0, "cTypeId must be nonzero");
+            constexpr auto bits = (std::bit_width(T::cTypeId) + 3u) & ~3u;
+            constexpr auto mask = std::uint32_t{0xFFFFFFFFu} >> (32u - bits);
+            return (typeId & mask) == T::cTypeId;
+        }
 
         List<Shared<Node>> children;
         Weak<Node> parent;											// fill by Make
@@ -43,7 +50,7 @@ namespace xx {
         XY position{}, anchor{ 0.5, 0.5 }, scale{ 1, 1 }, size{};
         XY worldMaxXY{}, worldSize{};								// boundingBox. world coordinate. fill by FillTrans()
 
-        int32_t typeId{};											// fill by Make( need fill it by other makers )
+        uint32_t typeId{};											// fill by Make( need fill it by other makers )
         int32_t indexAtParentChildren{ -1 };						// children[idx] == this
         int32_t z{};												// global z for event priority or batch combine
         float alpha{ 1 };											// for some logic & draw
@@ -135,7 +142,7 @@ namespace xx {
 
         void Resize(XY scale_);
         void Resize(XY position_, XY scale_);
-        Node* FindFirstTypeId(int32_t typeId_);
+        Node* FindFirstTypeId(uint32_t typeId_);
 
         template<typename T>
         T* FindFirstType() {
@@ -145,6 +152,8 @@ namespace xx {
 
 
     struct MouseEventHandlerNode : Node {
+        static constexpr uint32_t cTypeId{ 0x00000011 };
+
         int32_t indexAtUiGrid{ -1 };
         bool pressedInScissor{};
         virtual int32_t OnMouseDown(int32_t btnId_) { return 0; };	// return 1: swallow

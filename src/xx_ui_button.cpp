@@ -80,8 +80,9 @@ namespace xx {
 			for (int32_t i = 0; i <= GLFW_MOUSE_BUTTON_LAST; ++i) {
 				if (eb.mouse[i]) return 0;
 			}
-			auto oldButton = dynamic_cast<Button*>(handlerPointer);
-			if (!oldButton || oldButton->scissor || oldButton->pressedInScissor || !oldButton->focused) return 0;
+			if (!handlerPointer->IsBaseOf<Button>()) return 0;
+			auto oldButton = static_cast<Button*>(handlerPointer);
+			if (oldButton->scissor || oldButton->pressedInScissor || !oldButton->focused) return 0;
 			// Ordinary hover may yield to a higher z; drag captures keep their handler.
 			oldButton->LostFocus();
 			if (uiHandler) return 0;

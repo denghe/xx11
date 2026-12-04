@@ -5,7 +5,7 @@
 namespace xx {
 
 	struct CheckBox : Button {
-		static constexpr int32_t cTypeId{ 17 };
+		static constexpr uint32_t cTypeId{ 0x00041111 };
 		TinyFrame icon0, icon1;
 		bool value{};
 		std::function<void(int32_t)> onValueChanged = [](bool v) { printf("CheckBox value = %d", v); };

@@ -88,6 +88,7 @@ namespace xx {
 
 	// for ui root node only
 	Node& Node::InitRoot(XY scale_) {
+		typeId = Node::cTypeId;
 		return Init(0, 0, 0, scale_);
 	}
 
@@ -163,7 +164,7 @@ namespace xx {
 		FillTransRecursive();
 	}
 
-	Node* Node::FindFirstTypeId(int32_t typeId_) {
+	Node* Node::FindFirstTypeId(uint32_t typeId_) {
 		if (this->typeId == typeId_) return this;
 		for (int32_t i = 0; i < children.len; ++i) {
 			if (children[i]->typeId == typeId_) {

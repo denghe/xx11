@@ -13,7 +13,7 @@ namespace xx {
 	};
 
 	struct Image : Node {
-		static constexpr int32_t cTypeId{ 2 };
+		static constexpr uint32_t cTypeId{ 0x00000031 };
 
 		TinyFrame frame;
 		XY fixedScale{};

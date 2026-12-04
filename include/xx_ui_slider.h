@@ -6,7 +6,7 @@
 namespace xx {
 
 	struct Slider : InteractionNode {
-		static constexpr int32_t cTypeId{ 13 };
+		static constexpr uint32_t cTypeId{ 0x00002111 };
 
 		bool callbackWhenBlockMoving{};	// user can set directly
 		Shared<Scale9Config> cfgBar, cfgBlock;

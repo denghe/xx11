@@ -6,7 +6,7 @@ namespace xx {
 
 	struct DropDownList;
 	struct DropDownListItem : MouseEventHandlerNode {
-		static constexpr int32_t cTypeId{ 16 };
+		static constexpr uint32_t cTypeId{ 0x00000311 };
 		Weak<DropDownList> owner;
 		int32_t idx{ -1 };
 		bool highLight{};
@@ -22,7 +22,7 @@ namespace xx {
 
 
 	struct DropDownList : Button {
-		static constexpr int32_t cTypeId{ 15 };
+		static constexpr uint32_t cTypeId{ 0x00031111 };
 		Weak<Label> label;
 		TinyFrame icon, itemHead;
 		XY totalSize{};

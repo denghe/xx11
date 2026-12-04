@@ -5,7 +5,7 @@
 namespace xx {
 
 	struct LabelButton : Button {
-		static constexpr int32_t cTypeId{ 11 };
+		static constexpr uint32_t cTypeId{ 0x00011111 };
 
 		XY fixedSize{};
 

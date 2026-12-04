@@ -6,7 +6,7 @@
 namespace xx {
 
 	struct Scale9 : Node {
-		static constexpr int32_t cTypeId{ 3 };
+		static constexpr uint32_t cTypeId{ 0x00000041 };
 		Scale9Config cfg;
 		S9 s9;
 

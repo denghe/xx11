@@ -16,7 +16,7 @@ namespace xx {
 
 	// content align: left-top
 	struct ScrollView : MouseEventHandlerNode, Scissor {
-		static constexpr int32_t cTypeId{20};
+		static constexpr uint32_t cTypeId{ 0x00000411 };
 
 		XY basePos{}, dragLimit{};
         float mouseWheelY{8.f};
