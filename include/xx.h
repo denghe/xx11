@@ -32,6 +32,7 @@
 #include "xx_gamebase.h"
 #include "xx_scenebase.h"
 #include "xx_effect_text.h"
+#include "xx_s9.h"
 
 #include "xx_ui_label.h"
 #include "xx_ui_image.h"
