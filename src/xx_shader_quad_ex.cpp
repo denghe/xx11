@@ -25,6 +25,8 @@ cbuffer View : register(b0) {
     float2 _pad;
 }
 
+Texture2D tex0 : register(t0);
+
 struct I {
     float2 corner : POSITION;
     float4 posAnchor : POSANCHOR;
@@ -45,14 +47,18 @@ struct O {
 O main(I i) {
     O o;
     float2 wh = i.scaleRotation.xy * float2(i.rect.zw);
-    float a = -i.scaleRotation.z;
+    float s, c;
+    sincos(i.scaleRotation.z, s, c);
     float2 d = (i.corner - i.posAnchor.zw) * wh;
     float2 p = i.posAnchor.xy + float2(
-        dot(d, float2(cos(a), sin(a))),
-        dot(d, float2(-sin(a), cos(a))));
+        d.x * c - d.y * s,
+        d.x * s + d.y * c);
     o.position = float4(p * uCxy, 0, 1);
-    o.uv = (float2(i.corner.x * i.rect.z, i.rect.w - i.corner.y * i.rect.w) + i.tilingOffset.zw) * i.tilingOffset.xy;
-    o.rect = i.rect;
+    // Keep the continuous tile coordinates until the pixel shader wraps them.
+    o.uv = (float2(i.corner.x * i.rect.z, i.rect.w - i.corner.y * i.rect.w) + i.tilingOffset.zw) * i.tilingOffset.xy / float2(i.rect.zw);
+    uint w, h;
+    tex0.GetDimensions(w, h);
+    o.rect = float4(i.rect) / float2(w, h).xyxy;
     o.cp = i.scaleRotation.w;
     o.color = i.color;
     return o;
@@ -70,10 +76,9 @@ struct I {
 };
 
 float4 main(I i) : SV_TARGET {
-    uint w, h;
-    tex0.GetDimensions(w, h);
-    float2 uv = i.rect.xy + fmod(i.uv, i.rect.zw);
-    float4 c = i.color * tex0.Sample(samp0, uv / float2(w, h));
+    // frac also wraps negative offsets/tiling into the selected atlas rect.
+    float2 uv = i.rect.xy + frac(i.uv) * i.rect.zw;
+    float4 c = i.color * tex0.Sample(samp0, uv);
     return float4((c.rgb + .00001) * i.cp, c.a);
 })";
     pipeline.Init(vs, ps, {

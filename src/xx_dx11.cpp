@@ -347,9 +347,7 @@ bool DX11Init(void* hwnd, int width, int height, DX11OutputConfig const& config)
 
     constexpr D3D_FEATURE_LEVEL levels[] = {
         D3D_FEATURE_LEVEL_11_1,
-        D3D_FEATURE_LEVEL_11_0,
-        D3D_FEATURE_LEVEL_10_1,
-        D3D_FEATURE_LEVEL_10_0
+        D3D_FEATURE_LEVEL_11_0
     };
     D3D_FEATURE_LEVEL level{};
     auto flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
@@ -712,8 +710,8 @@ void DX11Pipeline::Init(std::string_view vertexHlsl, std::string_view pixelHlsl,
     auto device = DX11GetDevice();
     if (!device) XX_THROW("DX11Pipeline::Init called before DX11Init");
 
-    auto vsCode = Compile(vertexHlsl, "vs_4_0");
-    auto psCode = Compile(pixelHlsl, "ps_4_0");
+    auto vsCode = Compile(vertexHlsl, "vs_5_0");
+    auto psCode = Compile(pixelHlsl, "ps_5_0");
     auto hr = device->CreateVertexShader(vsCode->GetBufferPointer(), vsCode->GetBufferSize(), nullptr, &vertexShader);
     if (FAILED(hr)) ThrowHr("CreateVertexShader", hr);
     hr = device->CreatePixelShader(psCode->GetBufferPointer(), psCode->GetBufferSize(), nullptr, &pixelShader);

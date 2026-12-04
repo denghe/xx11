@@ -1,15 +1,15 @@
 ﻿#include "pch.h"
-#include "monster.h"
+#include "heart.h"
 #include "game.h"
 
-void Monster::ChangeColor() {
+void Heart::ChangeColor() {
 	colorIndex++;
 	if (colorIndex >= cColors.size()) {
 		colorIndex = 0;
 	}
 }
 
-void Monster::ChangeAnim() {
+void Heart::ChangeAnim() {
 	animIndex++;
 	scale = 1.f;
 	_1 = 0;
@@ -19,7 +19,7 @@ void Monster::ChangeAnim() {
 	}
 }
 
-void Monster::AnimScale() {
+void Heart::AnimScale() {
 	XX_BEGIN(_1);
 	for (scale = 1.f; scale.x > 0.75f; scale -= gg.delta) {
 		XX_YIELD(_1);
@@ -31,7 +31,7 @@ void Monster::AnimScale() {
 	XX_END(_1);
 }
 
-void Monster::AnimBounce() {
+void Heart::AnimBounce() {
 	XX_BEGIN(_2);
 	gg.PlayAudio(jumpSound);
 	for (_2x = 0.0834f; _2x < 0.916f; _2x += gg.delta) {
@@ -45,13 +45,13 @@ void Monster::AnimBounce() {
 	XX_END(_2);
 }
 
-void Monster::Init(xx::Frame tex_, xx::Shared<SoLoud::Wav> jumpSound_) {
+void Heart::Init(xx::Frame tex_, xx::Shared<SoLoud::Wav> jumpSound_) {
 	frame = std::move(tex_);
 	jumpSound = std::move(jumpSound_);
 	scale = 1.f;
 }
 
-void Monster::Update() {
+void Heart::Update() {
 	switch (animIndex) {
 	case 0:
 		AnimBounce();
@@ -62,6 +62,6 @@ void Monster::Update() {
 	}
 }
 
-void Monster::Draw(xx::Camera const& cam) {
+void Heart::Draw(xx::Camera const& cam) {
 	gg.Quad().DrawFrame(frame, cam.ToGLPos({}), 20.f * scale * cam.scale, 0, 3, cColors[colorIndex]);
 }

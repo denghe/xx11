@@ -1,6 +1,6 @@
 #pragma once
 #include "pch.h"
-#include "monster.h"
+#include "heart.h"
 
 struct SceneContent : xx::SceneBase {
 	struct {
@@ -17,7 +17,7 @@ struct SceneContent : xx::SceneBase {
 	xx::Weak<xx::LabelButton> backButton;
 	int32_t lastFPS{ -1 };
 	xx::Camera cam;
-	xx::Shared<Monster> heart;
+	xx::Shared<Heart> heart;
 	xx::Shared<xx::GLTiledTexture> tiledData;
 	xx::Rnd rnd;
 	float tiledBGScale{ 1.f };

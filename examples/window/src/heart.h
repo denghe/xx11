@@ -1,7 +1,7 @@
 ﻿#pragma once
 #include "pch.h"
 
-struct Monster {
+struct Heart {
 	static constexpr int32_t cAnimCount{ 2 };
 	static constexpr std::array<xx::RGBA8, 4> cColors {
 		xx::RGBA8_White, xx::RGBA8_Red, xx::RGBA8_Yellow, xx::RGBA8_Blue
