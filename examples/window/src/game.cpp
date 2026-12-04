@@ -305,10 +305,11 @@ void Game::Update() {
 	UpdateHDRControls();
 #if 0
 	for (int i = 0; i <= GLFW_GAMEPAD_BUTTON_LAST; ++i) {
-		std::print(std::cout, "{} ", joy.btns[i].pressed);
+		std::print("{} ", joy.btns[i].pressed);
 	}
+	std::print("  |  ");
 	for (int i = 0; i <= GLFW_GAMEPAD_AXIS_LAST; ++i) {
-		std::print(std::cout, "{} ", joy.axes[i]);
+		std::print("{} ", joy.axes[i]);
 	}
 	std::println("");
 #endif

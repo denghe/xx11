@@ -8,7 +8,7 @@ struct Sprite {
 };
 
 struct Monster;
-struct Game : xx::GameBase {
+struct Game : xx::GameSceneBase {
 	static constexpr float cFps{ 120 };
 	static constexpr float cDelta{ 1.f / cFps };
 
