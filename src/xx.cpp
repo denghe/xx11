@@ -64,7 +64,6 @@
 #include "xx_ui_labelbutton.cpp"
 #include "xx_ui_layouter.cpp"
 #include "xx_ui_scale9.cpp"
-#include "xx_ui_scale9config.cpp"
 #include "xx_ui_scrollview.cpp"
 #include "xx_ui_slider.cpp"
 

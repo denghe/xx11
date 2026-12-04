@@ -1,12 +1,14 @@
 ﻿#pragma once
 #include "xx_node.h"
 #include "xx_gamebase.h"
+#include "xx_s9.h"
 
 namespace xx {
 
 	struct Scale9 : Node {
 		static constexpr int32_t cTypeId{ 3 };
 		Scale9Config cfg;
+		S9 s9;
 
 		// reepeatable call
 		Scale9& Init(int32_t z_, XY position_, XY anchor_, XY size_
@@ -14,6 +16,10 @@ namespace xx {
 
 		Scale9& SetConfig(Shared<Scale9Config> cfg_ = GameBase::instance->embed.cfg_s9bg);
 
+	private:
+		void UpdateS9();
+	public:
+		virtual void TransUpdate() override;
 		virtual void Draw() override;
 	};
 
