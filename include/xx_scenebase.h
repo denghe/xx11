@@ -11,14 +11,24 @@ namespace xx {
 		virtual void OnFocus(bool focused_) {};
 	};
 
-	// for easy use
-	struct GameSceneBase : GameBase {
-		xx::Shared<xx::SceneBase> scene, oldScene;	// oldScene: delay remove( after draw )
+	// add scene support
+	struct GameBaseEx : GameBase {
+		xx::Shared<xx::SceneBase> scene, oldScene;
+
 		template<typename T>
 		xx::Shared<T>& MakeScene() {
 			oldScene = std::move(scene);
 			scene = xx::MakeShared<T>();
 			return (xx::Shared<T>&)scene;
+		}
+
+		template<typename T>
+		void SwitchScene() {
+			delayUpdates.Emplace([this] {
+				uiHandler.Reset();
+				MakeScene<T>()->Init();
+				oldScene.Reset();
+			});
 		}
 	};
 

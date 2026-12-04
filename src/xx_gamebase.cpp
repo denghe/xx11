@@ -25,14 +25,11 @@ namespace xx {
 #endif
     }
 
-    // example:
-    // GameBase::instance->delayUpdates.Emplace([w = WeakFromThis(this)] { if (!w) return 1; return 0; });
     void GameBase::ExecuteDelayUpdates() {
-        for (int32_t i = delayUpdates.len - 1; i >= 0; --i) {
-            if (delayUpdates[i]()) {
-                delayUpdates.SwapRemoveAt(i);
-            }
+        for (int32_t i = 0, e = delayUpdates.len; i < e; ++i) {
+            delayUpdates[i]();
         }
+    	delayUpdates.Clear();
     }
 
     // for window resize event
@@ -837,12 +834,12 @@ namespace xx {
         BaseUpdate();
         DX11RefreshOutput();
         Update();
-        ExecuteDelayUpdates();
         ShaderEnd();
         if (traceLoop) {
             XX_LOG_ERROR_TRACE(std::format("TRACE Loop after ShaderEnd drawCall={} drawVerts={} shader={}",
                 drawCall, drawVerts, reinterpret_cast<std::uintptr_t>(shader)));
         }
+        ExecuteDelayUpdates();
 
         drawFPSTimePool += delta;
         ++drawFPS;

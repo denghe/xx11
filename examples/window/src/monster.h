@@ -1,5 +1,5 @@
 ﻿#pragma once
-#include "game.h"
+#include "pch.h"
 
 struct Monster {
 	static constexpr int32_t cAnimCount{ 2 };
@@ -8,6 +8,7 @@ struct Monster {
 	};
 
 	xx::Frame frame;
+	xx::Shared<SoLoud::Wav> jumpSound;
 	XY scale{};
 	int32_t colorIndex{}, animIndex{};
 
@@ -21,7 +22,7 @@ struct Monster {
 	float _2x{};
 	void AnimBounce();
 
-	void Init(xx::Frame tex_);
+	void Init(xx::Frame tex_, xx::Shared<SoLoud::Wav> jumpSound_);
 	void Update();
-	void Draw();
+	void Draw(xx::Camera const& cam);
 };

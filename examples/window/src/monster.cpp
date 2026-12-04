@@ -1,5 +1,6 @@
 ﻿#include "pch.h"
 #include "monster.h"
+#include "game.h"
 
 void Monster::ChangeColor() {
 	colorIndex++;
@@ -32,7 +33,7 @@ void Monster::AnimScale() {
 
 void Monster::AnimBounce() {
 	XX_BEGIN(_2);
-	gg.PlayAudio(gg.wavs.heart_jump);
+	gg.PlayAudio(jumpSound);
 	for (_2x = 0.0834f; _2x < 0.916f; _2x += gg.delta) {
 		{
 			auto r = xx::CalcBounce(_2x);
@@ -44,8 +45,9 @@ void Monster::AnimBounce() {
 	XX_END(_2);
 }
 
-void Monster::Init(xx::Frame tex_) {
+void Monster::Init(xx::Frame tex_, xx::Shared<SoLoud::Wav> jumpSound_) {
 	frame = std::move(tex_);
+	jumpSound = std::move(jumpSound_);
 	scale = 1.f;
 }
 
@@ -60,6 +62,6 @@ void Monster::Update() {
 	}
 }
 
-void Monster::Draw() {
-	gg.Quad().DrawFrame(frame, gg.cam.ToGLPos({}), 20.f * scale * gg.cam.scale, 0, 3, cColors[colorIndex]);
+void Monster::Draw(xx::Camera const& cam) {
+	gg.Quad().DrawFrame(frame, cam.ToGLPos({}), 20.f * scale * cam.scale, 0, 3, cColors[colorIndex]);
 }

@@ -17,7 +17,7 @@ include_directories(
 	src/
 )
 
-file(GLOB sources
+file(GLOB sources CONFIGURE_DEPENDS
 	src/*.cpp
 	src/*.c
 	src/*.h

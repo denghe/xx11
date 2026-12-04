@@ -124,7 +124,7 @@ namespace xx {
         std::filesystem::path tmpPath;
 		List<float> tmpFloats;		                        // for load ogg opus data
 
-        List<std::function<int32_t()>> delayUpdates;		// call after update
+        List<std::function<void()>> delayUpdates;		    // call after update, after ShaderEnd()
 
         Window* wnd{};
         bool rendererReady{}, callbacksReady{}, inLoop{};
@@ -184,8 +184,6 @@ namespace xx {
         } embed;
 
 
-        // example:
-        // GameBase::instance->delayUpdates.Emplace([w = WeakFromThis(this)] { if (!w) return 1; return 0; });
         void ExecuteDelayUpdates();
         void DisableIME();  // call before Run if needed
 

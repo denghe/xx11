@@ -1,42 +1,9 @@
 ﻿#include "pch.h"
 #include "game.h"
-#include "monster.h"
+#include "scene_menu.h"
+#include "scene_hdr.h"
+
 Game gg;
-
-namespace {
-	std::string NitsText(float nits) {
-		return std::format("{:.{}f} nits", nits, nits >= 10.f ? 0 : 2);
-	}
-
-	void CenterButtonText(xx::LabelButton& button) {
-		auto& label = button.At<xx::Label>(0);
-		auto const& paddings = button.GetCfg()->paddings;
-		bool hasGlyph{};
-		xx::XY glyphMin{}, glyphMax{};
-		for (auto const& c : label.chars) {
-			xx::XY min{ c.offset.x, c.offset.y };
-			xx::XY max{
-				c.offset.x + c.uvRect.w * label.baseScale,
-				c.offset.y + c.uvRect.h * label.baseScale
-			};
-			if (!hasGlyph) {
-				glyphMin = min;
-				glyphMax = max;
-				hasGlyph = true;
-			}
-			else {
-				if (min.x < glyphMin.x) glyphMin.x = min.x;
-				if (min.y < glyphMin.y) glyphMin.y = min.y;
-				if (max.x > glyphMax.x) glyphMax.x = max.x;
-				if (max.y > glyphMax.y) glyphMax.y = max.y;
-			}
-		}
-		if (!hasGlyph) return;
-		auto contentSize = button.size - paddings.Total();
-		label.position = paddings.LeftBottom() + (contentSize - (glyphMax - glyphMin)) * 0.5f - glyphMin;
-		label.FillTrans();
-	}
-}
 
 void Game::Init() {
 	DisableIME();
@@ -45,251 +12,8 @@ void Game::Init() {
 }
 
 void Game::GLInit() {
-	// load res
-	pics.heart = LoadTexture("res/heart.png");
-	pics.tiled9 = LoadTexture("res/tiled9.png");
-	wavs.heart_jump = LoadSoundSource("res/heart_jump.opus");
-	wavs.bgm1 = LoadSoundSource("res/bgm1.opus");
-
-	// init cam
-	cam.Init(scale, 1.f, {});
-
-	// init ui
-	ui.Emplace()->InitRoot(scale);
-
-	sceneUI = ui->Make<xx::Node>();
-	sceneUI->Init();
-	sceneUI->Make<xx::Label>()->Init(1, p5 + XY{ 0, -69 }, a5, 48)("hi");
-
-	sceneUI->Make<xx::LabelButton>()->Init(2, p5 + XY{ 0, 60 }, a5, 48)("change color!!!").onClicked = [this] {
-		heart->ChangeColor();
-	};
-
-	sceneUI->Make<xx::LabelButton>()->Init(3, p5 + XY{ 0, 0 }, a5, 48)("change anim").onClicked = [this] {
-		heart->ChangeAnim();
-	};
-
-	sceneUI->Make<xx::LabelButton>()->Init(4, p5 + XY{ 0, -60 }, a5, 48)("change bg").onClicked = [this] {
-		bgChanged = !bgChanged;
-		if (bgChanged) {
-			GenTiledBG();
-		}
-	};
-
-	// An upper-left panel, independent of the original scene and camera.
-	hdrPanel = ui->Make<xx::Node>();
-	hdrPanel->Init(100, p7 + XY{ 16, -16 });
-	hdrPanel->Make<xx::Scale9>()->Init(100, 0, a7, { hdrPanelWidth, 628 });
-	hdrPanel->Make<xx::Label>()->Init(101, { 16, -16 }, a7, 26)("HDR / output");
-
-	xx::Shared<xx::Scale9Config> normal, highlight;
-	normal.Emplace(*embed.cfg_s9bN);
-	highlight.Emplace(*embed.cfg_s9bH);
-	normal->paddings = highlight->paddings = { 8, 12, 8, 12 };
-	auto makeButton = [&](XY position, XY fixedSize, char const* text) -> xx::Weak<xx::LabelButton> {
-		auto& button = hdrPanel->Make<xx::LabelButton>();
-		// Init with an auto-sized font first: fixedSize + fontSize asserts.
-		button->Init(102, position, a7, 20, {}, normal, highlight)(text);
-			button->fixedSize = fixedSize;
-			button->ApplyCfg();
-			CenterButtonText(*button);
-			return button;
-	};
-	static constexpr xx::DX11OutputMode modes[]{ xx::DX11OutputMode::Auto, xx::DX11OutputMode::SDR, xx::DX11OutputMode::HDR };
-	for (size_t i = 0; i < outputModeButtons.size(); ++i) {
-		outputModeButtons[i] = makeButton({ 16.f + 124.f * i, -60 }, { 112, 44 }, xx::DX11OutputModeName(modes[i]));
-		outputModeButtons[i]->onClicked = [this, mode = modes[i]] { SetOutputMode(mode); };
-	}
-	vsyncButton = makeButton({ 16, -112 }, { 176, 44 }, "VSync: Off");
-	vsyncButton->onClicked = [this] {
-		outputConfig.vsync = !outputConfig.vsync;
-		xx::DX11SetVSync(outputConfig.vsync);
-		std::println("VSync: {}", outputConfig.vsync ? "on" : "off");
-		UpdateHDRControls(true);
-	};
-	patternButton = makeButton({ 204, -112 }, { 176, 44 }, "Show test");
-	patternButton->onClicked = [this] {
-		hdrPattern = !hdrPattern;
-		std::println("HDR test: {}", hdrPattern ? "shown (steady patches)" : "hidden (original scene)");
-		UpdateHDRControls(true);
-	};
-	hdrPanel->Make<xx::Label>()->Init(101, { 16, -174 }, a7, 18)("Paper white (nits)");
-	for (size_t i = 0; i < paperWhiteButtons.size(); ++i) {
-		auto text = std::format("{}", static_cast<int>(paperWhitePresets[i]));
-		paperWhiteButtons[i] = makeButton({ 16.f + 94.f * i, -202 }, { 86, 40 }, text.c_str());
-		paperWhiteButtons[i]->onClicked = [this, i] {
-			outputConfig.paperWhiteNits = paperWhitePresets[i];
-			xx::DX11SetPaperWhite(outputConfig.paperWhiteNits);
-			std::println("Paper white: {:.0f} nits", outputConfig.paperWhiteNits);
-			UpdateHDRControls(true);
-		};
-	}
-	for (size_t i = 0; i < hdrStatusLabels.size(); ++i) {
-		hdrStatusLabels[i] = hdrPanel->Make<xx::Label>();
-		hdrStatusLabels[i]->Init(101, { 16, -264.f - 24.f * i }, a7, 17)
-			.SetBorder(xx::RGBA8_Black, 1.f);
-	}
-	fpsLabel = hdrPanel->Make<xx::Label>();
-	fpsLabel->Init(101, { 16, -492 }, a7, 22)("fps = ");
-	hdrPanel->Make<xx::Label>()->Init(101, { 16, -534 }, a7, 16)("Patches use relative linear light.");
-	hdrPanel->Make<xx::Label>()->Init(101, { 16, -558 }, a7, 16)("HDR >1x needs an active HDR display.");
-	hdrPanel->Make<xx::Label>()->Init(101, { 16, -582 }, a7, 16)("Hide test to use the original scene.");
-
-	// Labels and shader share the same patch positions in design units.
-	hdrTest.Init();
-	patternUI = ui->Make<xx::Node>();
-	patternUI->Init(10, p7);
-	auto patchLabel = [&](XY position, float fontSize, std::string const& text, XY anchor) -> xx::Weak<xx::Label> {
-		auto& label = patternUI->Make<xx::Label>();
-		label->Init(11, position, anchor, fontSize)(text);
-		return label;
-	};
-	patchLabel({ HDRPattern::left, -24 }, 28, "STEADY HDR / LINEAR-LIGHT TEST", a7);
-	patchLabel({ HDRPattern::left, -72 }, 20, "GRAYSCALE / NEAR BLACK", a7);
-	for (size_t i = 0; i < HDRPattern::grayLevels.size(); ++i) {
-		auto text = std::format("{:.6g}x", HDRPattern::grayLevels[i]);
-		auto x = HDRPattern::PatchCenter(static_cast<unsigned>(i), 8);
-		patchLabel({ x, -204 }, 17, text, a8);
-		grayNitsLabels[i] = patchLabel({ x, -228 }, 17, "", a8);
-	}
-	patchLabel({ HDRPattern::left, -288 }, 20, "RGB PRIMARIES / 1x", a7);
-	static constexpr char const* primaries[]{ "RED 1x", "GREEN 1x", "BLUE 1x" };
-	for (unsigned i = 0; i < 3; ++i) {
-		patchLabel({ HDRPattern::PatchCenter(i, 3), -420 }, 20, primaries[i], a8);
-	}
-	patchLabel({ HDRPattern::left, -504 }, 20, "WHITE / EXTENDED RANGE", a7);
-	for (unsigned i = 0; i < whiteNitsLabels.size(); ++i) {
-		auto x = HDRPattern::PatchCenter(i, 4);
-		patchLabel({ x, -644 }, 22, std::format("WHITE {}x", 1u << i), a8);
-		whiteNitsLabels[i] = patchLabel({ x, -674 }, 22, "", a8);
-	}
-	patchLabel({ HDRPattern::left, -736 }, 18, "Nits are target white luminance; SDR may clip values above 1x.", a7);
-	UpdateHDRControls(true);
-
-	// init logic
-	heart.Emplace()->Init(pics.heart);
-
-	// init tiled bg
-	GenTiledBG();
-
-	// play bgm
-	PlayMusic(wavs.bgm1, 0.5f);
-}
-
-void Game::SetOutputMode(xx::DX11OutputMode mode) {
-	if (!xx::DX11SetOutputMode(mode)) {
-		std::println("Could not queue output request: {}", xx::DX11OutputModeName(mode));
-		return;
-	}
-	outputConfig.mode = mode;
-	std::println("Output request queued: {} (actual output updates next frame)", xx::DX11OutputModeName(mode));
-	UpdateHDRControls(true);
-}
-
-void Game::UpdateHDRControls(bool force) {
-	if (!hdrPanel) return;
-	auto info = xx::DX11GetOutputInfo();
-	// Poll actual output after queued changes/monitor moves, but leave labels alone
-	// until something changes. Label does not implement multiline text.
-	if (!force && hdrControlsReady
-		&& info.requested == lastOutputInfo.requested && info.format == lastOutputInfo.format
-		&& info.colorSpace == lastOutputInfo.colorSpace && info.hdrActive == lastOutputInfo.hdrActive
-		&& info.hdrAvailable == lastOutputInfo.hdrAvailable && info.vsync == lastOutputInfo.vsync
-		&& info.tearingSupported == lastOutputInfo.tearingSupported
-		&& info.paperWhiteNits == lastOutputInfo.paperWhiteNits && info.status == lastOutputInfo.status) return;
-	hdrControlsReady = true;
-	lastOutputInfo = info;
-
-	static constexpr xx::DX11OutputMode modes[]{ xx::DX11OutputMode::Auto, xx::DX11OutputMode::SDR, xx::DX11OutputMode::HDR };
-	for (size_t i = 0; i < outputModeButtons.size(); ++i) {
-		outputModeButtons[i]->selected = outputConfig.mode == modes[i];
-		outputModeButtons[i]->ApplyCfg();
-	}
-	vsyncButton->selected = outputConfig.vsync;
-		(*vsyncButton)(outputConfig.vsync ? "VSync: On" : "VSync: Off");
-		CenterButtonText(vsyncButton.Value());
-		patternButton->selected = hdrPattern;
-		(*patternButton)(hdrPattern ? "Hide test" : "Show test");
-		CenterButtonText(patternButton.Value());
-	for (size_t i = 0; i < paperWhiteButtons.size(); ++i) {
-		paperWhiteButtons[i]->selected = outputConfig.paperWhiteNits == paperWhitePresets[i];
-		paperWhiteButtons[i]->ApplyCfg();
-	}
-	sceneUI->SetVisibleRecursive(!hdrPattern);
-	sceneUI->SetEnabledRecursive(!hdrPattern);
-	patternUI->SetVisibleRecursive(hdrPattern);
-
-	std::array<std::string, 9> text;
-	text[0] = std::format("Request: {}{}", xx::DX11OutputModeName(outputConfig.mode),
-		info.requested != outputConfig.mode ? " (queued)" : "");
-	text[1] = std::format("Active: {}", info.hdrActive ? "HDR scRGB" : "SDR");
-	text[2] = std::format("Buffer: {}", info.format == DXGI_FORMAT_R16G16B16A16_FLOAT ? "FP16 scRGB" : "RGBA8 SDR");
-	text[3] = std::format("Color space: {}",
-		info.colorSpace == DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 ? "scRGB linear" : "SDR G22 P709");
-	text[4] = std::format("Display HDR: {}", info.hdrAvailable ? "available" : "unavailable");
-	text[5] = std::format("VSync: {} | Tearing: {}", info.vsync ? "on" : "off",
-		info.tearingSupported && !info.vsync ? "allowed" : "off");
-	text[6] = std::format("Paper white: {}", NitsText(info.paperWhiteNits));
-	text[7] = std::format("Status: {}", info.status);
-	auto used = xx::Label::Calc(17.f, hdrPanelWidth - 32.f, text[7]).len;
-	if (used > 0 && static_cast<size_t>(used) < text[7].size()) {
-		text[8] = text[7].substr(used);
-		text[7].resize(used);
-	}
-	for (size_t i = 0; i < hdrStatusLabels.size(); ++i) {
-		auto& label = *hdrStatusLabels[i];
-		label.SetText(text[i]);
-		// Keep unusually long driver status text within the panel as well.
-		label.scale = std::min(1.f, (hdrPanelWidth - 32.f) / std::max(1.f, label.size.x));
-		label.FillTrans();
-	}
-	for (size_t i = 0; i < grayNitsLabels.size(); ++i) {
-		grayNitsLabels[i]->SetText(NitsText(HDRPattern::grayLevels[i] * info.paperWhiteNits));
-	}
-	for (unsigned i = 0; i < whiteNitsLabels.size(); ++i) {
-		whiteNitsLabels[i]->SetText(NitsText((1u << i) * info.paperWhiteNits));
-	}
-	std::println("Output actual: request={} active={} vsync={} white={:.0f} nits displayHDR={} status={}",
-		xx::DX11OutputModeName(info.requested), info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off",
-		info.paperWhiteNits, info.hdrAvailable ? "yes" : "no", info.status);
-}
-
-void Game::GenTiledBG() {
-#if 1
-	XYi gridSize{ 4096, 4096 };
-	XYi tiledTexSize{ (gridSize.x + 7) & ~7u, (gridSize.y + 7) & ~7u };
-	tiledBGScale = designSize.y / (float)gridSize.y / 32;
-	std::println("gridSize: {} x {}", gridSize.x, gridSize.y);
-	std::println("tiledBGScale: {}", tiledBGScale);
-	auto secs = xx::NowEpochSeconds();
-	auto d = std::make_unique<std::array<uint8_t, 2>[]>(tiledTexSize.x * tiledTexSize.y);
-	for (int y = 0; y < gridSize.y; ++y) {
-		for (int x = 0; x < gridSize.x; ++x) {
-			auto idx = (uint8_t)rnd.Next<int32_t>(0, 9);
-			auto color = (uint8_t)rnd.Next<int32_t>(0, 256);
-			d[y * tiledTexSize.x + x] = { idx, color };
-		}
-	}
-#else
-	// ensure content order
-	XYi gridSize{ 9, 9 };
-	XYi tiledTexSize{ (gridSize.x + 7) & ~7u, (gridSize.y + 7) & ~7u };
-	tiledBGScale = designSize.y / (float)gridSize.y / 32;
-	std::println("gridSize: {} x {}", gridSize.x, gridSize.y);
-	std::println("tiledBGScale: {}", tiledBGScale);
-	auto secs = xx::NowEpochSeconds();
-	auto d = std::make_unique<std::array<uint8_t, 2>[]>(tiledTexSize.x * tiledTexSize.y);
-	for (int y = 0; y < gridSize.y; ++y) {
-		for (int x = 0; x < gridSize.x; ++x) {
-			auto idx = (uint8_t)y;
-			auto color = (uint8_t)((x+1) / 10.f * 255.f);
-			d[y * tiledTexSize.x + x] = { idx, color };
-		}
-	}
-#endif
-	std::println("rnd fill data. secs = {}", xx::NowEpochSeconds(secs));
-	tiledData.Emplace(xx::LoadGLTiledTexture(d.get(), tiledTexSize.x, tiledTexSize.y, gridSize));
-	std::println("load texture. secs = {}", xx::NowEpochSeconds(secs));
+	if (startWithHDR) SwitchScene<SceneHDR>();
+	else SwitchScene<SceneMenu>();
 }
 
 void Game::Update() {
@@ -302,71 +26,21 @@ void Game::Update() {
 		running = false;
 		return;
 	}
-	UpdateHDRControls();
-#if 0
-	for (int i = 0; i <= GLFW_GAMEPAD_BUTTON_LAST; ++i) {
-		std::print("{} ", joy.btns[i].pressed);
-	}
-	std::print("  |  ");
-	for (int i = 0; i <= GLFW_GAMEPAD_AXIS_LAST; ++i) {
-		std::print("{} ", joy.axes[i]);
-	}
-	std::println("");
-#endif
 
-	// handle inputs
-	if (keyboard[GLFW_KEY_ESCAPE]) {
-		running = false;
-		return;
+	auto escape = bool(keyboard[GLFW_KEY_ESCAPE]);
+	if (escape && !escapeDown) {
+		if (dynamic_cast<SceneMenu*>(scene.pointer)) {
+			running = false;
+			return;
+		}
+		SwitchScene<SceneMenu>();
 	}
-	if (hdrPattern) {
-		// Flush engine batches before binding a custom pipeline. No scene animation
-		// or camera input changes these patches while the test is visible.
-		ShaderEnd();
-		xx::DX11SetScissorEnabled(false);
-		xx::DX11GetContext()->OMSetBlendState(nullptr, nullptr, 0xffffffff);
-		hdrTest.Draw(size.x, size.y);
-		++drawCall;
-		drawVerts += 3;
-		GLBlendFunc();	// restore the ordinary blend before any UI batches
-		DrawNode(ui);
-		return;
-	}
-	if (mouse[GLFW_MOUSE_BUTTON_WHEEL_UP](0.01f)
-		|| keyboard[GLFW_KEY_Z](0.01f)
-		|| joy.btns[GLFW_GAMEPAD_BUTTON_A](0.01f)
-		) {
-		cam.SetLogicScale(cam.logicScale + 0.001f);
-	}
-	if (mouse[GLFW_MOUSE_BUTTON_WHEEL_DOWN](0.01f)
-		|| keyboard[GLFW_KEY_X](0.01f)
-		|| joy.btns[GLFW_GAMEPAD_BUTTON_B](0.01f)
-		) {
-		cam.SetLogicScale(cam.logicScale - 0.001f);
-	}
+	escapeDown = escape;
 
-	// logic update
-	heart->Update();
-
-
-	// bg update & draw
-	if (bgChanged) {
-		Tiled().Alloc(pics.tiled9.tex, tiledData)->Fill(0, tiledBGScale * cam.scale, 32.f);
+	if (scene) {
+		scene->Update();
+		scene->Draw();
 	}
-	else {
-		bgOffset += XY{ 0.5f, 0.5f } * delta;
-		QuadEx().DrawFrame(pics.heart
-			, { 0.f, 0.f }
-			, designSize.x / pics.heart.uvRect.w * cam.scale
-			, 100
-			, bgOffset
-			, 0.f
-			, 0.5f
-		);
-	}
-
-	heart->Draw();
-	DrawNode(ui);
 }
 
 void Game::Delay() {
@@ -376,24 +50,30 @@ void Game::Delay() {
 #endif
 }
 
-void Game::OnResize(bool modeChanged_) {
-	if (ui) {
-		ui->Resize(scale);
-		hdrPanel->Resize(p7 + XY{ 16, -16 }, 1);
-		patternUI->Resize(p7, 1);
-	}
-	cam.SetBaseScale(scale);
-}
-
 void Game::Stat() {
-	fpsLabel->SetText(std::format("fps = {}", drawFPS));
-	UpdateHDRControls();
+	fps = drawFPS;
 	auto info = xx::DX11GetOutputInfo();
 	std::println("t={:.1f}s fps={} drawCall={} drawVerts={} delayUpdates.len={} "
-		"request={} active={} vsync={} white={:.0f} nits test={} status={}",
-		time - runStartTime, static_cast<int>(drawFPS), drawCall, drawVerts, delayUpdates.len,
+		"request={} active={} vsync={} white={:.0f} nits status={}",
+		time - runStartTime, fps, drawCall, drawVerts, delayUpdates.len,
 		xx::DX11OutputModeName(info.requested),
 		info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off", info.paperWhiteNits,
-		hdrPattern ? "shown" : "hidden", info.status);
+		info.status);
 	std::cout.flush();
+}
+
+void Game::OnResize(bool modeChanged_) {
+	if (scene) scene->OnResize(modeChanged_);
+}
+
+void Game::OnFocus(bool focused_) {
+	if (scene) scene->OnFocus(focused_);
+}
+
+void Game::OnExit() {
+	delayUpdates.Clear();
+	ShaderEnd();
+	uiHandler.Reset();
+	scene.Reset();
+	oldScene.Reset();
 }
