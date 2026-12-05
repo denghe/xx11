@@ -5,23 +5,35 @@
 #include "scene_content.h"
 #include "scene_s9.h"
 #include "scene_ui.h"
+#include "scene_frames.h"
+#include "scene_frames_gpu.h"
+#include "scene_model_viewer.h"
 
 void SceneMenu::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
-	ui->Make<xx::Label>()->Init(1, { 0, 240 }, gg.a5, 48)("Main Menu");
-	ui->Make<xx::LabelButton>()->Init(2, { 0, 120 }, gg.a5, 40)("HDR").onClicked = [] {
+	ui->Make<xx::Label>()->Init(1, { 0, 290 }, gg.a5, 48)("Main Menu");
+	ui->Make<xx::LabelButton>()->Init(2, { -290, 140 }, gg.a5, 30)("HDR").onClicked = [] {
 		gg.SwitchScene<SceneHDR>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { 0, 20 }, gg.a5, 40)("Other Content").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { -290, 30 }, gg.a5, 30)("Other Content").onClicked = [] {
 		gg.SwitchScene<SceneContent>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { 0, -80 }, gg.a5, 40)("S9 Scale9 Test").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { -290, -80 }, gg.a5, 30)("S9 Scale9 Test").onClicked = [] {
 		gg.SwitchScene<SceneS9>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { 0, -180 }, gg.a5, 40)("UI Controls").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { -290, -190 }, gg.a5, 30)("UI Controls").onClicked = [] {
 		gg.SwitchScene<SceneUI>();
 	};
-	ui->Make<xx::Label>()->Init(1, { 0, -280 }, gg.a5, 22)("Esc: Back to main menu / Exit from main menu");
+	ui->Make<xx::LabelButton>()->Init(2, { 290, 140 }, gg.a5, 30)("FBX Animation (CPU)").onClicked = [] {
+		gg.SwitchScene<SceneFrames>();
+	};
+	ui->Make<xx::LabelButton>()->Init(2, { 290, 30 }, gg.a5, 30)("FBX Animation (GPU)").onClicked = [] {
+		gg.SwitchScene<SceneFramesGpu>();
+	};
+	ui->Make<xx::LabelButton>()->Init(2, { 290, -80 }, gg.a5, 30)("Mage Model Stand").onClicked = [] {
+		gg.SwitchScene<SceneModelViewer>();
+	};
+	ui->Make<xx::Label>()->Init(1, { 0, -310 }, gg.a5, 17)("Esc: Back to main menu / Exit from main menu");
 }
 
 void SceneMenu::Draw() {

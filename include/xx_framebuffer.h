@@ -19,7 +19,12 @@ namespace xx {
         template<typename Func>
         void DrawTo(Shared<GLTexture>& t, std::optional<RGBA8> const& c, Func&& func, Data* store = {}) {
             Begin(t, c);
-            func();
+            try {
+                func();
+            } catch (...) {
+                End(store);
+                throw;
+            }
             End(store);
         }
 

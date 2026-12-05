@@ -3,6 +3,9 @@
 #include "scene_menu.h"
 #include "scene_hdr.h"
 #include "scene_ui.h"
+#include "scene_frames.h"
+#include "scene_frames_gpu.h"
+#include "scene_model_viewer.h"
 #include <tp_base_font0_chars.h>
 
 Game gg;
@@ -57,7 +60,10 @@ void Game::GLInit() {
 
 
 	// init entry scene
-	if (startWithUI) SwitchScene<SceneUI>();
+	if (startWithModelViewer) SwitchScene<SceneModelViewer>();
+	else if (startWithGpuFrames) SwitchScene<SceneFramesGpu>();
+	else if (startWithFrames) SwitchScene<SceneFrames>();
+	else if (startWithUI) SwitchScene<SceneUI>();
 	else if (startWithHDR) SwitchScene<SceneHDR>();
 	else SwitchScene<SceneMenu>();
 }
