@@ -1,4 +1,5 @@
 #pragma once
+#include "xx_node.h"
 
 namespace xx {
 
@@ -12,6 +13,14 @@ namespace xx {
 	struct Slider;
 
 	struct Skin {
+		Shared<Scale9Config>
+			cfg_s9,
+			cfg_s9bN,
+			cfg_s9bH,
+			cfg_s9bg,
+			cfg_sbar,
+			cfg_sblock;
+
 		virtual ~Skin() = default;
 
 		virtual void OnFocus(InteractionNode* node);

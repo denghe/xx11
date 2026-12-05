@@ -36,8 +36,8 @@ namespace xx {
 	void DropDownList::InitEnd(int32_t selectedIndex_) {
 		selectedIndex = selectedIndex_;
 		totalSize = { size.x, size.y * items.len };
-		auto& embed = GameBase::instance->embed;
-		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
+		auto& skin = *GameBase::instance->defaultSkin;
+		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
 		auto fontSize = size.y - cfg->paddings.TopBottom();
 		label = Make<Label>();
 		label->Init(z + 1, cfg->paddings.LeftBottom(), 0, fontSize)(items[selectedIndex]);
@@ -108,8 +108,8 @@ namespace xx {
 		anchor = { 0, 1 };
 		FillTrans();
 
-		auto& embed = GameBase::instance->embed;
-		auto& cfg = owner->selected || owner->focused ? embed.cfg_s9bH : embed.cfg_s9bN;
+		auto& skin = *GameBase::instance->defaultSkin;
+		auto& cfg = owner->selected || owner->focused ? skin.cfg_s9bH : skin.cfg_s9bN;
 		auto imgSize = XY{ size.y - cfg->paddings.TopBottom() };
 		auto imgColor = idx_ == owner->selectedIndex ? RGBA8_Green : RGBA8_White;
 		Make<Image>()->Init(z, cfg->paddings.LeftBottom(), 0, owner->itemHead, imgSize, true, {}, imgColor);

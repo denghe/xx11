@@ -31,8 +31,8 @@ namespace xx {
 		size = { widthTxtLeft + widthBar + widthTxtRight, height };
 		FillTrans();
 
-		auto& embed = GameBase::instance->embed;
-		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
+		auto& skin = *GameBase::instance->defaultSkin;
+		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
 		auto fontSize = size.y - cfg->paddings.TopBottom();
 		Make<Label>()->Init(z + 1, cfg->paddings.LeftBottom(), 0, fontSize);
 		Make<Scale9>();
@@ -60,8 +60,8 @@ namespace xx {
 	void Slider::ApplyValue() {
 		assert(value >= 0 && value <= 1);
 
-		auto& embed = GameBase::instance->embed;
-		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
+		auto& skin = *GameBase::instance->defaultSkin;
+		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
 
 		auto barMinWidth = float(cfgBar->center.x + cfgBar->center.w) * cfgBar->textureScale.x + 1;
 		XY barSize{ std::max(widthBar * (float)value, barMinWidth), (height - cfg->paddings.TopBottom()) * 0.33f };

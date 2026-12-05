@@ -18,8 +18,8 @@ namespace xx {
 		marginLeft = marginLeft_;
 		fixedSize = fixedSize_;
 
-		auto& embed = GameBase::instance->embed;
-		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
+		auto& skin = *GameBase::instance->defaultSkin;
+		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
 		if (fixedSize.x > 0 || fixedSize.y > 0) {
 			assert(fontSize == 0);
 			fontSize = size.y - cfg->paddings.TopBottom();
@@ -36,8 +36,8 @@ namespace xx {
 	ImageLabelButton& ImageLabelButton::operator()(Frame frame_, XY fixedSize_, XY offset_, bool keepAspect_) {
 		At<Image>(1).Init(z + 2, offset_, 0.5f, std::move(frame_), fixedSize_, keepAspect_);
 		if (marginLeft == 0) {
-			auto& embed = GameBase::instance->embed;
-			auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
+			auto& skin = *GameBase::instance->defaultSkin;
+			auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
 			marginLeft = offset_.x + fixedSize_.x * 0.5f + cfg->paddings.top;
 		}
 		return *this;

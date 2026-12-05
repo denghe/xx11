@@ -149,15 +149,6 @@ namespace xx {
 
         // embed res
         struct {
-            Shared<Scale9Config>
-                cfg_s9,
-                cfg_s9bN,
-                cfg_s9bH,
-                cfg_s9bg,
-                cfg_sbar,
-                cfg_sblock;
-            // ...
-
             Frame
                 ui_s9,
                 ui_button_h,

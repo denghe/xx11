@@ -21,8 +21,8 @@ namespace xx {
 		// step3: set text
 		template<typename S>
 		ImageLabelButton& operator()(S const& txt_) {
-			auto& embed = GameBase::instance->embed;
-			auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
+			auto& skin = *GameBase::instance->defaultSkin;
+			auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
 			XY pos{ marginLeft, cfg->paddings.bottom };
 			At<Label>(0).Init(z + 1, pos, 0, fontSize)(txt_);
 			GameBase::instance->defaultSkin->SkinUpdate(this);

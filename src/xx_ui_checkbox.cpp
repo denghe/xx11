@@ -19,8 +19,8 @@ namespace xx {
 		value = value_;
 		FillTrans();
 
-		auto& embed = GameBase::instance->embed;
-		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
+		auto& skin = *GameBase::instance->defaultSkin;
+		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
 		auto fontSize = size.y - cfg->paddings.TopBottom();
 		Make<Label>()->Init(z + 1, cfg->paddings.LeftBottom(), 0, fontSize);
 		auto imgSize = XY{ size.y - cfg->paddings.TopBottom() };

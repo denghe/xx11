@@ -16,8 +16,8 @@ namespace xx {
 		anchor = anchor_;
 		fixedSize = fixedSize_;
 
-		auto& embed = GameBase::instance->embed;
-		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
+		auto& skin = *GameBase::instance->defaultSkin;
+		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
 		if (fixedSize_.x > 0 || fixedSize_.y > 0) {
 			assert(fontSize_ == 0);
 			fontSize_ = size.y - cfg->paddings.TopBottom();

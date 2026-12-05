@@ -37,7 +37,7 @@ namespace xx {
 
 		// init step 1/2
 		DropDownList& InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_
-			, Shared<Scale9Config> cfgBG_ = GameBase::instance->embed.cfg_s9bg
+			, Shared<Scale9Config> cfgBG_ = GameBase::instance->defaultSkin->cfg_s9bg
 			, Frame icon_ = GameBase::instance->embed.ui_dropdownlist_icon
 			, Frame itemHead_ = GameBase::instance->embed.ui_dropdownlist_head);
 		// init step 2/2

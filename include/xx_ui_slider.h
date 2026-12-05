@@ -24,8 +24,8 @@ namespace xx {
 			, float height_
 			, float widthTxtLeft_, float widthBar_, float widthTxtRight_
 			, double value_
-			, Shared<Scale9Config> cfgBar_ = GameBase::instance->embed.cfg_sbar
-			, Shared<Scale9Config> cfgBlock_ = GameBase::instance->embed.cfg_sblock
+			, Shared<Scale9Config> cfgBar_ = GameBase::instance->defaultSkin->cfg_sbar
+			, Shared<Scale9Config> cfgBlock_ = GameBase::instance->defaultSkin->cfg_sblock
 		);
 
 		template<typename S>

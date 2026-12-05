@@ -754,18 +754,18 @@ namespace xx {
 		embed.png_numbers = LoadGLTexture(embeds::png::numbers);
 
 		// init cfgs
-		embed.cfg_s9.Emplace();
-		embed.cfg_s9->frame = embed.ui_s9;
-		embed.cfg_s9bN.Emplace();
-		embed.cfg_s9bN->frame = embed.ui_button_n;
-		embed.cfg_s9bH.Emplace(*embed.cfg_s9bN);
-		embed.cfg_s9bH->frame = embed.ui_button_h;
-		embed.cfg_s9bg.Emplace(*embed.cfg_s9bN);
-		embed.cfg_s9bg->frame = embed.ui_panel;
-		embed.cfg_sbar.Emplace(*embed.cfg_s9bN);
-		embed.cfg_sbar->frame = embed.ui_slider_bar;
-		embed.cfg_sblock.Emplace(*embed.cfg_s9bN);
-		embed.cfg_sblock->frame = embed.ui_slider_block;
+		defaultSkin->cfg_s9.Emplace();
+		defaultSkin->cfg_s9->frame = embed.ui_s9;
+		defaultSkin->cfg_s9bN.Emplace();
+		defaultSkin->cfg_s9bN->frame = embed.ui_button_n;
+		defaultSkin->cfg_s9bH.Emplace(*defaultSkin->cfg_s9bN);
+		defaultSkin->cfg_s9bH->frame = embed.ui_button_h;
+		defaultSkin->cfg_s9bg.Emplace(*defaultSkin->cfg_s9bN);
+		defaultSkin->cfg_s9bg->frame = embed.ui_panel;
+		defaultSkin->cfg_sbar.Emplace(*defaultSkin->cfg_s9bN);
+		defaultSkin->cfg_sbar->frame = embed.ui_slider_bar;
+		defaultSkin->cfg_sblock.Emplace(*defaultSkin->cfg_s9bN);
+		defaultSkin->cfg_sblock->frame = embed.ui_slider_block;
 
 		// init sound sources
 		embed.ss_ui_focus = LoadSoundSourceFromData(embeds::opus::ui_focus);
