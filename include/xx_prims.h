@@ -5,6 +5,70 @@
 namespace xx {
 
     template<typename T>
+    struct FromTo {
+        T from, to;
+        constexpr bool operator==(FromTo const& o) const = default;
+		constexpr void Limit(T& v) const {
+			if (v < from) v = from;
+			else if (v > to) v = to;
+		}
+        constexpr T Sub() const {
+            return to - from;
+        }
+    };
+
+    template<typename T> constexpr bool IsFromTo_v = TemplateIsSame_v<std::remove_cvref_t<T>, FromTo<AnyType>>;
+
+    template<typename T>
+    struct StringFuncs<T, std::enable_if_t<IsFromTo_v<T>>> {
+        static inline void Append(std::string& s, T const& in) {
+            ::xx::Append(s, '[', in.from, ", ", in.to, ']');
+        }
+    };
+
+    template<typename T>
+    struct DataFuncs<T, std::enable_if_t< IsFromTo_v<T> >> {
+        template<bool needReserve = true>
+        static inline void Write(Data& d, T const& in) {
+            d.Write<needReserve>(in.from, in.to);
+        }
+        static inline int Read(Data_r& d, T& out) {
+            return d.Read(out.from, out.to);
+        }
+    };
+
+    /*******************************************************************************************************************************************/
+    /*******************************************************************************************************************************************/
+
+    template<typename T>
+    struct CurrentMax {
+        T current, max;
+    };
+
+    template<typename T> constexpr bool IsCurrentMax_v = TemplateIsSame_v<std::remove_cvref_t<T>, CurrentMax<AnyType>>;
+
+    template<typename T>
+    struct StringFuncs<T, std::enable_if_t<IsCurrentMax_v<T>>> {
+        static inline void Append(std::string& s, T const& in) {
+            ::xx::Append(s, '[', in.current, ", ", in.max, ']');
+        }
+    };
+
+    template<typename T>
+    struct DataFuncs<T, std::enable_if_t< IsCurrentMax_v<T> >> {
+        template<bool needReserve = true>
+        static inline void Write(Data& d, T const& in) {
+            d.Write<needReserve>(in.current, in.max);
+        }
+        static inline int Read(Data_r& d, T& out) {
+            return d.Read(out.current, out.max);
+        }
+    };
+
+    /*******************************************************************************************************************************************/
+    /*******************************************************************************************************************************************/
+
+    template<typename T>
     concept HasField_XY = requires { T::x; T::y; };
 
     template<typename T>
@@ -359,6 +423,13 @@ namespace xx {
         operator bool() const {
             return w || h;
         }
+        UVRect& operator=(FromTo<XY> const& v) {
+            x = (uint16_t)v.from.x;
+            y = (uint16_t)v.from.y;
+            w = (uint16_t)v.to.x;
+            h = (uint16_t)v.to.y;
+            return *this;
+        }
     };
 
     template<typename T>
@@ -410,67 +481,4 @@ namespace xx {
         }
     };
 
-    /*******************************************************************************************************************************************/
-    /*******************************************************************************************************************************************/
-
-    template<typename T>
-    struct FromTo {
-        T from, to;
-        constexpr bool operator==(FromTo const& o) const = default;
-		constexpr void Limit(T& v) const {
-			if (v < from) v = from;
-			else if (v > to) v = to;
-		}
-        constexpr T Sub() const {
-            return to - from;
-        }
-    };
-	
-    template<typename T> constexpr bool IsFromTo_v = TemplateIsSame_v<std::remove_cvref_t<T>, FromTo<AnyType>>;
-
-    template<typename T>
-    struct StringFuncs<T, std::enable_if_t<IsFromTo_v<T>>> {
-        static inline void Append(std::string& s, T const& in) {
-            ::xx::Append(s, '[', in.from, ", ", in.to, ']');
-        }
-    };
-
-    template<typename T>
-    struct DataFuncs<T, std::enable_if_t< IsFromTo_v<T> >> {
-        template<bool needReserve = true>
-        static inline void Write(Data& d, T const& in) {
-            d.Write<needReserve>(in.from, in.to);
-        }
-        static inline int Read(Data_r& d, T& out) {
-            return d.Read(out.from, out.to);
-        }
-    };
-
-    /*******************************************************************************************************************************************/
-    /*******************************************************************************************************************************************/
-
-    template<typename T>
-    struct CurrentMax {
-        T current, max;
-    };
-
-    template<typename T> constexpr bool IsCurrentMax_v = TemplateIsSame_v<std::remove_cvref_t<T>, CurrentMax<AnyType>>;
-
-    template<typename T>
-    struct StringFuncs<T, std::enable_if_t<IsCurrentMax_v<T>>> {
-        static inline void Append(std::string& s, T const& in) {
-            ::xx::Append(s, '[', in.current, ", ", in.max, ']');
-        }
-    };
-
-    template<typename T>
-    struct DataFuncs<T, std::enable_if_t< IsCurrentMax_v<T> >> {
-        template<bool needReserve = true>
-        static inline void Write(Data& d, T const& in) {
-            d.Write<needReserve>(in.current, in.max);
-        }
-        static inline int Read(Data_r& d, T& out) {
-            return d.Read(out.current, out.max);
-        }
-    };
 }

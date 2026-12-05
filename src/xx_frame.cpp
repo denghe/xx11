@@ -44,6 +44,16 @@ namespace xx {
         return (TinyFrame*)this;
     }
 
+    Frame& Frame::operator=(TinyFrame const& tinyFrame) {
+        tex = tinyFrame.tex;
+        uvRect = tinyFrame.uvRect;
+        uvTrim = {};
+        anchor = 0.5f;
+        extrude = 0;
+        spineEventIndex = 0;
+        return *this;
+    }
+
     Frame::operator TextureHandle () const {
         return tex.pointer;
     }

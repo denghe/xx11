@@ -61,6 +61,7 @@ namespace xx {
         Frame(Frame&&) = default;
         Frame& operator=(Frame const&) = default;
         Frame& operator=(Frame&&) = default;
+        Frame& operator=(TinyFrame const& tinyFrame);
 
         operator TinyFrame& () const;
         operator TinyFrame* () const;

@@ -13,22 +13,39 @@ void Game::Init() {
 }
 
 void Game::GLInit() {
-	// load res
+	// load texture packer s
 	auto&& resRootPath = std::filesystem::current_path() / u8"res";
 	tp_base.Load(resRootPath);
-	// ...
+	// ... load more tps here
 	// todo: combine tex cross tp_xxxx
 
 	// init bmfont by tp_base.fonts
 	constexpr auto charCount = std::size(tp_base_font0_chars);
 	assert(tp_base.font0_.size() == charCount);
-	font0 = xx::MakeShared<xx::BMFont>();
-	font0->Init(tp_base.font0_.data(), charCount, tp_base_font0_chars);
-	font2 = xx::MakeShared<xx::BMFont>();
-	font2->Init(tp_base.font2_.data(), charCount, tp_base_font0_chars);
+	font0.Emplace()->Init(tp_base.font0_.data(), charCount, tp_base_font0_chars);
+	font2.Emplace()->Init(tp_base.font2_.data(), charCount, tp_base_font0_chars);
 
-	// replace default font
-	gg.embed.font_sys = font0;
+	// replace default embeds
+	embed.font_sys = font0;
+
+	embed.cfg_s9->frame = tp_base.ui_s9;
+	embed.cfg_s9->center = tp_base._scale9_ui_s9;
+
+	embed.cfg_s9bN->frame = tp_base.ui_button_n;
+	embed.cfg_s9bN->center = tp_base._scale9_ui_button_n;
+
+	embed.cfg_s9bH->frame = tp_base.ui_button_h;
+	embed.cfg_s9bH->center = tp_base._scale9_ui_button_h;
+
+	embed.cfg_s9bg->frame = tp_base.ui_panel;
+	embed.cfg_s9bg->center = tp_base._scale9_ui_panel;
+
+	embed.cfg_sbar->frame = tp_base.ui_slider_bar;
+	embed.cfg_sbar->center = tp_base._scale9_ui_slider_bar;
+
+	embed.cfg_sblock->frame = tp_base.ui_slider_block;
+	embed.cfg_sblock->center = tp_base._scale9_ui_slider_block;
+
 
 	// init entry scene
 	if (startWithHDR) SwitchScene<SceneHDR>();

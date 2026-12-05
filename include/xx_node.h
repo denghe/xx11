@@ -22,7 +22,7 @@ namespace xx {
 
     // for ui config
     struct Scale9Config {
-        TinyFrame frame;
+        Frame frame;
         XY textureScale{ 3, 3 };
         UVRect center{ 2, 2, 2, 2 };
         RGBA8 color{ RGBA8_White };
