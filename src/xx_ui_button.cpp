@@ -4,46 +4,42 @@
 
 namespace xx {
 
-	Shared<Scale9Config> const& InteractionNode::GetCfg() const {
-		if (selected || focused) {
-			return cfgHighlight;
-		}
-		return cfgNormal;
+	void InteractionNode::OnFocus() {
+		auto g = GameBase::instance;
+		g->PlayAudio(g->embed.ss_ui_focus);
 	}
 
 	void InteractionNode::SetFocus() {
 		assert(!focused);
 		focused = true;
 		SetToUIHandler(true);
-		ApplyCfg();
-		onFocus();
+		SkinUpdate();
+		OnFocus();
 	}
 
 	void InteractionNode::LostFocus() {
 		if (!focused) return;
 		SetToUIHandler(false);
 		focused = false;
-		ApplyCfg();
+		SkinUpdate();
 	}
 
 
-	Button& Button::Init(int32_t z_, XY position_, XY anchor_, XY size_
-		, Shared<Scale9Config> cfgNormal_
-		, Shared<Scale9Config> cfgHighlight_) {
+	Button& Button::Init(int32_t z_, XY position_, XY anchor_, XY size_) {
 		z = z_;
 		position = position_;
 		anchor = anchor_;
 		size = size_;
-		cfgNormal = std::move(cfgNormal_);
-		cfgHighlight = std::move(cfgHighlight_);
 		FillTrans();
-		auto& cfg = GetCfg();
-		Make<Scale9>()->Init(z, 0, 0, size, cfg);
+		Make<Scale9>();
+		SkinUpdate();
 		return *this;
 	}
 
-	void Button::ApplyCfg() {
-		At<Scale9>(0).Init(z, 0, 0, size, GetCfg());
+	void Button::SkinUpdate() {
+		auto& embed = GameBase::instance->embed;
+		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
+		At<Scale9>(0).Init(z, 0, 0, size, cfg);
 	}
 
 	// todo: enable disable
@@ -57,9 +53,6 @@ namespace xx {
 			LostFocus();
 			if (btnId_ == GLFW_MOUSE_BUTTON_LEFT) {
 				onClicked();
-			}
-			else {
-				onClicked2();
 			}
 		}
 		else {

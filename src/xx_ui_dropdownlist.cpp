@@ -15,8 +15,6 @@ namespace xx {
 
 	// init step 1/2
 	DropDownList& DropDownList::InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_
-		, Shared<Scale9Config> cfgNormal_
-		, Shared<Scale9Config> cfgHighlight_
 		, Shared<Scale9Config> cfgBG_
 		, TinyFrame icon_
 		, TinyFrame itemHead_) {
@@ -26,8 +24,6 @@ namespace xx {
 		position = position_;
 		anchor = anchor_;
 		size = fixedSize_;
-		cfgNormal = std::move(cfgNormal_);
-		cfgHighlight = std::move(cfgHighlight_);
 		cfgBG = std::move(cfgBG_);
 		icon = std::move(icon_);
 		itemHead = std::move(itemHead_);
@@ -40,7 +36,8 @@ namespace xx {
 	void DropDownList::InitEnd(int32_t selectedIndex_) {
 		selectedIndex = selectedIndex_;
 		totalSize = { size.x, size.y * items.len };
-		auto& cfg = GetCfg();
+		auto& embed = GameBase::instance->embed;
+		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
 		auto fontSize = size.y - cfg->paddings.TopBottom();
 		label = Make<Label>();
 		label->Init(z + 1, cfg->paddings.LeftBottom(), 0, fontSize)(items[selectedIndex]);
@@ -49,7 +46,8 @@ namespace xx {
 		XY imgPos{ size.x - cfg->paddings.right, cfg->paddings.bottom };
 		Make<Image>()->Init(z + 2, imgPos, {1, 0}, icon, imgSize);
 
-		Make<Scale9>()->Init(z, 0, 0, size, cfg);
+		Make<Scale9>();
+		SkinUpdate();
 
 		onClicked = [w = WeakFromThis(this)] {
 			assert(w);
@@ -94,8 +92,10 @@ namespace xx {
 		}
 	}
 
-	void DropDownList::ApplyCfg() {
-		At<Scale9>(2).Init(z, 0, 0, size, GetCfg());
+	void DropDownList::SkinUpdate() {
+		auto& embed = GameBase::instance->embed;
+		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
+		At<Scale9>(2).Init(z, 0, 0, size, cfg);
 	}
 
 
@@ -114,7 +114,8 @@ namespace xx {
 		anchor = { 0, 1 };
 		FillTrans();
 
-		auto& cfg = owner->GetCfg();
+		auto& embed = GameBase::instance->embed;
+		auto& cfg = owner->selected || owner->focused ? embed.cfg_s9bH : embed.cfg_s9bN;
 		auto imgSize = XY{ size.y - cfg->paddings.TopBottom() };
 		auto imgColor = idx_ == owner->selectedIndex ? RGBA8_Green : RGBA8_White;
 		Make<Image>()->Init(z, cfg->paddings.LeftBottom(), 0, owner->itemHead, imgSize, true, {}, imgColor);

@@ -9,8 +9,6 @@ namespace xx {
 		, float height_
 		, float widthTxtLeft_, float widthBar_, float widthTxtRight_
 		, double value_
-		, Shared<Scale9Config> cfgNormal_
-		, Shared<Scale9Config> cfgHighlight_
 		, Shared<Scale9Config> cfgBar_
 		, Shared<Scale9Config> cfgBlock_
 	)
@@ -21,8 +19,6 @@ namespace xx {
 		z = z_;
 		position = position_;
 		anchor = anchor_;
-		cfgNormal = std::move(cfgNormal_);
-		cfgHighlight = std::move(cfgHighlight_);
 		cfgBar = std::move(cfgBar_);
 		cfgBlock = std::move(cfgBlock_);
 		height = height_;
@@ -35,7 +31,8 @@ namespace xx {
 		size = { widthTxtLeft + widthBar + widthTxtRight, height };
 		FillTrans();
 
-		auto& cfg = GetCfg();
+		auto& embed = GameBase::instance->embed;
+		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
 		auto fontSize = size.y - cfg->paddings.TopBottom();
 		Make<Label>()->Init(z + 1, cfg->paddings.LeftBottom(), 0, fontSize);
 		Make<Scale9>();
@@ -43,13 +40,15 @@ namespace xx {
 		Make<Label>()->Init(z + 1, { size.x - cfg->paddings.right,  cfg->paddings.bottom }, { 1, 0 }, fontSize);
 		Make<Scale9>();
 		ApplyValue();
-		ApplyCfg();
+		SkinUpdate();
 		TryRegisterAutoUpdate();
 		return *this;
 	}
 
-	void Slider::ApplyCfg() {
-		At<Scale9>(4).Init(z, 0, 0, size, GetCfg());
+	void Slider::SkinUpdate() {
+		auto& embed = GameBase::instance->embed;
+		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
+		At<Scale9>(4).Init(z, 0, 0, size, cfg);
 	}
 
 	Slider& Slider::SetValue(double v) {
@@ -67,7 +66,8 @@ namespace xx {
 	void Slider::ApplyValue() {
 		assert(value >= 0 && value <= 1);
 
-		auto& cfg = GetCfg();
+		auto& embed = GameBase::instance->embed;
+		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
 
 		auto barMinWidth = float(cfgBar->center.x + cfgBar->center.w) * cfgBar->textureScale.x + 1;
 		XY barSize{ std::max(widthBar * (float)value, barMinWidth), (height - cfg->paddings.TopBottom()) * 0.33f };

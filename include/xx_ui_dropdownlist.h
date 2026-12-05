@@ -37,8 +37,6 @@ namespace xx {
 
 		// init step 1/2
 		DropDownList& InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_
-			, Shared<Scale9Config> cfgNormal_ = GameBase::instance->embed.cfg_s9bN
-			, Shared<Scale9Config> cfgHighlight_ = GameBase::instance->embed.cfg_s9bH
 			, Shared<Scale9Config> cfgBG_ = GameBase::instance->embed.cfg_s9bg
 			, TinyFrame icon_ = GameBase::instance->embed.ui_dropdownlist_icon
 			, TinyFrame itemHead_ = GameBase::instance->embed.ui_dropdownlist_head);
@@ -49,7 +47,7 @@ namespace xx {
 		void SetSelectedIndex(int32_t selectedIndex_);
 		void PopList();
 		void ItemCommit(int32_t idx_);
-		void ApplyCfg() override;
+		void SkinUpdate() override;
 	};
 
 }

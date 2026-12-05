@@ -3,11 +3,13 @@
 namespace ui_input_smoke {
 
     struct Button : xx::Button {
-        void ApplyCfg() override {}
+        void OnFocus() override {}
+        void SkinUpdate() override {}
     };
 
     struct Slider : xx::Slider {
-        void ApplyCfg() override {}
+        void OnFocus() override {}
+        void SkinUpdate() override {}
     };
 
     inline int Run(xx::GameBase& game) {
@@ -17,7 +19,6 @@ namespace ui_input_smoke {
         root->InitRoot(1);
         auto makeButton = [&](int z, float y) {
             auto button = root->Make<Button>();
-            button->onFocus = [] {};
             button->InitDerived<Button>(z, { 0, y }, { 0.5f, 0.5f }, 1, { 200, 88 });
             return button;
         };
@@ -102,7 +103,6 @@ namespace ui_input_smoke {
 
         reset();
         auto slider = root->Make<Slider>();
-        slider->onFocus = [] {};
         slider->InitDerived<Slider>(1, { 300, 0 }, 0, 1, { 100, 100 });
         slider->focused = true;
         slider->blockMoving = true;

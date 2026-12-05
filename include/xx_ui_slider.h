@@ -24,8 +24,6 @@ namespace xx {
 			, float height_
 			, float widthTxtLeft_, float widthBar_, float widthTxtRight_
 			, double value_
-			, Shared<Scale9Config> cfgNormal_ = GameBase::instance->embed.cfg_s9bN
-			, Shared<Scale9Config> cfgHighlight_ = GameBase::instance->embed.cfg_s9bH
 			, Shared<Scale9Config> cfgBar_ = GameBase::instance->embed.cfg_sbar
 			, Shared<Scale9Config> cfgBlock_ = GameBase::instance->embed.cfg_sblock
 		);
@@ -36,7 +34,7 @@ namespace xx {
 			return *this;
 		}
 
-		void ApplyCfg() override;
+		void SkinUpdate() override;
 		Slider& SetValue(double v);
 
         // SetValue + ApplyValue + onChanged

@@ -11,8 +11,6 @@ namespace xx {
 		std::function<void(int32_t)> onValueChanged = [](bool v) { printf("CheckBox value = %d", v); };
 
 		CheckBox& Init(int32_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_
-			, Shared<Scale9Config> cfgNormal_ = GameBase::instance->embed.cfg_s9bN
-			, Shared<Scale9Config> cfgHighlight_ = GameBase::instance->embed.cfg_s9bH
 			, TinyFrame icon0_ = GameBase::instance->embed.ui_checkbox_0
 			, TinyFrame icon1_ = GameBase::instance->embed.ui_checkbox_1
 		);
@@ -23,7 +21,7 @@ namespace xx {
 			return *this;
 		}
 
-		void ApplyCfg() override;
+		void SkinUpdate() override;
 	};
 
 }

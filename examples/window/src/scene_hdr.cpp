@@ -10,7 +10,7 @@ namespace {
 
 	void CenterButtonText(xx::LabelButton& button) {
 		auto& label = button.At<xx::Label>(0);
-		auto const& paddings = button.GetCfg()->paddings;
+		auto const& paddings = button.At<xx::Scale9>(1).cfg.paddings;
 		bool hasGlyph{};
 		xx::XY glyphMin{}, glyphMax{};
 		for (auto const& c : label.chars) {
@@ -47,16 +47,12 @@ void SceneHDR::Init() {
 	hdrPanel->Make<xx::Scale9>()->Init(100, 0, gg.a7, { hdrPanelWidth, 700 });
 	hdrPanel->Make<xx::Label>()->Init(101, { 16, -16 }, gg.a7, 26)("HDR / output");
 
-	xx::Shared<xx::Scale9Config> normal, highlight;
-	normal.Emplace(*gg.embed.cfg_s9bN);
-	highlight.Emplace(*gg.embed.cfg_s9bH);
-	normal->paddings = highlight->paddings = { 8, 12, 8, 12 };
 	auto makeButton = [&](XY position, XY fixedSize, char const* text) -> xx::Weak<xx::LabelButton> {
 		auto& button = hdrPanel->Make<xx::LabelButton>();
 		// Init with an auto-sized font first: fixedSize + fontSize asserts.
-		button->Init(102, position, gg.a7, 20, {}, normal, highlight)(text);
+		button->Init(102, position, gg.a7, 20)(text);
 		button->fixedSize = fixedSize;
-		button->ApplyCfg();
+		button->SkinUpdate();
 		CenterButtonText(*button);
 		return button;
 	};
@@ -163,7 +159,7 @@ void SceneHDR::UpdateHDRControls(bool force) {
 	static constexpr xx::DX11OutputMode modes[]{ xx::DX11OutputMode::Auto, xx::DX11OutputMode::SDR, xx::DX11OutputMode::HDR };
 	for (size_t i = 0; i < outputModeButtons.size(); ++i) {
 		outputModeButtons[i]->selected = gg.outputConfig.mode == modes[i];
-		outputModeButtons[i]->ApplyCfg();
+		outputModeButtons[i]->SkinUpdate();
 	}
 	vsyncButton->selected = gg.outputConfig.vsync;
 	(*vsyncButton)(gg.outputConfig.vsync ? "VSync: On" : "VSync: Off");
@@ -173,7 +169,7 @@ void SceneHDR::UpdateHDRControls(bool force) {
 	CenterButtonText(patternButton.Value());
 	for (size_t i = 0; i < paperWhiteButtons.size(); ++i) {
 		paperWhiteButtons[i]->selected = gg.outputConfig.paperWhiteNits == paperWhitePresets[i];
-		paperWhiteButtons[i]->ApplyCfg();
+		paperWhiteButtons[i]->SkinUpdate();
 	}
 	patternUI->SetVisibleRecursive(hdrPattern);
 
