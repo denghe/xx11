@@ -29,11 +29,11 @@ namespace xx {
 
 		auto& skin = *GameBase::instance->defaultSkin;
 		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
-		auto fontSize = size.y - cfg->paddings.TopBottom();
-		Make<Label>()->Init(z + 1, cfg->paddings.LeftBottom(), 0, fontSize);
+		auto fontSize = size.y - cfg.paddings.TopBottom();
+		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize);
 		Make<Scale9>();
 		Make<Scale9>();
-		Make<Label>()->Init(z + 1, { size.x - cfg->paddings.right,  cfg->paddings.bottom }, { 1, 0 }, fontSize);
+		Make<Label>()->Init(z + 1, { size.x - cfg.paddings.right,  cfg.paddings.bottom }, { 1, 0 }, fontSize);
 		Make<Scale9>();
 		ApplyValue();
 		GameBase::instance->defaultSkin->SkinUpdate(this);
@@ -60,8 +60,8 @@ namespace xx {
 		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
 
 		auto& cfgBar = skin.cfg_sbar;
-		auto barMinWidth = float(cfgBar->center.x + cfgBar->center.w) * cfgBar->textureScale.x + 1;
-		XY barSize{ std::max(widthBar * (float)value, barMinWidth), (height - cfg->paddings.TopBottom()) * 0.33f };
+		auto barMinWidth = float(cfgBar.center.x + cfgBar.center.w) * cfgBar.textureScale.x + 1;
+		XY barSize{ std::max(widthBar * (float)value, barMinWidth), (height - cfg.paddings.TopBottom()) * 0.33f };
 		XY barPos{ widthTxtLeft, (height - barSize.y) * 0.5f };
 		At<Scale9>(1).Init(z + 1, barPos, 0, barSize, cfgBar);
 

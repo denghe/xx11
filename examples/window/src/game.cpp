@@ -28,23 +28,23 @@ void Game::GLInit() {
 	// replace default embeds
 	embed.font_sys = font0;
 
-	defaultSkin->cfg_s9->frame = tp_base.ui_s9;
-	defaultSkin->cfg_s9->center = tp_base._scale9_ui_s9;
+	defaultSkin->cfg_s9.frame = tp_base.ui_s9;
+	defaultSkin->cfg_s9.center = tp_base._scale9_ui_s9;
 
-	defaultSkin->cfg_s9bN->frame = tp_base.ui_button_n;
-	defaultSkin->cfg_s9bN->center = tp_base._scale9_ui_button_n;
+	defaultSkin->cfg_s9bN.frame = tp_base.ui_button_n;
+	defaultSkin->cfg_s9bN.center = tp_base._scale9_ui_button_n;
 
-	defaultSkin->cfg_s9bH->frame = tp_base.ui_button_h;
-	defaultSkin->cfg_s9bH->center = tp_base._scale9_ui_button_h;
+	defaultSkin->cfg_s9bH.frame = tp_base.ui_button_h;
+	defaultSkin->cfg_s9bH.center = tp_base._scale9_ui_button_h;
 
-	defaultSkin->cfg_s9bg->frame = tp_base.ui_panel;
-	defaultSkin->cfg_s9bg->center = tp_base._scale9_ui_panel;
+	defaultSkin->cfg_s9bg.frame = tp_base.ui_panel;
+	defaultSkin->cfg_s9bg.center = tp_base._scale9_ui_panel;
 
-	defaultSkin->cfg_sbar->frame = tp_base.ui_slider_bar;
-	defaultSkin->cfg_sbar->center = tp_base._scale9_ui_slider_bar;
+	defaultSkin->cfg_sbar.frame = tp_base.ui_slider_bar;
+	defaultSkin->cfg_sbar.center = tp_base._scale9_ui_slider_bar;
 
-	defaultSkin->cfg_sblock->frame = tp_base.ui_slider_block;
-	defaultSkin->cfg_sblock->center = tp_base._scale9_ui_slider_block;
+	defaultSkin->cfg_sblock.frame = tp_base.ui_slider_block;
+	defaultSkin->cfg_sblock.center = tp_base._scale9_ui_slider_block;
 
 
 	// init entry scene

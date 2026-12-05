@@ -13,7 +13,7 @@ namespace xx {
 	struct Slider;
 
 	struct Skin {
-		Shared<Scale9Config>
+		Scale9Config
 			cfg_s9,
 			cfg_s9bN,
 			cfg_s9bH,

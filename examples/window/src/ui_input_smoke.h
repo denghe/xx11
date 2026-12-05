@@ -261,21 +261,20 @@ namespace ui_input_smoke {
                 for (auto member : { &xx::Skin::cfg_s9, &xx::Skin::cfg_s9bN, &xx::Skin::cfg_s9bH,
                     &xx::Skin::cfg_s9bg, &xx::Skin::cfg_sbar, &xx::Skin::cfg_sblock }) {
                     auto& cfg = result.pointer->*member;
-                    cfg.Emplace();
-                    cfg->frame.uvRect = { 0, 0, 16, 16 };
-                    cfg->textureScale = textureScale;
+                    cfg.frame.uvRect = { 0, 0, 16, 16 };
+                    cfg.textureScale = textureScale;
                 }
-                result->cfg_s9bg->color = backgroundColor;
-                result->cfg_s9bN->color = xx::RGBA8_Red;
-                result->cfg_s9bH->color = xx::RGBA8_Green;
-                result->cfg_sbar->color = xx::RGBA8_Blue;
-                result->cfg_sblock->color = xx::RGBA8_Yellow;
+                result->cfg_s9bg.color = backgroundColor;
+                result->cfg_s9bN.color = xx::RGBA8_Red;
+                result->cfg_s9bH.color = xx::RGBA8_Green;
+                result->cfg_sbar.color = xx::RGBA8_Blue;
+                result->cfg_sblock.color = xx::RGBA8_Yellow;
                 return result;
             };
             auto firstSkin = makeConfigSkin(1, xx::RGBA8_Red);
             auto secondSkin = makeConfigSkin(2, xx::RGBA8_Blue);
-            secondSkin->cfg_sbar->color = xx::RGBA8_Green;
-            secondSkin->cfg_sblock->color = xx::RGBA8_Blue;
+            secondSkin->cfg_sbar.color = xx::RGBA8_Green;
+            secondSkin->cfg_sblock.color = xx::RGBA8_Blue;
             game.defaultSkin = firstSkin;
             auto configRoot = xx::MakeShared<xx::Node>();
             configRoot->InitRoot(1);
@@ -298,9 +297,9 @@ namespace ui_input_smoke {
             check(styledButton->At<xx::Scale9>(0).s9.color == xx::RGBA8_Green,
                 "selected button uses the highlighted skin background");
             game.defaultSkin = secondSkin;
-            secondSkin->cfg_s9bg.Emplace();
-            secondSkin->cfg_s9bg->color = xx::RGBA8_Yellow;
-            secondSkin->cfg_s9bg->textureScale = 3;
+            secondSkin->cfg_s9bg = {};
+            secondSkin->cfg_s9bg.color = xx::RGBA8_Yellow;
+            secondSkin->cfg_s9bg.textureScale = 3;
             styledSlider->ApplyValue();
             check(styledSlider->At<xx::Scale9>(1).size.x == 9
                 && styledSlider->At<xx::Scale9>(1).s9.color == xx::RGBA8_Green

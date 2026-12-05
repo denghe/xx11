@@ -20,12 +20,12 @@ namespace xx {
 		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
 		if (fixedSize_.x > 0 || fixedSize_.y > 0) {
 			assert(fontSize_ == 0);
-			fontSize_ = size.y - cfg->paddings.TopBottom();
+			fontSize_ = size.y - cfg.paddings.TopBottom();
 		}
 		else {
 			assert(fontSize_ > 0);
 		}
-		Make<Label>()->Init(z + 1, cfg->paddings.LeftBottom(), 0, fontSize_);
+		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize_);
 		Make<Scale9>();
 		return *this;
 	}

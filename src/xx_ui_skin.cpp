@@ -51,7 +51,7 @@ namespace xx {
 		assert(node->children.len == 2);
 		auto& cfg = node->selected || node->focused ? cfg_s9bH : cfg_s9bN;
 		if (node->fixedSize.x > 0) node->size = node->fixedSize;
-		else node->size = node->At<Label>(0).GetScaledSize() + cfg->paddings.Total();
+		else node->size = node->At<Label>(0).GetScaledSize() + cfg.paddings.Total();
 		node->At<Scale9>(1).Init(node->z, 0, 0, node->size, cfg);
 		node->FillTransRecursive();
 	}
@@ -64,7 +64,7 @@ namespace xx {
 	void Skin::SkinUpdate(ImageLabelButton* node) {
 		auto& cfg = node->selected || node->focused ? cfg_s9bH : cfg_s9bN;
 		if (node->fixedSize.x > 0) node->size = node->fixedSize;
-		else node->size = node->At<Label>(0).GetScaledSize() + cfg->paddings.RightTopBottom() + XY{ node->marginLeft, 0 };
+		else node->size = node->At<Label>(0).GetScaledSize() + cfg.paddings.RightTopBottom() + XY{ node->marginLeft, 0 };
 		node->At<Scale9>(2).Init(node->z, 0, 0, node->size, cfg);
 		node->FillTransRecursive();
 	}

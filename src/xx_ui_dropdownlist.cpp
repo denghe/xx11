@@ -36,12 +36,12 @@ namespace xx {
 		totalSize = { size.x, size.y * items.len };
 		auto& skin = *GameBase::instance->defaultSkin;
 		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
-		auto fontSize = size.y - cfg->paddings.TopBottom();
+		auto fontSize = size.y - cfg.paddings.TopBottom();
 		label = Make<Label>();
-		label->Init(z + 1, cfg->paddings.LeftBottom(), 0, fontSize)(items[selectedIndex]);
+		label->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize)(items[selectedIndex]);
 			
-		XY imgSize{ size.y - cfg->paddings.TopBottom() };
-		XY imgPos{ size.x - cfg->paddings.right, cfg->paddings.bottom };
+		XY imgSize{ size.y - cfg.paddings.TopBottom() };
+		XY imgPos{ size.x - cfg.paddings.right, cfg.paddings.bottom };
 		Make<Image>()->Init(z + 2, imgPos, {1, 0}, icon, imgSize);
 
 		Make<Scale9>();
@@ -108,11 +108,11 @@ namespace xx {
 
 		auto& skin = *GameBase::instance->defaultSkin;
 		auto& cfg = owner->selected || owner->focused ? skin.cfg_s9bH : skin.cfg_s9bN;
-		auto imgSize = XY{ size.y - cfg->paddings.TopBottom() };
+		auto imgSize = XY{ size.y - cfg.paddings.TopBottom() };
 		auto imgColor = idx_ == owner->selectedIndex ? RGBA8_Green : RGBA8_White;
-		Make<Image>()->Init(z, cfg->paddings.LeftBottom(), 0, owner->itemHead, imgSize, true, {}, imgColor);
+		Make<Image>()->Init(z, cfg.paddings.LeftBottom(), 0, owner->itemHead, imgSize, true, {}, imgColor);
 
-		Make<Label>()->Init(z, cfg->paddings.LeftBottom() + XY{ imgSize.x, 0 }, 0, size.y - cfg->paddings.TopBottom())(owner->items[idx_]);
+		Make<Label>()->Init(z, cfg.paddings.LeftBottom() + XY{ imgSize.x, 0 }, 0, size.y - cfg.paddings.TopBottom())(owner->items[idx_]);
 	}
 
 	void DropDownListItem::SetHighLight(bool b) {

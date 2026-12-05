@@ -12,8 +12,10 @@ namespace xx {
 
 		// Can be called repeatedly.
 		Scale9& Init(int32_t z_, XY position_, XY anchor_, XY size_, Shared<Scale9Config> cfg_ = {});
+		Scale9& Init(int32_t z_, XY position_, XY anchor_, XY size_, Scale9Config const& cfg_);
 
 		Scale9& SetConfig(Shared<Scale9Config> cfg_ = {});
+		Scale9& SetConfig(Scale9Config const& cfg_);
 
 	private:
 		void UpdateS9();

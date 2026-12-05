@@ -22,7 +22,7 @@ namespace xx {
 		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
 		if (fixedSize.x > 0 || fixedSize.y > 0) {
 			assert(fontSize == 0);
-			fontSize = size.y - cfg->paddings.TopBottom();
+			fontSize = size.y - cfg.paddings.TopBottom();
 		}
 		else {
 			assert(fontSize > 0);
@@ -38,7 +38,7 @@ namespace xx {
 		if (marginLeft == 0) {
 			auto& skin = *GameBase::instance->defaultSkin;
 			auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
-			marginLeft = offset_.x + fixedSize_.x * 0.5f + cfg->paddings.top;
+			marginLeft = offset_.x + fixedSize_.x * 0.5f + cfg.paddings.top;
 		}
 		return *this;
 	}
