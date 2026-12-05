@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "pch.h"
+#include <tp_base.h>
 
 struct Game : xx::GameBaseEx {
 	static constexpr float cFps{ 120 };
@@ -10,6 +11,13 @@ struct Game : xx::GameBaseEx {
 	float runStartTime{};
 	bool runClockStarted{}, escapeDown{};
 	int32_t fps{};
+
+	// fonts
+	// 0 / 2 : thickness( init by tp_base )
+	xx::Shared<xx::BMFont> font0, font2;
+
+	// tps
+	Tp_base tp_base{};
 
 	void Init() override;
 	void GLInit() override;

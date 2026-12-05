@@ -2,6 +2,7 @@
 #include "game.h"
 #include "scene_menu.h"
 #include "scene_hdr.h"
+#include <tp_base_font0_chars.h>
 
 Game gg;
 
@@ -12,6 +13,24 @@ void Game::Init() {
 }
 
 void Game::GLInit() {
+	// load res
+	auto&& resRootPath = std::filesystem::current_path() / u8"res";
+	tp_base.Load(resRootPath);
+	// ...
+	// todo: combine tex cross tp_xxxx
+
+	// init bmfont by tp_base.fonts
+	constexpr auto charCount = std::size(tp_base_font0_chars);
+	assert(tp_base.font0_.size() == charCount);
+	font0 = xx::MakeShared<xx::BMFont>();
+	font0->Init(tp_base.font0_.data(), charCount, tp_base_font0_chars);
+	font2 = xx::MakeShared<xx::BMFont>();
+	font2->Init(tp_base.font2_.data(), charCount, tp_base_font0_chars);
+
+	// replace default font
+	gg.embed.font_sys = font0;
+
+	// init entry scene
 	if (startWithHDR) SwitchScene<SceneHDR>();
 	else SwitchScene<SceneMenu>();
 }
