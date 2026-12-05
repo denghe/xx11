@@ -1,5 +1,6 @@
 #pragma once
 #include "xx_node.h"
+#include "xx_bmfont.h"
 
 namespace xx {
 
@@ -13,6 +14,8 @@ namespace xx {
 	struct Slider;
 
 	struct Skin {
+        Shared<BMFont> font;
+
 		Scale9Config
 			cfg_s9,
 			cfg_s9bN,

@@ -252,12 +252,13 @@ namespace ui_input_smoke {
         reset();
         game.uiAutoUpdates.Clear();
         {
-            auto originalFont = game.embed.font_sys;
-            game.embed.font_sys.Emplace();
-            game.embed.font_sys->charArray.fill({});
-            game.embed.font_sys->fontSize = game.embed.font_sys->lineHeight = 32;
-            auto makeConfigSkin = [](float textureScale, xx::RGBA8 backgroundColor) {
+            auto originalFont = game.defaultSkin->font;
+            game.defaultSkin->font.Emplace();
+            game.defaultSkin->font->charArray.fill({});
+            game.defaultSkin->font->fontSize = game.defaultSkin->font->lineHeight = 32;
+            auto makeConfigSkin = [font = game.defaultSkin->font](float textureScale, xx::RGBA8 backgroundColor) {
                 auto result = xx::MakeShared<xx::Skin>();
+                result->font = font;
                 for (auto member : { &xx::Skin::cfg_s9, &xx::Skin::cfg_s9bN, &xx::Skin::cfg_s9bH,
                     &xx::Skin::cfg_s9bg, &xx::Skin::cfg_sbar, &xx::Skin::cfg_sblock }) {
                     auto& cfg = result.pointer->*member;
@@ -310,7 +311,7 @@ namespace ui_input_smoke {
                 && dropdown->At<xx::Scale9>(3).s9.texScale.x == 3,
                 "dropdown popup uses the skin active when it opens");
             game.uiAutoUpdates.Clear();
-            game.embed.font_sys = std::move(originalFont);
+            game.defaultSkin->font = std::move(originalFont);
         }
         game.defaultSkin = std::move(originalSkin);
         std::println(std::cout, "UI input smoke: {} checks, {} failures", checks, failures);

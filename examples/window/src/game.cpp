@@ -26,7 +26,7 @@ void Game::GLInit() {
 	font2.Emplace()->Init(tp_base.font2_.data(), charCount, tp_base_font0_chars);
 
 	// replace default embeds
-	embed.font_sys = font0;
+	defaultSkin->font = font0;
 
 	defaultSkin->cfg_s9.frame = tp_base.ui_s9;
 	defaultSkin->cfg_s9.center = tp_base._scale9_ui_s9;

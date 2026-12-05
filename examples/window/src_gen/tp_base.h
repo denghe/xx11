@@ -8,6 +8,8 @@ struct Tp_base {
 	// ../tp_base/ui/button_n.png
 	static constexpr xx::FrameData _data_ui_button_n{ xx::UVRect{40, 189, 6, 6}, xx::UVRect{}, xx::XY{0.5}, 0, 0 };
 	static constexpr xx::FromTo<xx::XY> _scale9_ui_button_n{ {2, 2}, {2, 2} };
+	// ../tp_base/ui/dot.png
+	static constexpr xx::FrameData _data_ui_dot{ xx::UVRect{0, 2046, 1, 1}, xx::UVRect{}, xx::XY{0.5}, 0, 0 };
 	// ../tp_base/ui/dropdownlist_head.png
 	static constexpr xx::FrameData _data_ui_dropdownlist_head{ xx::UVRect{0, 66, 32, 32}, xx::UVRect{}, xx::XY{0.5}, 0, 0 };
 	// ../tp_base/ui/dropdownlist_icon.png
@@ -16100,6 +16102,7 @@ struct Tp_base {
 	static constexpr xx::FrameData _data_ui_flags_1{ xx::UVRect{1101, 823, 16, 16}, xx::UVRect{}, xx::XY{0.5}, 0, 0 };
 	xx::Frame ui_button_h;
 	xx::Frame ui_button_n;
+	xx::Frame ui_dot;
 	xx::Frame ui_dropdownlist_head;
 	xx::Frame ui_dropdownlist_icon;
 	xx::Frame ui_gear;

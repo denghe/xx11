@@ -725,15 +725,15 @@ namespace xx {
 		}
 
 		// init fonts
-		embed.font_sys.Emplace();
-		embed.font_sys->texs.Emplace(LoadTextureFromData(embeds::png::font_sys));
+		defaultSkin->font.Emplace();
+		defaultSkin->font->texs.Emplace(LoadTextureFromData(embeds::png::font_sys));
 		{
 			auto d = LoadDataFromData(embeds::fnt::font_sys);
-			embed.font_sys->Init(d.buf, d.len, "font_sys", false);
+			defaultSkin->font->Init(d.buf, d.len, "font_sys", false);
 		}
 
 		// init pngs( texture combined with font )
-		auto& ft = embed.font_sys->texs[0];
+		auto& ft = defaultSkin->font->texs[0];
 		embed.ui_s9 = { ft, 944, 1008, 6, 6 };
 		embed.ui_button_h = { ft, 944, 992, 6, 6 };
 		embed.ui_button_n = { ft, 928, 992, 6, 6 };

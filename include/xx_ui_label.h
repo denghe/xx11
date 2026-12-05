@@ -15,7 +15,7 @@ namespace xx {
 		static constexpr uint32_t cTypeId{ 0x00000021 };
 
 		List<LabelChar> chars;
-		Shared<BMFont> bmf = GameBase::instance->embed.font_sys;
+		Shared<BMFont> bmf = GameBase::instance->defaultSkin->font;
 		float fontSize{ 32 };
 		float baseScale{ fontSize / bmf->fontSize };
 		RGBA8 color{}, borderColor{};
@@ -67,7 +67,7 @@ namespace xx {
 
 		template<typename S>
 		static CalcResult Calc(float fontSize_, float maxWidth_, S&& txt_
-			, Shared<BMFont> const& bmf_ = GameBase::instance->embed.font_sys
+			, Shared<BMFont> const& bmf_ = GameBase::instance->defaultSkin->font
 		) {
 			return Calc(fontSize_, maxWidth_, bmf_, StrPtr(txt_), StrLen(txt_));
 		}

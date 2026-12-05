@@ -173,10 +173,8 @@ namespace xx {
                 ss_ui_focus;
             // ...
 
-            Shared<BMFont> font_sys;
             GLTexture png_numbers;
         } embed;
-
 
         void ExecuteDelayUpdates();
         void DisableIME();  // call before Run if needed

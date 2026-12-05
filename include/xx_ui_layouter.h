@@ -63,7 +63,7 @@ namespace xx {
 			, RGBA8 color_ = RGBA8_White
 			, VAligns valign_ = VAligns::Center
 			, float newX_ = 0
-			, Shared<BMFont> bmf_ = GameBase::instance->embed.font_sys
+			, Shared<BMFont> bmf_ = GameBase::instance->defaultSkin->font
 		) {
 			if (lineHeight_ == 0) lineHeight_ = fontSize_;
 			auto txt = StrPtr(txt_);
