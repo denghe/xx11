@@ -15,7 +15,7 @@ namespace xx {
 
 		// need override
 		std::function<void()> onClicked = [] {
-			// logic here
+			printf("Button onClicked\n");
 		};
 
 		Button& Init(int32_t z_, XY position_, XY anchor_, XY size_);

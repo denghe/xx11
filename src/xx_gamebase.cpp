@@ -753,6 +753,9 @@ namespace xx {
 		embed.icon_flags_.Emplace(ft, 751, 1008, 16, 16);
 		embed.png_numbers = LoadGLTexture(embeds::png::numbers);
 
+		defaultSkin->checkbox_icon0 = embed.ui_checkbox_0;
+		defaultSkin->checkbox_icon1 = embed.ui_checkbox_1;
+
 		// init cfgs
 		defaultSkin->cfg_s9.Emplace();
 		defaultSkin->cfg_s9->frame = embed.ui_s9;

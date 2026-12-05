@@ -6,8 +6,11 @@ namespace xx {
 	// for swallow mouse event( outside )
 	struct Background : MouseEventHandlerNode {
 		static constexpr uint32_t cTypeId{ 0x00000211 };
-		std::function<void()> onOutsideClicked = [] { printf("Background Outside clicked."); };
+
 		Weak<Node> content;
+		std::function<void()> onOutsideClicked = [] {
+			printf("Background Outside clicked.");
+		};
 
 		Background& Init(int32_t z_, Weak<Node> contentArea_);
 		virtual int32_t OnMouseDown(int32_t btnId_) override;

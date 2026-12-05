@@ -6,13 +6,21 @@ namespace xx {
 	Scale9& Scale9::Init(int32_t z_, XY position_, XY anchor_, XY size_
 		, Shared<Scale9Config> cfg_) {
 		assert(typeId == cTypeId);
-		cfg = *cfg_;
+		if (cfg_) {
+			cfg = *cfg_;
+		} else {
+			cfg = *GameBase::instance->defaultSkin->cfg_s9bg;
+		}
 		Node::InitDerived<Scale9>(z_, position_, anchor_, 1, size_);
 		return *this;
 	}
 
 	Scale9& Scale9::SetConfig(Shared<Scale9Config> cfg_) {
-		cfg = *cfg_;
+		if (cfg_) {
+			cfg = *cfg_;
+		} else {
+			cfg = *GameBase::instance->defaultSkin->cfg_s9bg;
+		}
 		UpdateS9();
 		return *this;
 	}

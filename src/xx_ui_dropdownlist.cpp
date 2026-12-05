@@ -15,7 +15,6 @@ namespace xx {
 
 	// init step 1/2
 	DropDownList& DropDownList::InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_
-		, Shared<Scale9Config> cfgBG_
 		, Frame icon_
 		, Frame itemHead_) {
 		assert(typeId == cTypeId);
@@ -24,7 +23,6 @@ namespace xx {
 		position = position_;
 		anchor = anchor_;
 		size = fixedSize_;
-		cfgBG = std::move(cfgBG_);
 		icon = std::move(icon_);
 		itemHead = std::move(itemHead_);
 		FillTrans();
@@ -62,7 +60,7 @@ namespace xx {
 
 	void DropDownList::PopList() {
 		auto itemsBorder = Make<Scale9>();
-		itemsBorder->Init(z + 1000, 0, { 0, 1 }, totalSize, cfgBG);
+		itemsBorder->Init(z + 1000, 0, { 0, 1 }, totalSize);
 		itemsBorder->inParentArea = false;
 
 		auto itemsContent = Make<Node>();

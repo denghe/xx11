@@ -251,6 +251,68 @@ namespace ui_input_smoke {
 
         reset();
         game.uiAutoUpdates.Clear();
+        {
+            auto originalFont = game.embed.font_sys;
+            game.embed.font_sys.Emplace();
+            game.embed.font_sys->charArray.fill({});
+            game.embed.font_sys->fontSize = game.embed.font_sys->lineHeight = 32;
+            auto makeConfigSkin = [](float textureScale, xx::RGBA8 backgroundColor) {
+                auto result = xx::MakeShared<xx::Skin>();
+                for (auto member : { &xx::Skin::cfg_s9, &xx::Skin::cfg_s9bN, &xx::Skin::cfg_s9bH,
+                    &xx::Skin::cfg_s9bg, &xx::Skin::cfg_sbar, &xx::Skin::cfg_sblock }) {
+                    auto& cfg = result.pointer->*member;
+                    cfg.Emplace();
+                    cfg->frame.uvRect = { 0, 0, 16, 16 };
+                    cfg->textureScale = textureScale;
+                }
+                result->cfg_s9bg->color = backgroundColor;
+                result->cfg_s9bN->color = xx::RGBA8_Red;
+                result->cfg_s9bH->color = xx::RGBA8_Green;
+                result->cfg_sbar->color = xx::RGBA8_Blue;
+                result->cfg_sblock->color = xx::RGBA8_Yellow;
+                return result;
+            };
+            auto firstSkin = makeConfigSkin(1, xx::RGBA8_Red);
+            auto secondSkin = makeConfigSkin(2, xx::RGBA8_Blue);
+            secondSkin->cfg_sbar->color = xx::RGBA8_Green;
+            secondSkin->cfg_sblock->color = xx::RGBA8_Blue;
+            game.defaultSkin = firstSkin;
+            auto configRoot = xx::MakeShared<xx::Node>();
+            configRoot->InitRoot(1);
+            auto styledSlider = configRoot->Make<xx::Slider>();
+            styledSlider->Init(1, 0, 0, 100, 20, 100, 20, 0);
+            check(styledSlider->At<xx::Scale9>(1).size.x == 5,
+                "slider starts with the current skin's minimum bar width");
+            auto dropdown = configRoot->Make<xx::DropDownList>();
+            xx::Frame icon;
+            icon.uvRect = { 0, 0, 8, 8 };
+            dropdown->InitBegin(1, 0, 0, { 200, 100 }, icon, icon);
+            dropdown->items.Emplace(U"item");
+            dropdown->InitEnd();
+            auto styledButton = configRoot->Make<xx::Button>();
+            styledButton->Init(1, 0, 0, { 100, 80 });
+            check(styledButton->At<xx::Scale9>(0).s9.color == xx::RGBA8_Red,
+                "button uses the normal skin background");
+            styledButton->selected = true;
+            game.defaultSkin->SkinUpdate(styledButton.pointer);
+            check(styledButton->At<xx::Scale9>(0).s9.color == xx::RGBA8_Green,
+                "selected button uses the highlighted skin background");
+            game.defaultSkin = secondSkin;
+            secondSkin->cfg_s9bg.Emplace();
+            secondSkin->cfg_s9bg->color = xx::RGBA8_Yellow;
+            secondSkin->cfg_s9bg->textureScale = 3;
+            styledSlider->ApplyValue();
+            check(styledSlider->At<xx::Scale9>(1).size.x == 9
+                && styledSlider->At<xx::Scale9>(1).s9.color == xx::RGBA8_Green
+                && styledSlider->At<xx::Scale9>(2).s9.color == xx::RGBA8_Blue,
+                "existing slider uses the new skin's geometry and distinct bar and block styles");
+            dropdown->PopList();
+            check(dropdown->At<xx::Scale9>(3).s9.color == xx::RGBA8_Yellow
+                && dropdown->At<xx::Scale9>(3).s9.texScale.x == 3,
+                "dropdown popup uses the skin active when it opens");
+            game.uiAutoUpdates.Clear();
+            game.embed.font_sys = std::move(originalFont);
+        }
         game.defaultSkin = std::move(originalSkin);
         std::println(std::cout, "UI input smoke: {} checks, {} failures", checks, failures);
         return failures ? 1 : 0;

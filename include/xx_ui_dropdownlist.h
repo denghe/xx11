@@ -7,6 +7,7 @@ namespace xx {
 	struct DropDownList;
 	struct DropDownListItem : MouseEventHandlerNode {
 		static constexpr uint32_t cTypeId{ 0x00000311 };
+
 		Weak<DropDownList> owner;
 		int32_t idx{ -1 };
 		bool highLight{};
@@ -23,13 +24,15 @@ namespace xx {
 
 	struct DropDownList : Button {
 		static constexpr uint32_t cTypeId{ 0x00031111 };
+
 		Weak<Label> label;
 		Frame icon, itemHead;
 		XY totalSize{};
-		Shared<Scale9Config> cfgBG;	// for popup
 		List<std::u32string> items;
 		int32_t selectedIndex{};
-		std::function<void(int32_t)> onSelectedIndexChanged = [](int32_t idx) { printf("DropDownList selectedIndex = %d\n", idx); };
+		std::function<void(int32_t)> onSelectedIndexChanged = [](int32_t idx) {
+			printf("DropDownList selectedIndex = %d\n", idx);
+		};
 
 		std::function<void()> onAfterPop;	// use ItemsAt ref items to do something
 		std::function<void()> onPopClosed;
@@ -37,7 +40,6 @@ namespace xx {
 
 		// init step 1/2
 		DropDownList& InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_
-			, Shared<Scale9Config> cfgBG_ = GameBase::instance->defaultSkin->cfg_s9bg
 			, Frame icon_ = GameBase::instance->embed.ui_dropdownlist_icon
 			, Frame itemHead_ = GameBase::instance->embed.ui_dropdownlist_head);
 		// init step 2/2

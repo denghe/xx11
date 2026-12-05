@@ -9,8 +9,6 @@ namespace xx {
 		, float height_
 		, float widthTxtLeft_, float widthBar_, float widthTxtRight_
 		, double value_
-		, Shared<Scale9Config> cfgBar_
-		, Shared<Scale9Config> cfgBlock_
 	)
 	{
 		assert(children.Empty());
@@ -19,8 +17,6 @@ namespace xx {
 		z = z_;
 		position = position_;
 		anchor = anchor_;
-		cfgBar = std::move(cfgBar_);
-		cfgBlock = std::move(cfgBlock_);
 		height = height_;
 		widthTxtLeft = widthTxtLeft_;
 		widthBar = widthBar_;
@@ -63,6 +59,7 @@ namespace xx {
 		auto& skin = *GameBase::instance->defaultSkin;
 		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
 
+		auto& cfgBar = skin.cfg_sbar;
 		auto barMinWidth = float(cfgBar->center.x + cfgBar->center.w) * cfgBar->textureScale.x + 1;
 		XY barSize{ std::max(widthBar * (float)value, barMinWidth), (height - cfg->paddings.TopBottom()) * 0.33f };
 		XY barPos{ widthTxtLeft, (height - barSize.y) * 0.5f };
@@ -70,7 +67,7 @@ namespace xx {
 
 		XY blockSize{ barSize.y * 2.f };
 		XY blockPos{ widthTxtLeft + widthBar * value - blockSize.x * 0.5f, (height - blockSize.y) * 0.5f };
-		At<Scale9>(2).Init(z + 2, blockPos, 0, blockSize, cfgBlock);
+		At<Scale9>(2).Init(z + 2, blockPos, 0, blockSize, skin.cfg_sblock);
 
 		auto txtRight = valueToString(value);
 		At<Label>(3)(txtRight);

@@ -6,14 +6,10 @@ namespace xx {
 
 	struct CheckBox : Button {
 		static constexpr uint32_t cTypeId{ 0x00041111 };
-		Frame icon0, icon1;
 		bool value{};
 		std::function<void(int32_t)> onValueChanged = [](bool v) { printf("CheckBox value = %d", v); };
 
-		CheckBox& Init(int32_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_
-			, Frame icon0_ = GameBase::instance->embed.ui_checkbox_0
-			, Frame icon1_ = GameBase::instance->embed.ui_checkbox_1
-		);
+		CheckBox& Init(int32_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_);
 
 		template<typename S>
 		CheckBox& operator()(S const& txt_) {

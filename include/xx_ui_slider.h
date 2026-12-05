@@ -9,7 +9,6 @@ namespace xx {
 		static constexpr uint32_t cTypeId{ 0x00002111 };
 
 		bool callbackWhenBlockMoving{};	// user can set directly
-		Shared<Scale9Config> cfgBar, cfgBlock;
 		float height{}, widthTxtLeft{}, widthBar{}, widthTxtRight{};
 		double value{}, valueBak{};	// 0 ~ 1
 		bool blockMoving{};
@@ -24,8 +23,6 @@ namespace xx {
 			, float height_
 			, float widthTxtLeft_, float widthBar_, float widthTxtRight_
 			, double value_
-			, Shared<Scale9Config> cfgBar_ = GameBase::instance->defaultSkin->cfg_sbar
-			, Shared<Scale9Config> cfgBlock_ = GameBase::instance->defaultSkin->cfg_sblock
 		);
 
 		template<typename S>

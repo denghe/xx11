@@ -21,6 +21,8 @@ namespace xx {
 			cfg_sbar,
 			cfg_sblock;
 
+		Frame checkbox_icon0, checkbox_icon1;
+
 		virtual ~Skin() = default;
 
 		virtual void OnFocus(InteractionNode* node);
