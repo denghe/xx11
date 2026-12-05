@@ -2,24 +2,57 @@
 
 namespace ui_input_smoke {
 
-    struct Button : xx::Button {
-        void OnFocus() override {}
-        void SkinUpdate() override {}
+    struct RecordingSkin : xx::Skin {
+        xx::InteractionNode* lastFocus{};
+        xx::InteractionNode* lastUpdate{};
+        int focusCalls{}, updateCalls{};
+        bool updatedFocused{};
+
+        void OnFocus(xx::InteractionNode* node) override {
+            lastFocus = node;
+            ++focusCalls;
+        }
+
+        void Record(xx::InteractionNode* node) {
+            lastUpdate = node;
+            updatedFocused = node->focused;
+            ++updateCalls;
+        }
     };
 
-    struct Slider : xx::Slider {
-        void OnFocus() override {}
-        void SkinUpdate() override {}
+    struct InputSkin : RecordingSkin {
+        using xx::Skin::SkinUpdate;
+        void SkinUpdate(xx::Button* node) override { Record(node); }
+        void SkinUpdate(xx::Slider* node) override { Record(node); }
+    };
+
+    struct RoutingSkin : RecordingSkin {
+        using xx::Skin::SkinUpdate;
+        int controlType{};
+
+        void SkinUpdate(xx::LabelButton* node) override { controlType = 1; Record(node); }
+        void SkinUpdate(xx::ImageButton* node) override { controlType = 2; Record(node); }
+        void SkinUpdate(xx::ImageLabelButton* node) override { controlType = 3; Record(node); }
+        void SkinUpdate(xx::CheckBox* node) override { controlType = 4; Record(node); }
+        void SkinUpdate(xx::DropDownList* node) override { controlType = 5; Record(node); }
+        void SkinUpdate(xx::Slider* node) override { controlType = 6; Record(node); }
+    };
+
+    struct DerivedLabelButton : xx::LabelButton {
+        static constexpr uint32_t cTypeId{ 0x00111111 };
     };
 
     inline int Run(xx::GameBase& game) {
+        auto originalSkin = game.defaultSkin;
+        auto skin = xx::MakeShared<InputSkin>();
+        game.defaultSkin = skin;
         game.uiGrid.Init(64, 128);
         for (auto& button : game.mouse) button.globalTime = &game.time;
         auto root = xx::MakeShared<xx::Node>();
         root->InitRoot(1);
         auto makeButton = [&](int z, float y) {
-            auto button = root->Make<Button>();
-            button->InitDerived<Button>(z, { 0, y }, { 0.5f, 0.5f }, 1, { 200, 88 });
+            auto button = root->Make<xx::Button>();
+            button->InitDerived<xx::Button>(z, { 0, y }, { 0.5f, 0.5f }, 1, { 200, 88 });
             return button;
         };
         auto low = makeButton(2, 60);
@@ -40,6 +73,68 @@ namespace ui_input_smoke {
             if (!passed) ++failures;
             std::println(std::cout, "{}: {}", passed ? "PASS" : "FAIL", name);
         };
+
+        low->SetFocus();
+        check(skin->lastFocus == low.pointer && skin->focusCalls == 1
+            && skin->lastUpdate == low.pointer && skin->updateCalls == 1 && skin->updatedFocused,
+            "focus uses the default skin's sound and Button styling hooks");
+        low->LostFocus();
+        check(skin->lastUpdate == low.pointer && skin->updateCalls == 2 && !skin->updatedFocused
+            && skin->focusCalls == 1 && !game.uiHandler,
+            "lost focus updates the default skin after clearing focus");
+
+        auto replacementSkin = xx::MakeShared<InputSkin>();
+        game.defaultSkin = replacementSkin;
+        low->SetFocus();
+        low->LostFocus();
+        check(replacementSkin->lastFocus == low.pointer && replacementSkin->focusCalls == 1
+            && replacementSkin->lastUpdate == low.pointer && replacementSkin->updateCalls == 2
+            && !replacementSkin->updatedFocused && skin->updateCalls == 2,
+            "replacing the default skin redirects existing controls' focus hooks");
+
+        auto routingSkin = xx::MakeShared<RoutingSkin>();
+        game.defaultSkin = routingSkin;
+        auto checkRouting = [&]<typename T>(std::string_view name, int expectedType) {
+            auto control = xx::MakeShared<T>();
+            control->typeId = T::cTypeId;
+            auto before = routingSkin->updateCalls;
+            game.defaultSkin->SkinUpdate(static_cast<xx::InteractionNode*>(control.pointer));
+            check(routingSkin->lastUpdate == control.pointer && routingSkin->controlType == expectedType
+                && routingSkin->updateCalls == before + 1,
+                std::format("InteractionNode pointer selects {} skin overload", name));
+            if constexpr (std::is_base_of_v<xx::Button, T>) {
+                before = routingSkin->updateCalls;
+                game.defaultSkin->SkinUpdate(static_cast<xx::Button*>(control.pointer));
+                check(routingSkin->lastUpdate == control.pointer && routingSkin->controlType == expectedType
+                    && routingSkin->updateCalls == before + 1,
+                    std::format("Button pointer selects {} skin overload", name));
+            }
+            before = routingSkin->updateCalls;
+            game.defaultSkin->SkinUpdate(control.pointer);
+            check(routingSkin->lastUpdate == control.pointer && routingSkin->controlType == expectedType
+                && routingSkin->updateCalls == before + 1,
+                std::format("concrete pointer selects {} skin overload", name));
+            before = routingSkin->updateCalls;
+            auto focusBefore = routingSkin->focusCalls;
+            control->SetFocus();
+            check(routingSkin->lastFocus == control.pointer && routingSkin->focusCalls == focusBefore + 1
+                && routingSkin->controlType == expectedType && routingSkin->lastUpdate == control.pointer
+                && routingSkin->updateCalls == before + 1 && routingSkin->updatedFocused,
+                std::format("{} focus reaches its skin overload", name));
+            control->LostFocus();
+            check(routingSkin->controlType == expectedType && routingSkin->lastUpdate == control.pointer
+                && routingSkin->updateCalls == before + 2 && !routingSkin->updatedFocused
+                && routingSkin->focusCalls == focusBefore + 1 && !game.uiHandler,
+                std::format("{} lost focus reaches its skin overload", name));
+        };
+        checkRouting.operator()<xx::LabelButton>("LabelButton", 1);
+        checkRouting.operator()<xx::ImageButton>("ImageButton", 2);
+        checkRouting.operator()<xx::ImageLabelButton>("ImageLabelButton", 3);
+        checkRouting.operator()<xx::CheckBox>("CheckBox", 4);
+        checkRouting.operator()<xx::DropDownList>("DropDownList", 5);
+        checkRouting.operator()<xx::Slider>("Slider", 6);
+        checkRouting.operator()<DerivedLabelButton>("derived LabelButton", 1);
+        game.defaultSkin = skin;
 
         game.HandleMouseMove({ 0, 60 });
         check(owns(low), "lower button receives exclusive hover");
@@ -102,8 +197,8 @@ namespace ui_input_smoke {
         middle->scissor.Reset();
 
         reset();
-        auto slider = root->Make<Slider>();
-        slider->InitDerived<Slider>(1, { 300, 0 }, 0, 1, { 100, 100 });
+        auto slider = root->Make<xx::Slider>();
+        slider->InitDerived<xx::Slider>(1, { 300, 0 }, 0, 1, { 100, 100 });
         slider->focused = true;
         slider->blockMoving = true;
         slider->valueBak = 0.25;
@@ -156,6 +251,7 @@ namespace ui_input_smoke {
 
         reset();
         game.uiAutoUpdates.Clear();
+        game.defaultSkin = std::move(originalSkin);
         std::println(std::cout, "UI input smoke: {} checks, {} failures", checks, failures);
         return failures ? 1 : 0;
     }

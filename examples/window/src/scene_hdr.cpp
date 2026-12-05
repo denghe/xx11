@@ -52,7 +52,7 @@ void SceneHDR::Init() {
 		// Init with an auto-sized font first: fixedSize + fontSize asserts.
 		button->Init(102, position, gg.a7, 20)(text);
 		button->fixedSize = fixedSize;
-		button->SkinUpdate();
+		gg.defaultSkin->SkinUpdate(button.pointer);
 		CenterButtonText(*button);
 		return button;
 	};
@@ -159,7 +159,7 @@ void SceneHDR::UpdateHDRControls(bool force) {
 	static constexpr xx::DX11OutputMode modes[]{ xx::DX11OutputMode::Auto, xx::DX11OutputMode::SDR, xx::DX11OutputMode::HDR };
 	for (size_t i = 0; i < outputModeButtons.size(); ++i) {
 		outputModeButtons[i]->selected = gg.outputConfig.mode == modes[i];
-		outputModeButtons[i]->SkinUpdate();
+		gg.defaultSkin->SkinUpdate(outputModeButtons[i].TryGetPointer());
 	}
 	vsyncButton->selected = gg.outputConfig.vsync;
 	(*vsyncButton)(gg.outputConfig.vsync ? "VSync: On" : "VSync: Off");
@@ -169,7 +169,7 @@ void SceneHDR::UpdateHDRControls(bool force) {
 	CenterButtonText(patternButton.Value());
 	for (size_t i = 0; i < paperWhiteButtons.size(); ++i) {
 		paperWhiteButtons[i]->selected = gg.outputConfig.paperWhiteNits == paperWhitePresets[i];
-		paperWhiteButtons[i]->SkinUpdate();
+		gg.defaultSkin->SkinUpdate(paperWhiteButtons[i].TryGetPointer());
 	}
 	patternUI->SetVisibleRecursive(hdrPattern);
 

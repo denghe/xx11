@@ -40,15 +40,9 @@ namespace xx {
 		Make<Label>()->Init(z + 1, { size.x - cfg->paddings.right,  cfg->paddings.bottom }, { 1, 0 }, fontSize);
 		Make<Scale9>();
 		ApplyValue();
-		SkinUpdate();
+		GameBase::instance->defaultSkin->SkinUpdate(this);
 		TryRegisterAutoUpdate();
 		return *this;
-	}
-
-	void Slider::SkinUpdate() {
-		auto& embed = GameBase::instance->embed;
-		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
-		At<Scale9>(4).Init(z, 0, 0, size, cfg);
 	}
 
 	Slider& Slider::SetValue(double v) {

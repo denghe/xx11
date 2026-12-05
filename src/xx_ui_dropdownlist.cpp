@@ -47,7 +47,7 @@ namespace xx {
 		Make<Image>()->Init(z + 2, imgPos, {1, 0}, icon, imgSize);
 
 		Make<Scale9>();
-		SkinUpdate();
+		GameBase::instance->defaultSkin->SkinUpdate(this);
 
 		onClicked = [w = WeakFromThis(this)] {
 			assert(w);
@@ -90,12 +90,6 @@ namespace xx {
 			label->SetText(items[idx_]);
 			onSelectedIndexChanged(idx_);
 		}
-	}
-
-	void DropDownList::SkinUpdate() {
-		auto& embed = GameBase::instance->embed;
-		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
-		At<Scale9>(2).Init(z, 0, 0, size, cfg);
 	}
 
 

@@ -27,7 +27,7 @@ namespace xx {
 		assert(imgSize.x > 0 && imgSize.y > 0);
 		Make<Image>()->Init(z + 2, { size.x - cfg->paddings.right, cfg->paddings.bottom }, { 1, 0 }, value ? icon1 : icon0, imgSize);
 		Make<Scale9>();
-		SkinUpdate();
+		GameBase::instance->defaultSkin->SkinUpdate(this);
 
 		onClicked = [this] {
 			if (!enabled) return;
@@ -36,12 +36,6 @@ namespace xx {
 			onValueChanged(value);
 		};
 		return *this;
-	}
-
-	void CheckBox::SkinUpdate() {
-		auto& embed = GameBase::instance->embed;
-		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
-		At<Scale9>(2).Init(z, 0, 0, size, cfg);
 	}
 
 }

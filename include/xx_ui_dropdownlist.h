@@ -47,7 +47,6 @@ namespace xx {
 		void SetSelectedIndex(int32_t selectedIndex_);
 		void PopList();
 		void ItemCommit(int32_t idx_);
-		void SkinUpdate() override;
 	};
 
 }

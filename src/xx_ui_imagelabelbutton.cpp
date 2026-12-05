@@ -43,13 +43,4 @@ namespace xx {
 		return *this;
 	}
 
-	void ImageLabelButton::SkinUpdate() {
-		auto& embed = GameBase::instance->embed;
-		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
-		if (fixedSize.x > 0) size = fixedSize;
-		else size = At<Label>(0).GetScaledSize() + cfg->paddings.RightTopBottom() + XY{ marginLeft, 0 };
-		At<Scale9>(2).Init(z, 0, 0, size, cfg);
-		FillTransRecursive();
-	}
-
 }

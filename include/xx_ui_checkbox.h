@@ -21,7 +21,6 @@ namespace xx {
 			return *this;
 		}
 
-		void SkinUpdate() override;
 	};
 
 }

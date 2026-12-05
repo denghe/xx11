@@ -18,11 +18,10 @@ namespace xx {
 		template<typename S>
 		LabelButton& operator()(S const& txt_ = {}) {
 			At<Label>(0)(txt_);
-			SkinUpdate();
+			GameBase::instance->defaultSkin->SkinUpdate(this);
 			return *this;
 		}
 
-		void SkinUpdate() override;
 		LabelButton& SetLabelBorder(RGBA8 borderColor_ = RGBA8_Black, float borderWidth_ = 1.f);
 	};
 

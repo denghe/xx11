@@ -30,16 +30,6 @@ namespace xx {
 		return *this;
 	}
 
-	void LabelButton::SkinUpdate() {
-		assert(children.len == 2);
-		auto& embed = GameBase::instance->embed;
-		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
-		if (fixedSize.x > 0) size = fixedSize;
-		else size = At<Label>(0).GetScaledSize() + cfg->paddings.Total();
-		At<Scale9>(1).Init(z, 0, 0, size, cfg);
-		FillTransRecursive();
-	}
-
 	LabelButton& LabelButton::SetLabelBorder(RGBA8 borderColor_, float borderWidth_) {
 		At<Label>(0).SetBorder(borderColor_, borderWidth_);
 		return *this;

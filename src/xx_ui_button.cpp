@@ -4,24 +4,19 @@
 
 namespace xx {
 
-	void InteractionNode::OnFocus() {
-		auto g = GameBase::instance;
-		g->PlayAudio(g->embed.ss_ui_focus);
-	}
-
 	void InteractionNode::SetFocus() {
 		assert(!focused);
 		focused = true;
 		SetToUIHandler(true);
-		SkinUpdate();
-		OnFocus();
+		GameBase::instance->defaultSkin->SkinUpdate(this);
+		GameBase::instance->defaultSkin->OnFocus(this);
 	}
 
 	void InteractionNode::LostFocus() {
 		if (!focused) return;
 		SetToUIHandler(false);
 		focused = false;
-		SkinUpdate();
+		GameBase::instance->defaultSkin->SkinUpdate(this);
 	}
 
 
@@ -32,14 +27,8 @@ namespace xx {
 		size = size_;
 		FillTrans();
 		Make<Scale9>();
-		SkinUpdate();
+		GameBase::instance->defaultSkin->SkinUpdate(this);
 		return *this;
-	}
-
-	void Button::SkinUpdate() {
-		auto& embed = GameBase::instance->embed;
-		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
-		At<Scale9>(0).Init(z, 0, 0, size, cfg);
 	}
 
 	// todo: enable disable

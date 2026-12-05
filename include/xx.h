@@ -34,6 +34,7 @@
 #include "xx_effect_text.h"
 #include "xx_s9.h"
 
+#include "xx_ui_skin.h"
 #include "xx_ui_label.h"
 #include "xx_ui_image.h"
 #include "xx_ui_scale9.h"

@@ -25,11 +25,10 @@ namespace xx {
 			auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
 			XY pos{ marginLeft, cfg->paddings.bottom };
 			At<Label>(0).Init(z + 1, pos, 0, fontSize)(txt_);
-			SkinUpdate();
+			GameBase::instance->defaultSkin->SkinUpdate(this);
 			return *this;
 		}
 
-		void SkinUpdate() override;
 	};
 
 }

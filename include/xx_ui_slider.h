@@ -34,7 +34,6 @@ namespace xx {
 			return *this;
 		}
 
-		void SkinUpdate() override;
 		Slider& SetValue(double v);
 
         // SetValue + ApplyValue + onChanged

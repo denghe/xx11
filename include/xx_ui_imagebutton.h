@@ -13,7 +13,6 @@ namespace xx {
 			, bool keepAspect_ = true
 		);
 
-		void SkinUpdate() override;
 	};
 
 }

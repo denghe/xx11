@@ -22,14 +22,8 @@ namespace xx {
 		FillTrans();
 		Make<Image>()->Init(z_ + 1, 0, 0, std::move(frame_), fixedSize_, keepAspect_);
 		Make<Scale9>();
-		SkinUpdate();
+		GameBase::instance->defaultSkin->SkinUpdate(this);
 		return *this;
-	}
-
-	void ImageButton::SkinUpdate() {
-		auto& embed = GameBase::instance->embed;
-		auto& cfg = selected || focused ? embed.cfg_s9bH : embed.cfg_s9bN;
-		At<Scale9>(1).Init(z, -borderWidth, 0, size + borderWidth * 2, cfg);
 	}
 
 }

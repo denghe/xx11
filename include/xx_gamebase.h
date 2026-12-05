@@ -5,6 +5,7 @@
 #include "xx_dx11.h"
 #include "xx_grid2dbox.h"
 #include "xx_node.h"
+#include "xx_ui_skin.h"
 #include "xx_bmfont.h"
 #include "xx_input.h"
 #include "xx_sound.h"
@@ -30,6 +31,7 @@ namespace xx {
         GameBase& operator=(GameBase const&) = delete;
         GameBase() {
             instance = this;
+            defaultSkin.Emplace();
         }
         virtual ~GameBase();
 
@@ -111,6 +113,7 @@ namespace xx {
 #endif
         bool autoFullScreen{};
 
+        Shared<Skin> defaultSkin;
         Weak<Node> uiHandler;
         Grid2dBox uiGrid;
         List<Weak<Node>> uiAutoUpdates;
