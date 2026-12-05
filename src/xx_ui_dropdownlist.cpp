@@ -16,8 +16,8 @@ namespace xx {
 	// init step 1/2
 	DropDownList& DropDownList::InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_
 		, Shared<Scale9Config> cfgBG_
-		, TinyFrame icon_
-		, TinyFrame itemHead_) {
+		, Frame icon_
+		, Frame itemHead_) {
 		assert(typeId == cTypeId);
 		focused = false;
 		z = z_;

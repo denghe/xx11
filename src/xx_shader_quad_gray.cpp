@@ -108,10 +108,6 @@ void Shader_QuadGray::Draw(TextureHandle t, UVRect r, XY p, XY a, XY s, float ra
     Alloc(t, 1)->Fill(r, p, a, s, rad, cp, c);
 }
 
-void Shader_QuadGray::DrawTinyFrame(TinyFrame& f, XY p, XY a, XY s, float r, float cp, RGBA8 c) {
-    Alloc(f, 1)->Fill(f, p, a, s, r, cp, c);
-}
-
 void Shader_QuadGray::DrawFrame(Frame& f, XY p, XY s, float r, float cp, RGBA8 c) {
     Alloc(f.tex.pointer, 1)->Fill(f, p, f.anchor, s, r, cp, c);
 }

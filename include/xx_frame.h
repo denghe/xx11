@@ -5,35 +5,6 @@
 
 namespace xx {
 	
-    // for bmfont
-    struct FontFrame {
-        TextureHandle texId;
-        UVRect uvRect;
-    };
-
-
-    // base sprite frame
-    struct TinyFrame {
-        Shared<GLTexture> tex;
-        UVRect uvRect{};
-
-        TinyFrame() = default;
-        TinyFrame(TinyFrame const&) = default;
-        TinyFrame(TinyFrame&&) = default;
-        TinyFrame& operator=(TinyFrame const&) = default;
-        TinyFrame& operator=(TinyFrame&&) = default;
-
-        operator TextureHandle () const;
-        operator UVRect () const;
-        operator bool() const;
-        XY Size() const;
-        void operator=(Shared<GLTexture> t);
-        TinyFrame(Shared<GLTexture> t);
-        TinyFrame(Shared<GLTexture> t, int32_t x, int32_t y, int32_t w, int32_t h);
-
-        void Clear();
-    };
-
     // Frame part 1
     struct FrameTex {
         Shared<GLTexture> tex;
@@ -61,10 +32,7 @@ namespace xx {
         Frame(Frame&&) = default;
         Frame& operator=(Frame const&) = default;
         Frame& operator=(Frame&&) = default;
-        Frame& operator=(TinyFrame const& tinyFrame);
 
-        operator TinyFrame& () const;
-        operator TinyFrame* () const;
         operator TextureHandle () const;
         operator UVRect () const;
         operator XY const& () const;

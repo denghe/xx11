@@ -33,7 +33,7 @@ namespace xx {
 		return *this;
 	}
 
-	ImageLabelButton& ImageLabelButton::operator()(TinyFrame frame_, XY fixedSize_, XY offset_, bool keepAspect_) {
+	ImageLabelButton& ImageLabelButton::operator()(Frame frame_, XY fixedSize_, XY offset_, bool keepAspect_) {
 		At<Image>(1).Init(z + 2, offset_, 0.5f, std::move(frame_), fixedSize_, keepAspect_);
 		if (marginLeft == 0) {
 			auto& embed = GameBase::instance->embed;

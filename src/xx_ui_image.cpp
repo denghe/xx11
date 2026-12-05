@@ -5,7 +5,7 @@
 namespace xx {
 
 	Image& Image::Init(int32_t z_, XY position_, XY anchor_
-		, TinyFrame frame_
+		, Frame frame_
 		, XY fixedSize_
 		, bool keepAspect_
 		, ImageRadians radians_

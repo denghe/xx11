@@ -2,58 +2,6 @@
 
 namespace xx {
 	
-    TinyFrame::operator TextureHandle () const {
-        return tex.pointer;
-    }
-
-    TinyFrame::operator UVRect () const {
-        return uvRect;
-    }
-
-    TinyFrame::operator bool() const {
-        return tex.pointer != nullptr;
-    }
-
-    XY TinyFrame::Size() const {
-        return { uvRect.w, uvRect.h };
-    }
-
-    TinyFrame::TinyFrame(Shared<GLTexture> t) {
-        operator=(std::move(t));
-    }
-
-    TinyFrame::TinyFrame(Shared<GLTexture> t, int32_t x, int32_t y, int32_t w, int32_t h) {
-        tex = std::move(t);
-        uvRect = { (uint16_t)x, (uint16_t)y, (uint16_t)w, (uint16_t)h };
-    }
-
-    void TinyFrame::operator=(Shared<GLTexture> t) {
-        tex = std::move(t);
-        uvRect = tex->Rect();
-    }
-
-    void TinyFrame::Clear() {
-        tex.Reset();
-    }
-
-
-    Frame::operator TinyFrame& () const {
-        return *(TinyFrame*)this;
-    }
-    Frame::operator TinyFrame* () const {
-        return (TinyFrame*)this;
-    }
-
-    Frame& Frame::operator=(TinyFrame const& tinyFrame) {
-        tex = tinyFrame.tex;
-        uvRect = tinyFrame.uvRect;
-        uvTrim = {};
-        anchor = 0.5f;
-        extrude = 0;
-        spineEventIndex = 0;
-        return *this;
-    }
-
     Frame::operator TextureHandle () const {
         return tex.pointer;
     }

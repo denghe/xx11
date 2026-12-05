@@ -24,7 +24,7 @@ namespace xx {
 	struct DropDownList : Button {
 		static constexpr uint32_t cTypeId{ 0x00031111 };
 		Weak<Label> label;
-		TinyFrame icon, itemHead;
+		Frame icon, itemHead;
 		XY totalSize{};
 		Shared<Scale9Config> cfgBG;	// for popup
 		List<std::u32string> items;
@@ -38,8 +38,8 @@ namespace xx {
 		// init step 1/2
 		DropDownList& InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_
 			, Shared<Scale9Config> cfgBG_ = GameBase::instance->embed.cfg_s9bg
-			, TinyFrame icon_ = GameBase::instance->embed.ui_dropdownlist_icon
-			, TinyFrame itemHead_ = GameBase::instance->embed.ui_dropdownlist_head);
+			, Frame icon_ = GameBase::instance->embed.ui_dropdownlist_icon
+			, Frame itemHead_ = GameBase::instance->embed.ui_dropdownlist_head);
 		// init step 2/2
 		// need items.Add(...
 		void InitEnd(int32_t selectedIndex_ = 0);

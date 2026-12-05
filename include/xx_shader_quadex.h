@@ -22,7 +22,6 @@ namespace xx {
         void Commit();
         Shader_QuadExData* Alloc(TextureHandle texture, int32_t numQuads = 1);
         void Draw(TextureHandle texture, UVRect rect_, XY pos_ = {}, XY anchor_ = 0.5f, XY scale_ = 1.f, XY tiling_ = 1.f, XY offset_ = {}, float radians_ = 0.f, float colorplus_ = 1.f, RGBA8 color_ = RGBA8_White);
-        void DrawTinyFrame(TinyFrame& tinyFrame_, XY pos_ = {}, XY anchor_ = 0.5f, XY scale_ = 1.f, XY tiling_ = 1.f, XY offset_ = {}, float radians_ = 0.f, float colorplus_ = 1.f, RGBA8 color_ = RGBA8_White);
         void DrawFrame(Frame& frame_, XY pos_ = {}, XY scale_ = 1.f, XY tiling_ = 1.f, XY offset_ = {}, float radians_ = 0.f, float colorplus_ = 1.f, RGBA8 color_ = RGBA8_White);
     };
 }

@@ -8,7 +8,7 @@ namespace xx {
 		float borderWidth{};
 
 		ImageButton& Init(int32_t z_, XY position_, XY anchor_, float borderWidth_
-			, TinyFrame frame_
+			, Frame frame_
 			, XY fixedSize_ = 0
 			, bool keepAspect_ = true
 		);

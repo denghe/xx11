@@ -155,7 +155,7 @@ namespace xx {
                 cfg_sblock;
             // ...
 
-            TinyFrame
+            Frame
                 ui_s9,
                 ui_button_h,
                 ui_button_n,
@@ -173,7 +173,7 @@ namespace xx {
                 shape_heart;
             // ...
 
-            List<TinyFrame> icon_flags_;
+            List<Frame> icon_flags_;
 
             Shared<SoLoud::Wav>
                 ss_ui_focus;

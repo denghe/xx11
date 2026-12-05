@@ -15,13 +15,13 @@ namespace xx {
 	struct Image : Node {
 		static constexpr uint32_t cTypeId{ 0x00000031 };
 
-		TinyFrame frame;
+		Frame frame;
 		XY fixedScale{};
 		RGBA8 color{};
 		float radians{};
 
 		Image& Init(int32_t z_, XY position_, XY anchor_
-			, TinyFrame frame_
+			, Frame frame_
 			, XY fixedSize_ = 0
 			, bool keepAspect_ = true
 			, ImageRadians radians_ = ImageRadians::Zero

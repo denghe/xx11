@@ -99,9 +99,6 @@ Shader_QuadData* Shader_Quad::Alloc(TextureHandle texture, int32_t num_) {
 void Shader_Quad::Draw(TextureHandle texture, UVRect rect_, XY pos_, XY anchor_, XY scale_, float radians_, float colorplus_, RGBA8 color_) {
     Alloc(texture, 1)->Fill(rect_, pos_, anchor_, scale_, radians_, colorplus_, color_);
 }
-void Shader_Quad::DrawTinyFrame(TinyFrame& frame, XY pos_, XY anchor_, XY scale_, float radians_, float colorplus_, RGBA8 color_) {
-    Alloc(frame, 1)->Fill(frame, pos_, anchor_, scale_, radians_, colorplus_, color_);
-}
 void Shader_Quad::DrawFrame(Frame& frame, XY pos_, XY scale_, float radians_, float colorplus_, RGBA8 color_) {
     Alloc(frame.tex.pointer, 1)->Fill(frame, pos_, frame.anchor, scale_, radians_, colorplus_, color_);
 }

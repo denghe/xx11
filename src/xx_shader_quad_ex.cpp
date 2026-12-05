@@ -128,11 +128,6 @@ void Shader_QuadEx::Draw(TextureHandle t, UVRect r, XY p, XY a, XY s, XY til, XY
     Alloc(t, 1)->Fill(r, p, a, s, rad, cp, c, til, off);
 }
 
-void Shader_QuadEx::DrawTinyFrame(TinyFrame& f, XY p, XY a, XY s, XY til, XY off,
-    float rad, float cp, RGBA8 c) {
-    Alloc(f, 1)->Fill(f, p, a, s, rad, cp, c, til, off);
-}
-
 void Shader_QuadEx::DrawFrame(Frame& f, XY p, XY s, XY til, XY off, float rad, float cp, RGBA8 c) {
     Alloc(f.tex.pointer, 1)->Fill(f, p, f.anchor, s, rad, cp, c, til, off);
 }

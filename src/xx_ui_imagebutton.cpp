@@ -6,7 +6,7 @@
 namespace xx {
 
 	ImageButton& ImageButton::Init(int32_t z_, XY position_, XY anchor_, float borderWidth_
-		, TinyFrame frame_
+		, Frame frame_
 		, XY fixedSize_
 		, bool keepAspect_
 	) {

@@ -92,7 +92,7 @@ namespace xx {
 		}
 
 		// append Image
-		Layouter& Image(TinyFrame frame_
+		Layouter& Image(Frame frame_
 			, XY fixedSize_ = 0
 			, bool keepAspect_ = true
 			, ImageRadians radians_ = ImageRadians::Zero

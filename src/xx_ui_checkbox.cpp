@@ -6,8 +6,8 @@
 namespace xx {
 
 	CheckBox& CheckBox::Init(int32_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_
-		, TinyFrame icon0_
-		, TinyFrame icon1_
+		, Frame icon0_
+		, Frame icon1_
 	) {
 		assert(typeId == cTypeId);
 		z = z_;

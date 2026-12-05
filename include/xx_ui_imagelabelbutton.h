@@ -16,7 +16,7 @@ namespace xx {
 		);
 
 		// step2: set icon( offset_'s pivot: 0.5 )
-		ImageLabelButton& operator()(TinyFrame frame_, XY fixedSize_, XY offset_, bool keepAspect_ = true);
+		ImageLabelButton& operator()(Frame frame_, XY fixedSize_, XY offset_, bool keepAspect_ = true);
 
 		// step3: set text
 		template<typename S>
