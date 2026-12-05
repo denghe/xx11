@@ -26,7 +26,6 @@ namespace xx {
 		static constexpr uint32_t cTypeId{ 0x00031111 };
 
 		Weak<Label> label;
-		Frame icon, itemHead;
 		XY totalSize{};
 		List<std::u32string> items;
 		int32_t selectedIndex{};
@@ -39,9 +38,7 @@ namespace xx {
 		DropDownListItem* ItemsAt(int32_t idx_) const;
 
 		// init step 1/2
-		DropDownList& InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_
-			, Frame icon_ = GameBase::instance->embed.ui_dropdownlist_icon
-			, Frame itemHead_ = GameBase::instance->embed.ui_dropdownlist_head);
+		DropDownList& InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_);
 		// init step 2/2
 		// need items.Add(...
 		void InitEnd(int32_t selectedIndex_ = 0);

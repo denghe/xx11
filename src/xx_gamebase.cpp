@@ -724,49 +724,52 @@ namespace xx {
 			if (GamepadPresent(jid)) HandleJoystickConnected(jid);
 		}
 
-		// init fonts
-		defaultSkin->font.Emplace();
-		defaultSkin->font->texs.Emplace(LoadTextureFromData(embeds::png::font_sys));
-		{
-			auto d = LoadDataFromData(embeds::fnt::font_sys);
-			defaultSkin->font->Init(d.buf, d.len, "font_sys", false);
-		}
+		// // init fonts
+		// defaultSkin->font.Emplace();
+		// defaultSkin->font->texs.Emplace(LoadTextureFromData(embeds::png::font_sys));
+		// {
+		// 	auto d = LoadDataFromData(embeds::fnt::font_sys);
+		// 	defaultSkin->font->Init(d.buf, d.len, "font_sys", false);
+		// }
+		//
+		// // init pngs( texture combined with font )
+		// auto& ft = defaultSkin->font->texs[0];
+		// embed.ui_s9 = { ft, 944, 1008, 6, 6 };
+		// embed.ui_button_h = { ft, 944, 992, 6, 6 };
+		// embed.ui_button_n = { ft, 928, 992, 6, 6 };
+		// embed.ui_checkbox_0 = { ft, 992, 992, 32, 32 };
+		// embed.ui_checkbox_1 = { ft, 960, 992, 32, 32 };
+		// embed.ui_imgbtn_h = { ft, 848, 992, 6, 6 };
+		// embed.ui_imgbtn_n = { ft, 848, 1008, 6, 6 };
+		// embed.ui_dropdownlist_icon = { ft, 896, 992, 32, 32 };
+		// embed.ui_dropdownlist_head = { ft, 864, 992, 32, 32 };
+		// embed.ui_panel = { ft, 928, 1008, 6, 6 };
+		// embed.ui_slider_bar = { ft, 832, 1008, 6, 6 };
+		// embed.ui_slider_block = { ft, 832, 992, 6, 6 };
+		// embed.shape_dot = { ft, 752, 992, 1, 1 };
+		// embed.shape_gear = { ft, 768, 992, 32, 32 };
+		// embed.shape_heart = { ft, 802, 997, 29, 24 };
+		// embed.icon_flags_.Emplace(ft, 734, 1008, 16, 16);
+		// embed.icon_flags_.Emplace(ft, 751, 1008, 16, 16);
 
-		// init pngs( texture combined with font )
-		auto& ft = defaultSkin->font->texs[0];
-		embed.ui_s9 = { ft, 944, 1008, 6, 6 };
-		embed.ui_button_h = { ft, 944, 992, 6, 6 };
-		embed.ui_button_n = { ft, 928, 992, 6, 6 };
-		embed.ui_checkbox_0 = { ft, 992, 992, 32, 32 };
-		embed.ui_checkbox_1 = { ft, 960, 992, 32, 32 };
-		embed.ui_imgbtn_h = { ft, 848, 992, 6, 6 };
-		embed.ui_imgbtn_n = { ft, 848, 1008, 6, 6 };
-		embed.ui_dropdownlist_icon = { ft, 896, 992, 32, 32 };
-		embed.ui_dropdownlist_head = { ft, 864, 992, 32, 32 };
-		embed.ui_panel = { ft, 928, 1008, 6, 6 };
-		embed.ui_slider_bar = { ft, 832, 1008, 6, 6 };
-		embed.ui_slider_block = { ft, 832, 992, 6, 6 };
-		embed.shape_dot = { ft, 752, 992, 1, 1 };
-		embed.shape_gear = { ft, 768, 992, 32, 32 };
-		embed.shape_heart = { ft, 802, 997, 29, 24 };
-		embed.icon_flags_.Emplace(ft, 734, 1008, 16, 16);
-		embed.icon_flags_.Emplace(ft, 751, 1008, 16, 16);
 		embed.png_numbers = LoadGLTexture(embeds::png::numbers);
 
-		defaultSkin->checkbox_icon0 = embed.ui_checkbox_0;
-		defaultSkin->checkbox_icon1 = embed.ui_checkbox_1;
+		//defaultSkin->checkbox_icon0 = embed.ui_checkbox_0;
+		//defaultSkin->checkbox_icon1 = embed.ui_checkbox_1;
+		//defaultSkin->dropdownlist_icon = embed.ui_dropdownlist_icon;
+		//defaultSkin->dropdownlist_head = embed.ui_dropdownlist_head;
 
 		// init cfgs
-		defaultSkin->cfg_s9.frame = embed.ui_s9;
-		defaultSkin->cfg_s9bN.frame = embed.ui_button_n;
-		defaultSkin->cfg_s9bH = defaultSkin->cfg_s9bN;
-		defaultSkin->cfg_s9bH.frame = embed.ui_button_h;
-		defaultSkin->cfg_s9bg = defaultSkin->cfg_s9bN;
-		defaultSkin->cfg_s9bg.frame = embed.ui_panel;
-		defaultSkin->cfg_sbar = defaultSkin->cfg_s9bN;
-		defaultSkin->cfg_sbar.frame = embed.ui_slider_bar;
-		defaultSkin->cfg_sblock = defaultSkin->cfg_s9bN;
-		defaultSkin->cfg_sblock.frame = embed.ui_slider_block;
+		//defaultSkin->cfg_s9.frame = embed.ui_s9;
+		//defaultSkin->cfg_s9bN.frame = embed.ui_button_n;
+		//defaultSkin->cfg_s9bH = defaultSkin->cfg_s9bN;
+		//defaultSkin->cfg_s9bH.frame = embed.ui_button_h;
+		//defaultSkin->cfg_s9bg = defaultSkin->cfg_s9bN;
+		//defaultSkin->cfg_s9bg.frame = embed.ui_panel;
+		//defaultSkin->cfg_sbar = defaultSkin->cfg_s9bN;
+		//defaultSkin->cfg_sbar.frame = embed.ui_slider_bar;
+		//defaultSkin->cfg_sblock = defaultSkin->cfg_s9bN;
+		//defaultSkin->cfg_sblock.frame = embed.ui_slider_block;
 
 		// init sound sources
 		embed.ss_ui_focus = LoadSoundSourceFromData(embeds::opus::ui_focus);

@@ -25,6 +25,7 @@ namespace xx {
 			cfg_sblock;
 
 		Frame checkbox_icon0, checkbox_icon1;
+		Frame dropdownlist_icon, dropdownlist_head;
 
 		virtual ~Skin() = default;
 

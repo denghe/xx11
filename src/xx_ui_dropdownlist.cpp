@@ -14,17 +14,13 @@ namespace xx {
 	}
 
 	// init step 1/2
-	DropDownList& DropDownList::InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_
-		, Frame icon_
-		, Frame itemHead_) {
+	DropDownList& DropDownList::InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_) {
 		assert(typeId == cTypeId);
 		focused = false;
 		z = z_;
 		position = position_;
 		anchor = anchor_;
 		size = fixedSize_;
-		icon = std::move(icon_);
-		itemHead = std::move(itemHead_);
 		FillTrans();
 		return *this;
 	}
@@ -42,7 +38,7 @@ namespace xx {
 			
 		XY imgSize{ size.y - cfg.paddings.TopBottom() };
 		XY imgPos{ size.x - cfg.paddings.right, cfg.paddings.bottom };
-		Make<Image>()->Init(z + 2, imgPos, {1, 0}, icon, imgSize);
+		Make<Image>()->Init(z + 2, imgPos, {1, 0}, skin.dropdownlist_icon, imgSize);
 
 		Make<Scale9>();
 		GameBase::instance->defaultSkin->SkinUpdate(this);
@@ -110,7 +106,7 @@ namespace xx {
 		auto& cfg = owner->selected || owner->focused ? skin.cfg_s9bH : skin.cfg_s9bN;
 		auto imgSize = XY{ size.y - cfg.paddings.TopBottom() };
 		auto imgColor = idx_ == owner->selectedIndex ? RGBA8_Green : RGBA8_White;
-		Make<Image>()->Init(z, cfg.paddings.LeftBottom(), 0, owner->itemHead, imgSize, true, {}, imgColor);
+		Make<Image>()->Init(z, cfg.paddings.LeftBottom(), 0, skin.dropdownlist_head, imgSize, true, {}, imgColor);
 
 		Make<Label>()->Init(z, cfg.paddings.LeftBottom() + XY{ imgSize.x, 0 }, 0, size.y - cfg.paddings.TopBottom())(owner->items[idx_]);
 	}

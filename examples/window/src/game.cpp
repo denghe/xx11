@@ -46,6 +46,12 @@ void Game::GLInit() {
 	defaultSkin->cfg_sblock.frame = tp_base.ui_slider_block;
 	defaultSkin->cfg_sblock.center = tp_base._scale9_ui_slider_block;
 
+	defaultSkin->checkbox_icon0 = tp_base.ui_checkbox_[0];
+	defaultSkin->checkbox_icon1 = tp_base.ui_checkbox_[1];
+
+	defaultSkin->dropdownlist_icon = tp_base.ui_dropdownlist_icon;
+	defaultSkin->dropdownlist_head = tp_base.ui_dropdownlist_head;
+
 
 	// init entry scene
 	if (startWithHDR) SwitchScene<SceneHDR>();

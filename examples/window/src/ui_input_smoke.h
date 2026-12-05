@@ -286,7 +286,11 @@ namespace ui_input_smoke {
             auto dropdown = configRoot->Make<xx::DropDownList>();
             xx::Frame icon;
             icon.uvRect = { 0, 0, 8, 8 };
-            dropdown->InitBegin(1, 0, 0, { 200, 100 }, icon, icon);
+            firstSkin->dropdownlist_icon = icon;
+            firstSkin->dropdownlist_head = icon;
+            secondSkin->dropdownlist_icon = icon;
+            secondSkin->dropdownlist_head = icon;
+            dropdown->InitBegin(1, 0, 0, { 200, 100 });
             dropdown->items.Emplace(U"item");
             dropdown->InitEnd();
             auto styledButton = configRoot->Make<xx::Button>();
