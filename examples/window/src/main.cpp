@@ -14,7 +14,14 @@ int32_t main(int argc, char** argv) {
 		else if (arg == "--hdr") gg.outputConfig.mode = xx::DX11OutputMode::HDR;
 		else if (arg == "--auto") gg.outputConfig.mode = xx::DX11OutputMode::Auto;
 		else if (arg == "--vsync") gg.outputConfig.vsync = true;
-		else if (arg == "--test") gg.startWithHDR = true;
+		else if (arg == "--test") {
+			gg.startWithHDR = true;
+			gg.startWithUI = false;
+		}
+		else if (arg == "--ui") {
+			gg.startWithUI = true;
+			gg.startWithHDR = false;
+		}
 		else if (arg == "--seconds") {
 			if (++i >= argc) {
 				std::println("--seconds requires a positive duration in seconds");
@@ -37,10 +44,11 @@ int32_t main(int argc, char** argv) {
 			}
 		}
 		else if (arg == "--help") {
-			std::println("examples_window [--auto|--sdr|--hdr] [--vsync] [--test] [--seconds N]\n"
+			std::println("examples_window [--auto|--sdr|--hdr] [--vsync] [--test|--ui] [--seconds N]\n"
 				"Defaults: Auto, VSync off, paper white 203 nits, main menu.\n"
 				"--test opens the HDR scene with steady sample-only patches.\n"
-				"Esc returns to the main menu; Esc in the menu exits.\n"
+				"--ui opens the UI controls scene; the last --test/--ui option wins.\n"
+				"Esc closes an open UI popup, otherwise returns to the main menu; Esc in the menu exits.\n"
 				"--triangle forwards all arguments to RunRenderSmoke.\n"
 				"--ui-input-smoke checks UI hover priority and capture without creating a window.");
 			return 0;
@@ -52,6 +60,6 @@ int32_t main(int argc, char** argv) {
 	}
 	std::println("Output request={} vsync={} white={:.0f} nits start={} seconds={:.2f}",
 		xx::DX11OutputModeName(gg.outputConfig.mode), gg.outputConfig.vsync ? "on" : "off",
-		gg.outputConfig.paperWhiteNits, gg.startWithHDR ? "HDR" : "menu", gg.runSeconds);
+		gg.outputConfig.paperWhiteNits, gg.startWithUI ? "UI" : gg.startWithHDR ? "HDR" : "menu", gg.runSeconds);
 	return gg.Run();
 }

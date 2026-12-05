@@ -7,6 +7,7 @@ struct Game : xx::GameBaseEx {
 	static constexpr float cDelta{ 1.f / cFps };
 
 	bool startWithHDR{};	// --test bypasses the menu
+	bool startWithUI{};	// --ui opens the UI controls scene
 	double runSeconds{};
 	float runStartTime{};
 	bool runClockStarted{}, escapeDown{};

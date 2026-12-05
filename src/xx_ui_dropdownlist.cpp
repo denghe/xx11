@@ -31,7 +31,7 @@ namespace xx {
 		selectedIndex = selectedIndex_;
 		totalSize = { size.x, size.y * items.len };
 		auto& skin = *GameBase::instance->defaultSkin;
-		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
+		auto& cfg = selected || focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		label = Make<Label>();
 		label->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize)(items[selectedIndex]);
@@ -103,7 +103,7 @@ namespace xx {
 		FillTrans();
 
 		auto& skin = *GameBase::instance->defaultSkin;
-		auto& cfg = owner->selected || owner->focused ? skin.cfg_s9bH : skin.cfg_s9bN;
+		auto& cfg = owner->selected || owner->focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
 		auto imgSize = XY{ size.y - cfg.paddings.TopBottom() };
 		auto imgColor = idx_ == owner->selectedIndex ? RGBA8_Green : RGBA8_White;
 		Make<Image>()->Init(z, cfg.paddings.LeftBottom(), 0, skin.dropdownlist_head, imgSize, true, {}, imgColor);

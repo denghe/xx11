@@ -87,8 +87,7 @@ void SceneHDR::Init() {
 	}
 	for (size_t i = 0; i < hdrStatusLabels.size(); ++i) {
 		hdrStatusLabels[i] = hdrPanel->Make<xx::Label>();
-		hdrStatusLabels[i]->Init(101, { 16, -264.f - 24.f * i }, gg.a7, 17)
-			.SetBorder(xx::RGBA8_Black, 1.f);
+		hdrStatusLabels[i]->Init(101, { 16, -264.f - 24.f * i }, gg.a7, 17);
 	}
 	fpsLabel = hdrPanel->Make<xx::Label>();
 	fpsLabel->Init(101, { 16, -492 }, gg.a7, 22)("fps = ");

@@ -4,16 +4,6 @@
 
 namespace xx {
 
-	// todo: test
-	// todo: mouse wheel
-	// todo: register delay func scan mouse btn up
-	//virtual void OnMouseUp(int32_t btnId_) override {
-	//	if (btnId_ != GLFW_MOUSE_BUTTON_LEFT) return;
-	//	auto& eb = *GameBase::instance;
-	//	assert(eb.uiHandler.pointer() == this);
-	//	eb.uiHandler.Reset();
-	//}
-
 	void ScrollView::Init(int32_t z_, XY const& position_, XY const& anchor_, XY const& scale_, XY const& size_, XY const& contentSize_) {
 		Node::InitDerived<ScrollView>(z_, position_, anchor_, scale_, size_);
 		children.Clear();

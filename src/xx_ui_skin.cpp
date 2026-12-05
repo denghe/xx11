@@ -42,14 +42,14 @@ namespace xx {
 			SkinUpdate(static_cast<DropDownList*>(node));
 		}
 		else {
-			auto& cfg = node->selected || node->focused ? cfg_s9bH : cfg_s9bN;
+			auto& cfg = node->selected || node->focused ? cfg_s9_button_highlight : cfg_s9_button_normal;
 			node->At<Scale9>(0).Init(node->z, 0, 0, node->size, cfg);
 		}
 	}
 
 	void Skin::SkinUpdate(LabelButton* node) {
 		assert(node->children.len == 2);
-		auto& cfg = node->selected || node->focused ? cfg_s9bH : cfg_s9bN;
+		auto& cfg = node->selected || node->focused ? cfg_s9_button_highlight : cfg_s9_button_normal;
 		if (node->fixedSize.x > 0) node->size = node->fixedSize;
 		else node->size = node->At<Label>(0).GetScaledSize() + cfg.paddings.Total();
 		node->At<Scale9>(1).Init(node->z, 0, 0, node->size, cfg);
@@ -57,12 +57,12 @@ namespace xx {
 	}
 
 	void Skin::SkinUpdate(ImageButton* node) {
-		auto& cfg = node->selected || node->focused ? cfg_s9bH : cfg_s9bN;
+		auto& cfg = node->selected || node->focused ? cfg_s9_button_highlight : cfg_s9_button_normal;
 		node->At<Scale9>(1).Init(node->z, -node->borderWidth, 0, node->size + node->borderWidth * 2, cfg);
 	}
 
 	void Skin::SkinUpdate(ImageLabelButton* node) {
-		auto& cfg = node->selected || node->focused ? cfg_s9bH : cfg_s9bN;
+		auto& cfg = node->selected || node->focused ? cfg_s9_button_highlight : cfg_s9_button_normal;
 		if (node->fixedSize.x > 0) node->size = node->fixedSize;
 		else node->size = node->At<Label>(0).GetScaledSize() + cfg.paddings.RightTopBottom() + XY{ node->marginLeft, 0 };
 		node->At<Scale9>(2).Init(node->z, 0, 0, node->size, cfg);
@@ -70,17 +70,17 @@ namespace xx {
 	}
 
 	void Skin::SkinUpdate(CheckBox* node) {
-		auto& cfg = node->selected || node->focused ? cfg_s9bH : cfg_s9bN;
+		auto& cfg = node->selected || node->focused ? cfg_s9_button_highlight : cfg_s9_button_normal;
 		node->At<Scale9>(2).Init(node->z, 0, 0, node->size, cfg);
 	}
 
 	void Skin::SkinUpdate(DropDownList* node) {
-		auto& cfg = node->selected || node->focused ? cfg_s9bH : cfg_s9bN;
+		auto& cfg = node->selected || node->focused ? cfg_s9_button_highlight : cfg_s9_button_normal;
 		node->At<Scale9>(2).Init(node->z, 0, 0, node->size, cfg);
 	}
 
 	void Skin::SkinUpdate(Slider* node) {
-		auto& cfg = node->selected || node->focused ? cfg_s9bH : cfg_s9bN;
+		auto& cfg = node->selected || node->focused ? cfg_s9_button_highlight : cfg_s9_button_normal;
 		node->At<Scale9>(4).Init(node->z, 0, 0, node->size, cfg);
 	}
 

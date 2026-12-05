@@ -2,6 +2,7 @@
 #include "game.h"
 #include "scene_menu.h"
 #include "scene_hdr.h"
+#include "scene_ui.h"
 #include <tp_base_font0_chars.h>
 
 Game gg;
@@ -13,6 +14,8 @@ void Game::Init() {
 }
 
 void Game::GLInit() {
+	// load pics
+
 	// load texture packer s
 	auto&& resRootPath = std::filesystem::current_path() / u8"res";
 	tp_base.Load(resRootPath);
@@ -21,30 +24,30 @@ void Game::GLInit() {
 
 	// init bmfont by tp_base.fonts
 	constexpr auto charCount = std::size(tp_base_font0_chars);
-	assert(tp_base.font0_.size() == charCount);
+	static_assert(std::tuple_size_v<decltype(Tp_base::font0_)> == charCount);
 	font0.Emplace()->Init(tp_base.font0_.data(), charCount, tp_base_font0_chars);
 	font2.Emplace()->Init(tp_base.font2_.data(), charCount, tp_base_font0_chars);
 
-	// replace default embeds
+	// fill default skin data
 	defaultSkin->font = font0;
 
 	defaultSkin->cfg_s9.frame = tp_base.ui_s9;
 	defaultSkin->cfg_s9.center = tp_base._scale9_ui_s9;
 
-	defaultSkin->cfg_s9bN.frame = tp_base.ui_button_n;
-	defaultSkin->cfg_s9bN.center = tp_base._scale9_ui_button_n;
+	defaultSkin->cfg_s9_button_normal.frame = tp_base.ui_button_n;
+	defaultSkin->cfg_s9_button_normal.center = tp_base._scale9_ui_button_n;
 
-	defaultSkin->cfg_s9bH.frame = tp_base.ui_button_h;
-	defaultSkin->cfg_s9bH.center = tp_base._scale9_ui_button_h;
+	defaultSkin->cfg_s9_button_highlight.frame = tp_base.ui_button_h;
+	defaultSkin->cfg_s9_button_highlight.center = tp_base._scale9_ui_button_h;
 
-	defaultSkin->cfg_s9bg.frame = tp_base.ui_panel;
-	defaultSkin->cfg_s9bg.center = tp_base._scale9_ui_panel;
+	defaultSkin->cfg_s9_panel_bg.frame = tp_base.ui_panel;
+	defaultSkin->cfg_s9_panel_bg.center = tp_base._scale9_ui_panel;
 
-	defaultSkin->cfg_sbar.frame = tp_base.ui_slider_bar;
-	defaultSkin->cfg_sbar.center = tp_base._scale9_ui_slider_bar;
+	defaultSkin->cfg_slider_bar.frame = tp_base.ui_slider_bar;
+	defaultSkin->cfg_slider_bar.center = tp_base._scale9_ui_slider_bar;
 
-	defaultSkin->cfg_sblock.frame = tp_base.ui_slider_block;
-	defaultSkin->cfg_sblock.center = tp_base._scale9_ui_slider_block;
+	defaultSkin->cfg_s9_slider_block.frame = tp_base.ui_slider_block;
+	defaultSkin->cfg_s9_slider_block.center = tp_base._scale9_ui_slider_block;
 
 	defaultSkin->checkbox_icon0 = tp_base.ui_checkbox_[0];
 	defaultSkin->checkbox_icon1 = tp_base.ui_checkbox_[1];
@@ -54,7 +57,8 @@ void Game::GLInit() {
 
 
 	// init entry scene
-	if (startWithHDR) SwitchScene<SceneHDR>();
+	if (startWithUI) SwitchScene<SceneUI>();
+	else if (startWithHDR) SwitchScene<SceneHDR>();
 	else SwitchScene<SceneMenu>();
 }
 
@@ -71,11 +75,14 @@ void Game::Update() {
 
 	auto escape = bool(keyboard[GLFW_KEY_ESCAPE]);
 	if (escape && !escapeDown) {
-		if (dynamic_cast<SceneMenu*>(scene.pointer)) {
-			running = false;
-			return;
+		auto uiScene = dynamic_cast<SceneUI*>(scene.pointer);
+		if (!uiScene || !uiScene->HandleESC()) {
+			if (dynamic_cast<SceneMenu*>(scene.pointer)) {
+				running = false;
+				return;
+			}
+			SwitchScene<SceneMenu>();
 		}
-		SwitchScene<SceneMenu>();
 	}
 	escapeDown = escape;
 

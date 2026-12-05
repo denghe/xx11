@@ -15,7 +15,7 @@ namespace xx {
 		FillTrans();
 
 		auto& skin = *GameBase::instance->defaultSkin;
-		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
+		auto& cfg = selected || focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize);
 		auto imgSize = XY{ size.y - cfg.paddings.TopBottom() };

@@ -149,26 +149,6 @@ namespace xx {
 
         // embed res
         struct {
-            // Frame
-            //     ui_s9,
-            //     ui_button_h,
-            //     ui_button_n,
-            //     ui_checkbox_0,
-            //     ui_checkbox_1,
-            //     ui_imgbtn_h,
-            //     ui_imgbtn_n,
-            //     ui_dropdownlist_icon,
-            //     ui_dropdownlist_head,
-            //     ui_panel,
-            //     ui_slider_bar,
-            //     ui_slider_block,
-            //     shape_dot,
-            //     shape_gear,
-            //     shape_heart;
-            // ...
-
-            //List<Frame> icon_flags_;
-
             Shared<SoLoud::Wav>
                 ss_ui_focus;
             // ...

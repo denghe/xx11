@@ -18,11 +18,11 @@ namespace xx {
 
 		Scale9Config
 			cfg_s9,
-			cfg_s9bN,
-			cfg_s9bH,
-			cfg_s9bg,
-			cfg_sbar,
-			cfg_sblock;
+			cfg_s9_button_normal,
+			cfg_s9_button_highlight,
+			cfg_s9_panel_bg,
+			cfg_slider_bar,
+			cfg_s9_slider_block;
 
 		Frame checkbox_icon0, checkbox_icon1;
 		Frame dropdownlist_icon, dropdownlist_head;

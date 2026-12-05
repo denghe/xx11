@@ -21,8 +21,6 @@ namespace xx {
 			GameBase::instance->defaultSkin->SkinUpdate(this);
 			return *this;
 		}
-
-		LabelButton& SetLabelBorder(RGBA8 borderColor_ = RGBA8_Black, float borderWidth_ = 1.f);
 	};
 
 }

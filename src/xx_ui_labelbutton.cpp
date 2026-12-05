@@ -17,7 +17,7 @@ namespace xx {
 		fixedSize = fixedSize_;
 
 		auto& skin = *GameBase::instance->defaultSkin;
-		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
+		auto& cfg = selected || focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
 		if (fixedSize_.x > 0 || fixedSize_.y > 0) {
 			assert(fontSize_ == 0);
 			fontSize_ = size.y - cfg.paddings.TopBottom();
@@ -27,11 +27,6 @@ namespace xx {
 		}
 		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize_);
 		Make<Scale9>();
-		return *this;
-	}
-
-	LabelButton& LabelButton::SetLabelBorder(RGBA8 borderColor_, float borderWidth_) {
-		At<Label>(0).SetBorder(borderColor_, borderWidth_);
 		return *this;
 	}
 }

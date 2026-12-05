@@ -28,7 +28,7 @@ namespace xx {
 		FillTrans();
 
 		auto& skin = *GameBase::instance->defaultSkin;
-		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
+		auto& cfg = selected || focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize);
 		Make<Scale9>();
@@ -57,9 +57,9 @@ namespace xx {
 		assert(value >= 0 && value <= 1);
 
 		auto& skin = *GameBase::instance->defaultSkin;
-		auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
+		auto& cfg = selected || focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
 
-		auto& cfgBar = skin.cfg_sbar;
+		auto& cfgBar = skin.cfg_slider_bar;
 		auto barMinWidth = float(cfgBar.center.x + cfgBar.center.w) * cfgBar.textureScale.x + 1;
 		XY barSize{ std::max(widthBar * (float)value, barMinWidth), (height - cfg.paddings.TopBottom()) * 0.33f };
 		XY barPos{ widthTxtLeft, (height - barSize.y) * 0.5f };
@@ -67,7 +67,7 @@ namespace xx {
 
 		XY blockSize{ barSize.y * 2.f };
 		XY blockPos{ widthTxtLeft + widthBar * value - blockSize.x * 0.5f, (height - blockSize.y) * 0.5f };
-		At<Scale9>(2).Init(z + 2, blockPos, 0, blockSize, skin.cfg_sblock);
+		At<Scale9>(2).Init(z + 2, blockPos, 0, blockSize, skin.cfg_s9_slider_block);
 
 		auto txtRight = valueToString(value);
 		At<Label>(3)(txtRight);

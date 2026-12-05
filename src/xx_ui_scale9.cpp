@@ -9,7 +9,7 @@ namespace xx {
 		if (cfg_) {
 			return Init(z_, position_, anchor_, size_, *cfg_);
 		} else {
-			return Init(z_, position_, anchor_, size_, GameBase::instance->defaultSkin->cfg_s9bg);
+			return Init(z_, position_, anchor_, size_, GameBase::instance->defaultSkin->cfg_s9_panel_bg);
 		}
 	}
 
@@ -25,7 +25,7 @@ namespace xx {
 		if (cfg_) {
 			return SetConfig(*cfg_);
 		} else {
-			return SetConfig(GameBase::instance->defaultSkin->cfg_s9bg);
+			return SetConfig(GameBase::instance->defaultSkin->cfg_s9_panel_bg);
 		}
 	}
 

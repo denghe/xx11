@@ -22,7 +22,7 @@ namespace xx {
 		template<typename S>
 		ImageLabelButton& operator()(S const& txt_) {
 			auto& skin = *GameBase::instance->defaultSkin;
-			auto& cfg = selected || focused ? skin.cfg_s9bH : skin.cfg_s9bN;
+			auto& cfg = selected || focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
 			XY pos{ marginLeft, cfg.paddings.bottom };
 			At<Label>(0).Init(z + 1, pos, 0, fontSize)(txt_);
 			GameBase::instance->defaultSkin->SkinUpdate(this);
