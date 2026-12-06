@@ -47,7 +47,7 @@ namespace xx {
         virtual void OnExit() {}
 
 
-        static constexpr XY minSize{ 384, 216 };			// for glfwSetWindowSizeLimits
+        static constexpr XY minSize{ 384, 216 };			// default minimum client size
         std::string title{ "game" };						// window title string( user can init )
         XY designSize{ 1920, 1080 };						// design resolution( user can init )
         XY windowSize{ designSize };						// physics resolution( user can init )
@@ -210,6 +210,9 @@ namespace xx {
         void BaseUpdate();
 
         void SetMousePointerVisible(bool visible_);
+        // Set client size limits and enlarge an undersized window. Omitted size uses designSize.
+        // Call after window creation (e.g. GLInit).
+        void SetMinimumWindowSize(XY size_ = {});
         void SetFullScreenMode(XY size_ = {});
         void SetWindowMode(XY size_ = {});
         void SetBorderlessMode(bool b = true);

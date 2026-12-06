@@ -7,6 +7,7 @@ namespace xx {
 
 	struct Layouter {
 		Shared<Node> target;
+		Shared<BMFont> bmf;								// default font for Text; set explicitly
 		XY xy{};											// content cursor
 
 		float width{};										// total
@@ -24,6 +25,7 @@ namespace xx {
 		// step 3
 		Layouter& InitEnd();
 
+		Layouter& SetFont(Shared<BMFont> bmf_);
 		Layouter& EndLine(bool changeY_ = true, float newX_ = 0, float newLineHeight_ = 0, int32_t skip_ = 0);
 		Layouter& EndLine(HAligns tmpHAlign_, bool changeY = true, float newX_ = 0);
 		Layouter& HAlign(HAligns halign_ = HAligns::Left);
@@ -65,11 +67,12 @@ namespace xx {
 			, float newX_ = 0
 			, Shared<BMFont> bmf_ = {}
 		) {
-			if (!bmf_) bmf_ = target->skin->layouter.font;
 			if (lineHeight_ == 0) lineHeight_ = fontSize_;
 			auto txt = StrPtr(txt_);
 			auto len = StrLen(txt_);
 			if (!len) return *this;
+			if (!bmf_) bmf_ = bmf;
+			assert(bmf_);
 		LabLoop:
 			if (lineHeight_ > lineHeight) {
 				lineHeight = lineHeight_;

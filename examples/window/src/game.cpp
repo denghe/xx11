@@ -17,6 +17,8 @@ void Game::Init() {
 }
 
 void Game::GLInit() {
+	SetMinimumWindowSize();
+
 	// load pics
 
 	// load texture packer s
@@ -50,12 +52,6 @@ void Game::GLInit() {
 		o.font = font0;
 	}
 
-	// layouter
-	{
-		auto& o = s.layouter;
-		o.font = font0;
-	}
-
 	// button
 	{
 		auto& o = s.button;
@@ -63,6 +59,8 @@ void Game::GLInit() {
 		o.normal.background.textureScale = { 3, 3 };
 		o.normal.background.center = p._scale9_ui_button_n;
 		o.normal.background.color = xx::RGBA8_White;
+		o.dark = o.normal;
+		o.dark.colorplus = 0.5f;
 		o.highlight = o.normal;
 		o.highlight.background.frame = p.ui_button_h;
 		o.highlight.background.center = p._scale9_ui_button_h;
@@ -77,6 +75,8 @@ void Game::GLInit() {
 		o.normal.background.color = xx::RGBA8_White;
 		o.normal.paddings = { 20, 40, 20, 40 };
 		o.normal.font = font0;
+		o.dark = o.normal;
+		o.dark.colorplus = 0.5f;
 		o.highlight = o.normal;
 		o.highlight.background.frame = p.ui_button_h;
 		o.highlight.background.center = p._scale9_ui_button_h;
@@ -89,6 +89,8 @@ void Game::GLInit() {
 		o.normal.background.textureScale = { 3, 3 };
 		o.normal.background.center = p._scale9_ui_button_n;
 		o.normal.background.color = xx::RGBA8_White;
+		o.dark = o.normal;
+		o.dark.colorplus = 0.5f;
 		o.highlight = o.normal;
 		o.highlight.background.frame = p.ui_button_h;
 		o.highlight.background.center = p._scale9_ui_button_h;
@@ -103,6 +105,8 @@ void Game::GLInit() {
 		o.normal.background.color = xx::RGBA8_White;
 		o.normal.paddings = { 20, 40, 20, 40 };
 		o.normal.font = font0;
+		o.dark = o.normal;
+		o.dark.colorplus = 0.5f;
 		o.highlight = o.normal;
 		o.highlight.background.frame = p.ui_button_h;
 		o.highlight.background.center = p._scale9_ui_button_h;
@@ -119,6 +123,8 @@ void Game::GLInit() {
 		o.normal.font = font0;
 		o.normal.icon0 = p.ui_checkbox_[0];
 		o.normal.icon1 = p.ui_checkbox_[1];
+		o.dark = o.normal;
+		o.dark.colorplus = 0.5f;
 		o.highlight = o.normal;
 		o.highlight.background.frame = p.ui_button_h;
 		o.highlight.background.center = p._scale9_ui_button_h;
@@ -138,6 +144,8 @@ void Game::GLInit() {
 		o.normal.paddings = { 20, 40, 20, 40 };
 		o.normal.font = font0;
 		o.normal.icon = p.ui_dropdownlist_icon;
+		o.dark = o.normal;
+		o.dark.colorplus = 0.5f;
 		o.highlight = o.normal;
 		o.highlight.background.frame = p.ui_button_h;
 		o.highlight.background.center = p._scale9_ui_button_h;
@@ -152,6 +160,8 @@ void Game::GLInit() {
 		o.normal.textColor = xx::RGBA8_White;
 		o.normal.markerColor = xx::RGBA8_White;
 		o.normal.selectedMarkerColor = xx::RGBA8_Green;
+		o.dark = o.normal;
+		o.dark.colorplus = 0.5f;
 		o.highlight = o.normal;
 		o.highlight.textColor = { 200, 100, 100, 255 };
 	}
@@ -173,6 +183,8 @@ void Game::GLInit() {
 		o.normal.block.color = xx::RGBA8_White;
 		o.normal.paddings = { 20, 40, 20, 40 };
 		o.normal.font = font0;
+		o.dark = o.normal;
+		o.dark.colorplus = 0.5f;
 		o.highlight = o.normal;
 		o.highlight.background.frame = p.ui_button_h;
 		o.highlight.background.center = p._scale9_ui_button_h;
@@ -180,28 +192,30 @@ void Game::GLInit() {
 
 	// scrollView
 	{
-		auto& o = s.scrollView;
+		auto& o = s.scrollView.normal;
 		o.background.frame = p.ui_panel;
 		o.background.textureScale = { 3, 3 };
 		o.background.center = p._scale9_ui_panel;
 		o.background.color = xx::RGBA8_White;
 		o.backgroundPaddings = { 4, 4, 4, 4 };
-		o.scrollbar.width = 16.f;
-		o.scrollbar.height = 16.f;
-		o.scrollbar.horizontalAlpha = 1.f;
-		o.scrollbar.verticalAlpha = 1.f;
-		o.scrollbar.idleBrightness = 0.35f;
-		o.scrollbar.focusedBrightness = 1.f;
-		o.scrollbar.disabledBrightness = 0.5f;
-		o.scrollbar.normal.track.frame = p.ui_slider_bar;
-		o.scrollbar.normal.track.textureScale = { 3, 3 };
-		o.scrollbar.normal.track.center = p._scale9_ui_slider_bar;
-		o.scrollbar.normal.track.color = xx::RGBA8_White;
-		o.scrollbar.normal.thumb.frame = p.ui_slider_block;
-		o.scrollbar.normal.thumb.textureScale = { 3, 3 };
-		o.scrollbar.normal.thumb.center = p._scale9_ui_slider_block;
-		o.scrollbar.normal.thumb.color = xx::RGBA8_White;
-		o.scrollbar.highlight = o.scrollbar.normal;
+		o.scrollBarWidth = 16.f;
+		o.scrollBarHeight = 16.f;
+		o.scrollBarHorizontalAlpha = 1.f;
+		o.scrollBarVerticalAlpha = 1.f;
+		o.scrollBarTrack.frame = p.ui_slider_bar;
+		o.scrollBarTrack.textureScale = { 3, 3 };
+		o.scrollBarTrack.center = p._scale9_ui_slider_bar;
+		o.scrollBarTrack.color = xx::RGBA8_White;
+		o.scrollBarThumb.frame = p.ui_slider_block;
+		o.scrollBarThumb.textureScale = { 3, 3 };
+		o.scrollBarThumb.center = p._scale9_ui_slider_block;
+		o.scrollBarThumb.color = xx::RGBA8_White;
+		o.scrollBarColorplus = 0.35f;
+		s.scrollView.highlight = o;
+		s.scrollView.highlight.scrollBarColorplus = 1.f;
+		s.scrollView.dark = o;
+		s.scrollView.dark.scrollBarColorplus = 0.175f;
+		s.scrollView.dark.colorplus = 0.5f;
 	}
 
 	// init entry scene

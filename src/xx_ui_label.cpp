@@ -41,15 +41,13 @@ namespace xx {
 	}
 
 	void Label::Draw() {
+		isDirty = false;
 		if (chars.Empty()) return;
 		auto& q = GameBase::instance->Quad();
 		RGBA8 c = { color.r, color.g, color.b, (uint8_t)(color.a * alpha) };
-		float cp;
-		if (enabled) cp = 1.f;
-		else cp = 0.5f;
 		auto s = worldScale * baseScale;
 		for (auto& f : chars) {
-			q.Draw(f.texId, f.uvRect, worldMinXY + f.offset * worldScale, 0, s, 0, cp, c);
+			q.Draw(f.texId, f.uvRect, worldMinXY + f.offset * worldScale, 0, s, 0, colorplus, c);
 		}
 	}
 

@@ -7,12 +7,25 @@
 #include "xx_ui_checkbox.h"
 #include "xx_ui_dropdownlist.h"
 #include "xx_ui_slider.h"
+#include "xx_ui_image.h"
 
 namespace xx {
 
 	void Skin::OnFocus(InteractionNode* node) {
 		auto g = GameBase::instance;
 		g->PlayAudio(g->embed.ss_ui_focus);
+	}
+
+	void Skin::SkinUpdate(Node* node) {
+		if (node->children.Empty()) return;
+		if (node->IsBaseOf<InteractionNode>()) {
+			SkinUpdate(static_cast<InteractionNode*>(node));
+		}
+		else if (node->IsBaseOf<DropDownListItem>()) {
+			SkinUpdate(static_cast<DropDownListItem*>(node));
+		}
+		else return;
+		node->isDirty = false;
 	}
 
 	void Skin::SkinUpdate(InteractionNode* node) {
@@ -42,14 +55,17 @@ namespace xx {
 			SkinUpdate(static_cast<DropDownList*>(node));
 		}
 		else {
-			auto& cfg = (node->selected || node->focused ? button.highlight : button.normal).background;
+			auto& state = button.Get(node->enabled, node->selected || node->focused);
+			node->At<Scale9>(0).colorplus = state.colorplus;
+			auto& cfg = state.background;
 			node->At<Scale9>(0).Init(node->z, 0, 0, node->size, cfg.frame, cfg.center, cfg.textureScale, cfg.color);
 		}
 	}
 
 	void Skin::SkinUpdate(LabelButton* node) {
 		assert(node->children.len == 2);
-		auto& cfg = node->selected || node->focused ? labelButton.highlight : labelButton.normal;
+		auto& cfg = labelButton.Get(node->enabled, node->selected || node->focused);
+		node->At<Label>(0).colorplus = node->At<Scale9>(1).colorplus = cfg.colorplus;
 		auto& background = cfg.background;
 		auto& label = node->At<Label>(0);
 		auto textSize = node->fontSize > 0 ? node->fontSize : node->fixedSize.y - cfg.paddings.TopBottom();
@@ -63,12 +79,15 @@ namespace xx {
 	}
 
 	void Skin::SkinUpdate(ImageButton* node) {
-		auto& cfg = (node->selected || node->focused ? imageButton.highlight : imageButton.normal).background;
+		auto& state = imageButton.Get(node->enabled, node->selected || node->focused);
+		node->At<Image>(0).colorplus = node->At<Scale9>(1).colorplus = state.colorplus;
+		auto& cfg = state.background;
 		node->At<Scale9>(1).Init(node->z, -node->borderWidth, 0, node->size + node->borderWidth * 2, cfg.frame, cfg.center, cfg.textureScale, cfg.color);
 	}
 
 	void Skin::SkinUpdate(ImageLabelButton* node) {
-		auto& cfg = node->selected || node->focused ? imageLabelButton.highlight : imageLabelButton.normal;
+		auto& cfg = imageLabelButton.Get(node->enabled, node->selected || node->focused);
+		node->At<Label>(0).colorplus = node->At<Image>(1).colorplus = node->At<Scale9>(2).colorplus = cfg.colorplus;
 		auto& background = cfg.background;
 		if (node->autoMarginLeft) {
 			auto& image = node->At<Image>(1);
@@ -84,7 +103,8 @@ namespace xx {
 	}
 
 	void Skin::SkinUpdate(CheckBox* node) {
-		auto& cfg = node->selected || node->focused ? checkBox.highlight : checkBox.normal;
+		auto& cfg = checkBox.Get(node->enabled, node->selected || node->focused);
+		node->At<Label>(0).colorplus = node->At<Image>(1).colorplus = node->At<Scale9>(2).colorplus = cfg.colorplus;
 		auto& label = node->At<Label>(0);
 		label.Init(node->z + 1, cfg.paddings.LeftBottom(), 0,
 			node->size.y - cfg.paddings.TopBottom(), label.color, cfg.font);
@@ -97,7 +117,8 @@ namespace xx {
 	}
 
 	void Skin::SkinUpdate(DropDownList* node) {
-		auto& cfg = node->selected || node->focused ? dropDownList.highlight : dropDownList.normal;
+		auto& cfg = dropDownList.Get(node->enabled, node->selected || node->focused);
+		node->At<Label>(0).colorplus = node->At<Image>(1).colorplus = node->At<Scale9>(2).colorplus = cfg.colorplus;
 		auto& label = node->At<Label>(0);
 		label.Init(node->z + 1, cfg.paddings.LeftBottom(), 0,
 			node->size.y - cfg.paddings.TopBottom(), label.color, cfg.font);
@@ -107,13 +128,15 @@ namespace xx {
 		node->At<Scale9>(2).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color);
 		if (node->children.len == 6) {
 			auto& popup = cfg.popup;
+			node->At<Scale9>(3).colorplus = cfg.colorplus;
 			node->At<Scale9>(3).SetAppearance(popup.frame, popup.center, popup.textureScale, popup.color);
 		}
 		node->FillTransRecursive();
 	}
 
 	void Skin::SkinUpdate(DropDownListItem* node) {
-		auto& cfg = node->highLight ? dropDownListItem.highlight : dropDownListItem.normal;
+		auto& cfg = dropDownListItem.Get(node->enabled && node->owner->enabled, node->highLight);
+		node->At<Image>(0).colorplus = node->At<Label>(1).colorplus = cfg.colorplus;
 		XY imgSize{ node->size.y - cfg.paddings.TopBottom() };
 		auto markerColor = node->idx == node->owner->selectedIndex ? cfg.selectedMarkerColor : cfg.markerColor;
 		node->At<Image>(0).Init(node->z, cfg.paddings.LeftBottom(), 0, cfg.icon, imgSize, true, {}, markerColor);
@@ -123,7 +146,8 @@ namespace xx {
 	}
 
 	void Skin::SkinUpdate(Slider* node) {
-		auto& cfg = node->selected || node->focused ? slider.highlight : slider.normal;
+		auto& cfg = slider.Get(node->enabled, node->selected || node->focused);
+		node->At<Scale9>(4).colorplus = cfg.colorplus;
 		node->ApplyValue(cfg);
 		auto& background = cfg.background;
 		node->At<Scale9>(4).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color);

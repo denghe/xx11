@@ -39,12 +39,10 @@ namespace xx {
 	}
 
 	void Image::Draw() {
+		isDirty = false;
 		if (!frame.tex) return;
-		float cp;
-		if (enabled) cp = 1.f;
-		else cp = 0.5f;
 		GameBase::instance->Quad().Draw(*frame.tex, frame.uvRect, worldMinXY, 0
-			, worldScale * fixedScale, radians, cp, { color.r, color.g, color.b, (uint8_t)(color.a * alpha) });
+			, worldScale * fixedScale, radians, colorplus, { color.r, color.g, color.b, (uint8_t)(color.a * alpha) });
 	}
 
 }

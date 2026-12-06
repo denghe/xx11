@@ -15,7 +15,7 @@ namespace xx {
 		FillTrans();
 
 		auto& states = skin->checkBox;
-		auto& cfg = selected || focused ? states.highlight : states.normal;
+		auto& cfg = states.Get(enabled, selected || focused);
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.font);
 		auto imgSize = XY{ size.y - cfg.paddings.TopBottom() };

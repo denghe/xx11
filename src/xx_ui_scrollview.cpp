@@ -47,13 +47,14 @@ namespace xx {
 
 	void ScrollView::UpdateBackground() {
 		if (!background) return;
-		auto const& cfg = skin->scrollView;
+		auto const& cfg = skin->scrollView.Get(enabled, selected || focused);
 		auto const& paddings = cfg.backgroundPaddings;
 		auto backgroundSize = size + paddings.Total();
 		auto backgroundPosition = anchor * backgroundSize - paddings.LeftBottom();
 		background->visible = visible;
 		background->enabled = enabled;
 		background->alpha = alpha;
+		background->colorplus = cfg.colorplus;
 		background->Init(z == std::numeric_limits<int32_t>::min() ? z : z - 1,
 			backgroundPosition, anchor, backgroundSize,
 			cfg.background.frame, cfg.background.center, cfg.background.textureScale, cfg.background.color);
@@ -150,9 +151,9 @@ namespace xx {
 			scrollBarsDirty = false;
 			return;
 		}
-		auto& cfg = skin->scrollView.scrollbar;
-		auto width = std::max(0.f, std::min(scrollBarWidth < 0.f ? cfg.width : scrollBarWidth, size.x));
-		auto height = std::max(0.f, std::min(scrollBarHeight < 0.f ? cfg.height : scrollBarHeight, size.y));
+		auto const& cfg = skin->scrollView.Get(enabled, selected || focused);
+		auto width = std::max(0.f, std::min(scrollBarWidth < 0.f ? cfg.scrollBarWidth : scrollBarWidth, size.x));
+		auto height = std::max(0.f, std::min(scrollBarHeight < 0.f ? cfg.scrollBarHeight : scrollBarHeight, size.y));
 		bool shown[2]{ scrollBarEnabled[0] && dragLimit.x < 0 && height > 0,
 			scrollBarEnabled[1] && dragLimit.y < 0 && width > 0 };
 
@@ -174,7 +175,7 @@ namespace xx {
 				: size.x - (shown[1] ? width : 0.f);
 			bar->SetVisibleRecursive(visible && shown[axis] && length > 0);
 			bar->SetEnabledRecursive(enabled && bar->visible);
-			bar->SetAlphaRecursive(alpha * std::clamp(scrollBarAlpha[axis] < 0.f ? (axis == 0 ? cfg.horizontalAlpha : cfg.verticalAlpha) : scrollBarAlpha[axis], 0.f, 1.f));
+			bar->SetAlphaRecursive(alpha * std::clamp(scrollBarAlpha[axis] < 0.f ? (axis == 0 ? cfg.scrollBarHorizontalAlpha : cfg.scrollBarVerticalAlpha) : scrollBarAlpha[axis], 0.f, 1.f));
 			if (!bar->enabled) {
 				bar->dragging = false;
 				bar->SetToUIHandler(false);
@@ -195,11 +196,11 @@ namespace xx {
 				: children[0]->position.x / dragLimit.x;
 			bar->thumbOffset = (length - bar->thumbLength) * std::clamp(value, 0.f, 1.f);
 			bar->At<Scale9>(0).Init(barZ, {}, {}, bar->size,
-				cfg.normal.track.frame, cfg.normal.track.center, cfg.normal.track.textureScale, cfg.normal.track.color);
+				cfg.scrollBarTrack.frame, cfg.scrollBarTrack.center, cfg.scrollBarTrack.textureScale, cfg.scrollBarTrack.color);
 			bar->At<Scale9>(1).Init(thumbZ,
 				vertical ? XY{ 0.f, bar->thumbOffset } : XY{ bar->thumbOffset, 0.f }, {},
 				vertical ? XY{ width, bar->thumbLength } : XY{ bar->thumbLength, height },
-				cfg.normal.thumb.frame, cfg.normal.thumb.center, cfg.normal.thumb.textureScale, cfg.normal.thumb.color);
+				cfg.scrollBarThumb.frame, cfg.scrollBarThumb.center, cfg.scrollBarThumb.textureScale, cfg.scrollBarThumb.color);
 			bar->UpdateAppearance();
 		}
 		scrollBarsDirty = false;
@@ -215,16 +216,16 @@ namespace xx {
 		auto view = static_cast<ScrollView*>(parent.TryGetPointer());
 		// Preserve recursive state changes until the view refreshes the bar layout.
 		if (isDirty && view) view->scrollBarsDirty = true;
-		auto& cfg = view ? view->skin->scrollView.scrollbar : skin->scrollView.scrollbar;
-		auto const& appearance = focused ? cfg.highlight : cfg.normal;
-		At<Scale9>(0).SetAppearance(appearance.track.frame, appearance.track.center,
-			appearance.track.textureScale, appearance.track.color);
-		At<Scale9>(1).SetAppearance(appearance.thumb.frame, appearance.thumb.center,
-			appearance.thumb.textureScale, appearance.thumb.color);
-		auto brightness = std::max(0.f, focused ? cfg.focusedBrightness : cfg.idleBrightness)
-			* (enabled ? 1.f : std::max(0.f, cfg.disabledBrightness));
-		At<Scale9>(0).s9.SetColorplus(brightness);
-		At<Scale9>(1).s9.SetColorplus(brightness);
+		// The two bars share the view's skin, but choose their hover state independently.
+		auto const& cfg = (view ? view->skin : skin)->scrollView
+			.Get(enabled && (!view || view->enabled), focused);
+		auto& track = At<Scale9>(0);
+		auto& thumb = At<Scale9>(1);
+		track.colorplus = thumb.colorplus = std::max(0.f, cfg.scrollBarColorplus);
+		track.SetAppearance(cfg.scrollBarTrack.frame, cfg.scrollBarTrack.center,
+			cfg.scrollBarTrack.textureScale, cfg.scrollBarTrack.color);
+		thumb.SetAppearance(cfg.scrollBarThumb.frame, cfg.scrollBarThumb.center,
+			cfg.scrollBarThumb.textureScale, cfg.scrollBarThumb.color);
 		isDirty = false;
 	}
 

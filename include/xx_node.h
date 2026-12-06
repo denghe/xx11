@@ -52,7 +52,7 @@ namespace xx {
         bool isDirty{ true };                                        // refresh cached drawing data; set after direct field/skin edits
         bool inParentArea{ true };									// for child cut check. dropdownlist = false
         bool visible{ true };										// false: do not draw
-        bool enabled{ true };										// false: do not callback & colorplus = 0.5f
+        bool enabled{ true };										// false: do not callback & use the dark appearance
         bool selected{ false };										// draw: always highlight
         bool focused{ false };										// true: highlight
         bool escHandler{ false };									// true for FindTopESCHandler

@@ -18,7 +18,7 @@ namespace xx {
 		fontSize = fontSize_;
 
 		auto& states = skin->labelButton;
-		auto& cfg = selected || focused ? states.highlight : states.normal;
+		auto& cfg = states.Get(enabled, selected || focused);
 		if (fixedSize_.x > 0 || fixedSize_.y > 0) {
 			assert(fontSize_ == 0);
 			fontSize_ = fixedSize.y - cfg.paddings.TopBottom();

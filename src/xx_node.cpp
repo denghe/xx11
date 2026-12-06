@@ -78,6 +78,8 @@ namespace xx {
 		for (auto& c : children) {
 			c->SetEnabledRecursive(enabled_);
 		}
+		// Refresh the control's complete appearance after updating its descendants.
+		skin->SkinUpdate(this);
 	}
 
 	void Node::SetAlphaRecursive(float alpha_) {
@@ -233,6 +235,7 @@ namespace xx {
 		if (skipScissorContent) {
 			if (n->scissor && n->scissor == n->parent) return;
 		}
+		if (n->isDirty) n->skin->SkinUpdate(n);
 		if ((n->size.x > 0.f || n->size.y > 0.f) && n->IsVisible()) {
 			zns.Emplace(n->z, n);
 		}

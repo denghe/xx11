@@ -46,8 +46,9 @@ namespace xx {
 		s9.anchor = 0.f;
 		s9.texScale = textureScale * worldScale;
 		s9.color = { color.r, color.g, color.b, (uint8_t)(color.a * alpha) };
-		s9.colorplus = enabled ? 1.f : 0.5f;
+		s9.colorplus = colorplus;
 		s9.Update();
+		isDirty = false;
 	}
 
 	void Scale9::TransUpdate() {
@@ -55,6 +56,8 @@ namespace xx {
 	}
 
 	void Scale9::Draw() {
+		if (isDirty) UpdateS9();
+		if (s9.colorplus != colorplus) s9.SetColorplus(colorplus);
 		s9.Draw();
 	}
 

@@ -20,7 +20,7 @@ namespace xx {
 		fixedSize = fixedSize_;
 
 		auto& states = skin->imageLabelButton;
-		auto& cfg = selected || focused ? states.highlight : states.normal;
+		auto& cfg = states.Get(enabled, selected || focused);
 		if (fixedSize.x > 0 || fixedSize.y > 0) {
 			assert(fontSize == 0);
 		}
@@ -37,7 +37,7 @@ namespace xx {
 		At<Image>(1).Init(z + 2, offset_, 0.5f, std::move(frame_), fixedSize_, keepAspect_);
 		if (autoMarginLeft) {
 			auto& states = skin->imageLabelButton;
-			auto& cfg = selected || focused ? states.highlight : states.normal;
+			auto& cfg = states.Get(enabled, selected || focused);
 			marginLeft = offset_.x + fixedSize_.x * 0.5f + cfg.paddings.top;
 		}
 		return *this;

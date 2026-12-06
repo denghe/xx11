@@ -19,6 +19,7 @@ namespace xx {
 		XY fixedScale{};
 		RGBA8 color{};
 		float radians{};
+		float colorplus{ 1.f };
 
 		Image& Init(int32_t z_, XY position_, XY anchor_
 			, Frame frame_

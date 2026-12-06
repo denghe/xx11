@@ -27,7 +27,7 @@ namespace xx {
 		size = { widthTxtLeft + widthBar + widthTxtRight, height };
 		FillTrans();
 
-		auto& cfg = selected || focused ? skin->slider.highlight : skin->slider.normal;
+		auto& cfg = skin->slider.Get(enabled, selected || focused);
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.font);
 		Make<Scale9>();
@@ -52,12 +52,16 @@ namespace xx {
 	}
 
 	void Slider::ApplyValue() {
-		auto& cfg = selected || focused ? skin->slider.highlight : skin->slider.normal;
+		auto& cfg = skin->slider.Get(enabled, selected || focused);
 		ApplyValue(cfg);
 	}
 
 	void Slider::ApplyValue(SliderSkin const& cfg) {
 		assert(value >= 0 && value <= 1);
+		At<Label>(0).colorplus = cfg.colorplus;
+		At<Scale9>(1).colorplus = cfg.colorplus;
+		At<Scale9>(2).colorplus = cfg.colorplus;
+		At<Label>(3).colorplus = cfg.colorplus;
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		auto& left = At<Label>(0);
 		left.Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, left.color, cfg.font);

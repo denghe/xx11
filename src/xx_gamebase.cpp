@@ -270,6 +270,18 @@ namespace xx {
         if (wnd) wnd->SetCursorVisible(visible_);
 	}
 
+    void GameBase::SetMinimumWindowSize(XY size_) {
+        if (!wnd) return;
+        if (size_.x == 0 || size_.y == 0) size_ = designSize;
+        wnd->SetMinimumClientSize((int)size_.x, (int)size_.y);
+        auto client = wnd->ClientSize();
+        if (wnd->Mode() == WindowMode::Windowed
+            && (client.width < size_.x || client.height < size_.y)) {
+            wnd->SetMode(WindowMode::Windowed,
+                std::max(client.width, (int)size_.x), std::max(client.height, (int)size_.y));
+        }
+    }
+
 	void GameBase::SetFullScreenMode(XY size_) {
         if (!wnd) return;
         auto size = size_.x > 0 && size_.y > 0

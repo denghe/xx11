@@ -29,6 +29,12 @@ namespace xx {
 		return *this;
 	}
 
+	Layouter& Layouter::SetFont(Shared<BMFont> bmf_) {
+		assert(bmf_);
+		bmf = std::move(bmf_);
+		return *this;
+	}
+
 	Layouter& Layouter::EndLine(bool changeY_, float newX_, float newLineHeight_, int32_t skip_) {
 		for (int32_t e = target->children.len - skip_, i = e - lineItemsCount; i < e; ++i) {
 			auto& o = target->children[i];

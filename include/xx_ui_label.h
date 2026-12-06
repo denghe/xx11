@@ -21,6 +21,7 @@ namespace xx {
 		Shared<BMFont> bmf;
 		float fontSize{ 32 };
 		float baseScale{};
+		float colorplus{ 1.f };
 		RGBA8 color{};
 
 		Label& Init(int32_t z_, XY position_, XY anchor_ = 0, float fontSize_ = 32, RGBA8 color_ = RGBA8_White);

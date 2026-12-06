@@ -31,7 +31,7 @@ namespace xx {
 		selectedIndex = selectedIndex_;
 		totalSize = { size.x, size.y * items.len };
 		auto& states = skin->dropDownList;
-		auto& cfg = selected || focused ? states.highlight : states.normal;
+		auto& cfg = states.Get(enabled, selected || focused);
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		label = Make<Label>();
 		label->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.font)(items[selectedIndex]);
@@ -56,8 +56,11 @@ namespace xx {
 
 	void DropDownList::PopList() {
 		auto& states = skin->dropDownList;
-		auto& popup = (selected || focused ? states.highlight : states.normal).popup;
+		auto& cfg = states.Get(enabled, selected || focused);
+		auto& popup = cfg.popup;
 		auto itemsBorder = Make<Scale9>();
+		itemsBorder->colorplus = cfg.colorplus;
+		itemsBorder->enabled = enabled;
 		itemsBorder->Init(z + 1000, 0, { 0, 1 }, totalSize, popup.frame, popup.center, popup.textureScale, popup.color);
 		itemsBorder->inParentArea = false;
 
@@ -68,6 +71,7 @@ namespace xx {
 		for (int32_t i = 0; i < items.len; ++i) {
 			auto item = itemsContent->Make<DropDownListItem>();
 			item->SetSkin(skin);
+			item->enabled = enabled;
 			item->Init(z + 1001, WeakFromThis(this), i, false);
 		}
 
@@ -119,11 +123,13 @@ namespace xx {
 
 	int32_t DropDownListItem::OnMouseDown(int32_t btnId_) {
 		assert(owner);
+		if (!enabled || !owner->enabled) return 0;
 		owner->ItemCommit(idx);
 		return 1;
 	}
 
 	int32_t DropDownListItem::OnMouseMove() {
+		if (!enabled || !owner->enabled) return 0;
 		if (!highLight) {
 			SetHighLight(true);
 			TryRegisterAutoUpdate();

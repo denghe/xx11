@@ -11,6 +11,7 @@ namespace xx {
 		UVRect center{ 2, 2, 2, 2 };
 		XY textureScale{ 3, 3 };
 		RGBA8 color{ RGBA8_White };
+		float colorplus{ 1.f };
 		S9 s9;
 
 		// Can be called repeatedly.
