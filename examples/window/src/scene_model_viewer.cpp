@@ -110,7 +110,7 @@ void SceneModelViewer::Update() {
 }
 
 void SceneModelViewer::Draw() {
-	if (frame) gg.Quad().DrawFrame(frame, { 0, 5 }, 1.f);
+	if (frame) gg.Quad().DrawFrame(frame, xx::XY{ 0, 5 } * gg.scale, gg.scale);
 	gg.DrawNode(ui);
 }
 
