@@ -94,7 +94,7 @@ namespace xx {
 
 	struct ScrollBarConfig {
 		// Vertical width / horizontal height, in local units.
-		float width{ 12.f }, height{ 12.f };
+		float width{ 16.f }, height{ 16.f };
 		// Horizontal / vertical opacity, multiplied by the view's alpha.
 		float alpha[2]{ 1.f, 1.f };
 		float idleBrightness{ 0.35f }, focusedBrightness{ 1.f }, disabledBrightness{ 0.5f };
@@ -115,7 +115,7 @@ namespace xx {
 		InteractionSkin<ImageLabelButtonSkin> imageLabelButton;
 		InteractionSkin<CheckBoxSkin> checkBox;
 		InteractionSkin<DropDownListSkin> dropDownList;
-		InteractionSkin<DropDownListItemSkin> dropDownListItem{ {}, { .textColor = { 200, 100, 100, 255 } } };
+		InteractionSkin<DropDownListItemSkin> dropDownListItem;
 		InteractionSkin<SliderSkin> slider;
 		ScrollViewSkin scrollView;
 

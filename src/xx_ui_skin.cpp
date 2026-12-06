@@ -57,7 +57,7 @@ namespace xx {
 		node->textPadding = cfg.paddings.LeftBottom();
 		label.Init(node->z + 1, textPosition, label.anchor, textSize, label.color, cfg.font);
 		if (node->fixedSize.x > 0) node->size = node->fixedSize;
-		else node->size = node->At<Label>(0).GetScaledSize() + cfg.paddings.Total();
+		else node->size = label.scale * label.size + cfg.paddings.Total();
 		node->At<Scale9>(1).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color);
 		node->FillTransRecursive();
 	}
@@ -78,7 +78,7 @@ namespace xx {
 		auto textSize = node->fontSize > 0 ? node->fontSize : node->fixedSize.y - cfg.paddings.TopBottom();
 		label.Init(node->z + 1, { node->marginLeft, cfg.paddings.bottom }, label.anchor, textSize, label.color, cfg.font);
 		if (node->fixedSize.x > 0) node->size = node->fixedSize;
-		else node->size = node->At<Label>(0).GetScaledSize() + cfg.paddings.RightTopBottom() + XY{ node->marginLeft, 0 };
+		else node->size = label.scale * label.size + cfg.paddings.RightTopBottom() + XY{ node->marginLeft, 0 };
 		node->At<Scale9>(2).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color);
 		node->FillTransRecursive();
 	}

@@ -30,10 +30,6 @@ namespace xx {
 		return *this;
 	}
 
-	float ScrollView::GetMouseWheelSpeed() const {
-		return mouseWheelY / cMouseWheelBaseSpeed;
-	}
-
 	ScrollView& ScrollView::SetInertiaEnabled(bool enabled_) {
 		inertiaEnabled = enabled_;
 		if (!enabled_) StopInertia();
@@ -74,30 +70,6 @@ namespace xx {
 		return SetScrollBarEnabled(1, enabled_, width_);
 	}
 
-	ScrollBarConfig const& ScrollView::GetScrollBarConfig() const {
-		return skin->scrollView.scrollbar;
-	}
-
-	float ScrollView::GetScrollBarWidth() const {
-		return std::max(0.f, scrollBarWidth < 0.f ? GetScrollBarConfig().width : scrollBarWidth);
-	}
-
-	float ScrollView::GetScrollBarHeight() const {
-		return std::max(0.f, scrollBarHeight < 0.f ? GetScrollBarConfig().height : scrollBarHeight);
-	}
-
-	float ScrollView::GetScrollBarAlpha(int32_t axis) const {
-		return std::clamp(scrollBarAlpha[axis] < 0.f ? GetScrollBarConfig().alpha[axis] : scrollBarAlpha[axis], 0.f, 1.f);
-	}
-
-	float ScrollView::GetHorizontalScrollBarAlpha() const {
-		return GetScrollBarAlpha(0);
-	}
-
-	float ScrollView::GetVerticalScrollBarAlpha() const {
-		return GetScrollBarAlpha(1);
-	}
-
 	ScrollView& ScrollView::SetHorizontalScrollBarAlpha(float alpha_) {
 		return SetScrollBarAlpha(0, alpha_);
 	}
@@ -134,9 +106,9 @@ namespace xx {
 
 	void ScrollView::UpdateScrollBars() {
 		if (children.Empty() || (!scrollBars[0] && !scrollBars[1])) return;
-		auto& cfg = GetScrollBarConfig();
-		auto width = std::max(0.f, std::min(GetScrollBarWidth(), size.x));
-		auto height = std::max(0.f, std::min(GetScrollBarHeight(), size.y));
+		auto& cfg = skin->scrollView.scrollbar;
+		auto width = std::max(0.f, std::min(scrollBarWidth < 0.f ? cfg.width : scrollBarWidth, size.x));
+		auto height = std::max(0.f, std::min(scrollBarHeight < 0.f ? cfg.height : scrollBarHeight, size.y));
 		bool shown[2]{ scrollBarEnabled[0] && dragLimit.x < 0 && height > 0,
 			scrollBarEnabled[1] && dragLimit.y < 0 && width > 0 };
 
@@ -158,7 +130,7 @@ namespace xx {
 				: size.x - (shown[1] ? width : 0.f);
 			bar->SetVisibleRecursive(visible && shown[axis] && length > 0);
 			bar->SetEnabledRecursive(enabled && bar->visible);
-			bar->SetAlphaRecursive(alpha * GetScrollBarAlpha(axis));
+			bar->SetAlphaRecursive(alpha * std::clamp(scrollBarAlpha[axis] < 0.f ? cfg.alpha[axis] : scrollBarAlpha[axis], 0.f, 1.f));
 			if (!bar->enabled) {
 				bar->dragging = false;
 				bar->SetToUIHandler(false);
@@ -191,7 +163,7 @@ namespace xx {
 	void ScrollView::ScrollBar::UpdateAppearance() {
 		auto& g = *GameBase::instance;
 		auto view = static_cast<ScrollView*>(parent.TryGetPointer());
-		auto& cfg = view ? view->GetScrollBarConfig() : skin->scrollView.scrollbar;
+		auto& cfg = view ? view->skin->scrollView.scrollbar : skin->scrollView.scrollbar;
 		auto captured = dragging && g.uiHandler.TryGetPointer() == this && g.mouse[GLFW_MOUSE_BUTTON_LEFT];
 		focused = enabled && visible && parent && parent->enabled && parent->visible
 			&& (MousePosInArea() || captured);

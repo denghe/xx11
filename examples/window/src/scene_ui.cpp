@@ -207,9 +207,12 @@ void SceneUI::InitLayout(xx::Node& page) {
 	auto setScrollBar = [this](int32_t axis, bool enabled, float thickness) {
 		if (axis == 0) scroll->SetHorizontalScrollBarEnabled(enabled, thickness);
 		else scroll->SetVerticalScrollBarEnabled(enabled, thickness);
+		thickness = axis == 0 ? scroll->scrollBarHeight : scroll->scrollBarWidth;
+		auto& cfg = scroll->skin->scrollView.scrollbar;
+		thickness = std::max(0.f, thickness < 0.f ? (axis == 0 ? cfg.height : cfg.width) : thickness);
 		SetStatus(std::format("{} scrollbar: {}, {} = {:.0f} px",
 			axis == 0 ? "Horizontal" : "Vertical", enabled ? "on" : "off",
-			axis == 0 ? "height" : "width", axis == 0 ? scroll->GetScrollBarHeight() : scroll->GetScrollBarWidth()));
+			axis == 0 ? "height" : "width", thickness));
 	};
 	auto sizeFromValue = [](double value) { return float(std::round(value * 40.0)); };
 	for (int32_t axis = 0; axis < 2; ++axis) {
@@ -220,7 +223,9 @@ void SceneUI::InitLayout(xx::Node& page) {
 		};
 		auto slider = page.Make<xx::Slider>();
 		slider->valueToString = [sizeFromValue](double value) { return std::format("{:.0f} px", sizeFromValue(value)); };
-		auto thickness = axis == 0 ? scroll->GetScrollBarHeight() : scroll->GetScrollBarWidth();
+		auto thickness = axis == 0 ? scroll->scrollBarHeight : scroll->scrollBarWidth;
+		auto& cfg = scroll->skin->scrollView.scrollbar;
+		thickness = std::max(0.f, thickness < 0.f ? (axis == 0 ? cfg.height : cfg.width) : thickness);
 		slider->Init(20, { x, -181 }, gg.a7, 58, 110, 60, 90, thickness / 40.0)(axis == 0 ? "Height" : "Width");
 		slider->callbackWhenBlockMoving = true;
 		slider->onChanged = [this, setScrollBar, sizeFromValue, axis](double value) {
@@ -228,13 +233,14 @@ void SceneUI::InitLayout(xx::Node& page) {
 		};
 		auto opacity = page.Make<xx::Slider>();
 		opacity->valueToString = [](double value) { return std::format("{:.0f}%", value * 100.0); };
-		auto alpha = axis == 0 ? scroll->GetHorizontalScrollBarAlpha() : scroll->GetVerticalScrollBarAlpha();
+		auto alpha = std::clamp(scroll->scrollBarAlpha[axis] < 0.f
+			? cfg.alpha[axis] : scroll->scrollBarAlpha[axis], 0.f, 1.f);
 		opacity->Init(20, { x, -241 }, gg.a7, 58, 110, 60, 90, alpha)("Opacity");
 		opacity->callbackWhenBlockMoving = true;
 		opacity->onChanged = [this, axis](double value) {
 			if (axis == 0) scroll->SetHorizontalScrollBarAlpha(float(value));
 			else scroll->SetVerticalScrollBarAlpha(float(value));
-			auto alpha = axis == 0 ? scroll->GetHorizontalScrollBarAlpha() : scroll->GetVerticalScrollBarAlpha();
+			auto alpha = scroll->scrollBarAlpha[axis];
 			SetStatus(std::format("{} scrollbar opacity: {:.0f}%",
 				axis == 0 ? "Horizontal" : "Vertical", alpha * 100.f));
 		};
@@ -263,11 +269,11 @@ void SceneUI::InitLayout(xx::Node& page) {
 	auto speedFromValue = [](double value) { return float(std::round(value * 60.0) / 10.0); };
 	auto wheelSpeed = page.Make<xx::Slider>();
 	wheelSpeed->valueToString = [speedFromValue](double value) { return std::format("{:.1f}x", speedFromValue(value)); };
-	wheelSpeed->Init(20, { 35, -125 }, gg.a7, 60, 200, 230, 100, scroll->GetMouseWheelSpeed() / 6.0)("Wheel speed");
+	wheelSpeed->Init(20, { 35, -125 }, gg.a7, 60, 200, 230, 100, scroll->mouseWheelY / xx::ScrollView::cMouseWheelBaseSpeed / 6.0)("Wheel speed");
 	wheelSpeed->callbackWhenBlockMoving = true;
 	wheelSpeed->onChanged = [this, speedFromValue](double value) {
 		scroll->SetMouseWheelSpeed(speedFromValue(value));
-		SetStatus(std::format("Wheel speed: {:.1f}x (1x = baseline; 0x = stopped)", scroll->GetMouseWheelSpeed()));
+		SetStatus(std::format("Wheel speed: {:.1f}x (1x = baseline; 0x = stopped)", scroll->mouseWheelY / xx::ScrollView::cMouseWheelBaseSpeed));
 	};
 	page.Make<xx::LabelButton>()->Init(20, { 35, -211 }, gg.a7, 18)("Open modal").onClicked = [this] {
 		OpenModal();

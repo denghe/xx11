@@ -80,6 +80,7 @@ void Game::GLInit() {
 		cfg->icon1 = tp_base.ui_checkbox_[1];
 	}
 	defaultSkin->dropDownListItem.normal.icon = defaultSkin->dropDownListItem.highlight.icon = tp_base.ui_dropdownlist_head;
+	defaultSkin->dropDownListItem.highlight.textColor = { 200, 100, 100, 255 };
 
 	// init entry scene
 	if (startWithModelViewer) SwitchScene<SceneModelViewer>();

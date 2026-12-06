@@ -483,10 +483,12 @@ namespace ui_input_smoke {
                 tick();
             };
             check(!shown(0) && !shown(1), "scrollbars are opt-in on both axes");
-            check(view->GetHorizontalScrollBarAlpha() == 1.f && view->GetVerticalScrollBarAlpha() == 1.f
-                && view->GetScrollBarWidth() == 12.f && view->GetScrollBarHeight() == 12.f
-                && &view->GetScrollBarConfig() == &scrollbarSkin->scrollView.scrollbar,
-                "unset scrollbar dimensions and opacity resolve from the view skin");
+            check(view->scrollBarWidth < 0.f && view->scrollBarHeight < 0.f
+                && view->scrollBarAlpha[0] < 0.f && view->scrollBarAlpha[1] < 0.f
+                && view->skin == scrollbarSkin
+                && view->skin->scrollView.scrollbar.width == 12.f && view->skin->scrollView.scrollbar.height == 12.f
+                && view->skin->scrollView.scrollbar.alpha[0] == 1.f && view->skin->scrollView.scrollbar.alpha[1] == 1.f,
+                "scrollbar dimensions and opacity begin unset with defaults supplied by the view skin");
             check(&view->SetHorizontalScrollBarAlpha(0.4f) == view.pointer
                 && &view->SetVerticalScrollBarAlpha(0.7f) == view.pointer
                 && !view->scrollBars[0] && !view->scrollBars[1],
@@ -500,8 +502,9 @@ namespace ui_input_smoke {
             auto horizontal = view->scrollBars[0].Lock();
             auto vertical = view->scrollBars[1].Lock();
             check(!horizontal->vertical && vertical->vertical
-                && horizontal->children.len == 2 && vertical->children.len == 2,
-                "both scrollbars contain a track and a separate thumb");
+                && horizontal->children.len == 2 && vertical->children.len == 2
+                && almostEqual(horizontal->size.y, 12.f) && almostEqual(vertical->size.x, 12.f),
+                "both scrollbars use the skin thickness and contain a track and a separate thumb");
             check(horizontal->position.x + horizontal->size.x <= vertical->position.x + 0.05f
                 && vertical->position.y >= horizontal->position.y + horizontal->size.y - 0.05f,
                 "horizontal and vertical scrollbar tracks leave their shared corner clear");
@@ -634,15 +637,14 @@ namespace ui_input_smoke {
                 check(view->skin == scrollbarSkin
                     && almostEqual(vertical->size.x, 30.f) && almostEqual(horizontal->size.y, 18.f)
                     && alphaIs(*horizontal, 0.25f) && alphaIs(*vertical, 0.75f)
-                    && horizontal->At<xx::Scale9>(0).color == defaults.normal.track.color
-                    && &view->GetScrollBarConfig() == &defaults,
+                    && horizontal->At<xx::Scale9>(0).color == defaults.normal.track.color,
                     "replacing defaultSkin preserves the view's captured scrollbar skin and overrides");
                 view->SetSkin(replacementScrollbarSkin);
                 tick();
                 check(almostEqual(vertical->size.x, 30.f) && almostEqual(horizontal->size.y, 19.f)
                     && alphaIs(*horizontal, 0.25f) && alphaIs(*vertical, 0.3f)
                     && horizontal->At<xx::Scale9>(0).color == xx::RGBA8_Green
-                    && &view->GetScrollBarConfig() == &replacementScrollbarSkin->scrollView.scrollbar,
+                    && view->skin == replacementScrollbarSkin,
                     "assigning the view skin updates scrollbar properties and retains explicit overrides");
                 inheritSkinDefaults();
                 check(almostEqual(vertical->size.x, 27.f) && almostEqual(horizontal->size.y, 19.f)
@@ -664,7 +666,7 @@ namespace ui_input_smoke {
                 customScrollbar.normal.track.textureScale = { 2.f, 4.f };
                 view->SetSkin(customSkin);
                 tick();
-                check(view->skin == customSkin && &view->GetScrollBarConfig() == &customScrollbar
+                check(view->skin == customSkin
                     && almostEqual(vertical->size.x, 26.f) && almostEqual(horizontal->size.y, 20.f)
                     && alphaIs(*horizontal, 0.6f) && alphaIs(*vertical, 0.4f)
                     && horizontal->At<xx::Scale9>(0).color == xx::RGBA8_Red
@@ -683,7 +685,7 @@ namespace ui_input_smoke {
                     "existing per-axis setters take priority over the view skin");
                 view->SetSkin(scrollbarSkin);
                 tick();
-                check(&view->GetScrollBarConfig() == &defaults
+                check(view->skin == scrollbarSkin
                     && almostEqual(vertical->size.x, 34.f) && almostEqual(horizontal->size.y, 18.f)
                     && alphaIs(*horizontal, 0.2f) && alphaIs(*vertical, 0.75f),
                     "restoring the original view skin preserves explicit per-axis overrides");
@@ -695,7 +697,7 @@ namespace ui_input_smoke {
                 inheritSkinDefaults();
                 view->SetHorizontalScrollBarEnabled(true, 0.f).SetVerticalScrollBarAlpha(0.f);
                 check(!shown(0) && shown(1) && alphaIs(*vertical, 0.f)
-                    && view->GetScrollBarHeight() == 0.f && view->GetVerticalScrollBarAlpha() == 0.f,
+                    && horizontal->size.IsZeroSimple() && !registered(0),
                     "explicit zero thickness and opacity override nonzero skin defaults");
                 defaults.width = -5.f;
                 defaults.height = -3.f;
@@ -703,8 +705,8 @@ namespace ui_input_smoke {
                 defaults.alpha[1] = 2.f;
                 inheritSkinDefaults();
                 check(!shown(0) && !shown(1) && !registered(0) && !registered(1)
-                    && view->GetScrollBarWidth() == 0.f && view->GetScrollBarHeight() == 0.f
-                    && view->GetHorizontalScrollBarAlpha() == 0.f && view->GetVerticalScrollBarAlpha() == 1.f,
+                    && horizontal->size.IsZeroSimple() && vertical->size.IsZeroSimple()
+                    && alphaIs(*horizontal, 0.f) && alphaIs(*vertical, 1.f),
                     "invalid skin dimensions and opacity are clamped before use");
                 defaults.width = 2000.f;
                 defaults.height = 0.f;
@@ -795,11 +797,11 @@ namespace ui_input_smoke {
             check(registered(0) && registered(1), "showing the view restores both scrollbar grid registrations");
 
             auto wheelSpeedEqual = [](float a, float b) { return std::abs(a - b) < 0.001f; };
-            auto originalWheelSpeed = view->GetMouseWheelSpeed();
+            auto originalWheelSpeed = (view->mouseWheelY / xx::ScrollView::cMouseWheelBaseSpeed);
             check(wheelSpeedEqual(originalWheelSpeed, 1.f) && wheelSpeedEqual(view->mouseWheelY, 0.108f),
                 "default 1x wheel speed uses the configured baseline");
             check(&view->SetMouseWheelSpeed(0.5f) == view.pointer
-                && wheelSpeedEqual(view->GetMouseWheelSpeed(), 0.5f)
+                && wheelSpeedEqual((view->mouseWheelY / xx::ScrollView::cMouseWheelBaseSpeed), 0.5f)
                 && wheelSpeedEqual(view->mouseWheelY, xx::ScrollView::cMouseWheelBaseSpeed * 0.5f),
                 "wheel speed setter is chainable and accepts a fractional multiplier");
             auto wheelOnce = [&](int button) {
@@ -835,7 +837,7 @@ namespace ui_input_smoke {
             check(view->children[0]->position == stoppedPosition,
                 "zero wheel speed stops scrolling in both directions");
             view->SetMouseWheelSpeed(-10);
-            check(wheelSpeedEqual(view->GetMouseWheelSpeed(), 0) && wheelSpeedEqual(view->mouseWheelY, 0),
+            check(wheelSpeedEqual((view->mouseWheelY / xx::ScrollView::cMouseWheelBaseSpeed), 0) && wheelSpeedEqual(view->mouseWheelY, 0),
                 "negative wheel multiplier is clamped to zero");
             view->SetMouseWheelSpeed(10000);
             wheelOnce(GLFW_MOUSE_BUTTON_WHEEL_DOWN);
@@ -1537,7 +1539,7 @@ namespace ui_input_smoke {
                 && stateLabel.chars[0].uvRect.x == 23
                 && stateLabel.position == xx::XY{ 17, 13 }
                 && stateLabel.size.x == 18.f
-                && labelButton->size == stateLabel.GetScaledSize() + firstSkin->labelButton.highlight.paddings.Total(),
+                && labelButton->size == (stateLabel.scale * stateLabel.size) + firstSkin->labelButton.highlight.paddings.Total(),
                 "highlight switches the entire text-button style and rebuilds cached glyphs and layout");
             labelButton->focused = false;
             firstSkin->SkinUpdate(labelButton.pointer);

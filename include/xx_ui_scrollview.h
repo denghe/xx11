@@ -15,7 +15,6 @@ namespace xx {
 		float mouseWheelY{ cMouseWheelBaseSpeed };
 		// Non-negative multiplier of the base speed; 1 is baseline, 0 stops scrolling.
 		ScrollView& SetMouseWheelSpeed(float multiplier_);
-		float GetMouseWheelSpeed() const;
 		// Release velocity is the average drag velocity over the last 0.3 seconds.
 		bool inertiaEnabled{ true };
 		ScrollView& SetInertiaEnabled(bool enabled_ = true);
@@ -38,11 +37,6 @@ namespace xx {
 		float scrollBarAlpha[2]{ -1.f, -1.f };
 		bool scrollBarEnabled[2]{};
 		Weak<ScrollBar> scrollBars[2];
-		ScrollBarConfig const& GetScrollBarConfig() const;
-		float GetScrollBarWidth() const;
-		float GetScrollBarHeight() const;
-		float GetHorizontalScrollBarAlpha() const;
-		float GetVerticalScrollBarAlpha() const;
 		// Thickness is in local units; a negative value preserves the current setting.
 		ScrollView& SetHorizontalScrollBarEnabled(bool enabled_ = true, float height_ = -1.f);
 		ScrollView& SetVerticalScrollBarEnabled(bool enabled_ = true, float width_ = -1.f);
@@ -87,7 +81,6 @@ namespace xx {
 		bool MoveContent(XY pos);
 		ScrollView& SetScrollBarEnabled(int32_t axis, bool enabled_, float thickness_);
 		ScrollView& SetScrollBarAlpha(int32_t axis, float alpha_);
-		float GetScrollBarAlpha(int32_t axis) const;
 	};
 
 }
