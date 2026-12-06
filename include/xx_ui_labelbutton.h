@@ -8,6 +8,9 @@ namespace xx {
 		static constexpr uint32_t cTypeId{ 0x00011111 };
 
 		XY fixedSize{};
+		float fontSize{};
+		// Keep explicit text offsets when state paddings change.
+		XY textPadding{};
 
 		// step1
 		LabelButton& Init(int32_t z_, XY position_, XY anchor_

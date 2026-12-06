@@ -30,15 +30,15 @@ namespace xx {
 	void DropDownList::InitEnd(int32_t selectedIndex_) {
 		selectedIndex = selectedIndex_;
 		totalSize = { size.x, size.y * items.len };
-		auto& skin = *GameBase::instance->defaultSkin;
-		auto& cfg = selected || focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
+		auto& states = GameBase::instance->defaultSkin->dropDownList;
+		auto& cfg = selected || focused ? states.highlight : states.normal;
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		label = Make<Label>();
-		label->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize)(items[selectedIndex]);
+		label->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.font)(items[selectedIndex]);
 			
 		XY imgSize{ size.y - cfg.paddings.TopBottom() };
 		XY imgPos{ size.x - cfg.paddings.right, cfg.paddings.bottom };
-		Make<Image>()->Init(z + 2, imgPos, {1, 0}, skin.dropdownlist_icon, imgSize);
+		Make<Image>()->Init(z + 2, imgPos, {1, 0}, cfg.icon, imgSize);
 
 		Make<Scale9>();
 		GameBase::instance->defaultSkin->SkinUpdate(this);
@@ -55,8 +55,10 @@ namespace xx {
 	}
 
 	void DropDownList::PopList() {
+		auto& states = GameBase::instance->defaultSkin->dropDownList;
+		auto& popup = (selected || focused ? states.highlight : states.normal).popup;
 		auto itemsBorder = Make<Scale9>();
-		itemsBorder->Init(z + 1000, 0, { 0, 1 }, totalSize);
+		itemsBorder->Init(z + 1000, 0, { 0, 1 }, totalSize, popup.frame, popup.center, popup.textureScale, popup.color);
 		itemsBorder->inParentArea = false;
 
 		auto itemsContent = Make<Node>();
@@ -102,21 +104,16 @@ namespace xx {
 		anchor = { 0, 1 };
 		FillTrans();
 
-		auto& skin = *GameBase::instance->defaultSkin;
-		auto& cfg = owner->selected || owner->focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
-		auto imgSize = XY{ size.y - cfg.paddings.TopBottom() };
-		auto imgColor = idx_ == owner->selectedIndex ? RGBA8_Green : RGBA8_White;
-		Make<Image>()->Init(z, cfg.paddings.LeftBottom(), 0, skin.dropdownlist_head, imgSize, true, {}, imgColor);
-
-		Make<Label>()->Init(z, cfg.paddings.LeftBottom() + XY{ imgSize.x, 0 }, 0, size.y - cfg.paddings.TopBottom())(owner->items[idx_]);
+		Make<Image>();
+		Make<Label>();
+		GameBase::instance->defaultSkin->SkinUpdate(this);
+		At<Label>(1)(owner->items[idx_]);
 	}
 
 	void DropDownListItem::SetHighLight(bool b) {
 		if (highLight == b) return;
 		highLight = b;
-		auto& label = At<Label>(1);
-		if (b) label.color = RGBA8{ 200, 100, 100, 255 };
-		else label.color = RGBA8_White;
+		GameBase::instance->defaultSkin->SkinUpdate(this);
 	}
 
 	int32_t DropDownListItem::OnMouseDown(int32_t btnId_) {

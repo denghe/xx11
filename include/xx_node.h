@@ -20,15 +20,6 @@ namespace xx {
     };
 
 
-    // for ui config
-    struct Scale9Config {
-        Frame frame;
-        XY textureScale{ 3, 3 };
-        UVRect center{ 2, 2, 2, 2 };
-        RGBA8 color{ RGBA8_White };
-        Paddings paddings{ 20, 40, 20, 40 };
-    };
-
     struct alignas(8) Node {
         static constexpr uint32_t cTypeId{ 0x00000001 };				// need set typeId in Init
         template<typename T, typename = std::enable_if_t<std::is_base_of_v<Node, T>>>

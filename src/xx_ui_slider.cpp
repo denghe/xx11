@@ -28,14 +28,13 @@ namespace xx {
 		FillTrans();
 
 		auto& skin = *GameBase::instance->defaultSkin;
-		auto& cfg = selected || focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
+		auto& cfg = selected || focused ? skin.slider.highlight : skin.slider.normal;
 		auto fontSize = size.y - cfg.paddings.TopBottom();
-		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize);
+		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.font);
 		Make<Scale9>();
 		Make<Scale9>();
-		Make<Label>()->Init(z + 1, { size.x - cfg.paddings.right,  cfg.paddings.bottom }, { 1, 0 }, fontSize);
+		Make<Label>()->Init(z + 1, { size.x - cfg.paddings.right,  cfg.paddings.bottom }, { 1, 0 }, fontSize, RGBA8_White, cfg.font);
 		Make<Scale9>();
-		ApplyValue();
 		GameBase::instance->defaultSkin->SkinUpdate(this);
 		TryRegisterAutoUpdate();
 		return *this;
@@ -54,20 +53,29 @@ namespace xx {
 	}
 
 	void Slider::ApplyValue() {
-		assert(value >= 0 && value <= 1);
-
 		auto& skin = *GameBase::instance->defaultSkin;
-		auto& cfg = selected || focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
+		auto& cfg = selected || focused ? skin.slider.highlight : skin.slider.normal;
+		ApplyValue(cfg);
+	}
 
-		auto& cfgBar = skin.cfg_slider_bar;
+	void Slider::ApplyValue(SliderSkin const& cfg) {
+		assert(value >= 0 && value <= 1);
+		auto fontSize = size.y - cfg.paddings.TopBottom();
+		auto& left = At<Label>(0);
+		left.Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, left.color, cfg.font);
+		auto& right = At<Label>(3);
+		right.Init(z + 1, { size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 }, fontSize, right.color, cfg.font);
+
+		auto& cfgBar = cfg.bar;
 		auto barMinWidth = float(cfgBar.center.x + cfgBar.center.w) * cfgBar.textureScale.x + 1;
 		XY barSize{ std::max(widthBar * (float)value, barMinWidth), (height - cfg.paddings.TopBottom()) * 0.33f };
 		XY barPos{ widthTxtLeft, (height - barSize.y) * 0.5f };
-		At<Scale9>(1).Init(z + 1, barPos, 0, barSize, cfgBar);
+		At<Scale9>(1).Init(z + 1, barPos, 0, barSize, cfgBar.frame, cfgBar.center, cfgBar.textureScale, cfgBar.color);
 
 		XY blockSize{ barSize.y * 2.f };
 		XY blockPos{ widthTxtLeft + widthBar * value - blockSize.x * 0.5f, (height - blockSize.y) * 0.5f };
-		At<Scale9>(2).Init(z + 2, blockPos, 0, blockSize, skin.cfg_s9_slider_block);
+		auto& cfgBlock = cfg.block;
+		At<Scale9>(2).Init(z + 2, blockPos, 0, blockSize, cfgBlock.frame, cfgBlock.center, cfgBlock.textureScale, cfgBlock.color);
 
 		auto txtRight = valueToString(value);
 		At<Label>(3)(txtRight);
@@ -102,36 +110,81 @@ namespace xx {
 	}
 
 	int32_t Slider::OnMouseDown(int32_t btnId_) {
-		if (!enabled) return 0;
+		if (!enabled || !visible) return 0;
 		if (btnId_ != GLFW_MOUSE_BUTTON_LEFT) return 0;
-		auto& eb = *GameBase::instance;
-		eb.uiHandler = WeakFromThis(this);
+		auto& g = *GameBase::instance;
+		if (auto handler = g.uiHandler.TryGetPointer(); handler && handler != this) {
+			for (int32_t i = 0; i <= GLFW_MOUSE_BUTTON_LAST; ++i) {
+				if (g.mouse[i]) return 1;
+			}
+			if (!handler->IsBaseOf<InteractionNode>()) return 1;
+			if (handler->IsBaseOf<Slider>() && static_cast<Slider*>(handler)->blockMoving) return 1;
+			static_cast<InteractionNode*>(handler)->LostFocus();
+			if (g.uiHandler) return 1;
+		}
+		if (!focused) SetFocus();
+		else SetToUIHandler(true);
 		MousePos2Value();
-		return 0;
+		return 1;
+	}
+
+	int32_t Slider::OnMouseMove() {
+		if (!enabled || !visible) return 0;
+		auto& g = *GameBase::instance;
+		auto handler = g.uiHandler.TryGetPointer();
+		if (handler != this) {
+			for (int32_t i = 0; i <= GLFW_MOUSE_BUTTON_LAST; ++i) {
+				if (g.mouse[i]) return 0;
+			}
+			if (handler) {
+				if (scissor || handler == scissor || (handler->z >= z && handler->PosInArea(g.mousePos))) return 0;
+				if (!handler->IsBaseOf<InteractionNode>()) return 0;
+				auto interaction = static_cast<InteractionNode*>(handler);
+				if (interaction->scissor || interaction->pressedInScissor || !interaction->focused) return 0;
+				if (handler->IsBaseOf<Slider>() && static_cast<Slider*>(handler)->blockMoving) return 0;
+				interaction->LostFocus();
+				if (g.uiHandler) return 0;
+			}
+		}
+		if (!focused) SetFocus();
+		return 1;
 	}
 
 	int32_t Slider::Update() {
 		auto& g = *GameBase::instance;
-		if (g.uiHandler.TryGetPointer() != this) {
-			return 0;
+		bool active = true;
+		for (Node* node = this; node; node = node->parent.TryGetPointer()) {
+			if (!node->enabled || !node->visible) {
+				active = false;
+				break;
+			}
 		}
-
-		if (!g.mouse[GLFW_MOUSE_BUTTON_LEFT]) {
+		if (!active || g.uiHandler.TryGetPointer() != this) {
+			SetToUIHandler(false);
 			LostFocus();
 			DragEnd();
 			return 0;
 		}
 
-		if (!focused) {
-			SetFocus();
-		}
-		if (blockMoving) {
+		if (blockMoving && g.mouse[GLFW_MOUSE_BUTTON_LEFT]) {
+			if (!focused) SetFocus();
 			MousePos2Value();
+			if (callbackWhenBlockMoving && valueBak != value) {
+				onChanged(value);
+				valueBak = value;
+				ApplyValue();
+			}
+			return 0;
 		}
-		if (callbackWhenBlockMoving && valueBak != value) {
-			onChanged(value);
-			valueBak = value;
-			ApplyValue();
+
+		// Releasing a drag inside the control returns to ordinary hover.
+		DragEnd();
+		if (g.uiHandler.TryGetPointer() == this && MousePosInArea() && PosInScissor(g.mousePos)) {
+			if (!focused) SetFocus();
+		}
+		else {
+			SetToUIHandler(false);
+			LostFocus();
 		}
 		return 0;
 	}

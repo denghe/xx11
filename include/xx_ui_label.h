@@ -15,16 +15,21 @@ namespace xx {
 		static constexpr uint32_t cTypeId{ 0x00000021 };
 
 		List<LabelChar> chars;
-		Shared<BMFont> bmf = GameBase::instance->defaultSkin->font;
+		// Retain the source so a font or size change can rebuild cached glyphs.
+		std::u32string text;
+		// Resolve the default font on first Init; explicit fonts stay local.
+		Shared<BMFont> bmf;
 		float fontSize{ 32 };
-		float baseScale{ fontSize / bmf->fontSize };
+		float baseScale{};
 		RGBA8 color{};
 
 		Label& Init(int32_t z_, XY position_, XY anchor_ = 0, float fontSize_ = 32, RGBA8 color_ = RGBA8_White);
+		Label& Init(int32_t z_, XY position_, XY anchor_, float fontSize_, RGBA8 color_, Shared<BMFont> bmf_);
 
 		Label& SetColor(RGBA8 color_);
 
 		Label& SetFont(Shared<BMFont> bmf_);
+		void Refresh();
 
 		// S : literal string u8/32string [view]
 		template<typename S>
@@ -65,7 +70,7 @@ namespace xx {
 
 		template<typename S>
 		static CalcResult Calc(float fontSize_, float maxWidth_, S&& txt_
-			, Shared<BMFont> const& bmf_ = GameBase::instance->defaultSkin->font
+			, Shared<BMFont> const& bmf_ = GameBase::instance->defaultSkin->label.font
 		) {
 			return Calc(fontSize_, maxWidth_, bmf_, StrPtr(txt_), StrLen(txt_));
 		}

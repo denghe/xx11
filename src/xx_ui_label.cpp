@@ -5,13 +5,21 @@
 namespace xx {
 
 	Label& Label::Init(int32_t z_, XY position_, XY anchor_, float fontSize_, RGBA8 color_) {
+		return Init(z_, position_, anchor_, fontSize_, color_,
+			bmf ? bmf : GameBase::instance->defaultSkin->label.font);
+	}
+
+	Label& Label::Init(int32_t z_, XY position_, XY anchor_, float fontSize_, RGBA8 color_, Shared<BMFont> bmf_) {
 		assert(typeId == cTypeId);
+		assert(bmf_);
+		bmf = std::move(bmf_);
 		z = z_;
 		position = position_;
 		anchor = anchor_;
 		color = color_;
 		fontSize = fontSize_;
 		baseScale = fontSize / bmf->fontSize;
+		Refresh();
 		return *this;
 	}
 
@@ -21,8 +29,10 @@ namespace xx {
 	}
 
 	Label& Label::SetFont(Shared<BMFont> bmf_) {
+		assert(bmf_);
 		bmf = std::move(bmf_);
 		baseScale = fontSize / bmf->fontSize;
+		Refresh();
 		return *this;
 	}
 
@@ -44,19 +54,28 @@ namespace xx {
 	}
 
 	void Label::Clear() {
+		text.clear();
 		chars.Clear();
 	}
 
 	template<typename C>
 	Label& Label::SetText(C const* txt_, size_t len_) {
+		if (len_) text.assign(txt_, txt_ + len_);
+		else text.clear();
+		Refresh();
+		return *this;
+	}
+
+	void Label::Refresh() {
 		chars.Clear();
-		if (!len_) {
-			return *this;
+		if (text.empty()) {
+			size = {};
+			FillTrans();
+			return;
 		}
 		float px{}, py{}, maxpx{}, lineHeight = bmf->lineHeight * baseScale
 			, fontDefaultWidth = bmf->fontSize * baseScale;
-		for (int32_t i = 0; i < len_; ++i) {
-			auto t = txt_[i];
+		for (auto t : text) {
 			if (t == '\r' || t == '\n') continue;
 			if (auto r = bmf->Get(t); r) {
 				auto cw = r->xadvance * baseScale;
@@ -77,7 +96,6 @@ namespace xx {
 		}
 		size = { std::max(px, maxpx), -py + lineHeight };
 		FillTrans();
-		return *this;
 	}
 
 	template Label& Label::SetText<char>(char const*, size_t);

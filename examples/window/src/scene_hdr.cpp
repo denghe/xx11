@@ -10,7 +10,7 @@ namespace {
 
 	void CenterButtonText(xx::LabelButton& button) {
 		auto& label = button.At<xx::Label>(0);
-		auto const& paddings = button.At<xx::Scale9>(1).cfg.paddings;
+		auto const& paddings = gg.defaultSkin->labelButton.normal.paddings;
 		bool hasGlyph{};
 		xx::XY glyphMin{}, glyphMax{};
 		for (auto const& c : label.chars) {

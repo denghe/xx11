@@ -75,7 +75,7 @@ namespace xx {
 	}
 
 	ScrollBarConfig const& ScrollView::GetScrollBarConfig() const {
-		return scrollBarConfig ? *scrollBarConfig : GameBase::instance->defaultSkin->cfg_scrollbar;
+		return scrollBarConfig ? *scrollBarConfig : GameBase::instance->defaultSkin->scrollView.scrollbar;
 	}
 
 	ScrollView& ScrollView::SetScrollBarConfig(Shared<ScrollBarConfig> cfg_) {
@@ -192,10 +192,12 @@ namespace xx {
 			auto value = vertical ? (children[0]->position.y - basePos.y) / dragLimit.y
 				: children[0]->position.x / dragLimit.x;
 			bar->thumbOffset = (length - bar->thumbLength) * std::clamp(value, 0.f, 1.f);
-			bar->At<Scale9>(0).Init(barZ, {}, {}, bar->size, cfg.track);
+			bar->At<Scale9>(0).Init(barZ, {}, {}, bar->size,
+				cfg.normal.track.frame, cfg.normal.track.center, cfg.normal.track.textureScale, cfg.normal.track.color);
 			bar->At<Scale9>(1).Init(thumbZ,
 				vertical ? XY{ 0.f, bar->thumbOffset } : XY{ bar->thumbOffset, 0.f }, {},
-				vertical ? XY{ width, bar->thumbLength } : XY{ bar->thumbLength, height }, cfg.thumb);
+				vertical ? XY{ width, bar->thumbLength } : XY{ bar->thumbLength, height },
+				cfg.normal.thumb.frame, cfg.normal.thumb.center, cfg.normal.thumb.textureScale, cfg.normal.thumb.color);
 			bar->UpdateAppearance();
 		}
 	}
@@ -203,10 +205,15 @@ namespace xx {
 	void ScrollView::ScrollBar::UpdateAppearance() {
 		auto& g = *GameBase::instance;
 		auto view = static_cast<ScrollView*>(parent.TryGetPointer());
-		auto& cfg = view ? view->GetScrollBarConfig() : g.defaultSkin->cfg_scrollbar;
+		auto& cfg = view ? view->GetScrollBarConfig() : g.defaultSkin->scrollView.scrollbar;
 		auto captured = dragging && g.uiHandler.TryGetPointer() == this && g.mouse[GLFW_MOUSE_BUTTON_LEFT];
 		focused = enabled && visible && parent && parent->enabled && parent->visible
 			&& (MousePosInArea() || captured);
+		auto const& appearance = focused ? cfg.highlight : cfg.normal;
+		At<Scale9>(0).SetAppearance(appearance.track.frame, appearance.track.center,
+			appearance.track.textureScale, appearance.track.color);
+		At<Scale9>(1).SetAppearance(appearance.thumb.frame, appearance.thumb.center,
+			appearance.thumb.textureScale, appearance.thumb.color);
 		auto brightness = std::max(0.f, focused ? cfg.focusedBrightness : cfg.idleBrightness)
 			* (enabled ? 1.f : std::max(0.f, cfg.disabledBrightness));
 		At<Scale9>(0).s9.SetColorplus(brightness);

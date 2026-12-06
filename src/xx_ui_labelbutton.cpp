@@ -15,17 +15,19 @@ namespace xx {
 		position = position_;
 		anchor = anchor_;
 		fixedSize = fixedSize_;
+		fontSize = fontSize_;
 
-		auto& skin = *GameBase::instance->defaultSkin;
-		auto& cfg = selected || focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
+		auto& states = GameBase::instance->defaultSkin->labelButton;
+		auto& cfg = selected || focused ? states.highlight : states.normal;
 		if (fixedSize_.x > 0 || fixedSize_.y > 0) {
 			assert(fontSize_ == 0);
-			fontSize_ = size.y - cfg.paddings.TopBottom();
+			fontSize_ = fixedSize.y - cfg.paddings.TopBottom();
 		}
 		else {
 			assert(fontSize_ > 0);
 		}
-		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize_);
+		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize_, RGBA8_White, cfg.font);
+		textPadding = cfg.paddings.LeftBottom();
 		Make<Scale9>();
 		return *this;
 	}

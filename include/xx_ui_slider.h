@@ -36,10 +36,12 @@ namespace xx {
         // SetValue + ApplyValue + onChanged
 		Slider& SetValueEx(double v);
 		void ApplyValue();
+		void ApplyValue(SliderSkin const& cfg);
 		void DragEnd();
 		// todo: enable disable
         void MousePos2Value();
 		virtual int32_t OnMouseDown(int32_t btnId_) override;
+		int32_t OnMouseMove() override;
 		int32_t Update() override;
 
 	};

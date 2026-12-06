@@ -9,6 +9,7 @@ namespace xx {
 
 		XY fixedSize{};
 		float fontSize{}, marginLeft{};
+		bool autoMarginLeft{};
 
 		// step 1
 		ImageLabelButton& Init(int32_t z_, XY position_, XY anchor_
@@ -21,10 +22,12 @@ namespace xx {
 		// step3: set text
 		template<typename S>
 		ImageLabelButton& operator()(S const& txt_) {
-			auto& skin = *GameBase::instance->defaultSkin;
-			auto& cfg = selected || focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
+			auto& states = GameBase::instance->defaultSkin->imageLabelButton;
+			auto& cfg = selected || focused ? states.highlight : states.normal;
 			XY pos{ marginLeft, cfg.paddings.bottom };
-			At<Label>(0).Init(z + 1, pos, 0, fontSize)(txt_);
+			auto& label = At<Label>(0);
+			auto textSize = fontSize > 0 ? fontSize : fixedSize.y - cfg.paddings.TopBottom();
+			label.Init(z + 1, pos, 0, textSize, RGBA8_White, cfg.font)(txt_);
 			GameBase::instance->defaultSkin->SkinUpdate(this);
 			return *this;
 		}

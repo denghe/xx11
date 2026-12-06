@@ -7,15 +7,21 @@ namespace xx {
 
 	struct Scale9 : Node {
 		static constexpr uint32_t cTypeId{ 0x00000041 };
-		Scale9Config cfg;
+		Frame frame;
+		UVRect center{ 2, 2, 2, 2 };
+		XY textureScale{ 3, 3 };
+		RGBA8 color{ RGBA8_White };
 		S9 s9;
 
 		// Can be called repeatedly.
-		Scale9& Init(int32_t z_, XY position_, XY anchor_, XY size_, Shared<Scale9Config> cfg_ = {});
-		Scale9& Init(int32_t z_, XY position_, XY anchor_, XY size_, Scale9Config const& cfg_);
+		Scale9& Init(int32_t z_, XY position_, XY anchor_, XY size_);
+		Scale9& Init(int32_t z_, XY position_, XY anchor_, XY size_, Frame const& frame_, UVRect center_
+			, XY textureScale_ = { 3, 3 }, RGBA8 color_ = RGBA8_White);
 
-		Scale9& SetConfig(Shared<Scale9Config> cfg_ = {});
-		Scale9& SetConfig(Scale9Config const& cfg_);
+		// Copy the current default appearance, or explicitly supplied drawing inputs.
+		Scale9& SetAppearance();
+		Scale9& SetAppearance(Frame const& frame_, UVRect center_
+			, XY textureScale_ = { 3, 3 }, RGBA8 color_ = RGBA8_White);
 
 	private:
 		void UpdateS9();

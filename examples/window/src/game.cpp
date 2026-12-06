@@ -32,37 +32,54 @@ void Game::GLInit() {
 	font2.Emplace()->Init(tp_base.font2_.data(), charCount, tp_base_font0_chars);
 
 	// fill default skin data
-	defaultSkin->font = font0;
+	defaultSkin->label.font = font0;
+	defaultSkin->layouter.font = font0;
+	auto initFont = [this](auto& cfg) {
+		cfg.normal.font = cfg.highlight.font = font0;
+	};
+	initFont(defaultSkin->labelButton);
+	initFont(defaultSkin->imageLabelButton);
+	initFont(defaultSkin->checkBox);
+	initFont(defaultSkin->dropDownList);
+	initFont(defaultSkin->dropDownListItem);
+	initFont(defaultSkin->slider);
+	auto initButtonAppearance = [this](auto& cfg) {
+		cfg.normal.background.frame = tp_base.ui_button_n;
+		cfg.normal.background.center = tp_base._scale9_ui_button_n;
+		cfg.highlight.background.frame = tp_base.ui_button_h;
+		cfg.highlight.background.center = tp_base._scale9_ui_button_h;
+	};
+	initButtonAppearance(defaultSkin->button);
+	initButtonAppearance(defaultSkin->labelButton);
+	initButtonAppearance(defaultSkin->imageButton);
+	initButtonAppearance(defaultSkin->imageLabelButton);
+	initButtonAppearance(defaultSkin->checkBox);
+	initButtonAppearance(defaultSkin->dropDownList);
+	initButtonAppearance(defaultSkin->slider);
 
-	defaultSkin->cfg_s9.frame = tp_base.ui_s9;
-	defaultSkin->cfg_s9.center = tp_base._scale9_ui_s9;
-
-	defaultSkin->cfg_s9_button_normal.frame = tp_base.ui_button_n;
-	defaultSkin->cfg_s9_button_normal.center = tp_base._scale9_ui_button_n;
-
-	defaultSkin->cfg_s9_button_highlight.frame = tp_base.ui_button_h;
-	defaultSkin->cfg_s9_button_highlight.center = tp_base._scale9_ui_button_h;
-
-	defaultSkin->cfg_s9_panel_bg.frame = tp_base.ui_panel;
-	defaultSkin->cfg_s9_panel_bg.center = tp_base._scale9_ui_panel;
-
-	defaultSkin->cfg_slider_bar.frame = tp_base.ui_slider_bar;
-	defaultSkin->cfg_slider_bar.center = tp_base._scale9_ui_slider_bar;
-
-	defaultSkin->cfg_s9_slider_block.frame = tp_base.ui_slider_block;
-	defaultSkin->cfg_s9_slider_block.center = tp_base._scale9_ui_slider_block;
-
-	defaultSkin->cfg_scrollbar.track.frame = tp_base.ui_slider_bar;
-	defaultSkin->cfg_scrollbar.track.center = tp_base._scale9_ui_slider_bar;
-	defaultSkin->cfg_scrollbar.thumb.frame = tp_base.ui_slider_block;
-	defaultSkin->cfg_scrollbar.thumb.center = tp_base._scale9_ui_slider_block;
-
-	defaultSkin->checkbox_icon0 = tp_base.ui_checkbox_[0];
-	defaultSkin->checkbox_icon1 = tp_base.ui_checkbox_[1];
-
-	defaultSkin->dropdownlist_icon = tp_base.ui_dropdownlist_icon;
-	defaultSkin->dropdownlist_head = tp_base.ui_dropdownlist_head;
-
+	defaultSkin->scale9.background.frame = tp_base.ui_panel;
+	defaultSkin->scale9.background.center = tp_base._scale9_ui_panel;
+	for (auto* cfg : { &defaultSkin->dropDownList.normal, &defaultSkin->dropDownList.highlight }) {
+		cfg->popup = defaultSkin->scale9.background;
+		cfg->icon = tp_base.ui_dropdownlist_icon;
+	}
+	for (auto* cfg : { &defaultSkin->slider.normal, &defaultSkin->slider.highlight }) {
+		cfg->bar.frame = tp_base.ui_slider_bar;
+		cfg->bar.center = tp_base._scale9_ui_slider_bar;
+		cfg->block.frame = tp_base.ui_slider_block;
+		cfg->block.center = tp_base._scale9_ui_slider_block;
+	}
+	for (auto* cfg : { &defaultSkin->scrollView.scrollbar.normal, &defaultSkin->scrollView.scrollbar.highlight }) {
+		cfg->track.frame = tp_base.ui_slider_bar;
+		cfg->track.center = tp_base._scale9_ui_slider_bar;
+		cfg->thumb.frame = tp_base.ui_slider_block;
+		cfg->thumb.center = tp_base._scale9_ui_slider_block;
+	}
+	for (auto* cfg : { &defaultSkin->checkBox.normal, &defaultSkin->checkBox.highlight }) {
+		cfg->icon0 = tp_base.ui_checkbox_[0];
+		cfg->icon1 = tp_base.ui_checkbox_[1];
+	}
+	defaultSkin->dropDownListItem.normal.icon = defaultSkin->dropDownListItem.highlight.icon = tp_base.ui_dropdownlist_head;
 
 	// init entry scene
 	if (startWithModelViewer) SwitchScene<SceneModelViewer>();

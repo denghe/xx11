@@ -16,18 +16,18 @@ namespace xx {
 		anchor = anchor_;
 		fontSize = fontSize_;
 		marginLeft = marginLeft_;
+		autoMarginLeft = marginLeft_ == 0;
 		fixedSize = fixedSize_;
 
-		auto& skin = *GameBase::instance->defaultSkin;
-		auto& cfg = selected || focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
+		auto& states = GameBase::instance->defaultSkin->imageLabelButton;
+		auto& cfg = selected || focused ? states.highlight : states.normal;
 		if (fixedSize.x > 0 || fixedSize.y > 0) {
 			assert(fontSize == 0);
-			fontSize = size.y - cfg.paddings.TopBottom();
 		}
 		else {
 			assert(fontSize > 0);
 		}
-		Make<Label>();
+		Make<Label>()->SetFont(cfg.font);
 		Make<Image>();
 		Make<Scale9>();
 		return *this;
@@ -35,9 +35,9 @@ namespace xx {
 
 	ImageLabelButton& ImageLabelButton::operator()(Frame frame_, XY fixedSize_, XY offset_, bool keepAspect_) {
 		At<Image>(1).Init(z + 2, offset_, 0.5f, std::move(frame_), fixedSize_, keepAspect_);
-		if (marginLeft == 0) {
-			auto& skin = *GameBase::instance->defaultSkin;
-			auto& cfg = selected || focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
+		if (autoMarginLeft) {
+			auto& states = GameBase::instance->defaultSkin->imageLabelButton;
+			auto& cfg = selected || focused ? states.highlight : states.normal;
 			marginLeft = offset_.x + fixedSize_.x * 0.5f + cfg.paddings.top;
 		}
 		return *this;

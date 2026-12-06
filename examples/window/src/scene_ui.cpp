@@ -29,7 +29,7 @@ void SceneUI::Init() {
 		page->Init();
 		pages[i] = page;
 	}
-	ui->Make<xx::Scale9>()->Init(0, { -612, 238 }, gg.a7, { 1224, 540 }, gg.defaultSkin->cfg_s9_panel_bg);
+	ui->Make<xx::Scale9>()->Init(0, { -612, 238 }, gg.a7, { 1224, 540 });
 	status = ui->Make<xx::Label>();
 	status->Init(100, { -608, -326 }, gg.a7, 20, accent)("Ready");
 	ui->Make<xx::Label>()->Init(100, { -608, -370 }, gg.a7, 17)(
@@ -160,21 +160,25 @@ void SceneUI::InitImages(xx::Node& page) {
 		page.Make<xx::Label>()->Init(10, { imageXs[i], -256 }, gg.a7, 16)(imageNames[i]);
 	}
 
-	page.Make<xx::Label>()->Init(10, { 35, 216 }, gg.a7, 23, accent)("Scale9 / Scale9Config / Skin");
-	auto cfg = gg.defaultSkin->cfg_s9;
-	page.Make<xx::Scale9>()->Init(10, { 35, 160 }, gg.a7, { 120, 70 }, cfg);
-	page.Make<xx::Scale9>()->Init(10, { 180, 160 }, gg.a7, { 380, 70 }, cfg);
-	page.Make<xx::Scale9>()->Init(10, { 35, 60 }, gg.a7, { 120, 190 }, cfg);
-	cfg.color = sampleColors[0];
+	page.Make<xx::Label>()->Init(10, { 35, 216 }, gg.a7, 23, accent)("Scale9 / appearance / Skin");
+	auto const& frame = gg.tp_base.ui_s9;
+	xx::UVRect center;
+	center = gg.tp_base._scale9_ui_s9;
+	page.Make<xx::Scale9>()->Init(10, { 35, 160 }, gg.a7, { 120, 70 }, frame, center);
+	page.Make<xx::Scale9>()->Init(10, { 180, 160 }, gg.a7, { 380, 70 }, frame, center);
+	page.Make<xx::Scale9>()->Init(10, { 35, 60 }, gg.a7, { 120, 190 }, frame, center);
 	scale9Sample = page.Make<xx::Scale9>();
-	scale9Sample->Init(10, { 180, 60 }, gg.a7, { 380, 190 }, cfg);
-	page.Make<xx::LabelButton>()->Init(20, { 180, -160 }, gg.a7, 20)("SetConfig").onClicked = [this] {
+	scale9Sample->Init(10, { 180, 60 }, gg.a7, { 380, 190 }, frame, center, { 3, 3 }, sampleColors[0]);
+	page.Make<xx::LabelButton>()->Init(20, { 180, -160 }, gg.a7, 20)("SetAppearance").onClicked = [this] {
 		++configIndex;
-		xx::Scale9Config cfg = configIndex % 2 ? gg.defaultSkin->cfg_s9_panel_bg : gg.defaultSkin->cfg_s9;
-		cfg.color = sampleColors[configIndex % sampleColors.size()];
-		cfg.textureScale = float(configIndex % 3 + 1);
-		scale9Sample->SetConfig(cfg);
-		SetStatus(std::format("Scale9::SetConfig: local tint and texture scale x{}", configIndex % 3 + 1));
+		auto const& panel = gg.defaultSkin->scale9.background;
+		auto const& frame = configIndex % 2 ? panel.frame : gg.tp_base.ui_s9;
+		xx::UVRect center;
+		center = gg.tp_base._scale9_ui_s9;
+		if (configIndex % 2) center = panel.center;
+		scale9Sample->SetAppearance(frame, center, xx::XY{ float(configIndex % 3 + 1) },
+			sampleColors[configIndex % sampleColors.size()]);
+		SetStatus(std::format("Scale9::SetAppearance: local tint and texture scale x{}", configIndex % 3 + 1));
 	};
 	page.Make<xx::Label>()->Init(10, { 35, -264 }, gg.a7, 17)("Independent config; other controls keep their skin.");
 }
@@ -328,7 +332,7 @@ void SceneUI::OpenModal() {
 	modalShade->Init(4000, 0, gg.a5, gg.tp_base.ui_dot, gg.windowSize / gg.scale, false,
 		xx::ImageRadians::Zero, { 0, 0, 0, 180 });
 	auto panel = layer->Make<xx::Scale9>();
-	panel->Init(4002, 0, gg.a5, { 620, 300 }, gg.defaultSkin->cfg_s9_panel_bg);
+	panel->Init(4002, 0, gg.a5, { 620, 300 });
 	layer->Make<xx::Background>()->Init(4001, panel).onOutsideClicked = [this] {
 		CloseModal();
 		SetStatus("Background: outside click / Esc closed the dialog");

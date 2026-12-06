@@ -14,21 +14,20 @@ namespace xx {
 		value = value_;
 		FillTrans();
 
-		auto& skin = *GameBase::instance->defaultSkin;
-		auto& cfg = selected || focused ? skin.cfg_s9_button_highlight : skin.cfg_s9_button_normal;
+		auto& states = GameBase::instance->defaultSkin->checkBox;
+		auto& cfg = selected || focused ? states.highlight : states.normal;
 		auto fontSize = size.y - cfg.paddings.TopBottom();
-		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize);
+		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.font);
 		auto imgSize = XY{ size.y - cfg.paddings.TopBottom() };
 		assert(imgSize.x > 0 && imgSize.y > 0);
-		Make<Image>()->Init(z + 2, { size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 }, value ? skin.checkbox_icon1 : skin.checkbox_icon0, imgSize);
+		Make<Image>()->Init(z + 2, { size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 }, value ? cfg.icon1 : cfg.icon0, imgSize);
 		Make<Scale9>();
 		GameBase::instance->defaultSkin->SkinUpdate(this);
 
 		onClicked = [this] {
 			if (!enabled) return;
 			value = !value;
-			auto& skin = *GameBase::instance->defaultSkin;
-			At<Image>(1).frame = value ? skin.checkbox_icon1 : skin.checkbox_icon0;
+			GameBase::instance->defaultSkin->SkinUpdate(this);
 			onValueChanged(value);
 		};
 		return *this;

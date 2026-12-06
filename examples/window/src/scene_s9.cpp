@@ -44,7 +44,7 @@ void SceneS9::Init() {
 }
 
 void SceneS9::UpdateS9() {
-	auto const& source = gg.defaultSkin->cfg_s9.frame;
+	auto const& source = gg.tp_base.ui_s9;
 	for (size_t i = 0; i < sprites.size(); ++i) {
 		auto& s = sprites[i];
 		auto const& p = samples[i];

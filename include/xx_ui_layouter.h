@@ -63,7 +63,7 @@ namespace xx {
 			, RGBA8 color_ = RGBA8_White
 			, VAligns valign_ = VAligns::Center
 			, float newX_ = 0
-			, Shared<BMFont> bmf_ = GameBase::instance->defaultSkin->font
+			, Shared<BMFont> bmf_ = GameBase::instance->defaultSkin->layouter.font
 		) {
 			if (lineHeight_ == 0) lineHeight_ = fontSize_;
 			auto txt = StrPtr(txt_);
@@ -76,8 +76,8 @@ namespace xx {
 			auto widthLimit = width - xy.x;
 			auto r = T::Calc(fontSize_, widthLimit, bmf_, txt, charMode ? 1 : len);
 			if (r.width > 0) {
-				auto& L = target->Make<T>()->Init(target->z, xy, { 0, 1 }, fontSize_, color_)
-					.SetFont(bmf_).SetText(txt, r.len);
+				auto& L = target->Make<T>()->SetFont(bmf_)
+					.Init(target->z, xy, { 0, 1 }, fontSize_, color_).SetText(txt, r.len);
 				assert(L.size.x == r.width);
 				xy.x += r.width;
 				++lineItemsCount;

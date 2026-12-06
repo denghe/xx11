@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "xx_ui_button.h"
+#include "xx_ui_slider.h"
 #include "xx_gamebase.h"
 
 namespace xx {
@@ -58,15 +59,16 @@ namespace xx {
 		auto handlerPointer = uiHandler.TryGetPointer();
 
 		if (handlerPointer != nullptr && handlerPointer != scissor && handlerPointer != this) {
-			if (scissor || handlerPointer->z >= z) return 0;
+			if (scissor || (handlerPointer->z >= z && handlerPointer->PosInArea(eb.mousePos))) return 0;
 			for (int32_t i = 0; i <= GLFW_MOUSE_BUTTON_LAST; ++i) {
 				if (eb.mouse[i]) return 0;
 			}
-			if (!handlerPointer->IsBaseOf<Button>()) return 0;
-			auto oldButton = static_cast<Button*>(handlerPointer);
-			if (oldButton->scissor || oldButton->pressedInScissor || !oldButton->focused) return 0;
+			if (!handlerPointer->IsBaseOf<InteractionNode>()) return 0;
+			auto oldControl = static_cast<InteractionNode*>(handlerPointer);
+			if (oldControl->scissor || oldControl->pressedInScissor || !oldControl->focused) return 0;
+			if (handlerPointer->IsBaseOf<Slider>() && static_cast<Slider*>(handlerPointer)->blockMoving) return 0;
 			// Ordinary hover may yield to a higher z; drag captures keep their handler.
-			oldButton->LostFocus();
+			oldControl->LostFocus();
 			if (uiHandler) return 0;
 		}
 
