@@ -71,7 +71,7 @@ void SceneUI::InitControls(xx::Node& page) {
 	};
 	page.Make<xx::CheckBox>()->Init(20, { -315, -20 }, gg.a7, { 250, 66 }, false)("Selected").onValueChanged = [this](int32_t value) {
 		sampleButton->selected = value != 0;
-		gg.defaultSkin->SkinUpdate(sampleButton.GetPointer());
+		sampleButton->skin->SkinUpdate(sampleButton.GetPointer());
 		SetStatus(std::format("CheckBox / SkinUpdate: selected = {}", value != 0));
 	};
 	page.Make<xx::Label>()->Init(10, { -585, -112 }, gg.a7, 18)("Overlap test: only the higher z button should react.");
@@ -171,7 +171,7 @@ void SceneUI::InitImages(xx::Node& page) {
 	scale9Sample->Init(10, { 180, 60 }, gg.a7, { 380, 190 }, frame, center, { 3, 3 }, sampleColors[0]);
 	page.Make<xx::LabelButton>()->Init(20, { 180, -160 }, gg.a7, 20)("SetAppearance").onClicked = [this] {
 		++configIndex;
-		auto const& panel = gg.defaultSkin->scale9.background;
+		auto const& panel = scale9Sample->skin->scale9.background;
 		auto const& frame = configIndex % 2 ? panel.frame : gg.tp_base.ui_s9;
 		xx::UVRect center;
 		center = gg.tp_base._scale9_ui_s9;
@@ -301,7 +301,7 @@ void SceneUI::SetPage(int32_t index) {
 		pages[i]->SetVisibleRecursive(i == index);
 		pages[i]->SetEnabledRecursive(i == index);
 		tabs[i]->selected = i == index;
-		gg.defaultSkin->SkinUpdate(tabs[i].GetPointer());
+		tabs[i]->skin->SkinUpdate(tabs[i].GetPointer());
 	}
 	// Preserve the checkbox-controlled state when returning to the controls page.
 	if (index == 0) {

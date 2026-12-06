@@ -9,15 +9,15 @@ namespace xx {
 		assert(!focused);
 		focused = true;
 		SetToUIHandler(true);
-		GameBase::instance->defaultSkin->SkinUpdate(this);
-		GameBase::instance->defaultSkin->OnFocus(this);
+		skin->SkinUpdate(this);
+		skin->OnFocus(this);
 	}
 
 	void InteractionNode::LostFocus() {
 		if (!focused) return;
 		SetToUIHandler(false);
 		focused = false;
-		GameBase::instance->defaultSkin->SkinUpdate(this);
+		skin->SkinUpdate(this);
 	}
 
 
@@ -28,7 +28,7 @@ namespace xx {
 		size = size_;
 		FillTrans();
 		Make<Scale9>();
-		GameBase::instance->defaultSkin->SkinUpdate(this);
+		skin->SkinUpdate(this);
 		return *this;
 	}
 

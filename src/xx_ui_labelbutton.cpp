@@ -17,7 +17,7 @@ namespace xx {
 		fixedSize = fixedSize_;
 		fontSize = fontSize_;
 
-		auto& states = GameBase::instance->defaultSkin->labelButton;
+		auto& states = skin->labelButton;
 		auto& cfg = selected || focused ? states.highlight : states.normal;
 		if (fixedSize_.x > 0 || fixedSize_.y > 0) {
 			assert(fontSize_ == 0);

@@ -42,6 +42,15 @@ namespace ui_input_smoke {
         static constexpr uint32_t cTypeId{ 0x00111111 };
     };
 
+    struct SkinSetterNode : xx::Node {
+        int setSkinCalls{};
+
+        void SetSkin(xx::Shared<xx::Skin> skin_) override {
+            ++setSkinCalls;
+            Node::SetSkin(std::move(skin_));
+        }
+    };
+
     inline int Run(xx::GameBase& game) {
         auto originalSkin = game.defaultSkin;
         auto skin = xx::MakeShared<InputSkin>();
@@ -104,42 +113,71 @@ namespace ui_input_smoke {
         }
 
         low->SetFocus();
+        check(root->skin == skin && low->skin == skin && middle->skin == skin && high->skin == skin,
+            "nodes capture the default skin during construction");
         check(skin->lastFocus == low.pointer && skin->focusCalls == 1
             && skin->lastUpdate == low.pointer && skin->updateCalls == 1 && skin->updatedFocused,
-            "focus uses the default skin's sound and Button styling hooks");
+            "focus uses the node skin's sound and Button styling hooks");
         low->LostFocus();
         check(skin->lastUpdate == low.pointer && skin->updateCalls == 2 && !skin->updatedFocused
             && skin->focusCalls == 1 && !game.uiHandler,
-            "lost focus updates the default skin after clearing focus");
+            "lost focus updates the node skin after clearing focus");
 
         auto replacementSkin = xx::MakeShared<InputSkin>();
         game.defaultSkin = replacementSkin;
+        {
+            auto setterNode = xx::MakeShared<SkinSetterNode>();
+            check(setterNode->skin == replacementSkin && setterNode->setSkinCalls == 0,
+                "node construction captures the default skin without calling derived overrides");
+            xx::Node* node = setterNode.pointer;
+            node->SetSkin(skin);
+            check(setterNode->skin == skin && setterNode->setSkinCalls == 1,
+                "SetSkin dispatches virtually through Node and retains an explicit skin");
+            node->SetSkin();
+            check(setterNode->skin == replacementSkin && setterNode->setSkinCalls == 2,
+                "SetSkin with no argument dispatches virtually and restores the current default skin");
+        }
+        low->SetFocus();
+        low->LostFocus();
+        check(low->skin == skin && skin->lastFocus == low.pointer && skin->focusCalls == 2
+            && skin->lastUpdate == low.pointer && skin->updateCalls == 4 && !skin->updatedFocused
+            && replacementSkin->focusCalls == 0 && replacementSkin->updateCalls == 0,
+            "replacing the default skin preserves existing controls' focus hooks");
+        {
+            auto newButton = root->Make<xx::Button>();
+            newButton->InitDerived<xx::Button>(0, { -500, -500 }, 0, 1, {});
+            check(newButton->skin == replacementSkin && root->skin == skin,
+                "new nodes capture the replacement default independently of their parent's skin");
+        }
+        low->SetSkin(replacementSkin);
         low->SetFocus();
         low->LostFocus();
         check(replacementSkin->lastFocus == low.pointer && replacementSkin->focusCalls == 1
             && replacementSkin->lastUpdate == low.pointer && replacementSkin->updateCalls == 2
-            && !replacementSkin->updatedFocused && skin->updateCalls == 2,
-            "replacing the default skin redirects existing controls' focus hooks");
+            && !replacementSkin->updatedFocused && skin->updateCalls == 4,
+            "assigning a node skin redirects only that control's focus hooks");
+        low->SetSkin(skin);
 
         auto routingSkin = xx::MakeShared<RoutingSkin>();
         game.defaultSkin = routingSkin;
         auto checkRouting = [&]<typename T>(std::string_view name, int expectedType) {
             auto control = xx::MakeShared<T>();
             control->typeId = T::cTypeId;
+            control->template InitDerived<T>();
             auto before = routingSkin->updateCalls;
-            game.defaultSkin->SkinUpdate(static_cast<xx::InteractionNode*>(control.pointer));
+            control->skin->SkinUpdate(static_cast<xx::InteractionNode*>(control.pointer));
             check(routingSkin->lastUpdate == control.pointer && routingSkin->controlType == expectedType
                 && routingSkin->updateCalls == before + 1,
                 std::format("InteractionNode pointer selects {} skin overload", name));
             if constexpr (std::is_base_of_v<xx::Button, T>) {
                 before = routingSkin->updateCalls;
-                game.defaultSkin->SkinUpdate(static_cast<xx::Button*>(control.pointer));
+                control->skin->SkinUpdate(static_cast<xx::Button*>(control.pointer));
                 check(routingSkin->lastUpdate == control.pointer && routingSkin->controlType == expectedType
                     && routingSkin->updateCalls == before + 1,
                     std::format("Button pointer selects {} skin overload", name));
             }
             before = routingSkin->updateCalls;
-            game.defaultSkin->SkinUpdate(control.pointer);
+            control->skin->SkinUpdate(control.pointer);
             check(routingSkin->lastUpdate == control.pointer && routingSkin->controlType == expectedType
                 && routingSkin->updateCalls == before + 1,
                 std::format("concrete pointer selects {} skin overload", name));
@@ -448,7 +486,7 @@ namespace ui_input_smoke {
             check(view->GetHorizontalScrollBarAlpha() == 1.f && view->GetVerticalScrollBarAlpha() == 1.f
                 && view->GetScrollBarWidth() == 12.f && view->GetScrollBarHeight() == 12.f
                 && &view->GetScrollBarConfig() == &scrollbarSkin->scrollView.scrollbar,
-                "unset scrollbar dimensions and opacity resolve from the default skin");
+                "unset scrollbar dimensions and opacity resolve from the view skin");
             check(&view->SetHorizontalScrollBarAlpha(0.4f) == view.pointer
                 && &view->SetVerticalScrollBarAlpha(0.7f) == view.pointer
                 && !view->scrollBars[0] && !view->scrollBars[1],
@@ -529,11 +567,16 @@ namespace ui_input_smoke {
                 tick();
             };
             {
-                auto originalConfig = scrollbarSkin->scrollView.scrollbar;
+                auto originalScrollbar = scrollbarSkin->scrollView.scrollbar;
                 auto sliderTrackColor = scrollbarSkin->slider.normal.bar.color;
                 auto sliderThumbColor = scrollbarSkin->slider.normal.block.color;
                 auto& defaults = scrollbarSkin->scrollView.scrollbar;
-                view->ResetScrollBarConfig();
+                auto inheritSkinDefaults = [&] {
+                    view->scrollBarWidth = view->scrollBarHeight = -1.f;
+                    view->scrollBarAlpha[0] = view->scrollBarAlpha[1] = -1.f;
+                    tick();
+                };
+                inheritSkinDefaults();
                 defaults.width = 22.f;
                 defaults.height = 16.f;
                 defaults.alpha[0] = 0.55f;
@@ -580,7 +623,7 @@ namespace ui_input_smoke {
                     "overriding one axis dimension and opacity leaves other skin parameters inherited");
 
                 auto replacementScrollbarSkin = xx::MakeShared<InputSkin>();
-                replacementScrollbarSkin->scrollView.scrollbar = originalConfig;
+                replacementScrollbarSkin->scrollView.scrollbar = originalScrollbar;
                 replacementScrollbarSkin->scrollView.scrollbar.width = 27.f;
                 replacementScrollbarSkin->scrollView.scrollbar.height = 19.f;
                 replacementScrollbarSkin->scrollView.scrollbar.alpha[0] = 0.8f;
@@ -588,55 +631,68 @@ namespace ui_input_smoke {
                 replacementScrollbarSkin->scrollView.scrollbar.normal.track.color = xx::RGBA8_Green;
                 game.defaultSkin = replacementScrollbarSkin;
                 tick();
+                check(view->skin == scrollbarSkin
+                    && almostEqual(vertical->size.x, 30.f) && almostEqual(horizontal->size.y, 18.f)
+                    && alphaIs(*horizontal, 0.25f) && alphaIs(*vertical, 0.75f)
+                    && horizontal->At<xx::Scale9>(0).color == defaults.normal.track.color
+                    && &view->GetScrollBarConfig() == &defaults,
+                    "replacing defaultSkin preserves the view's captured scrollbar skin and overrides");
+                view->SetSkin(replacementScrollbarSkin);
+                tick();
                 check(almostEqual(vertical->size.x, 30.f) && almostEqual(horizontal->size.y, 19.f)
                     && alphaIs(*horizontal, 0.25f) && alphaIs(*vertical, 0.3f)
                     && horizontal->At<xx::Scale9>(0).color == xx::RGBA8_Green
                     && &view->GetScrollBarConfig() == &replacementScrollbarSkin->scrollView.scrollbar,
-                    "replacing defaultSkin updates inherited scrollbar properties and retains explicit overrides");
-                check(&view->ResetScrollBarConfig() == view.pointer
-                    && almostEqual(vertical->size.x, 27.f) && almostEqual(horizontal->size.y, 19.f)
+                    "assigning the view skin updates scrollbar properties and retains explicit overrides");
+                inheritSkinDefaults();
+                check(almostEqual(vertical->size.x, 27.f) && almostEqual(horizontal->size.y, 19.f)
                     && alphaIs(*horizontal, 0.8f) && alphaIs(*vertical, 0.3f),
-                    "resetting scrollbar config immediately restores inheritance from the current default skin");
+                    "unset per-axis dimensions and opacity inherit from the assigned view skin");
                 game.defaultSkin = scrollbarSkin;
+                view->SetSkin(scrollbarSkin);
                 tick();
 
-                auto customConfig = xx::MakeShared<xx::ScrollBarConfig>(originalConfig);
-                customConfig->width = 26.f;
-                customConfig->height = 20.f;
-                customConfig->alpha[0] = 0.6f;
-                customConfig->alpha[1] = 0.4f;
-                customConfig->normal.track.color = xx::RGBA8_Red;
-                customConfig->normal.thumb.color = xx::RGBA8_Blue;
-                customConfig->normal.track.textureScale = { 2.f, 4.f };
-                check(&view->SetScrollBarConfig(customConfig) == view.pointer
-                    && &view->GetScrollBarConfig() == customConfig.pointer
+                auto customSkin = xx::MakeShared<InputSkin>();
+                auto& customScrollbar = customSkin->scrollView.scrollbar;
+                customScrollbar = originalScrollbar;
+                customScrollbar.width = 26.f;
+                customScrollbar.height = 20.f;
+                customScrollbar.alpha[0] = 0.6f;
+                customScrollbar.alpha[1] = 0.4f;
+                customScrollbar.normal.track.color = xx::RGBA8_Red;
+                customScrollbar.normal.thumb.color = xx::RGBA8_Blue;
+                customScrollbar.normal.track.textureScale = { 2.f, 4.f };
+                view->SetSkin(customSkin);
+                tick();
+                check(view->skin == customSkin && &view->GetScrollBarConfig() == &customScrollbar
                     && almostEqual(vertical->size.x, 26.f) && almostEqual(horizontal->size.y, 20.f)
                     && alphaIs(*horizontal, 0.6f) && alphaIs(*vertical, 0.4f)
                     && horizontal->At<xx::Scale9>(0).color == xx::RGBA8_Red
                     && vertical->At<xx::Scale9>(1).color == xx::RGBA8_Blue
                     && horizontal->At<xx::Scale9>(0).textureScale == xx::XY{ 2.f, 4.f },
-                    "a per-view scrollbar config supplies independent dimensions opacity colors and nine-slice settings");
+                    "an assigned view skin supplies independent scrollbar dimensions opacity colors and nine-slice settings");
                 defaults.width = 31.f;
                 defaults.normal.track.color = xx::RGBA8_Green;
                 tick();
                 check(almostEqual(vertical->size.x, 26.f)
                     && horizontal->At<xx::Scale9>(0).color == xx::RGBA8_Red,
-                    "a custom scrollbar config is unaffected by changes to the default skin");
+                    "the assigned view skin is unaffected by changes to the default skin");
                 view->SetVerticalScrollBarEnabled(true, 34.f).SetHorizontalScrollBarAlpha(0.2f);
                 check(almostEqual(vertical->size.x, 34.f) && almostEqual(horizontal->size.y, 20.f)
                     && alphaIs(*horizontal, 0.2f) && alphaIs(*vertical, 0.4f),
-                    "existing per-axis setters take priority over a custom scrollbar config");
-                view->SetScrollBarConfig({});
+                    "existing per-axis setters take priority over the view skin");
+                view->SetSkin(scrollbarSkin);
+                tick();
                 check(&view->GetScrollBarConfig() == &defaults
                     && almostEqual(vertical->size.x, 34.f) && almostEqual(horizontal->size.y, 18.f)
                     && alphaIs(*horizontal, 0.2f) && alphaIs(*vertical, 0.75f),
-                    "clearing the custom config restores skin defaults while preserving per-axis overrides");
+                    "restoring the original view skin preserves explicit per-axis overrides");
                 check(defaults.normal.track.color == xx::RGBA8_Green && defaults.normal.thumb.color == xx::RGBA8_Yellow
                     && scrollbarSkin->slider.normal.bar.color == sliderTrackColor
                     && scrollbarSkin->slider.normal.block.color == sliderThumbColor,
                     "per-view scrollbar styling does not mutate the shared skin or Slider appearance");
 
-                view->ResetScrollBarConfig();
+                inheritSkinDefaults();
                 view->SetHorizontalScrollBarEnabled(true, 0.f).SetVerticalScrollBarAlpha(0.f);
                 check(!shown(0) && shown(1) && alphaIs(*vertical, 0.f)
                     && view->GetScrollBarHeight() == 0.f && view->GetVerticalScrollBarAlpha() == 0.f,
@@ -645,7 +701,7 @@ namespace ui_input_smoke {
                 defaults.height = -3.f;
                 defaults.alpha[0] = -0.5f;
                 defaults.alpha[1] = 2.f;
-                view->ResetScrollBarConfig();
+                inheritSkinDefaults();
                 check(!shown(0) && !shown(1) && !registered(0) && !registered(1)
                     && view->GetScrollBarWidth() == 0.f && view->GetScrollBarHeight() == 0.f
                     && view->GetHorizontalScrollBarAlpha() == 0.f && view->GetVerticalScrollBarAlpha() == 1.f,
@@ -661,8 +717,8 @@ namespace ui_input_smoke {
                 check(skinWidthClamped && shown(0) && almostEqual(horizontal->size.y, view->size.y)
                     && alphaIs(*horizontal, 0.f),
                     "skin scrollbar dimensions remain limited by their viewport axes");
-                defaults = originalConfig;
-                view->ResetScrollBarConfig();
+                defaults = originalScrollbar;
+                inheritSkinDefaults();
 
                 defaults.normal.track.frame.uvRect.x = 3;
                 defaults.normal.thumb.frame.uvRect.x = 5;
@@ -693,8 +749,8 @@ namespace ui_input_smoke {
                     && horizontal->At<xx::Scale9>(0).textureScale == defaults.normal.track.textureScale
                     && horizontal->At<xx::Scale9>(1).color == defaults.normal.thumb.color,
                     "releasing scrollbar capture outside restores its complete normal appearance");
-                defaults = originalConfig;
-                view->ResetScrollBarConfig();
+                defaults = originalScrollbar;
+                inheritSkinDefaults();
             }
             leaveBars();
             check(!horizontal->focused && !vertical->focused
@@ -1357,6 +1413,48 @@ namespace ui_input_smoke {
             auto configRoot = xx::MakeShared<xx::Node>();
             configRoot->InitRoot(1);
 
+            {
+                auto presetSkin = makeConfigSkin(3, xx::RGBA8_Blue);
+                presetSkin->label.font = makeFont(18);
+                presetSkin->button.normal.background.color = xx::RGBA8_Yellow;
+                presetSkin->slider.normal.bar.color = xx::RGBA8_Green;
+                presetSkin->dropDownList.normal.background.color = xx::RGBA8_Green;
+                auto presetLabel = configRoot->Make<xx::Label>();
+                auto presetScale9 = configRoot->Make<xx::Scale9>();
+                auto presetButton = configRoot->Make<xx::Button>();
+                auto presetSlider = configRoot->Make<xx::Slider>();
+                auto presetDropdown = configRoot->Make<xx::DropDownList>();
+                for (xx::Node* node : { static_cast<xx::Node*>(presetLabel.pointer),
+                    static_cast<xx::Node*>(presetScale9.pointer), static_cast<xx::Node*>(presetButton.pointer),
+                    static_cast<xx::Node*>(presetSlider.pointer), static_cast<xx::Node*>(presetDropdown.pointer) }) {
+                    node->SetSkin(presetSkin);
+                }
+                presetDropdown->items.Emplace(U"A");
+                for (int pass = 0; pass < 2; ++pass) {
+                    presetButton->Clear();
+                    presetSlider->Clear();
+                    presetDropdown->Clear();
+                    presetLabel->Init(1, 0, 0, 20)("A");
+                    presetScale9->Init(1, 0, 0, { 100, 80 });
+                    presetButton->Init(1, 0, 0, { 100, 80 });
+                    presetSlider->Init(1, 0, 0, 100, 20, 100, 20, 0);
+                    presetDropdown->InitBegin(1, 0, 0, { 200, 100 });
+                    presetDropdown->InitEnd();
+                    check(presetLabel->skin == presetSkin && presetScale9->skin == presetSkin
+                        && presetButton->skin == presetSkin && presetSlider->skin == presetSkin
+                        && presetDropdown->skin == presetSkin && game.defaultSkin == firstSkin
+                        && presetLabel->bmf == presetSkin->label.font
+                        && presetScale9->color == xx::RGBA8_Blue && presetScale9->textureScale == xx::XY{ 3, 3 }
+                        && presetButton->At<xx::Scale9>(0).color == xx::RGBA8_Yellow
+                        && presetSlider->At<xx::Scale9>(1).color == xx::RGBA8_Green
+                        && presetSlider->At<xx::Label>(0).bmf == presetSkin->slider.normal.font
+                        && presetDropdown->At<xx::Scale9>(2).color == xx::RGBA8_Green
+                        && presetDropdown->At<xx::Label>(0).bmf == presetSkin->dropDownList.normal.font,
+                        pass == 0 ? "SetSkin before Init supplies each control's appearance and font"
+                            : "repeated Init preserves the explicitly selected skin and styling");
+                }
+            }
+
             auto labelButton = configRoot->Make<xx::LabelButton>();
             labelButton->Init(1, 0, 0, 20)("AA");
             auto imageButton = configRoot->Make<xx::ImageButton>();
@@ -1374,6 +1472,10 @@ namespace ui_input_smoke {
             dropdown->InitBegin(1, 0, 0, { 200, 100 });
             dropdown->items.Emplace(U"A");
             dropdown->InitEnd();
+            check(labelButton->skin == firstSkin && imageButton->skin == firstSkin
+                && imageLabelButton->skin == firstSkin && checkbox->skin == firstSkin
+                && styledSlider->skin == firstSkin && dropdown->skin == firstSkin,
+                "each control retains the default Shared Skin captured during construction");
             check(!firstSkin->label.font
                 && labelButton->At<xx::Label>(0).bmf == firstSkin->labelButton.normal.font
                 && imageLabelButton->At<xx::Label>(0).bmf == firstSkin->imageLabelButton.normal.font
@@ -1587,7 +1689,7 @@ namespace ui_input_smoke {
             check(styledButton->At<xx::Scale9>(0).s9.color == xx::RGBA8_Red,
                 "button uses the normal skin background");
             styledButton->selected = true;
-            game.defaultSkin->SkinUpdate(styledButton.pointer);
+            styledButton->skin->SkinUpdate(styledButton.pointer);
             check(styledButton->At<xx::Scale9>(0).s9.color == xx::RGBA8_Green,
                 "selected button uses the highlighted skin background");
             game.defaultSkin = secondSkin;
@@ -1602,33 +1704,68 @@ namespace ui_input_smoke {
             secondSkin->dropDownListItem.normal.selectedMarkerColor = xx::RGBA8_Yellow;
             check(defaultScale9->color == xx::RGBA8_Yellow
                 && styledSlider->At<xx::Scale9>(1).color == xx::RGBA8_Blue,
-                "replacing Skin leaves existing Scale9 and Slider snapshots until their update point");
+                "replacing the default Skin preserves existing Scale9 and Slider drawing inputs");
             defaultScale9->SetAppearance();
             explicitScale9->FillTransRecursive();
+            check(defaultScale9->skin == firstSkin && defaultScale9->color == xx::RGBA8_Yellow
+                && defaultScale9->textureScale == xx::XY{ 1, 1 }
+                && explicitScale9->color == xx::RGBA8_Blue
+                && explicitScale9->textureScale == xx::XY{ 4, 5 },
+                "Scale9 refresh uses its captured skin after the default is replaced");
+            defaultScale9->SetSkin(secondSkin);
+            check(defaultScale9->skin == secondSkin && defaultScale9->color == xx::RGBA8_Yellow,
+                "SetSkin assigns the skin without refreshing the current appearance");
+            defaultScale9->SetAppearance();
             check(defaultScale9->color == xx::RGBA8_White
                 && defaultScale9->textureScale == xx::XY{ 7, 7 }
                 && explicitScale9->color == xx::RGBA8_Blue
                 && explicitScale9->textureScale == xx::XY{ 4, 5 },
-                "Scale9 refresh follows the active Skin while explicit appearance remains local");
+                "assigning a Scale9 skin changes subsequent default appearance refreshes");
             explicitScale9->SetAppearance(explicitFrame, { 1, 1, 4, 4 }, { 2, 4 }, xx::RGBA8_Green);
             check(explicitScale9->frame.uvRect.w == 32
                 && explicitScale9->s9.color == xx::RGBA8_Green
                 && secondSkin->scale9.background.color == xx::RGBA8_White,
                 "explicit SetAppearance updates the local drawing inputs without changing Skin");
             delayedImageLabelButton->operator()("A");
+            check(delayedImageLabelButton->skin == firstSkin
+                && delayedImageLabelButton->At<xx::Label>(0).bmf == firstSkin->imageLabelButton.normal.font,
+                "ImageLabelButton delayed text uses its captured skin");
+            delayedImageLabelButton->SetSkin(secondSkin);
+            delayedImageLabelButton->operator()("A");
             check(delayedImageLabelButton->At<xx::Label>(0).bmf == secondSkin->imageLabelButton.normal.font,
-                "ImageLabelButton refreshes its font from the current Skin when text is applied");
+                "ImageLabelButton delayed text follows its explicitly assigned skin");
+            labelButton->operator()("AA");
+            check(labelButton->skin == firstSkin
+                && labelButton->At<xx::Label>(0).bmf == firstSkin->labelButton.normal.font
+                && labelButton->size == normalLabelSize,
+                "LabelButton text updates retain the captured skin's font paddings and auto size");
+            styledSlider->ApplyValue();
+            check(styledSlider->skin == firstSkin && styledSlider->At<xx::Scale9>(1).size.x == 5
+                && styledSlider->At<xx::Scale9>(1).s9.color == xx::RGBA8_Blue
+                && styledSlider->At<xx::Scale9>(2).s9.color == xx::RGBA8_Yellow,
+                "slider value updates retain the skin captured during construction");
+            styledSlider->SetSkin(secondSkin);
             styledSlider->ApplyValue();
             check(styledSlider->At<xx::Scale9>(1).size.x == 9
                 && styledSlider->At<xx::Scale9>(1).s9.color == xx::RGBA8_Green
                 && styledSlider->At<xx::Scale9>(2).s9.color == xx::RGBA8_Blue,
-                "existing slider uses the new skin's geometry and distinct bar and block styles");
+                "assigning a slider skin changes subsequent geometry and bar and block styles");
+            dropdown->PopList();
+            auto capturedItem = dropdown->ItemsAt(0);
+            check(dropdown->skin == firstSkin
+                && dropdown->At<xx::Scale9>(3).s9.color == firstSkin->dropDownList.normal.popup.color
+                && dropdown->At<xx::Scale9>(3).s9.texScale.x == 1
+                && capturedItem->skin == firstSkin
+                && capturedItem->At<xx::Label>(1).bmf == firstSkin->dropDownListItem.normal.font,
+                "delayed dropdown popup and items use the owner's captured skin");
+            dropdown->At<xx::Background>(5).onOutsideClicked();
+            dropdown->SetSkin(secondSkin);
             dropdown->PopList();
             check(dropdown->At<xx::Scale9>(3).s9.color == xx::RGBA8_Yellow
                 && dropdown->At<xx::Scale9>(3).s9.texScale.x == 3,
-                "dropdown popup uses its own current Skin appearance independently from Scale9 defaults");
+                "dropdown popup follows the owner's assigned skin independently from Scale9 defaults");
             auto item = dropdown->ItemsAt(0);
-            check(item->At<xx::Label>(1).bmf == secondSkin->dropDownListItem.normal.font
+            check(item->skin == secondSkin && item->At<xx::Label>(1).bmf == secondSkin->dropDownListItem.normal.font
                 && item->At<xx::Image>(0).position == xx::XY{ 4, 3 }
                 && item->At<xx::Image>(0).color == xx::RGBA8_Yellow
                 && item->At<xx::Label>(1).color == xx::RGBA8_Blue,

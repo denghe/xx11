@@ -22,7 +22,7 @@ namespace xx {
 		FillTrans();
 		Make<Image>()->Init(z_ + 1, 0, 0, std::move(frame_), fixedSize_, keepAspect_);
 		Make<Scale9>();
-		GameBase::instance->defaultSkin->SkinUpdate(this);
+		skin->SkinUpdate(this);
 		return *this;
 	}
 

@@ -19,7 +19,7 @@ namespace xx {
 		autoMarginLeft = marginLeft_ == 0;
 		fixedSize = fixedSize_;
 
-		auto& states = GameBase::instance->defaultSkin->imageLabelButton;
+		auto& states = skin->imageLabelButton;
 		auto& cfg = selected || focused ? states.highlight : states.normal;
 		if (fixedSize.x > 0 || fixedSize.y > 0) {
 			assert(fontSize == 0);
@@ -36,7 +36,7 @@ namespace xx {
 	ImageLabelButton& ImageLabelButton::operator()(Frame frame_, XY fixedSize_, XY offset_, bool keepAspect_) {
 		At<Image>(1).Init(z + 2, offset_, 0.5f, std::move(frame_), fixedSize_, keepAspect_);
 		if (autoMarginLeft) {
-			auto& states = GameBase::instance->defaultSkin->imageLabelButton;
+			auto& states = skin->imageLabelButton;
 			auto& cfg = selected || focused ? states.highlight : states.normal;
 			marginLeft = offset_.x + fixedSize_.x * 0.5f + cfg.paddings.top;
 		}

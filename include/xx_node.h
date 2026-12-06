@@ -3,6 +3,7 @@
 #include "xx_ptr.h"
 #include "xx_affine.h"
 #include "xx_frame.h"
+#include "xx_ui_skin.h"
 
 namespace xx {
 
@@ -21,6 +22,8 @@ namespace xx {
 
 
     struct alignas(8) Node {
+        Node();
+
         static constexpr uint32_t cTypeId{ 0x00000001 };				// need set typeId in Init
         template<typename T, typename = std::enable_if_t<std::is_base_of_v<Node, T>>>
         constexpr bool IsBaseOf() const noexcept {
@@ -33,6 +36,7 @@ namespace xx {
         List<Shared<Node>> children;
         Weak<Node> parent;											// fill by Make
         Weak<Node> scissor;											// fill by scroll view MakeContent
+        Shared<Skin> skin;										// defaults to defaultSkin; assigned by SetSkin
 
         SimpleAffineTransform& trans() { return (SimpleAffineTransform&)worldScale; }
         XY worldScale{}, worldMinXY{};
@@ -57,6 +61,9 @@ namespace xx {
         XY ToLocalPos(XY worldPos_);
         XY ToParentLocalPos(XY worldPos_);
         XY GetScaledSize() const;
+
+        // Empty selects the current defaultSkin; Init preserves this selection.
+        virtual void SetSkin(Shared<Skin> skin_ = {});
 
         // for init
         void FillTrans();

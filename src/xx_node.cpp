@@ -4,6 +4,14 @@
 
 namespace xx {
 
+	Node::Node() {
+		Node::SetSkin();
+	}
+
+	void Node::SetSkin(Shared<Skin> skin_) {
+		skin = skin_ ? std::move(skin_) : GameBase::instance->defaultSkin;
+	}
+
 	XY Node::ToLocalPos(XY worldPos_) {
 		return trans().MakeInvert()(worldPos_);
 	}

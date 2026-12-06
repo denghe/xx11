@@ -33,17 +33,12 @@ namespace xx {
 		};
 
 		// Optional overlay bars: bottom / right, visible only while that axis overflows.
-		// Negative values inherit from scrollBarConfig, or the current defaultSkin.
+		// Negative values inherit from this view's skin.
 		float scrollBarWidth{ -1.f }, scrollBarHeight{ -1.f };
 		float scrollBarAlpha[2]{ -1.f, -1.f };
-		Shared<ScrollBarConfig> scrollBarConfig;
 		bool scrollBarEnabled[2]{};
 		Weak<ScrollBar> scrollBars[2];
 		ScrollBarConfig const& GetScrollBarConfig() const;
-		// A null config uses defaultSkin; per-axis overrides retain precedence.
-		ScrollView& SetScrollBarConfig(Shared<ScrollBarConfig> cfg_);
-		// Clear the local config and all per-axis overrides to follow defaultSkin.
-		ScrollView& ResetScrollBarConfig();
 		float GetScrollBarWidth() const;
 		float GetScrollBarHeight() const;
 		float GetHorizontalScrollBarAlpha() const;

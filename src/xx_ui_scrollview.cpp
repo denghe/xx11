@@ -75,21 +75,7 @@ namespace xx {
 	}
 
 	ScrollBarConfig const& ScrollView::GetScrollBarConfig() const {
-		return scrollBarConfig ? *scrollBarConfig : GameBase::instance->defaultSkin->scrollView.scrollbar;
-	}
-
-	ScrollView& ScrollView::SetScrollBarConfig(Shared<ScrollBarConfig> cfg_) {
-		scrollBarConfig = std::move(cfg_);
-		UpdateScrollBars();
-		return *this;
-	}
-
-	ScrollView& ScrollView::ResetScrollBarConfig() {
-		scrollBarConfig.Reset();
-		scrollBarWidth = scrollBarHeight = -1.f;
-		scrollBarAlpha[0] = scrollBarAlpha[1] = -1.f;
-		UpdateScrollBars();
-		return *this;
+		return skin->scrollView.scrollbar;
 	}
 
 	float ScrollView::GetScrollBarWidth() const {
@@ -205,7 +191,7 @@ namespace xx {
 	void ScrollView::ScrollBar::UpdateAppearance() {
 		auto& g = *GameBase::instance;
 		auto view = static_cast<ScrollView*>(parent.TryGetPointer());
-		auto& cfg = view ? view->GetScrollBarConfig() : g.defaultSkin->scrollView.scrollbar;
+		auto& cfg = view ? view->GetScrollBarConfig() : skin->scrollView.scrollbar;
 		auto captured = dragging && g.uiHandler.TryGetPointer() == this && g.mouse[GLFW_MOUSE_BUTTON_LEFT];
 		focused = enabled && visible && parent && parent->enabled && parent->visible
 			&& (MousePosInArea() || captured);

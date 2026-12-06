@@ -22,13 +22,13 @@ namespace xx {
 		// step3: set text
 		template<typename S>
 		ImageLabelButton& operator()(S const& txt_) {
-			auto& states = GameBase::instance->defaultSkin->imageLabelButton;
+			auto& states = skin->imageLabelButton;
 			auto& cfg = selected || focused ? states.highlight : states.normal;
 			XY pos{ marginLeft, cfg.paddings.bottom };
 			auto& label = At<Label>(0);
 			auto textSize = fontSize > 0 ? fontSize : fixedSize.y - cfg.paddings.TopBottom();
 			label.Init(z + 1, pos, 0, textSize, RGBA8_White, cfg.font)(txt_);
-			GameBase::instance->defaultSkin->SkinUpdate(this);
+			skin->SkinUpdate(this);
 			return *this;
 		}
 

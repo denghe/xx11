@@ -14,7 +14,7 @@ namespace xx {
 		value = value_;
 		FillTrans();
 
-		auto& states = GameBase::instance->defaultSkin->checkBox;
+		auto& states = skin->checkBox;
 		auto& cfg = selected || focused ? states.highlight : states.normal;
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.font);
@@ -22,12 +22,12 @@ namespace xx {
 		assert(imgSize.x > 0 && imgSize.y > 0);
 		Make<Image>()->Init(z + 2, { size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 }, value ? cfg.icon1 : cfg.icon0, imgSize);
 		Make<Scale9>();
-		GameBase::instance->defaultSkin->SkinUpdate(this);
+		skin->SkinUpdate(this);
 
 		onClicked = [this] {
 			if (!enabled) return;
 			value = !value;
-			GameBase::instance->defaultSkin->SkinUpdate(this);
+			skin->SkinUpdate(this);
 			onValueChanged(value);
 		};
 		return *this;

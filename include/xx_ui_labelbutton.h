@@ -21,7 +21,7 @@ namespace xx {
 		template<typename S>
 		LabelButton& operator()(S const& txt_ = {}) {
 			At<Label>(0)(txt_);
-			GameBase::instance->defaultSkin->SkinUpdate(this);
+			skin->SkinUpdate(this);
 			return *this;
 		}
 	};

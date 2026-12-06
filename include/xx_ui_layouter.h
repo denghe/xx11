@@ -63,8 +63,9 @@ namespace xx {
 			, RGBA8 color_ = RGBA8_White
 			, VAligns valign_ = VAligns::Center
 			, float newX_ = 0
-			, Shared<BMFont> bmf_ = GameBase::instance->defaultSkin->layouter.font
+			, Shared<BMFont> bmf_ = {}
 		) {
+			if (!bmf_) bmf_ = target->skin->layouter.font;
 			if (lineHeight_ == 0) lineHeight_ = fontSize_;
 			auto txt = StrPtr(txt_);
 			auto len = StrLen(txt_);

@@ -27,15 +27,14 @@ namespace xx {
 		size = { widthTxtLeft + widthBar + widthTxtRight, height };
 		FillTrans();
 
-		auto& skin = *GameBase::instance->defaultSkin;
-		auto& cfg = selected || focused ? skin.slider.highlight : skin.slider.normal;
+		auto& cfg = selected || focused ? skin->slider.highlight : skin->slider.normal;
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.font);
 		Make<Scale9>();
 		Make<Scale9>();
 		Make<Label>()->Init(z + 1, { size.x - cfg.paddings.right,  cfg.paddings.bottom }, { 1, 0 }, fontSize, RGBA8_White, cfg.font);
 		Make<Scale9>();
-		GameBase::instance->defaultSkin->SkinUpdate(this);
+		skin->SkinUpdate(this);
 		TryRegisterAutoUpdate();
 		return *this;
 	}
@@ -53,8 +52,7 @@ namespace xx {
 	}
 
 	void Slider::ApplyValue() {
-		auto& skin = *GameBase::instance->defaultSkin;
-		auto& cfg = selected || focused ? skin.slider.highlight : skin.slider.normal;
+		auto& cfg = selected || focused ? skin->slider.highlight : skin->slider.normal;
 		ApplyValue(cfg);
 	}
 

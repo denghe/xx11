@@ -30,7 +30,7 @@ namespace xx {
 	void DropDownList::InitEnd(int32_t selectedIndex_) {
 		selectedIndex = selectedIndex_;
 		totalSize = { size.x, size.y * items.len };
-		auto& states = GameBase::instance->defaultSkin->dropDownList;
+		auto& states = skin->dropDownList;
 		auto& cfg = selected || focused ? states.highlight : states.normal;
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		label = Make<Label>();
@@ -41,7 +41,7 @@ namespace xx {
 		Make<Image>()->Init(z + 2, imgPos, {1, 0}, cfg.icon, imgSize);
 
 		Make<Scale9>();
-		GameBase::instance->defaultSkin->SkinUpdate(this);
+		skin->SkinUpdate(this);
 
 		onClicked = [w = WeakFromThis(this)] {
 			assert(w);
@@ -55,7 +55,7 @@ namespace xx {
 	}
 
 	void DropDownList::PopList() {
-		auto& states = GameBase::instance->defaultSkin->dropDownList;
+		auto& states = skin->dropDownList;
 		auto& popup = (selected || focused ? states.highlight : states.normal).popup;
 		auto itemsBorder = Make<Scale9>();
 		itemsBorder->Init(z + 1000, 0, { 0, 1 }, totalSize, popup.frame, popup.center, popup.textureScale, popup.color);
@@ -66,8 +66,9 @@ namespace xx {
 		itemsContent->inParentArea = false;
 
 		for (int32_t i = 0; i < items.len; ++i) {
-			itemsContent->Make<DropDownListItem>()->Init(z + 1001
-				, WeakFromThis(this), i, false);
+			auto item = itemsContent->Make<DropDownListItem>();
+			item->SetSkin(skin);
+			item->Init(z + 1001, WeakFromThis(this), i, false);
 		}
 
 		auto itemsBG = Make<Background>();
@@ -106,14 +107,14 @@ namespace xx {
 
 		Make<Image>();
 		Make<Label>();
-		GameBase::instance->defaultSkin->SkinUpdate(this);
+		skin->SkinUpdate(this);
 		At<Label>(1)(owner->items[idx_]);
 	}
 
 	void DropDownListItem::SetHighLight(bool b) {
 		if (highLight == b) return;
 		highLight = b;
-		GameBase::instance->defaultSkin->SkinUpdate(this);
+		skin->SkinUpdate(this);
 	}
 
 	int32_t DropDownListItem::OnMouseDown(int32_t btnId_) {
