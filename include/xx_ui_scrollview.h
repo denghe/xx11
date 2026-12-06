@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "xx_node.h"
 #include "xx_scissor.h"
+#include "xx_ui_scale9.h"
 #include "xx_ui_skin.h"
 
 namespace xx {
@@ -37,6 +38,7 @@ namespace xx {
 		float scrollBarAlpha[2]{ -1.f, -1.f };
 		bool scrollBarEnabled[2]{};
 		Weak<ScrollBar> scrollBars[2];
+		bool scrollBarsDirty{ true };
 		// Thickness is in local units; a negative value preserves the current setting.
 		ScrollView& SetHorizontalScrollBarEnabled(bool enabled_ = true, float height_ = -1.f);
 		ScrollView& SetVerticalScrollBarEnabled(bool enabled_ = true, float width_ = -1.f);
@@ -46,6 +48,8 @@ namespace xx {
 		void UpdateScrollBars();
 
 		void Init(int32_t z_, XY const& position_, XY const& anchor_, XY const& scale_,  XY const& size_, XY const& contentSize_);
+		void SetSkin(Shared<Skin> skin_ = {}) override;
+		virtual void TransUpdate() override;
 
 		template<typename T>
 		Shared<T>& MakeContent() {
@@ -53,6 +57,7 @@ namespace xx {
 			assert(c->scissor.pointer() == this);
 			auto& r = c->Make<T>();
 			r->scissor = WeakFromThis(this);
+			scrollBarsDirty = true;
 			return r;
 		}
 
@@ -76,9 +81,11 @@ namespace xx {
 		std::deque<DragSample> dragSamples;
 		double dragSampleDuration{};
 		bool draggingContent{};
+		Weak<Scale9> background;
 		void StopInertia();
 		void RecordDragSample(XY movement, float duration);
 		bool MoveContent(XY pos);
+		void UpdateBackground();
 		ScrollView& SetScrollBarEnabled(int32_t axis, bool enabled_, float thickness_);
 		ScrollView& SetScrollBarAlpha(int32_t axis, float alpha_);
 	};

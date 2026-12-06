@@ -32,55 +32,177 @@ void Game::GLInit() {
 	font2.Emplace()->Init(tp_base.font2_.data(), charCount, tp_base_font0_chars);
 
 	// fill default skin data
-	defaultSkin->label.font = font0;
-	defaultSkin->layouter.font = font0;
-	auto initFont = [this](auto& cfg) {
-		cfg.normal.font = cfg.highlight.font = font0;
-	};
-	initFont(defaultSkin->labelButton);
-	initFont(defaultSkin->imageLabelButton);
-	initFont(defaultSkin->checkBox);
-	initFont(defaultSkin->dropDownList);
-	initFont(defaultSkin->dropDownListItem);
-	initFont(defaultSkin->slider);
-	auto initButtonAppearance = [this](auto& cfg) {
-		cfg.normal.background.frame = tp_base.ui_button_n;
-		cfg.normal.background.center = tp_base._scale9_ui_button_n;
-		cfg.highlight.background.frame = tp_base.ui_button_h;
-		cfg.highlight.background.center = tp_base._scale9_ui_button_h;
-	};
-	initButtonAppearance(defaultSkin->button);
-	initButtonAppearance(defaultSkin->labelButton);
-	initButtonAppearance(defaultSkin->imageButton);
-	initButtonAppearance(defaultSkin->imageLabelButton);
-	initButtonAppearance(defaultSkin->checkBox);
-	initButtonAppearance(defaultSkin->dropDownList);
-	initButtonAppearance(defaultSkin->slider);
+	auto& s = *defaultSkin;
+	auto& p = tp_base;
 
-	defaultSkin->scale9.background.frame = tp_base.ui_panel;
-	defaultSkin->scale9.background.center = tp_base._scale9_ui_panel;
-	for (auto* cfg : { &defaultSkin->dropDownList.normal, &defaultSkin->dropDownList.highlight }) {
-		cfg->popup = defaultSkin->scale9.background;
-		cfg->icon = tp_base.ui_dropdownlist_icon;
+	// scale9
+	{
+		auto& o = s.scale9;
+		o.background.frame = p.ui_panel;
+		o.background.textureScale = { 3, 3 };
+		o.background.center = p._scale9_ui_panel;
+		o.background.color = xx::RGBA8_White;
 	}
-	for (auto* cfg : { &defaultSkin->slider.normal, &defaultSkin->slider.highlight }) {
-		cfg->bar.frame = tp_base.ui_slider_bar;
-		cfg->bar.center = tp_base._scale9_ui_slider_bar;
-		cfg->block.frame = tp_base.ui_slider_block;
-		cfg->block.center = tp_base._scale9_ui_slider_block;
+
+	// label
+	{
+		auto& o = s.label;
+		o.font = font0;
 	}
-	for (auto* cfg : { &defaultSkin->scrollView.scrollbar.normal, &defaultSkin->scrollView.scrollbar.highlight }) {
-		cfg->track.frame = tp_base.ui_slider_bar;
-		cfg->track.center = tp_base._scale9_ui_slider_bar;
-		cfg->thumb.frame = tp_base.ui_slider_block;
-		cfg->thumb.center = tp_base._scale9_ui_slider_block;
+
+	// layouter
+	{
+		auto& o = s.layouter;
+		o.font = font0;
 	}
-	for (auto* cfg : { &defaultSkin->checkBox.normal, &defaultSkin->checkBox.highlight }) {
-		cfg->icon0 = tp_base.ui_checkbox_[0];
-		cfg->icon1 = tp_base.ui_checkbox_[1];
+
+	// button
+	{
+		auto& o = s.button;
+		o.normal.background.frame = p.ui_button_n;
+		o.normal.background.textureScale = { 3, 3 };
+		o.normal.background.center = p._scale9_ui_button_n;
+		o.normal.background.color = xx::RGBA8_White;
+		o.highlight = o.normal;
+		o.highlight.background.frame = p.ui_button_h;
+		o.highlight.background.center = p._scale9_ui_button_h;
 	}
-	defaultSkin->dropDownListItem.normal.icon = defaultSkin->dropDownListItem.highlight.icon = tp_base.ui_dropdownlist_head;
-	defaultSkin->dropDownListItem.highlight.textColor = { 200, 100, 100, 255 };
+
+	// labelButton
+	{
+		auto& o = s.labelButton;
+		o.normal.background.frame = p.ui_button_n;
+		o.normal.background.textureScale = { 3, 3 };
+		o.normal.background.center = p._scale9_ui_button_n;
+		o.normal.background.color = xx::RGBA8_White;
+		o.normal.paddings = { 20, 40, 20, 40 };
+		o.normal.font = font0;
+		o.highlight = o.normal;
+		o.highlight.background.frame = p.ui_button_h;
+		o.highlight.background.center = p._scale9_ui_button_h;
+	}
+
+	// imageButton
+	{
+		auto& o = s.imageButton;
+		o.normal.background.frame = p.ui_button_n;
+		o.normal.background.textureScale = { 3, 3 };
+		o.normal.background.center = p._scale9_ui_button_n;
+		o.normal.background.color = xx::RGBA8_White;
+		o.highlight = o.normal;
+		o.highlight.background.frame = p.ui_button_h;
+		o.highlight.background.center = p._scale9_ui_button_h;
+	}
+
+	// imageLabelButton
+	{
+		auto& o = s.imageLabelButton;
+		o.normal.background.frame = p.ui_button_n;
+		o.normal.background.textureScale = { 3, 3 };
+		o.normal.background.center = p._scale9_ui_button_n;
+		o.normal.background.color = xx::RGBA8_White;
+		o.normal.paddings = { 20, 40, 20, 40 };
+		o.normal.font = font0;
+		o.highlight = o.normal;
+		o.highlight.background.frame = p.ui_button_h;
+		o.highlight.background.center = p._scale9_ui_button_h;
+	}
+
+	// checkBox
+	{
+		auto& o = s.checkBox;
+		o.normal.background.frame = p.ui_button_n;
+		o.normal.background.textureScale = { 3, 3 };
+		o.normal.background.center = p._scale9_ui_button_n;
+		o.normal.background.color = xx::RGBA8_White;
+		o.normal.paddings = { 20, 40, 20, 40 };
+		o.normal.font = font0;
+		o.normal.icon0 = p.ui_checkbox_[0];
+		o.normal.icon1 = p.ui_checkbox_[1];
+		o.highlight = o.normal;
+		o.highlight.background.frame = p.ui_button_h;
+		o.highlight.background.center = p._scale9_ui_button_h;
+	}
+
+	// dropDownList
+	{
+		auto& o = s.dropDownList;
+		o.normal.background.frame = p.ui_button_n;
+		o.normal.background.textureScale = { 3, 3 };
+		o.normal.background.center = p._scale9_ui_button_n;
+		o.normal.background.color = xx::RGBA8_White;
+		o.normal.popup.frame = p.ui_panel;
+		o.normal.popup.textureScale = { 3, 3 };
+		o.normal.popup.center = p._scale9_ui_panel;
+		o.normal.popup.color = xx::RGBA8_White;
+		o.normal.paddings = { 20, 40, 20, 40 };
+		o.normal.font = font0;
+		o.normal.icon = p.ui_dropdownlist_icon;
+		o.highlight = o.normal;
+		o.highlight.background.frame = p.ui_button_h;
+		o.highlight.background.center = p._scale9_ui_button_h;
+	}
+
+	// dropDownListItem
+	{
+		auto& o = s.dropDownListItem;
+		o.normal.paddings = { 20, 40, 20, 40 };
+		o.normal.font = font0;
+		o.normal.icon = p.ui_dropdownlist_head;
+		o.normal.textColor = xx::RGBA8_White;
+		o.normal.markerColor = xx::RGBA8_White;
+		o.normal.selectedMarkerColor = xx::RGBA8_Green;
+		o.highlight = o.normal;
+		o.highlight.textColor = { 200, 100, 100, 255 };
+	}
+
+	// slider
+	{
+		auto& o = s.slider;
+		o.normal.background.frame = p.ui_button_n;
+		o.normal.background.textureScale = { 3, 3 };
+		o.normal.background.center = p._scale9_ui_button_n;
+		o.normal.background.color = xx::RGBA8_White;
+		o.normal.bar.frame = p.ui_slider_bar;
+		o.normal.bar.textureScale = { 3, 3 };
+		o.normal.bar.center = p._scale9_ui_slider_bar;
+		o.normal.bar.color = xx::RGBA8_White;
+		o.normal.block.frame = p.ui_slider_block;
+		o.normal.block.textureScale = { 3, 3 };
+		o.normal.block.center = p._scale9_ui_slider_block;
+		o.normal.block.color = xx::RGBA8_White;
+		o.normal.paddings = { 20, 40, 20, 40 };
+		o.normal.font = font0;
+		o.highlight = o.normal;
+		o.highlight.background.frame = p.ui_button_h;
+		o.highlight.background.center = p._scale9_ui_button_h;
+	}
+
+	// scrollView
+	{
+		auto& o = s.scrollView;
+		o.background.frame = p.ui_panel;
+		o.background.textureScale = { 3, 3 };
+		o.background.center = p._scale9_ui_panel;
+		o.background.color = xx::RGBA8_White;
+		o.backgroundPaddings = { 4, 4, 4, 4 };
+		o.scrollbar.width = 16.f;
+		o.scrollbar.height = 16.f;
+		o.scrollbar.horizontalAlpha = 1.f;
+		o.scrollbar.verticalAlpha = 1.f;
+		o.scrollbar.idleBrightness = 0.35f;
+		o.scrollbar.focusedBrightness = 1.f;
+		o.scrollbar.disabledBrightness = 0.5f;
+		o.scrollbar.normal.track.frame = p.ui_slider_bar;
+		o.scrollbar.normal.track.textureScale = { 3, 3 };
+		o.scrollbar.normal.track.center = p._scale9_ui_slider_bar;
+		o.scrollbar.normal.track.color = xx::RGBA8_White;
+		o.scrollbar.normal.thumb.frame = p.ui_slider_block;
+		o.scrollbar.normal.thumb.textureScale = { 3, 3 };
+		o.scrollbar.normal.thumb.center = p._scale9_ui_slider_block;
+		o.scrollbar.normal.thumb.color = xx::RGBA8_White;
+		o.scrollbar.highlight = o.scrollbar.normal;
+	}
 
 	// init entry scene
 	if (startWithModelViewer) SwitchScene<SceneModelViewer>();

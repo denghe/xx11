@@ -16,108 +16,111 @@ namespace xx {
 
 	// Drawing inputs only. Each control owns its layout and appearance values.
 	struct NineSliceAppearance {
-		Frame frame;
-		XY textureScale{ 3, 3 };
-		UVRect center{ 2, 2, 2, 2 };
-		RGBA8 color{ RGBA8_White };
+		Frame frame{};
+		XY textureScale{};
+		UVRect center{};
+		RGBA8 color{};
 	};
 
 	struct Scale9Skin {
-		NineSliceAppearance background;
+		NineSliceAppearance background{};
 	};
 
 	struct LabelSkin {
-		Shared<BMFont> font;
+		Shared<BMFont> font{};
 	};
 
 	struct LayouterSkin {
-		Shared<BMFont> font;
+		Shared<BMFont> font{};
 	};
 
 	struct ButtonSkin {
-		NineSliceAppearance background;
+		NineSliceAppearance background{};
 	};
 
 	struct LabelButtonSkin {
-		NineSliceAppearance background;
-		Paddings paddings{ 20, 40, 20, 40 };
-		Shared<BMFont> font;
+		NineSliceAppearance background{};
+		Paddings paddings{};
+		Shared<BMFont> font{};
 	};
 
 	struct ImageButtonSkin {
-		NineSliceAppearance background;
+		NineSliceAppearance background{};
 	};
 
 	struct ImageLabelButtonSkin {
-		NineSliceAppearance background;
-		Paddings paddings{ 20, 40, 20, 40 };
-		Shared<BMFont> font;
+		NineSliceAppearance background{};
+		Paddings paddings{};
+		Shared<BMFont> font{};
 	};
 
 	struct CheckBoxSkin {
-		NineSliceAppearance background;
-		Paddings paddings{ 20, 40, 20, 40 };
-		Shared<BMFont> font;
-		Frame icon0, icon1;
+		NineSliceAppearance background{};
+		Paddings paddings{};
+		Shared<BMFont> font{};
+		Frame icon0{}, icon1{};
 	};
 
 	struct DropDownListSkin {
-		NineSliceAppearance background, popup;
-		Paddings paddings{ 20, 40, 20, 40 };
-		Shared<BMFont> font;
-		Frame icon;
+		NineSliceAppearance background{}, popup{};
+		Paddings paddings{};
+		Shared<BMFont> font{};
+		Frame icon{};
 	};
 
 	struct DropDownListItemSkin {
-		Paddings paddings{ 20, 40, 20, 40 };
-		Shared<BMFont> font;
-		Frame icon;
-		RGBA8 textColor{ RGBA8_White };
-		RGBA8 markerColor{ RGBA8_White }, selectedMarkerColor{ RGBA8_Green };
+		Paddings paddings{};
+		Shared<BMFont> font{};
+		Frame icon{};
+		RGBA8 textColor{};
+		RGBA8 markerColor{}, selectedMarkerColor{};
 	};
 
 	struct SliderSkin {
-		NineSliceAppearance background, bar, block;
-		Paddings paddings{ 20, 40, 20, 40 };
-		Shared<BMFont> font;
+		NineSliceAppearance background{}, bar{}, block{};
+		Paddings paddings{};
+		Shared<BMFont> font{};
 	};
 
 	// Each mouse interaction state owns a complete appearance and layout.
 	template<typename T>
 	struct InteractionSkin {
-		T normal, highlight;
+		T normal{}, highlight{};
 	};
 
 	struct ScrollBarAppearance {
-		NineSliceAppearance track, thumb;
+		NineSliceAppearance track{}, thumb{};
 	};
 
 	struct ScrollBarConfig {
 		// Vertical width / horizontal height, in local units.
-		float width{ 16.f }, height{ 16.f };
+		float width{}, height{};
 		// Horizontal / vertical opacity, multiplied by the view's alpha.
-		float alpha[2]{ 1.f, 1.f };
-		float idleBrightness{ 0.35f }, focusedBrightness{ 1.f }, disabledBrightness{ 0.5f };
-		ScrollBarAppearance normal, highlight;
+		float horizontalAlpha{}, verticalAlpha{};
+		float idleBrightness{}, focusedBrightness{}, disabledBrightness{};
+		ScrollBarAppearance normal{}, highlight{};
 	};
 
 	struct ScrollViewSkin {
-		ScrollBarConfig scrollbar;
+		NineSliceAppearance background{};
+		// Extra space around the viewport background (top, right, bottom, left).
+		Paddings backgroundPaddings{};
+		ScrollBarConfig scrollbar{};
 	};
 
 	struct Skin {
-		Scale9Skin scale9;
-		LabelSkin label;
-		LayouterSkin layouter;
-		InteractionSkin<ButtonSkin> button;
-		InteractionSkin<LabelButtonSkin> labelButton;
-		InteractionSkin<ImageButtonSkin> imageButton;
-		InteractionSkin<ImageLabelButtonSkin> imageLabelButton;
-		InteractionSkin<CheckBoxSkin> checkBox;
-		InteractionSkin<DropDownListSkin> dropDownList;
-		InteractionSkin<DropDownListItemSkin> dropDownListItem;
-		InteractionSkin<SliderSkin> slider;
-		ScrollViewSkin scrollView;
+		Scale9Skin scale9{};
+		LabelSkin label{};
+		LayouterSkin layouter{};
+		InteractionSkin<ButtonSkin> button{};
+		InteractionSkin<LabelButtonSkin> labelButton{};
+		InteractionSkin<ImageButtonSkin> imageButton{};
+		InteractionSkin<ImageLabelButtonSkin> imageLabelButton{};
+		InteractionSkin<CheckBoxSkin> checkBox{};
+		InteractionSkin<DropDownListSkin> dropDownList{};
+		InteractionSkin<DropDownListItemSkin> dropDownListItem{};
+		InteractionSkin<SliderSkin> slider{};
+		ScrollViewSkin scrollView{};
 
 		virtual ~Skin() = default;
 

@@ -49,6 +49,7 @@ namespace xx {
         int32_t indexAtParentChildren{ -1 };						// children[idx] == this
         int32_t z{};												// global z for event priority or batch combine
         float alpha{ 1 };											// for some logic & draw
+        bool isDirty{ true };                                        // refresh cached drawing data; set after direct field/skin edits
         bool inParentArea{ true };									// for child cut check. dropdownlist = false
         bool visible{ true };										// false: do not draw
         bool enabled{ true };										// false: do not callback & colorplus = 0.5f

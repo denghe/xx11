@@ -185,7 +185,6 @@ void SceneUI::InitImages(xx::Node& page) {
 
 void SceneUI::InitLayout(xx::Node& page) {
 	page.Make<xx::Label>()->Init(10, { -585, 216 }, gg.a7, 21, accent)("ScrollView: drag / release / inertia");
-	page.Make<xx::Scale9>()->Init(10, { -589, 169 }, gg.a7, { 548, 218 });
 	scroll = page.Make<xx::ScrollView>();
 	scroll->Init(20, { -585, 165 }, gg.a7, 1, { 540, 210 }, { 700, 900 });
 	scroll->SetHorizontalScrollBarEnabled().SetVerticalScrollBarEnabled();
@@ -234,7 +233,7 @@ void SceneUI::InitLayout(xx::Node& page) {
 		auto opacity = page.Make<xx::Slider>();
 		opacity->valueToString = [](double value) { return std::format("{:.0f}%", value * 100.0); };
 		auto alpha = std::clamp(scroll->scrollBarAlpha[axis] < 0.f
-			? cfg.alpha[axis] : scroll->scrollBarAlpha[axis], 0.f, 1.f);
+			? (axis == 0 ? cfg.horizontalAlpha : cfg.verticalAlpha) : scroll->scrollBarAlpha[axis], 0.f, 1.f);
 		opacity->Init(20, { x, -241 }, gg.a7, 58, 110, 60, 90, alpha)("Opacity");
 		opacity->callbackWhenBlockMoving = true;
 		opacity->onChanged = [this, axis](double value) {

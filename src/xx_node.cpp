@@ -10,6 +10,7 @@ namespace xx {
 
 	void Node::SetSkin(Shared<Skin> skin_) {
 		skin = skin_ ? std::move(skin_) : GameBase::instance->defaultSkin;
+		isDirty = true;
 	}
 
 	XY Node::ToLocalPos(XY worldPos_) {
@@ -34,6 +35,7 @@ namespace xx {
 		worldMaxXY = trans()(size);
 		worldSize = worldMaxXY - worldMinXY;
 
+		isDirty = true;
 		TransUpdate();
 	}
 
@@ -64,6 +66,7 @@ namespace xx {
 
 	void Node::SetVisibleRecursive(bool visible_) {
 		visible = visible_;
+		isDirty = true;
 		for (auto& c : children) {
 			c->SetVisibleRecursive(visible_);
 		}
@@ -71,6 +74,7 @@ namespace xx {
 
 	void Node::SetEnabledRecursive(bool enabled_) {
 		enabled = enabled_;
+		isDirty = true;
 		for (auto& c : children) {
 			c->SetEnabledRecursive(enabled_);
 		}
@@ -78,6 +82,7 @@ namespace xx {
 
 	void Node::SetAlphaRecursive(float alpha_) {
 		alpha = alpha_;
+		isDirty = true;
 		for (auto& c : children) {
 			c->SetAlphaRecursive(alpha_);
 		}
@@ -85,6 +90,7 @@ namespace xx {
 
 	void Node::SetScissorRecursive(Weak<Node> scissor_) {
 		scissor = scissor_;
+		isDirty = true;
 		for (auto& c : children) {
 			c->SetScissorRecursive(scissor_);
 		}

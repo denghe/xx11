@@ -15,6 +15,7 @@ namespace xx {
 			if (bar) bar->SetToUIHandler(false);
 			bar.Reset();
 		}
+		background.Reset();
 		scrollBarEnabled[0] = scrollBarEnabled[1] = false;
 		Node::InitDerived<ScrollView>(z_, position_, anchor_, scale_, size_);
 		children.Clear();
@@ -22,7 +23,41 @@ namespace xx {
 		c->scissor = WeakFromThis(this);
 		CalcDragLimit(contentSize_);
 		c->Init(z_, basePos + dragLimit, {}, { 1,1 }, contentSize_);
+		background = Make<Scale9>();
+		background->inParentArea = false;
+		background->scissor = WeakFromThis(this);
+		UpdateBackground();
+		UpdateScrollBars();
 		TryRegisterAutoUpdate();
+	}
+
+	void ScrollView::SetSkin(Shared<Skin> skin_) {
+		Node::SetSkin(std::move(skin_));
+		scrollBarsDirty = true;
+		UpdateBackground();
+		UpdateScrollBars();
+	}
+
+	void ScrollView::TransUpdate() {
+		MouseEventHandlerNode::TransUpdate();
+		scrollBarsDirty = true;
+		UpdateBackground();
+		UpdateScrollBars();
+	}
+
+	void ScrollView::UpdateBackground() {
+		if (!background) return;
+		auto const& cfg = skin->scrollView;
+		auto const& paddings = cfg.backgroundPaddings;
+		auto backgroundSize = size + paddings.Total();
+		auto backgroundPosition = anchor * backgroundSize - paddings.LeftBottom();
+		background->visible = visible;
+		background->enabled = enabled;
+		background->alpha = alpha;
+		background->Init(z == std::numeric_limits<int32_t>::min() ? z : z - 1,
+			backgroundPosition, anchor, backgroundSize,
+			cfg.background.frame, cfg.background.center, cfg.background.textureScale, cfg.background.color);
+		isDirty = false;
 	}
 
 	ScrollView& ScrollView::SetMouseWheelSpeed(float multiplier_) {
@@ -79,15 +114,20 @@ namespace xx {
 	}
 
 	ScrollView& ScrollView::SetScrollBarAlpha(int32_t axis, float alpha_) {
-		scrollBarAlpha[axis] = std::clamp(alpha_, 0.f, 1.f);
+		auto alpha = std::clamp(alpha_, 0.f, 1.f);
+		if (scrollBarAlpha[axis] == alpha) return *this;
+		scrollBarAlpha[axis] = alpha;
 		UpdateScrollBars();
 		return *this;
 	}
 
 	ScrollView& ScrollView::SetScrollBarEnabled(int32_t axis, bool enabled_, float thickness_) {
 		assert(!children.Empty());
+		auto& thickness = axis == 0 ? scrollBarHeight : scrollBarWidth;
+		if (scrollBarEnabled[axis] == enabled_ && (thickness_ < 0.f || thickness == thickness_)
+			&& (!enabled_ || scrollBars[axis])) return *this;
 		if (thickness_ >= 0.f) {
-			(axis == 0 ? scrollBarHeight : scrollBarWidth) = thickness_;
+			thickness = thickness_;
 		}
 		scrollBarEnabled[axis] = enabled_;
 		if (enabled_ && !scrollBars[axis]) {
@@ -105,7 +145,11 @@ namespace xx {
 	}
 
 	void ScrollView::UpdateScrollBars() {
-		if (children.Empty() || (!scrollBars[0] && !scrollBars[1])) return;
+		if (children.Empty()) return;
+		if (!scrollBars[0] && !scrollBars[1]) {
+			scrollBarsDirty = false;
+			return;
+		}
 		auto& cfg = skin->scrollView.scrollbar;
 		auto width = std::max(0.f, std::min(scrollBarWidth < 0.f ? cfg.width : scrollBarWidth, size.x));
 		auto height = std::max(0.f, std::min(scrollBarHeight < 0.f ? cfg.height : scrollBarHeight, size.y));
@@ -130,7 +174,7 @@ namespace xx {
 				: size.x - (shown[1] ? width : 0.f);
 			bar->SetVisibleRecursive(visible && shown[axis] && length > 0);
 			bar->SetEnabledRecursive(enabled && bar->visible);
-			bar->SetAlphaRecursive(alpha * std::clamp(scrollBarAlpha[axis] < 0.f ? cfg.alpha[axis] : scrollBarAlpha[axis], 0.f, 1.f));
+			bar->SetAlphaRecursive(alpha * std::clamp(scrollBarAlpha[axis] < 0.f ? (axis == 0 ? cfg.horizontalAlpha : cfg.verticalAlpha) : scrollBarAlpha[axis], 0.f, 1.f));
 			if (!bar->enabled) {
 				bar->dragging = false;
 				bar->SetToUIHandler(false);
@@ -158,15 +202,20 @@ namespace xx {
 				cfg.normal.thumb.frame, cfg.normal.thumb.center, cfg.normal.thumb.textureScale, cfg.normal.thumb.color);
 			bar->UpdateAppearance();
 		}
+		scrollBarsDirty = false;
 	}
 
 	void ScrollView::ScrollBar::UpdateAppearance() {
 		auto& g = *GameBase::instance;
-		auto view = static_cast<ScrollView*>(parent.TryGetPointer());
-		auto& cfg = view ? view->skin->scrollView.scrollbar : skin->scrollView.scrollbar;
 		auto captured = dragging && g.uiHandler.TryGetPointer() == this && g.mouse[GLFW_MOUSE_BUTTON_LEFT];
-		focused = enabled && visible && parent && parent->enabled && parent->visible
+		auto nextFocused = enabled && visible && parent && parent->enabled && parent->visible
 			&& (MousePosInArea() || captured);
+		if (!isDirty && focused == nextFocused) return;
+		focused = nextFocused;
+		auto view = static_cast<ScrollView*>(parent.TryGetPointer());
+		// Preserve recursive state changes until the view refreshes the bar layout.
+		if (isDirty && view) view->scrollBarsDirty = true;
+		auto& cfg = view ? view->skin->scrollView.scrollbar : skin->scrollView.scrollbar;
 		auto const& appearance = focused ? cfg.highlight : cfg.normal;
 		At<Scale9>(0).SetAppearance(appearance.track.frame, appearance.track.center,
 			appearance.track.textureScale, appearance.track.color);
@@ -176,6 +225,7 @@ namespace xx {
 			* (enabled ? 1.f : std::max(0.f, cfg.disabledBrightness));
 		At<Scale9>(0).s9.SetColorplus(brightness);
 		At<Scale9>(1).s9.SetColorplus(brightness);
+		isDirty = false;
 	}
 
 	void ScrollView::ScrollBar::MousePos2Value() {
@@ -247,16 +297,15 @@ namespace xx {
 		StopInertia();
 		auto& c = children[0];
 		assert(c->scissor.pointer() == this);
-		if (c->size != contentSize_) {
-			c->size = contentSize_;
-			CalcDragLimit(contentSize_);
-			if (resetPosition_) {
-				c->position = { basePos.x, basePos.y + dragLimit.y };
-				c->FillTransRecursive();
-			}
-			else {
-				UpdateContentPosition(c->position);
-			}
+		if (c->size == contentSize_) return;
+		c->size = contentSize_;
+		CalcDragLimit(contentSize_);
+		if (resetPosition_) {
+			c->position = { basePos.x, basePos.y + dragLimit.y };
+			c->FillTransRecursive();
+		}
+		else if (UpdateContentPosition(c->position)) {
+			return;
 		}
 		UpdateScrollBars();
 	}
@@ -289,16 +338,21 @@ namespace xx {
 			UpdateScrollBars();
 			return true;
 		}
-		UpdateScrollBars();
 		return false;
 	}
 
 	void ScrollView::Draw() {
-		UpdateScrollBars();
+		for (auto& bar : scrollBars) {
+			if (bar && bar->isDirty) scrollBarsDirty = true;
+		}
+		if (isDirty) UpdateBackground();
+		if (scrollBarsDirty) UpdateScrollBars();
+		if (auto bg = background.TryGetPointer(); bg && bg->visible) bg->Draw();
 		DirectDrawTo(worldMinXY, worldSize, [&] {
 			FillZNodes(tmpZNodes, children[0], false);
 			OrderByZDrawAndClear(tmpZNodes);
 			for (auto& bar : scrollBars) {
+				if (bar) bar->UpdateAppearance();
 				if (bar && bar->visible) FillZNodes(tmpZNodes, bar.GetPointer(), false);
 			}
 			if (!tmpZNodes.Empty()) OrderByZDrawAndClear(tmpZNodes);
@@ -325,7 +379,11 @@ namespace xx {
 	}
 
 	int32_t ScrollView::Update() {
-		UpdateScrollBars();
+		for (auto& bar : scrollBars) {
+			if (bar && bar->isDirty) scrollBarsDirty = true;
+		}
+		if (isDirty) UpdateBackground();
+		if (scrollBarsDirty) UpdateScrollBars();
 		auto& eb = *GameBase::instance;
 		auto handler = eb.uiHandler.TryGetPointer();
 		auto leftDown = bool(eb.mouse[GLFW_MOUSE_BUTTON_LEFT]);

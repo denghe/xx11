@@ -294,7 +294,13 @@ namespace ui_input_smoke {
             font->fontSize = font->lineHeight = 32;
             for (auto* cfg : { &hoverSkin->slider.normal, &hoverSkin->slider.highlight }) {
                 cfg->font = font;
-                cfg->background.frame.uvRect = cfg->bar.frame.uvRect = cfg->block.frame.uvRect = { 0, 0, 16, 16 };
+                cfg->paddings = { 20, 40, 20, 40 };
+                for (auto* appearance : { &cfg->background, &cfg->bar, &cfg->block }) {
+                    appearance->frame.uvRect = { 0, 0, 16, 16 };
+                    appearance->textureScale = { 3, 3 };
+                    appearance->center = { 2, 2, 2, 2 };
+                    appearance->color = xx::RGBA8_White;
+                }
             }
             hoverSkin->slider.normal.background.color = xx::RGBA8_Red;
             hoverSkin->slider.highlight.background.color = xx::RGBA8_Green;
@@ -442,8 +448,18 @@ namespace ui_input_smoke {
         {
             auto previousSkin = game.defaultSkin;
             auto scrollbarSkin = xx::MakeShared<InputSkin>();
-            scrollbarSkin->scrollView.scrollbar.normal.track.frame.uvRect = { 0, 0, 16, 16 };
-            scrollbarSkin->scrollView.scrollbar.normal.thumb.frame.uvRect = { 0, 0, 16, 16 };
+            auto& testScrollbar = scrollbarSkin->scrollView.scrollbar;
+            testScrollbar.width = testScrollbar.height = 12.f;
+            testScrollbar.horizontalAlpha = testScrollbar.verticalAlpha = 1.f;
+            testScrollbar.idleBrightness = 0.35f;
+            testScrollbar.focusedBrightness = 1.f;
+            testScrollbar.disabledBrightness = 0.5f;
+            for (auto* appearance : { &testScrollbar.normal.track, &testScrollbar.normal.thumb }) {
+                appearance->frame.uvRect = { 0, 0, 16, 16 };
+                appearance->textureScale = { 3, 3 };
+                appearance->center = { 2, 2, 2, 2 };
+                appearance->color = xx::RGBA8_White;
+            }
             scrollbarSkin->scrollView.scrollbar.highlight = scrollbarSkin->scrollView.scrollbar.normal;
             game.defaultSkin = scrollbarSkin;
             auto scrollbarRoot = xx::MakeShared<xx::Node>();
@@ -487,7 +503,7 @@ namespace ui_input_smoke {
                 && view->scrollBarAlpha[0] < 0.f && view->scrollBarAlpha[1] < 0.f
                 && view->skin == scrollbarSkin
                 && view->skin->scrollView.scrollbar.width == 12.f && view->skin->scrollView.scrollbar.height == 12.f
-                && view->skin->scrollView.scrollbar.alpha[0] == 1.f && view->skin->scrollView.scrollbar.alpha[1] == 1.f,
+                && view->skin->scrollView.scrollbar.horizontalAlpha == 1.f && view->skin->scrollView.scrollbar.verticalAlpha == 1.f,
                 "scrollbar dimensions and opacity begin unset with defaults supplied by the view skin");
             check(&view->SetHorizontalScrollBarAlpha(0.4f) == view.pointer
                 && &view->SetVerticalScrollBarAlpha(0.7f) == view.pointer
@@ -530,10 +546,20 @@ namespace ui_input_smoke {
             scrollbarSkin->scrollView.scrollbar.normal.thumb.color.a = 160;
             view->SetVerticalScrollBarAlpha(0.75f);
             scrollbarRoot->SetAlphaRecursive(0.8f);
+            auto recursiveBarStateUpdated = horizontal->isDirty && vertical->isDirty;
+            horizontal->Update();
+            vertical->Update();
+            recursiveBarStateUpdated = recursiveBarStateUpdated && view->scrollBarsDirty
+                && !horizontal->isDirty && !vertical->isDirty;
             tick();
-            check(alphaIs(*horizontal, 0.2f) && alphaIs(*vertical, 0.6f)
+            for (int i = 0; i < 3; ++i) {
+                tick();
+                recursiveBarStateUpdated = recursiveBarStateUpdated && !view->isDirty
+                    && !view->scrollBarsDirty && !horizontal->isDirty && !vertical->isDirty;
+            }
+            check(recursiveBarStateUpdated && alphaIs(*horizontal, 0.2f) && alphaIs(*vertical, 0.6f)
                 && view->children[0]->alpha == 0.8f,
-                "scrollbar opacity multiplies parent opacity and each skin part's alpha");
+                "recursive scrollbar opacity survives bar-first updates and leaves stable clean caches");
             moveOnBar(*horizontal, horizontal->size * 0.5f);
             check(horizontal->focused && alphaIs(*horizontal, 0.2f) && alphaIs(*vertical, 0.6f),
                 "hover highlighting preserves configured scrollbar opacity");
@@ -571,24 +597,96 @@ namespace ui_input_smoke {
             };
             {
                 auto originalScrollbar = scrollbarSkin->scrollView.scrollbar;
+                auto originalBackground = scrollbarSkin->scrollView.background.color;
+                leaveBars();
+                auto& background = view->At<xx::Scale9>(1);
+                auto originalTrack = horizontal->At<xx::Scale9>(0).color;
+                testScrollbar.normal.track.color = xx::RGBA8_Red;
+                testScrollbar.height = 14.f;
+                scrollbarSkin->scrollView.background.color = xx::RGBA8_Green;
+                view->Draw();
+                tick();
+                check(!view->isDirty && !view->scrollBarsDirty && almostEqual(horizontal->size.y, 12.f)
+                    && horizontal->At<xx::Scale9>(0).color == originalTrack
+                    && background.color == originalBackground,
+                    "clean Draw and Update preserve scrollbar layout and appearance until marked dirty");
+                view->UpdateContentPosition(view->children[0]->position);
+                view->InitContentSize(view->children[0]->size);
+                check(!view->isDirty && !view->scrollBarsDirty && almostEqual(horizontal->size.y, 12.f)
+                    && horizontal->At<xx::Scale9>(0).color == originalTrack,
+                    "unchanged content position and size skip scrollbar refreshes");
+
+                view->isDirty = true;
+                view->Draw();
+                auto independentUpdates = !view->isDirty && !view->scrollBarsDirty
+                    && almostEqual(horizontal->size.y, 12.f)
+                    && horizontal->At<xx::Scale9>(0).color == originalTrack
+                    && background.color == xx::RGBA8_Green;
+                scrollbarSkin->scrollView.background.color = xx::RGBA8_Blue;
+                view->scrollBarsDirty = true;
+                view->Draw();
+                check(independentUpdates && !view->isDirty && !view->scrollBarsDirty
+                    && almostEqual(horizontal->size.y, 14.f)
+                    && horizontal->At<xx::Scale9>(0).color == xx::RGBA8_Red
+                    && background.color == xx::RGBA8_Green,
+                    "background and scrollbar dirty flags refresh their drawing data independently");
+
+                scrollbarSkin->scrollView.background.color = xx::RGBA8_Yellow;
+                view->isDirty = true;
+                view->SetHorizontalScrollBarAlpha(0.75f);
+                auto backgroundStillPending = view->isDirty && !view->scrollBarsDirty;
+                auto oldPosition = view->children[0]->position;
+                auto moved = view->UpdateContentPosition({ oldPosition.x == 0.f ? -1.f : 0.f, oldPosition.y });
+                backgroundStillPending = backgroundStillPending && moved
+                    && view->isDirty && !view->scrollBarsDirty && background.color == xx::RGBA8_Green;
+                view->UpdateContentPosition(oldPosition);
+                view->SetHorizontalScrollBarAlpha(1.f);
+                view->Draw();
+                check(backgroundStillPending && !view->isDirty && !view->scrollBarsDirty
+                    && background.color == xx::RGBA8_Yellow,
+                    "scrollbar setters and content movement preserve a pending background update");
+                scrollbarRoot->Resize(scrollbarRoot->scale);
+                view->Draw();
+                check(!horizontal->isDirty && !vertical->isDirty
+                    && brightnessIs(*horizontal, 0.35f) && brightnessIs(*vertical, 0.35f),
+                    "drawing after a parent transform restores idle scrollbar brightness");
+
+                game.mousePos = horizontal->trans()(horizontal->size * 0.5f);
+                view->Draw();
+                auto drawHoverUpdated = horizontal->focused && !vertical->focused
+                    && brightnessIs(*horizontal, 1.f) && brightnessIs(*vertical, 0.35f);
+                game.mousePos = view->trans()({ -20, -20 });
+                view->Draw();
+                check(drawHoverUpdated && !view->isDirty && !view->scrollBarsDirty && !horizontal->focused
+                    && brightnessIs(*horizontal, 0.35f),
+                    "Draw updates scrollbar hover transitions without rebuilding the clean view");
+                scrollbarSkin->scrollView.scrollbar = originalScrollbar;
+                scrollbarSkin->scrollView.background.color = originalBackground;
+                view->isDirty = view->scrollBarsDirty = true;
+                tick();
+            }
+            {
+                auto originalScrollbar = scrollbarSkin->scrollView.scrollbar;
                 auto sliderTrackColor = scrollbarSkin->slider.normal.bar.color;
                 auto sliderThumbColor = scrollbarSkin->slider.normal.block.color;
                 auto& defaults = scrollbarSkin->scrollView.scrollbar;
                 auto inheritSkinDefaults = [&] {
                     view->scrollBarWidth = view->scrollBarHeight = -1.f;
                     view->scrollBarAlpha[0] = view->scrollBarAlpha[1] = -1.f;
+                    view->scrollBarsDirty = true;
                     tick();
                 };
                 inheritSkinDefaults();
                 defaults.width = 22.f;
                 defaults.height = 16.f;
-                defaults.alpha[0] = 0.55f;
-                defaults.alpha[1] = 0.65f;
+                defaults.horizontalAlpha = 0.55f;
+                defaults.verticalAlpha = 0.65f;
                 defaults.normal.track.color = { 40, 80, 120, 192 };
                 defaults.normal.thumb.color = { 160, 200, 240, 160 };
                 defaults.idleBrightness = 0.2f;
                 defaults.focusedBrightness = 0.8f;
                 defaults.disabledBrightness = 0.4f;
+                view->scrollBarsDirty = true;
                 leaveBars();
                 check(almostEqual(horizontal->size.y, 16.f) && almostEqual(vertical->size.x, 22.f)
                     && alphaIs(*horizontal, 0.55f) && alphaIs(*vertical, 0.65f),
@@ -616,9 +714,10 @@ namespace ui_input_smoke {
                 view->SetVerticalScrollBarEnabled(true, 30.f).SetHorizontalScrollBarAlpha(0.25f);
                 defaults.width = 24.f;
                 defaults.height = 18.f;
-                defaults.alpha[0] = 0.45f;
-                defaults.alpha[1] = 0.75f;
+                defaults.horizontalAlpha = 0.45f;
+                defaults.verticalAlpha = 0.75f;
                 defaults.normal.thumb.color = xx::RGBA8_Yellow;
+                view->scrollBarsDirty = true;
                 tick();
                 check(almostEqual(vertical->size.x, 30.f) && almostEqual(horizontal->size.y, 18.f)
                     && alphaIs(*horizontal, 0.25f) && alphaIs(*vertical, 0.75f)
@@ -629,10 +728,11 @@ namespace ui_input_smoke {
                 replacementScrollbarSkin->scrollView.scrollbar = originalScrollbar;
                 replacementScrollbarSkin->scrollView.scrollbar.width = 27.f;
                 replacementScrollbarSkin->scrollView.scrollbar.height = 19.f;
-                replacementScrollbarSkin->scrollView.scrollbar.alpha[0] = 0.8f;
-                replacementScrollbarSkin->scrollView.scrollbar.alpha[1] = 0.3f;
+                replacementScrollbarSkin->scrollView.scrollbar.horizontalAlpha = 0.8f;
+                replacementScrollbarSkin->scrollView.scrollbar.verticalAlpha = 0.3f;
                 replacementScrollbarSkin->scrollView.scrollbar.normal.track.color = xx::RGBA8_Green;
                 game.defaultSkin = replacementScrollbarSkin;
+                view->scrollBarsDirty = true;
                 tick();
                 check(view->skin == scrollbarSkin
                     && almostEqual(vertical->size.x, 30.f) && almostEqual(horizontal->size.y, 18.f)
@@ -659,8 +759,8 @@ namespace ui_input_smoke {
                 customScrollbar = originalScrollbar;
                 customScrollbar.width = 26.f;
                 customScrollbar.height = 20.f;
-                customScrollbar.alpha[0] = 0.6f;
-                customScrollbar.alpha[1] = 0.4f;
+                customScrollbar.horizontalAlpha = 0.6f;
+                customScrollbar.verticalAlpha = 0.4f;
                 customScrollbar.normal.track.color = xx::RGBA8_Red;
                 customScrollbar.normal.thumb.color = xx::RGBA8_Blue;
                 customScrollbar.normal.track.textureScale = { 2.f, 4.f };
@@ -675,6 +775,7 @@ namespace ui_input_smoke {
                     "an assigned view skin supplies independent scrollbar dimensions opacity colors and nine-slice settings");
                 defaults.width = 31.f;
                 defaults.normal.track.color = xx::RGBA8_Green;
+                view->scrollBarsDirty = true;
                 tick();
                 check(almostEqual(vertical->size.x, 26.f)
                     && horizontal->At<xx::Scale9>(0).color == xx::RGBA8_Red,
@@ -701,8 +802,8 @@ namespace ui_input_smoke {
                     "explicit zero thickness and opacity override nonzero skin defaults");
                 defaults.width = -5.f;
                 defaults.height = -3.f;
-                defaults.alpha[0] = -0.5f;
-                defaults.alpha[1] = 2.f;
+                defaults.horizontalAlpha = -0.5f;
+                defaults.verticalAlpha = 2.f;
                 inheritSkinDefaults();
                 check(!shown(0) && !shown(1) && !registered(0) && !registered(1)
                     && horizontal->size.IsZeroSimple() && vertical->size.IsZeroSimple()
@@ -710,11 +811,13 @@ namespace ui_input_smoke {
                     "invalid skin dimensions and opacity are clamped before use");
                 defaults.width = 2000.f;
                 defaults.height = 0.f;
+                view->scrollBarsDirty = true;
                 tick();
                 bool skinWidthClamped = shown(1) && almostEqual(vertical->size.x, view->size.x)
                     && alphaIs(*vertical, 1.f);
                 defaults.width = 0.f;
                 defaults.height = 2000.f;
+                view->scrollBarsDirty = true;
                 tick();
                 check(skinWidthClamped && shown(0) && almostEqual(horizontal->size.y, view->size.y)
                     && alphaIs(*horizontal, 0.f),
@@ -729,6 +832,7 @@ namespace ui_input_smoke {
                 defaults.highlight.thumb.frame.uvRect.x = 19;
                 defaults.highlight.track.textureScale = { 2, 4 };
                 defaults.highlight.thumb.color = xx::RGBA8_Red;
+                view->scrollBarsDirty = true;
                 leaveBars();
                 moveOnBar(*horizontal, horizontal->size * 0.5f);
                 check(horizontal->focused && !vertical->focused
@@ -982,10 +1086,12 @@ namespace ui_input_smoke {
                 "mouse wheel scrolling immediately synchronizes the vertical thumb");
             pressThumb(*vertical);
             view->enabled = false;
+            view->isDirty = view->scrollBarsDirty = true;
             tick();
             check(!game.uiHandler && !vertical->dragging && !horizontal->enabled && !vertical->enabled,
                 "disabling the whole view releases an active scrollbar drag");
             view->enabled = true;
+            view->isDirty = view->scrollBarsDirty = true;
             releaseDrag();
             pressThumb(*horizontal);
             view->SetHorizontalScrollBarEnabled(false);
@@ -1042,8 +1148,18 @@ namespace ui_input_smoke {
             auto previousDelta = game.delta;
             auto previousTime = game.time;
             auto inertiaSkin = xx::MakeShared<InputSkin>();
-            inertiaSkin->scrollView.scrollbar.normal.track.frame.uvRect = { 0, 0, 16, 16 };
-            inertiaSkin->scrollView.scrollbar.normal.thumb.frame.uvRect = { 0, 0, 16, 16 };
+            auto& inertiaScrollbar = inertiaSkin->scrollView.scrollbar;
+            inertiaScrollbar.width = inertiaScrollbar.height = 16.f;
+            inertiaScrollbar.horizontalAlpha = inertiaScrollbar.verticalAlpha = 1.f;
+            inertiaScrollbar.idleBrightness = 0.35f;
+            inertiaScrollbar.focusedBrightness = 1.f;
+            inertiaScrollbar.disabledBrightness = 0.5f;
+            for (auto* appearance : { &inertiaScrollbar.normal.track, &inertiaScrollbar.normal.thumb }) {
+                appearance->frame.uvRect = { 0, 0, 16, 16 };
+                appearance->textureScale = { 3, 3 };
+                appearance->center = { 2, 2, 2, 2 };
+                appearance->color = xx::RGBA8_White;
+            }
             inertiaSkin->scrollView.scrollbar.highlight = inertiaSkin->scrollView.scrollbar.normal;
             game.defaultSkin = inertiaSkin;
             auto inertiaRoot = xx::MakeShared<xx::Node>();
@@ -1349,9 +1465,20 @@ namespace ui_input_smoke {
                 result->dropDownList.normal.font = result->dropDownList.highlight.font = font;
                 result->dropDownListItem.normal.font = result->dropDownListItem.highlight.font = font;
                 result->slider.normal.font = result->slider.highlight.font = font;
+                result->labelButton.normal.paddings = result->labelButton.highlight.paddings = { 20, 40, 20, 40 };
+                result->imageLabelButton.normal.paddings = result->imageLabelButton.highlight.paddings = { 20, 40, 20, 40 };
+                result->checkBox.normal.paddings = result->checkBox.highlight.paddings = { 20, 40, 20, 40 };
+                result->dropDownList.normal.paddings = result->dropDownList.highlight.paddings = { 20, 40, 20, 40 };
+                result->dropDownListItem.normal.paddings = result->dropDownListItem.highlight.paddings = { 20, 40, 20, 40 };
+                result->slider.normal.paddings = result->slider.highlight.paddings = { 20, 40, 20, 40 };
+                result->dropDownListItem.normal.textColor = result->dropDownListItem.highlight.textColor = xx::RGBA8_White;
+                result->dropDownListItem.normal.markerColor = result->dropDownListItem.highlight.markerColor = xx::RGBA8_White;
+                result->dropDownListItem.normal.selectedMarkerColor = result->dropDownListItem.highlight.selectedMarkerColor = xx::RGBA8_Green;
                 auto initAppearance = [textureScale](xx::NineSliceAppearance& appearance) {
                     appearance.frame.uvRect = { 0, 0, 16, 16 };
                     appearance.textureScale = textureScale;
+                    appearance.center = { 2, 2, 2, 2 };
+                    appearance.color = xx::RGBA8_White;
                 };
                 auto initButton = [&](auto& cfg) {
                     initAppearance(cfg.normal.background);
@@ -1370,8 +1497,11 @@ namespace ui_input_smoke {
                 initAppearance(result->dropDownList.normal.popup);
                 initAppearance(result->slider.normal.bar);
                 initAppearance(result->slider.normal.block);
+                initAppearance(result->scrollView.background);
                 result->scale9.background.color = backgroundColor;
                 result->dropDownList.normal.popup.color = backgroundColor;
+                result->scrollView.background.color = backgroundColor;
+                result->scrollView.backgroundPaddings = { 4, 4, 4, 4 };
                 result->slider.normal.bar.color = xx::RGBA8_Blue;
                 result->slider.normal.block.color = xx::RGBA8_Yellow;
                 xx::Frame icon;
@@ -1685,6 +1815,108 @@ namespace ui_input_smoke {
             defaultScale9->SetAppearance();
             check(defaultScale9->color == xx::RGBA8_Yellow,
                 "Scale9 reloads current defaults through SetAppearance");
+
+            auto styledScrollView = configRoot->Make<xx::ScrollView>();
+            styledScrollView->SetSkin(firstSkin);
+            styledScrollView->Init(1, { 20, 30 }, { 0, 1 }, 1, { 100, 80 }, { 160, 120 });
+            auto viewBackground = &styledScrollView->At<xx::Scale9>(1);
+            check(styledScrollView->children[0]->typeId == xx::Node::cTypeId
+                && viewBackground->parent.TryGetPointer() == styledScrollView.pointer
+                && viewBackground->scissor.TryGetPointer() == styledScrollView.pointer
+                && viewBackground->inParentArea == false
+                && viewBackground->position == xx::XY{ -4, 84 }
+                && viewBackground->size == xx::XY{ 108, 88 }
+                && viewBackground->color == xx::RGBA8_Red,
+                "ScrollView draws its independently skinned background outside the content clip");
+            styledScrollView->SetSkin(secondSkin);
+            check(viewBackground->color == xx::RGBA8_Blue
+                && viewBackground->size == xx::XY{ 108, 88 },
+                "ScrollView background follows the assigned skin");
+
+            {
+                auto backgroundSkin = makeConfigSkin(1, xx::RGBA8_Red);
+                auto backgroundRoot = xx::MakeShared<xx::Node>();
+                backgroundRoot->InitRoot(1);
+                auto child = backgroundRoot->Make<xx::Node>();
+                auto grandchild = child->Make<xx::Node>();
+                auto sibling = backgroundRoot->Make<xx::Node>();
+                xx::Node* dirtyNodes[]{ backgroundRoot.pointer, child.pointer, grandchild.pointer, sibling.pointer };
+                auto clearDirty = [&] { for (auto node : dirtyNodes) node->isDirty = false; };
+                auto allDirty = [&] {
+                    for (auto node : dirtyNodes) if (!node->isDirty) return false;
+                    return true;
+                };
+                clearDirty();
+                backgroundRoot->SetVisibleRecursive(true);
+                auto settersMarkDirty = allDirty();
+                clearDirty();
+                backgroundRoot->SetEnabledRecursive(true);
+                settersMarkDirty = settersMarkDirty && allDirty();
+                clearDirty();
+                backgroundRoot->SetAlphaRecursive(1.f);
+                settersMarkDirty = settersMarkDirty && allDirty();
+                clearDirty();
+                backgroundRoot->SetScissorRecursive({});
+                check(settersMarkDirty && allDirty(),
+                    "each recursive Node setter marks itself and all descendants dirty");
+
+                auto backgroundView = backgroundRoot->Make<xx::ScrollView>();
+                backgroundView->SetSkin(backgroundSkin);
+                backgroundView->Init(3, { 20, 30 }, { 0, 1 }, 1, { 100, 80 }, { 160, 120 });
+                auto background = &backgroundView->At<xx::Scale9>(1);
+                auto initializedClean = !backgroundView->isDirty;
+                backgroundSkin->scrollView.background.color = xx::RGBA8_Green;
+                for (int i = 0; i < 3; ++i) backgroundView->Draw();
+                check(initializedClean && !backgroundView->isDirty && background->s9.color == xx::RGBA8_Red,
+                    "clean ScrollView draws skip background updates until marked dirty");
+                backgroundView->isDirty = true;
+                backgroundView->Draw();
+                check(!backgroundView->isDirty && background->s9.color == xx::RGBA8_Green,
+                    "explicitly marking ScrollView dirty applies skin edits and clears the flag");
+
+                backgroundRoot->SetAlphaRecursive(0.5f);
+                auto recursiveStateUpdated = backgroundView->isDirty;
+                backgroundView->Draw();
+                recursiveStateUpdated = recursiveStateUpdated && !backgroundView->isDirty
+                    && background->s9.color.a == 127;
+                backgroundRoot->SetEnabledRecursive(false);
+                recursiveStateUpdated = recursiveStateUpdated && backgroundView->isDirty;
+                backgroundView->Draw();
+                recursiveStateUpdated = recursiveStateUpdated && !backgroundView->isDirty
+                    && background->s9.colorplus == 0.5f;
+                backgroundRoot->SetVisibleRecursive(false);
+                recursiveStateUpdated = recursiveStateUpdated && backgroundView->isDirty;
+                backgroundView->Draw();
+                recursiveStateUpdated = recursiveStateUpdated && !backgroundView->isDirty && !background->visible;
+                backgroundRoot->SetAlphaRecursive(1.f);
+                backgroundRoot->SetEnabledRecursive(true);
+                backgroundRoot->SetVisibleRecursive(true);
+                backgroundView->Draw();
+                check(recursiveStateUpdated && !backgroundView->isDirty && background->s9.color.a == 255
+                    && background->s9.colorplus == 1.f && background->visible,
+                    "recursive state setters schedule and complete ScrollView background updates");
+
+                backgroundView->SetSkin(makeConfigSkin(2, xx::RGBA8_Blue));
+                auto immediateUpdates = !backgroundView->isDirty && background->s9.color == xx::RGBA8_Blue;
+                backgroundView->Resize({ -10, 40 }, { 2, 3 });
+                immediateUpdates = immediateUpdates && !backgroundView->isDirty
+                    && background->s9.pos == xx::XY{ -18, -212 };
+                backgroundRoot->Resize({ 100, -50 }, { 2, 2 });
+                check(immediateUpdates && !backgroundView->isDirty
+                    && background->s9.pos == xx::XY{ 64, -474 }
+                    && background->s9.size == xx::XY{ 432, 528 }
+                    && background->s9.texScale == xx::XY{ 8, 12 },
+                    "ScrollView skin view and parent transform updates refresh the background immediately");
+
+                auto previousBackground = backgroundView->children[1];
+                backgroundView->Init(3, { -10, 40 }, { 0, 1 }, { 2, 3 }, { 100, 80 }, { 160, 120 });
+                background = &backgroundView->At<xx::Scale9>(1);
+                check(!backgroundView->isDirty && backgroundView->children.len == 2
+                    && background != previousBackground.pointer
+                    && background->s9.pos == xx::XY{ 64, -474 }
+                    && background->s9.color == xx::RGBA8_Blue,
+                    "ScrollView reinitialization immediately prepares and cleans its replacement background");
+            }
 
             auto styledButton = configRoot->Make<xx::Button>();
             styledButton->Init(1, 0, 0, { 100, 80 });
