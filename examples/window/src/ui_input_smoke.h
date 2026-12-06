@@ -74,6 +74,35 @@ namespace ui_input_smoke {
             std::println(std::cout, "{}: {}", passed ? "PASS" : "FAIL", name);
         };
 
+        {
+            auto acceptsAABB = [&](xx::FromTo<xx::XY> aabb) { return game.uiGrid.TryLimitAABB(aabb); };
+            check(!acceptsAABB({ { 10, 10 }, { 10, 20 } })
+                && !acceptsAABB({ { 10, 10 }, { 20, 10 } })
+                && !acceptsAABB({ { 10, 10 }, { 10, 10 } }),
+                "UI grid rejects zero-width, zero-height, and point bounds");
+            auto gridMax = game.uiGrid.worldSize - 1.f;
+            check(!acceptsAABB({ { -10, 10 }, { 1, 20 } })
+                && !acceptsAABB({ { gridMax.x, 10 }, { game.uiGrid.worldSize.x + 10, 20 } })
+                && !acceptsAABB({ { 10, -10 }, { 20, 1 } })
+                && !acceptsAABB({ { 10, gridMax.y }, { 20, game.uiGrid.worldSize.y + 10 } }),
+                "UI grid rejects bounds clipped to zero area at each edge");
+            xx::FromTo<xx::XY> inside{ { 10, 20 }, { 30, 40 } };
+            check(game.uiGrid.TryLimitAABB(inside) && inside.from == xx::XY{ 10, 20 } && inside.to == xx::XY{ 30, 40 },
+                "UI grid preserves positive bounds inside the grid");
+            xx::FromTo<xx::XY> clipped{ { -10, -10 }, { 20, 30 } };
+            check(game.uiGrid.TryLimitAABB(clipped) && clipped.from == xx::XY{ 1, 1 } && clipped.to == xx::XY{ 20, 30 },
+                "UI grid accepts positive area remaining after clipping");
+            auto probe = root->Make<xx::MouseEventHandlerNode>();
+            probe->InitDerived<xx::MouseEventHandlerNode>(0, { -500, -500 }, 0, 1, {});
+            check(probe->indexAtUiGrid == -1, "zero-sized input node skips grid registration");
+            probe->size = { 20, 10 };
+            probe->FillTrans();
+            check(probe->indexAtUiGrid != -1, "input node registers when resized to positive dimensions");
+            probe->size.x = 0;
+            probe->FillTrans();
+            check(probe->indexAtUiGrid == -1, "input node leaves the grid when resized to zero width");
+        }
+
         low->SetFocus();
         check(skin->lastFocus == low.pointer && skin->focusCalls == 1
             && skin->lastUpdate == low.pointer && skin->updateCalls == 1 && skin->updatedFocused,
@@ -248,6 +277,842 @@ namespace ui_input_smoke {
         game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
         check(highClicks == 1 && middleClicks == 1 && lowClicks == 0,
             "click in z3/z4 overlap reaches only z4");
+
+        reset();
+        game.uiAutoUpdates.Clear();
+        {
+            auto previousSkin = game.defaultSkin;
+            auto scrollbarSkin = xx::MakeShared<InputSkin>();
+            scrollbarSkin->cfg_scrollbar.track.frame.uvRect = { 0, 0, 16, 16 };
+            scrollbarSkin->cfg_scrollbar.thumb.frame.uvRect = { 0, 0, 16, 16 };
+            game.defaultSkin = scrollbarSkin;
+            auto scrollbarRoot = xx::MakeShared<xx::Node>();
+            scrollbarRoot->InitRoot({ 1.25f, 0.75f });
+            auto view = scrollbarRoot->Make<xx::ScrollView>();
+            view->Init(20, { 180, -160 }, 0, { 1.6f, 1.4f }, { 180, 140 }, { 540, 420 });
+            auto almostEqual = [](float a, float b) { return std::abs(a - b) < 0.05f; };
+            auto shown = [&](int axis) {
+                auto bar = view->scrollBars[axis].TryGetPointer();
+                return bar && bar->visible;
+            };
+            auto registered = [&](int axis) {
+                auto bar = view->scrollBars[axis].TryGetPointer();
+                return bar && bar->indexAtUiGrid != -1;
+            };
+            auto tick = [&] {
+                view->Update();
+                for (auto& weak : view->scrollBars) {
+                    if (auto bar = weak.TryGetPointer()) bar->Update();
+                }
+            };
+            auto moveOnBar = [&](xx::ScrollView::ScrollBar& bar, xx::XY local) {
+                game.HandleMouseMove(bar.trans()(local));
+                tick();
+            };
+            auto pressThumb = [&](xx::ScrollView::ScrollBar& bar) {
+                tick();
+                xx::XY local = bar.vertical
+                    ? xx::XY{ bar.size.x * 0.5f, bar.thumbOffset + bar.thumbLength * 0.5f }
+                    : xx::XY{ bar.thumbOffset + bar.thumbLength * 0.5f, bar.size.y * 0.5f };
+                game.HandleMouseMove(bar.trans()(local));
+                game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+                tick();
+            };
+            auto releaseDrag = [&] {
+                game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+                tick();
+            };
+            check(!shown(0) && !shown(1), "scrollbars are opt-in on both axes");
+            check(view->GetHorizontalScrollBarAlpha() == 1.f && view->GetVerticalScrollBarAlpha() == 1.f
+                && view->GetScrollBarWidth() == 12.f && view->GetScrollBarHeight() == 12.f
+                && &view->GetScrollBarConfig() == &scrollbarSkin->cfg_scrollbar,
+                "unset scrollbar dimensions and opacity resolve from the default skin");
+            check(&view->SetHorizontalScrollBarAlpha(0.4f) == view.pointer
+                && &view->SetVerticalScrollBarAlpha(0.7f) == view.pointer
+                && !view->scrollBars[0] && !view->scrollBars[1],
+                "opacity setters are chainable and can configure bars before enabling them");
+            check(&view->SetHorizontalScrollBarEnabled() == view.pointer && shown(0) && !shown(1)
+                && registered(0) && !registered(1),
+                "horizontal scrollbar can be enabled independently");
+            check(&view->SetVerticalScrollBarEnabled() == view.pointer && shown(0) && shown(1)
+                && registered(0) && registered(1),
+                "vertical scrollbar can be enabled independently");
+            auto horizontal = view->scrollBars[0].Lock();
+            auto vertical = view->scrollBars[1].Lock();
+            check(!horizontal->vertical && vertical->vertical
+                && horizontal->children.len == 2 && vertical->children.len == 2,
+                "both scrollbars contain a track and a separate thumb");
+            check(horizontal->position.x + horizontal->size.x <= vertical->position.x + 0.05f
+                && vertical->position.y >= horizontal->position.y + horizontal->size.y - 0.05f,
+                "horizontal and vertical scrollbar tracks leave their shared corner clear");
+            auto alphaIs = [](xx::ScrollView::ScrollBar& bar, float alpha) {
+                if (std::abs(bar.alpha - alpha) > 0.001f) return false;
+                for (int i = 0; i < 2; ++i) {
+                    auto& part = bar.At<xx::Scale9>(i);
+                    auto expected = static_cast<uint8_t>(part.cfg.color.a * alpha);
+                    if (std::abs(part.alpha - alpha) > 0.001f
+                        || std::abs(int(part.s9.color.a) - int(expected)) > 1) return false;
+                }
+                return true;
+            };
+            check(alphaIs(*horizontal, 0.4f) && alphaIs(*vertical, 0.7f),
+                "new scrollbar tracks and thumbs use their independently configured opacity");
+            view->SetHorizontalScrollBarAlpha(0.25f);
+            check(alphaIs(*horizontal, 0.25f) && alphaIs(*vertical, 0.7f)
+                && view->alpha == 1.f && view->children[0]->alpha == 1.f,
+                "changing horizontal opacity immediately updates only that bar without fading content");
+            auto originalTrackAlpha = scrollbarSkin->cfg_scrollbar.track.color.a;
+            auto originalThumbAlpha = scrollbarSkin->cfg_scrollbar.thumb.color.a;
+            scrollbarSkin->cfg_scrollbar.track.color.a = 192;
+            scrollbarSkin->cfg_scrollbar.thumb.color.a = 160;
+            view->SetVerticalScrollBarAlpha(0.75f);
+            scrollbarRoot->SetAlphaRecursive(0.8f);
+            tick();
+            check(alphaIs(*horizontal, 0.2f) && alphaIs(*vertical, 0.6f)
+                && view->children[0]->alpha == 0.8f,
+                "scrollbar opacity multiplies parent opacity and each skin part's alpha");
+            moveOnBar(*horizontal, horizontal->size * 0.5f);
+            check(horizontal->focused && alphaIs(*horizontal, 0.2f) && alphaIs(*vertical, 0.6f),
+                "hover highlighting preserves configured scrollbar opacity");
+            pressThumb(*horizontal);
+            moveOnBar(*horizontal, { horizontal->size.x + 100, -100 });
+            check(owns(horizontal) && horizontal->dragging
+                && alphaIs(*horizontal, 0.2f) && alphaIs(*vertical, 0.6f),
+                "scrolling and dragging outside the track preserve both scrollbar opacities");
+            releaseDrag();
+            view->SetHorizontalScrollBarEnabled(false).SetVerticalScrollBarEnabled(false);
+            view->SetHorizontalScrollBarAlpha(0.6f).SetVerticalScrollBarAlpha(0.2f);
+            view->SetHorizontalScrollBarEnabled().SetVerticalScrollBarEnabled();
+            check(alphaIs(*horizontal, 0.48f) && alphaIs(*vertical, 0.16f),
+                "opacity configured while disabled is retained when both bars are reenabled");
+            view->InitContentSize({ 100, 80 });
+            view->InitContentSize({ 540, 420 });
+            check(shown(0) && shown(1) && alphaIs(*horizontal, 0.48f) && alphaIs(*vertical, 0.16f),
+                "scrollbar opacity survives hiding and reappearing as content size changes");
+            view->SetHorizontalScrollBarAlpha(-1.f).SetVerticalScrollBarAlpha(2.f);
+            check(view->scrollBarAlpha[0] == 0.f && view->scrollBarAlpha[1] == 1.f
+                && alphaIs(*horizontal, 0.f) && alphaIs(*vertical, 0.8f)
+                && registered(0) && registered(1),
+                "opacity clamps to transparent or opaque without disabling scrollbar input");
+            scrollbarSkin->cfg_scrollbar.track.color.a = originalTrackAlpha;
+            scrollbarSkin->cfg_scrollbar.thumb.color.a = originalThumbAlpha;
+            scrollbarRoot->SetAlphaRecursive(1.f);
+            view->SetHorizontalScrollBarAlpha(1.f).SetVerticalScrollBarAlpha(1.f);
+            auto brightnessIs = [&](xx::ScrollView::ScrollBar& bar, float brightness) {
+                return almostEqual(bar.At<xx::Scale9>(0).s9.colorplus, brightness)
+                    && almostEqual(bar.At<xx::Scale9>(1).s9.colorplus, brightness);
+            };
+            auto leaveBars = [&] {
+                game.HandleMouseMove(view->trans()({ -20, -20 }));
+                tick();
+            };
+            {
+                auto originalConfig = scrollbarSkin->cfg_scrollbar;
+                auto sliderTrackColor = scrollbarSkin->cfg_slider_bar.color;
+                auto sliderThumbColor = scrollbarSkin->cfg_s9_slider_block.color;
+                auto& defaults = scrollbarSkin->cfg_scrollbar;
+                view->ResetScrollBarConfig();
+                defaults.width = 22.f;
+                defaults.height = 16.f;
+                defaults.alpha[0] = 0.55f;
+                defaults.alpha[1] = 0.65f;
+                defaults.track.color = { 40, 80, 120, 192 };
+                defaults.thumb.color = { 160, 200, 240, 160 };
+                defaults.idleBrightness = 0.2f;
+                defaults.focusedBrightness = 0.8f;
+                defaults.disabledBrightness = 0.4f;
+                leaveBars();
+                check(almostEqual(horizontal->size.y, 16.f) && almostEqual(vertical->size.x, 22.f)
+                    && alphaIs(*horizontal, 0.55f) && alphaIs(*vertical, 0.65f),
+                    "existing scrollbars dynamically inherit skin dimensions and per-axis opacity");
+                check(horizontal->At<xx::Scale9>(0).cfg.color == defaults.track.color
+                    && vertical->At<xx::Scale9>(1).cfg.color == defaults.thumb.color
+                    && horizontal->At<xx::Scale9>(0).s9.color.r == 40
+                    && horizontal->At<xx::Scale9>(0).s9.color.g == 80
+                    && vertical->At<xx::Scale9>(1).s9.color.b == 240,
+                    "scrollbars render independent skin track and thumb colors including alpha");
+                check(brightnessIs(*horizontal, 0.2f) && brightnessIs(*vertical, 0.2f),
+                    "idle scrollbar brightness comes from the skin");
+                moveOnBar(*horizontal, horizontal->size * 0.5f);
+                check(horizontal->focused && brightnessIs(*horizontal, 0.8f)
+                    && brightnessIs(*vertical, 0.2f),
+                    "hovered scrollbar brightness comes from the skin without affecting the other axis");
+                view->SetEnabledRecursive(false);
+                tick();
+                check(!horizontal->focused && !vertical->focused
+                    && brightnessIs(*horizontal, 0.08f) && brightnessIs(*vertical, 0.08f),
+                    "disabled scrollbar brightness combines the skin idle and disabled settings");
+                view->SetEnabledRecursive(true);
+                leaveBars();
+
+                view->SetVerticalScrollBarEnabled(true, 30.f).SetHorizontalScrollBarAlpha(0.25f);
+                defaults.width = 24.f;
+                defaults.height = 18.f;
+                defaults.alpha[0] = 0.45f;
+                defaults.alpha[1] = 0.75f;
+                defaults.thumb.color = xx::RGBA8_Yellow;
+                tick();
+                check(almostEqual(vertical->size.x, 30.f) && almostEqual(horizontal->size.y, 18.f)
+                    && alphaIs(*horizontal, 0.25f) && alphaIs(*vertical, 0.75f)
+                    && vertical->At<xx::Scale9>(1).cfg.color == xx::RGBA8_Yellow,
+                    "overriding one axis dimension and opacity leaves other skin parameters inherited");
+
+                auto replacementScrollbarSkin = xx::MakeShared<InputSkin>();
+                replacementScrollbarSkin->cfg_scrollbar = originalConfig;
+                replacementScrollbarSkin->cfg_scrollbar.width = 27.f;
+                replacementScrollbarSkin->cfg_scrollbar.height = 19.f;
+                replacementScrollbarSkin->cfg_scrollbar.alpha[0] = 0.8f;
+                replacementScrollbarSkin->cfg_scrollbar.alpha[1] = 0.3f;
+                replacementScrollbarSkin->cfg_scrollbar.track.color = xx::RGBA8_Green;
+                game.defaultSkin = replacementScrollbarSkin;
+                tick();
+                check(almostEqual(vertical->size.x, 30.f) && almostEqual(horizontal->size.y, 19.f)
+                    && alphaIs(*horizontal, 0.25f) && alphaIs(*vertical, 0.3f)
+                    && horizontal->At<xx::Scale9>(0).cfg.color == xx::RGBA8_Green
+                    && &view->GetScrollBarConfig() == &replacementScrollbarSkin->cfg_scrollbar,
+                    "replacing defaultSkin updates inherited scrollbar properties and retains explicit overrides");
+                check(&view->ResetScrollBarConfig() == view.pointer
+                    && almostEqual(vertical->size.x, 27.f) && almostEqual(horizontal->size.y, 19.f)
+                    && alphaIs(*horizontal, 0.8f) && alphaIs(*vertical, 0.3f),
+                    "resetting scrollbar config immediately restores inheritance from the current default skin");
+                game.defaultSkin = scrollbarSkin;
+                tick();
+
+                auto customConfig = xx::MakeShared<xx::ScrollBarConfig>(originalConfig);
+                customConfig->width = 26.f;
+                customConfig->height = 20.f;
+                customConfig->alpha[0] = 0.6f;
+                customConfig->alpha[1] = 0.4f;
+                customConfig->track.color = xx::RGBA8_Red;
+                customConfig->thumb.color = xx::RGBA8_Blue;
+                customConfig->track.textureScale = { 2.f, 4.f };
+                check(&view->SetScrollBarConfig(customConfig) == view.pointer
+                    && &view->GetScrollBarConfig() == customConfig.pointer
+                    && almostEqual(vertical->size.x, 26.f) && almostEqual(horizontal->size.y, 20.f)
+                    && alphaIs(*horizontal, 0.6f) && alphaIs(*vertical, 0.4f)
+                    && horizontal->At<xx::Scale9>(0).cfg.color == xx::RGBA8_Red
+                    && vertical->At<xx::Scale9>(1).cfg.color == xx::RGBA8_Blue
+                    && horizontal->At<xx::Scale9>(0).cfg.textureScale == xx::XY{ 2.f, 4.f },
+                    "a per-view scrollbar config supplies independent dimensions opacity colors and nine-slice settings");
+                defaults.width = 31.f;
+                defaults.track.color = xx::RGBA8_Green;
+                tick();
+                check(almostEqual(vertical->size.x, 26.f)
+                    && horizontal->At<xx::Scale9>(0).cfg.color == xx::RGBA8_Red,
+                    "a custom scrollbar config is unaffected by changes to the default skin");
+                view->SetVerticalScrollBarEnabled(true, 34.f).SetHorizontalScrollBarAlpha(0.2f);
+                check(almostEqual(vertical->size.x, 34.f) && almostEqual(horizontal->size.y, 20.f)
+                    && alphaIs(*horizontal, 0.2f) && alphaIs(*vertical, 0.4f),
+                    "existing per-axis setters take priority over a custom scrollbar config");
+                view->SetScrollBarConfig({});
+                check(&view->GetScrollBarConfig() == &defaults
+                    && almostEqual(vertical->size.x, 34.f) && almostEqual(horizontal->size.y, 18.f)
+                    && alphaIs(*horizontal, 0.2f) && alphaIs(*vertical, 0.75f),
+                    "clearing the custom config restores skin defaults while preserving per-axis overrides");
+                check(defaults.track.color == xx::RGBA8_Green && defaults.thumb.color == xx::RGBA8_Yellow
+                    && scrollbarSkin->cfg_slider_bar.color == sliderTrackColor
+                    && scrollbarSkin->cfg_s9_slider_block.color == sliderThumbColor,
+                    "per-view scrollbar styling does not mutate the shared skin or Slider appearance");
+
+                view->ResetScrollBarConfig();
+                view->SetHorizontalScrollBarEnabled(true, 0.f).SetVerticalScrollBarAlpha(0.f);
+                check(!shown(0) && shown(1) && alphaIs(*vertical, 0.f)
+                    && view->GetScrollBarHeight() == 0.f && view->GetVerticalScrollBarAlpha() == 0.f,
+                    "explicit zero thickness and opacity override nonzero skin defaults");
+                defaults.width = -5.f;
+                defaults.height = -3.f;
+                defaults.alpha[0] = -0.5f;
+                defaults.alpha[1] = 2.f;
+                view->ResetScrollBarConfig();
+                check(!shown(0) && !shown(1) && !registered(0) && !registered(1)
+                    && view->GetScrollBarWidth() == 0.f && view->GetScrollBarHeight() == 0.f
+                    && view->GetHorizontalScrollBarAlpha() == 0.f && view->GetVerticalScrollBarAlpha() == 1.f,
+                    "invalid skin dimensions and opacity are clamped before use");
+                defaults.width = 2000.f;
+                defaults.height = 0.f;
+                tick();
+                bool skinWidthClamped = shown(1) && almostEqual(vertical->size.x, view->size.x)
+                    && alphaIs(*vertical, 1.f);
+                defaults.width = 0.f;
+                defaults.height = 2000.f;
+                tick();
+                check(skinWidthClamped && shown(0) && almostEqual(horizontal->size.y, view->size.y)
+                    && alphaIs(*horizontal, 0.f),
+                    "skin scrollbar dimensions remain limited by their viewport axes");
+                defaults = originalConfig;
+                view->ResetScrollBarConfig();
+            }
+            leaveBars();
+            check(!horizontal->focused && !vertical->focused
+                && brightnessIs(*horizontal, 0.35f) && brightnessIs(*vertical, 0.35f),
+                "idle scrollbar tracks and thumbs are dim");
+            moveOnBar(*horizontal, horizontal->size * 0.5f);
+            check(horizontal->focused && !vertical->focused
+                && brightnessIs(*horizontal, 1.f) && brightnessIs(*vertical, 0.35f),
+                "hovering the horizontal track highlights only that scrollbar");
+            moveOnBar(*vertical, vertical->size * 0.5f);
+            check(!horizontal->focused && vertical->focused
+                && brightnessIs(*horizontal, 0.35f) && brightnessIs(*vertical, 1.f),
+                "hovering the vertical track highlights only that scrollbar");
+            leaveBars();
+            check(!horizontal->focused && !vertical->focused
+                && brightnessIs(*horizontal, 0.35f) && brightnessIs(*vertical, 0.35f),
+                "leaving the tracks restores both scrollbar brightnesses");
+            auto originalContentPosition = view->children[0]->position;
+            for (int axis = 0; axis < 2; ++axis) {
+                auto bar = view->scrollBars[axis].TryGetPointer();
+                pressThumb(*bar);
+                moveOnBar(*bar, { bar->size.x + 100, -100 });
+                check(owns(bar) && bar->focused && brightnessIs(*bar, 1.f),
+                    std::format("axis {} scrollbar stays highlighted while dragging outside", axis));
+                releaseDrag();
+                check(!bar->focused && brightnessIs(*bar, 0.35f),
+                    std::format("axis {} scrollbar dims after release outside", axis));
+            }
+            moveOnBar(*horizontal, horizontal->size * 0.5f);
+            view->SetEnabledRecursive(false);
+            tick();
+            bool disabledIsDim = !horizontal->focused && !vertical->focused
+                && horizontal->At<xx::Scale9>(1).s9.colorplus < 1.f;
+            view->SetEnabledRecursive(true);
+            view->SetVisibleRecursive(false);
+            tick();
+            check(disabledIsDim && !horizontal->focused && !vertical->focused
+                && !horizontal->visible && !vertical->visible && !registered(0) && !registered(1),
+                "disabled and hidden views do not leave scrollbars highlighted");
+            view->SetVisibleRecursive(true);
+            leaveBars();
+            check(registered(0) && registered(1), "showing the view restores both scrollbar grid registrations");
+
+            auto wheelSpeedEqual = [](float a, float b) { return std::abs(a - b) < 0.001f; };
+            auto originalWheelSpeed = view->GetMouseWheelSpeed();
+            check(wheelSpeedEqual(originalWheelSpeed, 1.f) && wheelSpeedEqual(view->mouseWheelY, 0.108f),
+                "default 1x wheel speed uses the configured baseline");
+            check(&view->SetMouseWheelSpeed(0.5f) == view.pointer
+                && wheelSpeedEqual(view->GetMouseWheelSpeed(), 0.5f)
+                && wheelSpeedEqual(view->mouseWheelY, xx::ScrollView::cMouseWheelBaseSpeed * 0.5f),
+                "wheel speed setter is chainable and accepts a fractional multiplier");
+            auto wheelOnce = [&](int button) {
+                game.HandleMouseMove(view->trans()(view->size * 0.5f));
+                game.mouse[button].Press();
+                tick();
+                game.mouse[button].Release();
+            };
+            xx::XY middlePosition{ view->dragLimit.x * 0.5f, view->dragLimit.y * 0.5f };
+            view->SetMouseWheelSpeed(1.f);
+            view->UpdateContentPosition(middlePosition);
+            wheelOnce(GLFW_MOUSE_BUTTON_WHEEL_DOWN);
+            auto baselineDistance = view->children[0]->position.y - middlePosition.y;
+            check(wheelSpeedEqual(baselineDistance, 0.108f),
+                "1x wheel input moves by the new base speed");
+            view->SetMouseWheelSpeed(0.5f);
+            view->UpdateContentPosition(middlePosition);
+            wheelOnce(GLFW_MOUSE_BUTTON_WHEEL_DOWN);
+            auto slowDistance = view->children[0]->position.y - middlePosition.y;
+            view->SetMouseWheelSpeed(2.f);
+            view->UpdateContentPosition(middlePosition);
+            wheelOnce(GLFW_MOUSE_BUTTON_WHEEL_DOWN);
+            check(wheelSpeedEqual(slowDistance, baselineDistance * 0.5f)
+                && wheelSpeedEqual(view->children[0]->position.y - middlePosition.y, baselineDistance * 2.f)
+                && almostEqual(view->children[0]->position.x, middlePosition.x)
+                && almostEqual(vertical->thumbOffset, (view->children[0]->position.y / view->dragLimit.y)
+                    * (vertical->size.y - vertical->thumbLength)),
+                "0.5x and 2x wheel multipliers scale distance and synchronize the thumb");
+            view->SetMouseWheelSpeed(0);
+            auto stoppedPosition = view->children[0]->position;
+            wheelOnce(GLFW_MOUSE_BUTTON_WHEEL_DOWN);
+            wheelOnce(GLFW_MOUSE_BUTTON_WHEEL_UP);
+            check(view->children[0]->position == stoppedPosition,
+                "zero wheel speed stops scrolling in both directions");
+            view->SetMouseWheelSpeed(-10);
+            check(wheelSpeedEqual(view->GetMouseWheelSpeed(), 0) && wheelSpeedEqual(view->mouseWheelY, 0),
+                "negative wheel multiplier is clamped to zero");
+            view->SetMouseWheelSpeed(10000);
+            wheelOnce(GLFW_MOUSE_BUTTON_WHEEL_DOWN);
+            bool bottomClamped = almostEqual(view->children[0]->position.y, view->basePos.y)
+                && almostEqual(vertical->thumbOffset, 0);
+            wheelOnce(GLFW_MOUSE_BUTTON_WHEEL_UP);
+            check(bottomClamped
+                && almostEqual(view->children[0]->position.y, view->basePos.y + view->dragLimit.y)
+                && almostEqual(vertical->thumbOffset, vertical->size.y - vertical->thumbLength),
+                "large wheel speeds clamp at both content edges and keep the thumb synchronized");
+            view->SetMouseWheelSpeed(originalWheelSpeed);
+            view->UpdateContentPosition(originalContentPosition);
+            leaveBars();
+            view->SetHorizontalScrollBarEnabled(false);
+            check(!shown(0) && shown(1) && !registered(0) && registered(1),
+                "disabling horizontal removes its grid registration and leaves vertical enabled");
+            view->SetHorizontalScrollBarEnabled();
+            view->SetVerticalScrollBarEnabled(false);
+            check(shown(0) && !shown(1) && registered(0) && !registered(1),
+                "disabling vertical removes its grid registration and leaves horizontal enabled");
+            view->SetVerticalScrollBarEnabled();
+            horizontal = view->scrollBars[0].Lock();
+            vertical = view->scrollBars[1].Lock();
+
+            view->SetHorizontalScrollBarEnabled(true, 18);
+            check(almostEqual(horizontal->size.y, 18) && almostEqual(vertical->size.x, 12)
+                && registered(0) && registered(1),
+                "horizontal scrollbar height can change without changing vertical width");
+            view->SetVerticalScrollBarEnabled(true, 30);
+            check(almostEqual(vertical->size.x, 30) && almostEqual(horizontal->size.y, 18)
+                && almostEqual(horizontal->size.x, view->size.x - 30)
+                && almostEqual(vertical->position.x, view->size.x - 30)
+                && almostEqual(vertical->position.y, 18) && almostEqual(vertical->size.y, view->size.y - 18)
+                && almostEqual(horizontal->children[1]->size.y, 18) && almostEqual(vertical->children[1]->size.x, 30),
+                "different scrollbar thicknesses update tracks, thumbs, and their shared corner");
+            view->SetHorizontalScrollBarEnabled(false).SetVerticalScrollBarEnabled(false);
+            view->SetHorizontalScrollBarEnabled().SetVerticalScrollBarEnabled();
+            check(almostEqual(horizontal->size.y, 18) && almostEqual(vertical->size.x, 30),
+                "existing scrollbar toggle calls preserve previously configured thicknesses");
+            view->SetHorizontalScrollBarEnabled(false, 20).SetVerticalScrollBarEnabled(false, 24);
+            view->SetHorizontalScrollBarEnabled().SetVerticalScrollBarEnabled();
+            check(almostEqual(horizontal->size.y, 20) && almostEqual(vertical->size.x, 24),
+                "thickness configured while disabled is used when a scrollbar is reenabled");
+            view->SetHorizontalScrollBarEnabled(true, 0);
+            check(!shown(0) && shown(1) && almostEqual(vertical->position.y, 0)
+                && almostEqual(vertical->size.y, view->size.y) && !registered(0) && registered(1),
+                "zero horizontal height hides that bar and gives vertical the full track");
+            view->SetHorizontalScrollBarEnabled(true, 18).SetVerticalScrollBarEnabled(true, 0);
+            check(shown(0) && !shown(1) && almostEqual(horizontal->size.x, view->size.x)
+                && registered(0) && !registered(1),
+                "zero vertical width hides that bar and gives horizontal the full track");
+            view->SetHorizontalScrollBarEnabled(true, 2000);
+            bool heightClamped = shown(0) && almostEqual(horizontal->size.y, view->size.y);
+            view->SetHorizontalScrollBarEnabled(true, 0).SetVerticalScrollBarEnabled(true, 2000);
+            check(heightClamped && shown(1) && almostEqual(vertical->size.x, view->size.x),
+                "each scrollbar thickness is limited by its own viewport dimension");
+            view->SetHorizontalScrollBarEnabled(true, 18).SetVerticalScrollBarEnabled(true, 30);
+            view->UpdateContentPosition({ -180, view->dragLimit.y * 0.5f });
+            pressThumb(*horizontal);
+            moveOnBar(*horizontal, { horizontal->size.x + 100, -60 });
+            check(owns(horizontal) && horizontal->dragging && almostEqual(view->children[0]->position.x, view->dragLimit.x),
+                "custom-height horizontal scrollbar retains scaled dragging outside its bounds");
+            releaseDrag();
+            pressThumb(*vertical);
+            moveOnBar(*vertical, { vertical->size.x + 100, vertical->size.y + 100 });
+            check(owns(vertical) && vertical->dragging
+                && almostEqual(view->children[0]->position.y, view->basePos.y + view->dragLimit.y),
+                "custom-width vertical scrollbar retains scaled dragging outside its bounds");
+            releaseDrag();
+            view->SetHorizontalScrollBarEnabled(true, 12).SetVerticalScrollBarEnabled(true, 12);
+
+            view->InitContentSize({ 100, 80 });
+            check(!shown(0) && !shown(1) && !registered(0) && !registered(1),
+                "enabled scrollbars hide and leave the grid when content fits the viewport");
+            view->InitContentSize({ 540, 80 });
+            bool horizontalOnly = shown(0) && !shown(1);
+            view->InitContentSize({ 100, 420 });
+            check(horizontalOnly && !shown(0) && shown(1),
+                "each scrollbar appears only when its own axis overflows");
+            view->InitContentSize({ 0, 0 });
+            check(!shown(0) && !shown(1) && !registered(0) && !registered(1),
+                "zero-sized content hides both bars without grid registrations or invalid geometry");
+            auto zeroViewport = scrollbarRoot->Make<xx::ScrollView>();
+            zeroViewport->Init(20, { 800, 0 }, 0, 1, {}, { 540, 420 });
+            zeroViewport->SetHorizontalScrollBarEnabled().SetVerticalScrollBarEnabled();
+            check(!zeroViewport->scrollBars[0]->visible && !zeroViewport->scrollBars[1]->visible
+                && zeroViewport->indexAtUiGrid == -1 && zeroViewport->scrollBars[0]->indexAtUiGrid == -1
+                && zeroViewport->scrollBars[1]->indexAtUiGrid == -1,
+                "zero-sized viewport keeps overflowing scrollbars hidden");
+            view->InitContentSize({ 540, 420 });
+            check(shown(0) && shown(1) && registered(0) && registered(1),
+                "enabled scrollbars reappear and register again when content grows");
+            view->UpdateContentPosition({ -180, view->dragLimit.y });
+            pressThumb(*horizontal);
+            check(owns(horizontal) && horizontal->dragging,
+                "horizontal thumb captures a left-button drag");
+            moveOnBar(*horizontal, { -100, -60 });
+            check(owns(horizontal) && horizontal->dragging && almostEqual(view->children[0]->position.x, 0)
+                && almostEqual(view->children[0]->position.y, view->dragLimit.y),
+                "horizontal drag continues outside the track and clamps at the left edge");
+            moveOnBar(*horizontal, { horizontal->size.x + 100, horizontal->size.y + 60 });
+            check(owns(horizontal) && almostEqual(view->children[0]->position.x, view->dragLimit.x),
+                "horizontal drag outside the opposite edge clamps at the right edge");
+            releaseDrag();
+            check(!game.uiHandler && !horizontal->dragging,
+                "releasing outside the scrollbar clears its drag capture");
+
+            view->UpdateContentPosition({ 0, view->dragLimit.y });
+            pressThumb(*vertical);
+            moveOnBar(*vertical, { vertical->size.x + 80, -100 });
+            check(owns(vertical) && vertical->dragging && almostEqual(view->children[0]->position.y, view->basePos.y)
+                && almostEqual(view->children[0]->position.x, 0),
+                "dragging the vertical thumb down reaches the bottom without moving horizontally");
+            moveOnBar(*vertical, { -80, vertical->size.y + 100 });
+            check(owns(vertical) && almostEqual(view->children[0]->position.y, view->basePos.y + view->dragLimit.y),
+                "dragging the vertical thumb up reaches the top");
+            releaseDrag();
+            check(!game.uiHandler && !vertical->dragging,
+                "vertical capture also releases outside the view");
+
+            view->UpdateContentPosition({ 0, view->dragLimit.y });
+            pressThumb(*horizontal);
+            moveOnBar(*horizontal, { horizontal->size.x * 0.5f, -40 });
+            check(almostEqual(view->children[0]->position.x, view->dragLimit.x * 0.5f),
+                "thumb dragging uses local coordinates under parent and view scaling");
+            releaseDrag();
+            view->UpdateContentPosition({ 0, view->dragLimit.y * 0.5f });
+            game.HandleMouseMove(horizontal->trans()({ horizontal->size.x - 1, horizontal->size.y * 0.5f }));
+            game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+            tick();
+            check(owns(horizontal) && horizontal->dragging && almostEqual(view->children[0]->position.x, view->dragLimit.x),
+                "clicking empty track moves the thumb toward the mouse and starts a drag");
+            releaseDrag();
+            auto beforeWheel = view->children[0]->position.y;
+            game.HandleMouseMove(view->trans()(view->size * 0.5f));
+            game.mouse[GLFW_MOUSE_BUTTON_WHEEL_DOWN].Press();
+            tick();
+            game.mouse[GLFW_MOUSE_BUTTON_WHEEL_DOWN].Release();
+            check(almostEqual(view->children[0]->position.y, beforeWheel + view->mouseWheelY)
+                && almostEqual(vertical->thumbOffset, (view->children[0]->position.y / view->dragLimit.y)
+                    * (vertical->size.y - vertical->thumbLength)),
+                "mouse wheel scrolling immediately synchronizes the vertical thumb");
+            pressThumb(*vertical);
+            view->enabled = false;
+            tick();
+            check(!game.uiHandler && !vertical->dragging && !horizontal->enabled && !vertical->enabled,
+                "disabling the whole view releases an active scrollbar drag");
+            view->enabled = true;
+            releaseDrag();
+            pressThumb(*horizontal);
+            view->SetHorizontalScrollBarEnabled(false);
+            check(!game.uiHandler && !horizontal->dragging && !shown(0) && shown(1),
+                "disabling a dragged horizontal scrollbar releases capture and preserves vertical");
+            releaseDrag();
+            view->SetHorizontalScrollBarEnabled();
+            horizontal = view->scrollBars[0].Lock();
+
+            view->UpdateContentPosition({ -123, -100 });
+            view->InitContentSize({ 720, 560 }, false);
+            check(almostEqual(view->children[0]->position.x, -123) && almostEqual(view->children[0]->position.y, -100)
+                && almostEqual(horizontal->thumbOffset, (-123 / view->dragLimit.x) * (horizontal->size.x - horizontal->thumbLength))
+                && almostEqual(vertical->thumbOffset, (-100 / view->dragLimit.y) * (vertical->size.y - vertical->thumbLength)),
+                "content resize without reset preserves offsets and synchronizes both thumbs");
+            view->InitContentSize({ 900, 700 }, true);
+            check(almostEqual(view->children[0]->position.x, 0)
+                && almostEqual(view->children[0]->position.y, view->basePos.y + view->dragLimit.y)
+                && almostEqual(horizontal->thumbOffset, 0)
+                && almostEqual(vertical->thumbOffset, vertical->size.y - vertical->thumbLength),
+                "content resize with reset synchronizes the top-left position and both thumbs");
+
+            int coveredClicks{};
+            auto covered = view->MakeContent<xx::Button>();
+            covered->InitDerived<xx::Button>(1000000, -view->children[0]->position, 0, 1, view->size);
+            covered->onClicked = [&] { ++coveredClicks; };
+            pressThumb(*horizontal);
+            check(owns(horizontal) && horizontal->dragging && !covered->pressedInScissor,
+                "horizontal scrollbar receives presses above high-z content buttons");
+            moveOnBar(*horizontal, { horizontal->size.x + 50, -30 });
+            releaseDrag();
+            covered->Update();
+            check(coveredClicks == 0, "scrollbar dragging does not click the content underneath");
+            covered->position = -view->children[0]->position;
+            covered->FillTransRecursive();
+            pressThumb(*vertical);
+            check(owns(vertical) && vertical->dragging && !covered->pressedInScissor,
+                "vertical scrollbar also receives presses above high-z content buttons");
+            view->SetVerticalScrollBarEnabled(false);
+            check(!game.uiHandler && !vertical->dragging && !shown(1) && shown(0),
+                "disabling a dragged vertical scrollbar releases only its own capture");
+            releaseDrag();
+            covered->Update();
+            check(coveredClicks == 0, "closing a scrollbar during dragging does not click underlying content");
+            game.uiHandler.Reset();
+            game.uiAutoUpdates.Clear();
+            game.defaultSkin = std::move(previousSkin);
+        }
+
+        reset();
+        game.uiAutoUpdates.Clear();
+        {
+            auto previousSkin = game.defaultSkin;
+            auto previousDelta = game.delta;
+            auto previousTime = game.time;
+            auto inertiaSkin = xx::MakeShared<InputSkin>();
+            inertiaSkin->cfg_scrollbar.track.frame.uvRect = { 0, 0, 16, 16 };
+            inertiaSkin->cfg_scrollbar.thumb.frame.uvRect = { 0, 0, 16, 16 };
+            game.defaultSkin = inertiaSkin;
+            auto inertiaRoot = xx::MakeShared<xx::Node>();
+            inertiaRoot->InitRoot(1);
+            auto view = inertiaRoot->Make<xx::ScrollView>();
+            view->Init(2000, { -600, -400 }, 0, 1, { 200, 160 }, { 1200, 1000 });
+            view->SetHorizontalScrollBarEnabled().SetVerticalScrollBarEnabled();
+            auto closePosition = [](xx::XY a, xx::XY b) { return (a - b).Mag2() < 0.0001f; };
+            float stepSeconds = 1.f / 60.f;
+            auto tick = [&](int count = 1) {
+                for (int i = 0; i < count; ++i) {
+                    game.delta = stepSeconds;
+                    game.time += stepSeconds;
+                    view->Update();
+                    for (auto& weak : view->scrollBars) {
+                        if (auto bar = weak.TryGetPointer()) bar->Update();
+                    }
+                }
+            };
+            xx::XY cursorLocal{};
+            auto pressContent = [&] {
+                for (auto& button : game.mouse) button.Release();
+                game.uiHandler.Reset();
+                cursorLocal = { 90, 70 };
+                game.mousePos = view->trans()(cursorLocal);
+                view->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
+                game.mouse[GLFW_MOUSE_BUTTON_LEFT].Press();
+            };
+            auto beginDrag = [&](xx::XY position = xx::XY{ -500, -420 }) {
+                view->UpdateContentPosition(position);
+                pressContent();
+            };
+            auto moveContent = [&](xx::XY movement) {
+                cursorLocal += movement;
+                game.mousePos = view->trans()(cursorLocal);
+                tick();
+            };
+            auto releaseContent = [&] {
+                game.mouse[GLFW_MOUSE_BUTTON_LEFT].Release();
+                tick();
+            };
+            auto flick = [&](xx::XY movement = xx::XY{ 4, 6 }, xx::XY position = xx::XY{ -500, -420 }) {
+                beginDrag(position);
+                for (int i = 0; i < 6; ++i) moveContent(movement);
+                auto heldPosition = view->children[0]->position;
+                releaseContent();
+                return heldPosition;
+            };
+            auto releaseVelocity = [&] {
+                auto before = view->children[0]->position;
+                auto inverseIntegral = 8.f / (1.f - std::exp(-8.f * stepSeconds));
+                releaseContent();
+                return (view->children[0]->position - before) * inverseIntegral;
+            };
+            auto closeVelocity = [](xx::XY a, xx::XY b) { return (a - b).Mag2() < 0.01f; };
+
+            stepSeconds = 0.05f;
+            beginDrag();
+            for (int i = 0; i < 8; ++i) moveContent({ 20, 0 });
+            for (int i = 1; i <= 6; ++i) moveContent({ i * 2.f, float(i) });
+            check(closeVelocity(releaseVelocity(), { 40.f / 0.3f, 20.f / 0.3f }),
+                "release velocity averages only the last 0.3 seconds, including the release frame");
+            stepSeconds = 0.02f;
+            beginDrag();
+            moveContent({ 3, 4 });
+            moveContent({ 6, 8 });
+            check(closeVelocity(releaseVelocity(), { 9.f / 0.06f, 12.f / 0.06f }),
+                "a short drag divides displacement by its actual duration rather than the full window");
+
+            stepSeconds = 0.1f;
+            beginDrag();
+            moveContent({ 10, 20 });
+            stepSeconds = 0.07f;
+            moveContent({ 14, 7 });
+            stepSeconds = 0.09f;
+            moveContent({ 21, -9 });
+            stepSeconds = 0.08f;
+            check(closeVelocity(releaseVelocity(), { 41.f / 0.3f, 10.f / 0.3f }),
+                "the averaging window weights elapsed time and retains a fractional oldest sample");
+
+            stepSeconds = 0.05f;
+            beginDrag();
+            for (int i = 0; i < 4; ++i) moveContent({ 10, 5 });
+            auto movingReleaseVelocity = releaseVelocity();
+            beginDrag();
+            for (int i = 0; i < 4; ++i) moveContent({ 10, 5 });
+            tick(2);
+            auto pausedReleaseVelocity = releaseVelocity();
+            check(closeVelocity(movingReleaseVelocity, { 160, 80 })
+                && closeVelocity(pausedReleaseVelocity, { 100, 50 })
+                && pausedReleaseVelocity.x < movingReleaseVelocity.x && pausedReleaseVelocity.y < movingReleaseVelocity.y,
+                "a 0.1-second pause lowers the average velocity without clearing recent motion");
+            beginDrag();
+            for (int i = 0; i < 3; ++i) moveContent({ 10, -12 });
+            for (int i = 0; i < 3; ++i) moveContent({ -4, 6 });
+            check(closeVelocity(releaseVelocity(), { 8.f / 0.3f, -6.f / 0.3f }),
+                "direction changes use signed displacement over the window instead of the final drag direction");
+            beginDrag({ -5, -420 });
+            moveContent({ 10, 0 });
+            moveContent({ -4, 0 });
+            check(closeVelocity(releaseVelocity(), { 1.f / 0.15f, 0 }),
+                "the drag average records actual clamped content displacement rather than pointer movement");
+
+            stepSeconds = 0.01f;
+            beginDrag();
+            moveContent({ 80, 0 });
+            moveContent({ -40, 0 });
+            auto averageBeforeLimit = releaseVelocity();
+            beginDrag();
+            moveContent({ 80, 0 });
+            moveContent({ 80, 0 });
+            check(closeVelocity(averageBeforeLimit, { 40.f / 0.03f, 0 })
+                && closeVelocity(releaseVelocity(), { 3000, 0 }),
+                "the velocity limit applies after averaging, preserving fast samples that cancel each other");
+
+            stepSeconds = 1.f / 60.f;
+            beginDrag();
+            for (int i = 0; i < 24; ++i) moveContent({ 4, 2 });
+            stepSeconds = 0.01f;
+            auto sixtyFpsReleaseVelocity = releaseVelocity();
+            stepSeconds = 1.f / 30.f;
+            beginDrag();
+            for (int i = 0; i < 12; ++i) moveContent({ 8, 4 });
+            stepSeconds = 0.01f;
+            auto thirtyFpsReleaseVelocity = releaseVelocity();
+            check(closeVelocity(sixtyFpsReleaseVelocity, { 232, 116 })
+                && closeVelocity(thirtyFpsReleaseVelocity, sixtyFpsReleaseVelocity),
+                "the same timed drag produces the same 0.3-second average at 30 and 60 updates per second");
+            stepSeconds = 1.f / 60.f;
+
+            auto heldPosition = flick();
+            tick();
+            auto coastingPosition = view->children[0]->position;
+            check(!owns(view.pointer) && coastingPosition.x > heldPosition.x && coastingPosition.y > heldPosition.y,
+                "releasing a content drag releases capture and coasts on both axes by default");
+            auto firstPosition = view->children[0]->position;
+            tick();
+            auto firstStep = view->children[0]->position - firstPosition;
+            tick(8);
+            auto laterPosition = view->children[0]->position;
+            tick();
+            auto laterStep = view->children[0]->position - laterPosition;
+            check(laterStep.x > 0 && laterStep.y > 0 && laterStep.x < firstStep.x && laterStep.y < firstStep.y,
+                "content inertia gradually slows down instead of moving at a fixed speed");
+            tick(180);
+            auto stoppedPosition = view->children[0]->position;
+            tick(20);
+            check(closePosition(view->children[0]->position, stoppedPosition), "content inertia eventually stops");
+
+            flick();
+            pressContent();
+            auto caughtPosition = view->children[0]->position;
+            tick(3);
+            releaseContent();
+            tick(10);
+            check(closePosition(view->children[0]->position, caughtPosition), "pressing content catches and stops an active glide");
+            flick();
+            auto staleHover = view->MakeContent<xx::Button>();
+            staleHover->InitDerived<xx::Button>(2100, {}, 0, 1, { 20, 20 });
+            staleHover->SetFocus();
+            cursorLocal = { 90, 70 };
+            game.mousePos = view->trans()(cursorLocal);
+            view->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
+            game.mouse[GLFW_MOUSE_BUTTON_LEFT].Press();
+            auto hoverCaughtPosition = view->children[0]->position;
+            tick(3);
+            check(owns(view.pointer) && !staleHover->focused && closePosition(view->children[0]->position, hoverCaughtPosition),
+                "pressing a gliding view clears stale button hover and safely captures the drag");
+            releaseContent();
+            beginDrag();
+            for (int i = 0; i < 6; ++i) moveContent({ 4, 6 });
+            tick(24);
+            auto restingPosition = view->children[0]->position;
+            releaseContent();
+            tick(20);
+            check(closePosition(view->children[0]->position, restingPosition),
+                "holding still beyond the 0.3-second averaging window does not launch stale inertia");
+
+            flick({ 4, 6 }, { -4, -420 });
+            auto edgePosition = view->children[0]->position;
+            tick(3);
+            check(view->children[0]->position.x == 0 && view->children[0]->position.y > edgePosition.y,
+                "reaching a horizontal edge stops only horizontal inertia");
+            flick({ -4, -6 }, { view->dragLimit.x + 4, view->dragLimit.y + 4 });
+            tick(20);
+            check(closePosition(view->children[0]->position, view->dragLimit), "negative inertia clamps at both content edges");
+            view->InitContentSize({ 100, 1000 });
+            auto singleAxisStart = flick({ 4, 6 }, { 0, -420 });
+            tick(3);
+            check(view->children[0]->position.x == 0 && view->children[0]->position.y > singleAxisStart.y,
+                "an axis without overflow stays fixed while the other axis coasts");
+            view->InitContentSize({ 1200, 1000 });
+
+            check(&view->SetInertiaEnabled(false) == view.pointer, "inertia can be disabled with a chainable setter");
+            auto disabledRelease = flick();
+            tick(20);
+            check(closePosition(view->children[0]->position, disabledRelease), "disabling inertia preserves dragging and stops at release");
+            view->SetInertiaEnabled();
+            flick();
+            view->SetInertiaEnabled(false);
+            auto disabledGlidePosition = view->children[0]->position;
+            tick(20);
+            check(closePosition(view->children[0]->position, disabledGlidePosition), "disabling inertia immediately stops an active glide");
+            view->SetInertiaEnabled();
+            flick();
+            view->UpdateContentPosition({ -300, -300 });
+            tick(20);
+            check(closePosition(view->children[0]->position, { -300, -300 }), "programmatic content positioning cancels an active glide");
+            flick();
+            view->InitContentSize({ 1250, 1050 });
+            auto resizedPosition = view->children[0]->position;
+            tick(20);
+            check(closePosition(view->children[0]->position, resizedPosition), "resetting content size cancels an active glide");
+            view->InitContentSize({ 1200, 1000 });
+            flick();
+            view->SetVisibleRecursive(false);
+            tick();
+            auto hiddenPosition = view->children[0]->position;
+            view->SetVisibleRecursive(true);
+            tick(20);
+            check(closePosition(view->children[0]->position, hiddenPosition), "hiding a view cancels inertia without resuming when shown");
+            flick();
+            view->SetEnabledRecursive(false);
+            tick();
+            auto inactivePosition = view->children[0]->position;
+            view->SetEnabledRecursive(true);
+            tick(20);
+            check(closePosition(view->children[0]->position, inactivePosition), "disabling a view cancels inertia without resuming when enabled");
+
+            flick();
+            auto horizontal = view->scrollBars[0].TryGetPointer();
+            game.mousePos = horizontal->trans()({ horizontal->thumbOffset + horizontal->thumbLength * 0.5f,
+                horizontal->size.y * 0.5f });
+            horizontal->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
+            game.mouse[GLFW_MOUSE_BUTTON_LEFT].Press();
+            auto thumbPosition = view->children[0]->position;
+            tick(3);
+            releaseContent();
+            tick(20);
+            check(closePosition(view->children[0]->position, thumbPosition), "grabbing a scrollbar stops content inertia and its release does not coast");
+            flick();
+            view->SetMouseWheelSpeed(0);
+            game.mousePos = view->trans()(view->size * 0.5f);
+            game.mouse[GLFW_MOUSE_BUTTON_WHEEL_DOWN].Press();
+            tick();
+            game.mouse[GLFW_MOUSE_BUTTON_WHEEL_DOWN].Release();
+            auto wheelPosition = view->children[0]->position;
+            tick(20);
+            check(closePosition(view->children[0]->position, wheelPosition), "wheel input cancels content inertia without creating new momentum");
+            view->SetMouseWheelSpeed(1);
+
+            flick();
+            tick(30);
+            auto sixtyFpsPosition = view->children[0]->position;
+            flick();
+            stepSeconds = 1.f / 30.f;
+            tick(15);
+            check((view->children[0]->position - sixtyFpsPosition).Mag2() < 0.25f,
+                "the same glide travels a similar distance at 30 and 60 updates per second");
+            stepSeconds = 1.f / 60.f;
+            inertiaRoot->scale = { 1.5f, 0.75f };
+            view->scale = { 2.f, 1.25f };
+            inertiaRoot->FillTransRecursive();
+            beginDrag();
+            auto scaledStart = view->children[0]->position;
+            moveContent({ 5, 7 });
+            check(closePosition(view->children[0]->position, scaledStart + xx::XY{ 5, 7 }),
+                "content dragging uses local coordinates under parent and view scaling");
+            for (int i = 0; i < 5; ++i) moveContent({ 5, 7 });
+            auto scaledRelease = view->children[0]->position;
+            releaseContent();
+            tick(3);
+            check(view->children[0]->position.x > scaledRelease.x && view->children[0]->position.y > scaledRelease.y,
+                "scaled content dragging retains inertia in both local axes");
+
+            for (auto& button : game.mouse) button.Release();
+            game.uiHandler.Reset();
+            game.uiAutoUpdates.Clear();
+            game.defaultSkin = std::move(previousSkin);
+            game.delta = previousDelta;
+            game.time = previousTime;
+        }
 
         reset();
         game.uiAutoUpdates.Clear();

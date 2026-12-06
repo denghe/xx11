@@ -180,25 +180,61 @@ void SceneUI::InitImages(xx::Node& page) {
 }
 
 void SceneUI::InitLayout(xx::Node& page) {
-	page.Make<xx::Label>()->Init(10, { -585, 216 }, gg.a7, 21, accent)("ScrollView: wheel / drag / clipped buttons");
-	page.Make<xx::Scale9>()->Init(10, { -589, 169 }, gg.a7, { 548, 358 });
+	page.Make<xx::Label>()->Init(10, { -585, 216 }, gg.a7, 21, accent)("ScrollView: drag / release / inertia");
+	page.Make<xx::Scale9>()->Init(10, { -589, 169 }, gg.a7, { 548, 218 });
 	scroll = page.Make<xx::ScrollView>();
-	scroll->Init(20, { -585, 165 }, gg.a7, 1, { 540, 350 }, { 700, 900 });
-	scroll->mouseWheelY = 18;
+	scroll->Init(20, { -585, 165 }, gg.a7, 1, { 540, 210 }, { 700, 900 });
+	scroll->SetHorizontalScrollBarEnabled().SetVerticalScrollBarEnabled();
+	scroll->SetMouseWheelSpeed(1.f);
 	FillScroll();
-	page.Make<xx::LabelButton>()->Init(20, { -585, -211 }, gg.a7, 18)("Top").onClicked = [this] {
+	page.Make<xx::LabelButton>()->Init(20, { -585, -61 }, gg.a7, 18)("Top").onClicked = [this] {
 		scroll->UpdateContentPosition({ 0, scroll->basePos.y + scroll->dragLimit.y });
 		SetStatus("ScrollView: top left");
 	};
-	page.Make<xx::LabelButton>()->Init(20, { -455, -211 }, gg.a7, 18)("Bottom").onClicked = [this] {
+	page.Make<xx::LabelButton>()->Init(20, { -455, -61 }, gg.a7, 18)("Bottom").onClicked = [this] {
 		scroll->UpdateContentPosition({ scroll->dragLimit.x, scroll->basePos.y });
 		SetStatus("ScrollView: bottom right");
 	};
-	page.Make<xx::LabelButton>()->Init(20, { -300, -211 }, gg.a7, 18)("12 / 24 rows").onClicked = [this] {
+	page.Make<xx::LabelButton>()->Init(20, { -300, -61 }, gg.a7, 18)("12 / 24 rows").onClicked = [this] {
 		scrollItemCount = scrollItemCount == 12 ? 24 : 12;
 		FillScroll();
 		SetStatus(std::format("ScrollView::InitContentSize: {} rows; position reset", scrollItemCount));
 	};
+	auto setScrollBar = [this](int32_t axis, bool enabled, float thickness) {
+		if (axis == 0) scroll->SetHorizontalScrollBarEnabled(enabled, thickness);
+		else scroll->SetVerticalScrollBarEnabled(enabled, thickness);
+		SetStatus(std::format("{} scrollbar: {}, {} = {:.0f} px",
+			axis == 0 ? "Horizontal" : "Vertical", enabled ? "on" : "off",
+			axis == 0 ? "height" : "width", axis == 0 ? scroll->GetScrollBarHeight() : scroll->GetScrollBarWidth()));
+	};
+	auto sizeFromValue = [](double value) { return float(std::round(value * 40.0)); };
+	for (int32_t axis = 0; axis < 2; ++axis) {
+		auto x = -585.f + axis * 280.f;
+		page.Make<xx::CheckBox>()->Init(20, { x, -121 }, gg.a7, { 260, 58 }, scroll->scrollBarEnabled[axis])
+			(axis == 0 ? "Horizontal" : "Vertical").onValueChanged = [setScrollBar, axis](int32_t value) {
+			setScrollBar(axis, value != 0, -1.f);
+		};
+		auto slider = page.Make<xx::Slider>();
+		slider->valueToString = [sizeFromValue](double value) { return std::format("{:.0f} px", sizeFromValue(value)); };
+		auto thickness = axis == 0 ? scroll->GetScrollBarHeight() : scroll->GetScrollBarWidth();
+		slider->Init(20, { x, -181 }, gg.a7, 58, 110, 60, 90, thickness / 40.0)(axis == 0 ? "Height" : "Width");
+		slider->callbackWhenBlockMoving = true;
+		slider->onChanged = [this, setScrollBar, sizeFromValue, axis](double value) {
+			setScrollBar(axis, scroll->scrollBarEnabled[axis], sizeFromValue(value));
+		};
+		auto opacity = page.Make<xx::Slider>();
+		opacity->valueToString = [](double value) { return std::format("{:.0f}%", value * 100.0); };
+		auto alpha = axis == 0 ? scroll->GetHorizontalScrollBarAlpha() : scroll->GetVerticalScrollBarAlpha();
+		opacity->Init(20, { x, -241 }, gg.a7, 58, 110, 60, 90, alpha)("Opacity");
+		opacity->callbackWhenBlockMoving = true;
+		opacity->onChanged = [this, axis](double value) {
+			if (axis == 0) scroll->SetHorizontalScrollBarAlpha(float(value));
+			else scroll->SetVerticalScrollBarAlpha(float(value));
+			auto alpha = axis == 0 ? scroll->GetHorizontalScrollBarAlpha() : scroll->GetVerticalScrollBarAlpha();
+			SetStatus(std::format("{} scrollbar opacity: {:.0f}%",
+				axis == 0 ? "Horizontal" : "Vertical", alpha * 100.f));
+		};
+	}
 
 	page.Make<xx::Label>()->Init(10, { 35, 216 }, gg.a7, 21, accent)("Layouter: wrap / image / text / button");
 	xx::Layouter layout;
@@ -220,6 +256,15 @@ void SceneUI::InitLayout(xx::Node& page) {
 		.Text(std::u8string_view{ u8"UTF-8 (ASCII) / UTF-32: " }, 20)
 		.Text(std::u32string_view{ U"\u4e2d\u6587\u4e0e\u56fe\u7247\u6df7\u6392\u3002" }, 20, 0, sampleColors[2])
 		.InitEnd();
+	auto speedFromValue = [](double value) { return float(std::round(value * 60.0) / 10.0); };
+	auto wheelSpeed = page.Make<xx::Slider>();
+	wheelSpeed->valueToString = [speedFromValue](double value) { return std::format("{:.1f}x", speedFromValue(value)); };
+	wheelSpeed->Init(20, { 35, -125 }, gg.a7, 60, 200, 230, 100, scroll->GetMouseWheelSpeed() / 6.0)("Wheel speed");
+	wheelSpeed->callbackWhenBlockMoving = true;
+	wheelSpeed->onChanged = [this, speedFromValue](double value) {
+		scroll->SetMouseWheelSpeed(speedFromValue(value));
+		SetStatus(std::format("Wheel speed: {:.1f}x (1x = baseline; 0x = stopped)", scroll->GetMouseWheelSpeed()));
+	};
 	page.Make<xx::LabelButton>()->Init(20, { 35, -211 }, gg.a7, 18)("Open modal").onClicked = [this] {
 		OpenModal();
 	};
@@ -262,7 +307,7 @@ void SceneUI::SetPage(int32_t index) {
 	constexpr std::array<char const*, 3> hints{
 		"Controls: hover, click, toggle, select, drag sliders, and test overlapping buttons.",
 		"Images / text: change text, clear it, compare images, and cycle the Scale9 config.",
-		"Scroll / layout: wheel or drag, click a row, resize content, and test mixed inline layout."
+		"Scroll / layout: drag / release; bars 0-40 px; opacity 0-100%; Wheel speed 0-6x (1x = baseline)."
 	};
 	SetStatus(hints[index]);
 }

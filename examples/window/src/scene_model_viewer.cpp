@@ -67,7 +67,7 @@ void SceneModelViewer::Update() {
 		auto dy = gg.mousePos.y - mouseLastY;
 		if (std::abs(dx) + std::abs(dy) > 0.01f) {
 			yawDegrees -= dx * 0.4f;
-			pitchDegrees = std::clamp(pitchDegrees + dy * 0.4f, -80.f, 80.f);
+			pitchDegrees = std::clamp(pitchDegrees - dy * 0.4f, -80.f, 80.f);
 			dirty = true;
 		}
 	}

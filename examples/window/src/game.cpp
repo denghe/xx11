@@ -52,6 +52,11 @@ void Game::GLInit() {
 	defaultSkin->cfg_s9_slider_block.frame = tp_base.ui_slider_block;
 	defaultSkin->cfg_s9_slider_block.center = tp_base._scale9_ui_slider_block;
 
+	defaultSkin->cfg_scrollbar.track.frame = tp_base.ui_slider_bar;
+	defaultSkin->cfg_scrollbar.track.center = tp_base._scale9_ui_slider_bar;
+	defaultSkin->cfg_scrollbar.thumb.frame = tp_base.ui_slider_block;
+	defaultSkin->cfg_scrollbar.thumb.center = tp_base._scale9_ui_slider_block;
+
 	defaultSkin->checkbox_icon0 = tp_base.ui_checkbox_[0];
 	defaultSkin->checkbox_icon1 = tp_base.ui_checkbox_[1];
 

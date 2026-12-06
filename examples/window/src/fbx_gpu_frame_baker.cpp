@@ -1,6 +1,6 @@
 #include "pch.h"
 #include "fbx_gpu_frame_baker.h"
-#include "third_party/ufbx/ufbx.h"
+#include "ufbx/ufbx.h"
 #include <xx_framebuffer.h>
 #include <fstream>
 #include <map>

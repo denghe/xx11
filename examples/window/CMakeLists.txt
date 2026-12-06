@@ -27,8 +27,8 @@ file(GLOB sources CONFIGURE_DEPENDS
 )
 
 add_executable(${name} ${sources})
-target_sources(${name} PRIVATE src/third_party/ufbx/ufbx.c)
-target_include_directories(${name} PRIVATE src/third_party/ufbx)
+target_sources(${name} PRIVATE ../../ufbx/ufbx.c)
+target_include_directories(${name} PRIVATE ../..)
 
 source_group("" FILES ${sources})
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src FILES ${sources})

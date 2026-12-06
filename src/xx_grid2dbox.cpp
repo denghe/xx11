@@ -177,7 +177,7 @@ namespace xx {
         if (aabb_.from.y < edge_) aabb_.from.y = edge_;
         if (aabb_.to.x > ws.x) aabb_.to.x = ws.x;
         if (aabb_.to.y > ws.y) aabb_.to.y = ws.y;
-        return true;
+        return aabb_.from.x < aabb_.to.x && aabb_.from.y < aabb_.to.y;
     }
 
     void Grid2dBox::ForeachPoint(XY const& p_) {

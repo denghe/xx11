@@ -34,7 +34,7 @@ namespace xx {
         int32_t Count() const;
         bool Empty() const;
 
-        // return true: success.  false: aabb is out of range
+        // return true: non-empty clipped aabb. false: empty or out of range
         bool TryLimitAABB(FromTo<XY>& aabb_, float edge_ = 1.f);
 
         // search by point. fill items to results
