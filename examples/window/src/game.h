@@ -44,6 +44,7 @@ struct Game : xx::GameBaseEx {
 	void Stat() override;
 	void OnResize(bool modeChanged_) override;
 	void OnFocus(bool focused_) override;
+	void OnMouseWheel(double xoffset, double yoffset) override;
 	void OnExit() override;
 };
 extern Game gg;

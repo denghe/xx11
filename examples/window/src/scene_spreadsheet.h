@@ -38,7 +38,6 @@ struct SceneSpreadsheet : xx::SceneBase {
 	int dragMode{}; // 1: selection, 2: horizontal thumb, 3: vertical thumb
 	float dragOffset{}, lastClickTime{ -1 };
 	float nextAutoScroll{};
-	std::array<float, 4> handledWheel{};
 	int lastClickRow{ -1 }, lastClickColumn{ -1 };
 	bool editing{}, dirty{ true };
 	std::string notice;
@@ -48,6 +47,7 @@ struct SceneSpreadsheet : xx::SceneBase {
 	void Draw() override;
 	void OnResize(bool modeChanged) override;
 	void OnFocus(bool focused) override;
+	void OnMouseWheel(double xoffset, double yoffset) override;
 	bool HandleESC();
 
 	static std::string ColumnName(int column);

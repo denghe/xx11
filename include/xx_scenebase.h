@@ -9,6 +9,7 @@ namespace xx {
 		virtual void Draw() {};
 		virtual void OnResize(bool modeChanged_) {};
 		virtual void OnFocus(bool focused_) {};
+		virtual void OnMouseWheel(double xoffset, double yoffset) {};
 	};
 
 	// add scene support

@@ -45,7 +45,7 @@ void SceneFramesGpu::Update() {
 void SceneFramesGpu::Draw() {
 	for (size_t i = 0; i < clips.size(); ++i) {
 		auto x = i == 0 ? -300.f : 300.f;
-		gg.Quad().DrawFrame(clips[i].frames[clips[i].current], { x, 35 }, 0.92f);
+		gg.Quad().DrawFrame(clips[i].frames[clips[i].current], xx::XY{ x, 35 } * gg.scale, 0.92f * gg.scale);
 	}
 	gg.DrawNode(ui);
 }

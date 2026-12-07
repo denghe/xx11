@@ -13,7 +13,6 @@ namespace {
 }
 
 void SceneSpreadsheet::Init() {
-	handledWheel = gg.wheelTimeouts;
 	ui.Emplace()->InitRoot(1);
 	grid = ui->Make<Grid>();
 	grid->scene = this;
@@ -337,24 +336,17 @@ void SceneSpreadsheet::Update() {
 		nextAutoScroll = gg.time + 0.05f;
 		Drag();
 	}
-	// The engine re-presses wheel buttons for 50ms; a timeout identifies one wheel event.
-	auto wheel = [this](int axis) {
-		auto timeout = gg.wheelTimeouts[axis];
-		bool changed = timeout > handledWheel[axis];
-		handledWheel[axis] = timeout;
-		return changed;
-	};
-	std::array<bool, 4> ticks{ wheel(0), wheel(1), wheel(2), wheel(3) };
-	if (p.y >= gridTop && p.y <= bodyBottom + barSize) {
-		float dy{}, dx{};
-		if (ticks[0]) dy -= cellHeight * 3;
-		if (ticks[1]) dy += cellHeight * 3;
-		if (ticks[2]) dx -= cellWidth;
-		if (ticks[3]) dx += cellWidth;
-		if (Shift()) { dx += dy / cellHeight * cellWidth; dy = 0; }
-		scroll += XY{ dx, dy };
-		ClampScroll();
-	}
+}
+
+void SceneSpreadsheet::OnMouseWheel(double xoffset, double yoffset) {
+	if (!gg.focused) return;
+	auto p = Mouse();
+	if (p.x < 0 || p.x >= width || p.y < gridTop || p.y >= bodyBottom + barSize) return;
+	float dx = static_cast<float>(-xoffset * cellWidth);
+	float dy = static_cast<float>(-yoffset * cellHeight * 3);
+	if (Shift()) { dx += dy / cellHeight * cellWidth; dy = 0; }
+	scroll += XY{ dx, dy };
+	ClampScroll();
 }
 
 void SceneSpreadsheet::RefreshCells() {

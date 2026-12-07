@@ -503,6 +503,7 @@ namespace xx {
 			mouse[GLFW_MOUSE_BUTTON_LAST + 4].Press();
 			wheelTimeouts[3] = time + 0.05f;
 		}
+		OnMouseWheel(xoffset, yoffset);
 	}
 
 	void GameBase::HandleKeyboardPressed(int32_t idx) {
@@ -801,6 +802,8 @@ namespace xx {
 			wnd = {};
 			return __LINE__;
 		}
+		// Window creation suppresses callbacks, including the initial focus event.
+		focused = wnd->Focused();
 		callbacksReady = true;
 		if (imeDisabled) DisablePlatformIME();
 		if (autoFullScreen) SetFullScreenMode();

@@ -43,6 +43,7 @@ namespace xx {
         virtual void Stat() {}
         virtual void OnResize(bool modeChanged_) {}
         virtual void OnFocus(bool focused_) {}
+        virtual void OnMouseWheel(double xoffset, double yoffset) {} // raw offsets per event; positive is left/up
         virtual void OnSoundDeviceReset() {}
         virtual void OnExit() {}
 

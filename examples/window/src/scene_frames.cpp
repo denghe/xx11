@@ -32,7 +32,7 @@ void SceneFrames::Update() {
 void SceneFrames::Draw() {
 	for (size_t i = 0; i < clips.size(); ++i) {
 		auto x = i == 0 ? -300.f : 300.f;
-		gg.Quad().DrawFrame(clips[i].frames[clips[i].current], { x, 25 }, 2.2f);
+		gg.Quad().DrawFrame(clips[i].frames[clips[i].current], xx::XY{ x, 25 } * gg.scale, 2.2f * gg.scale);
 	}
 	gg.DrawNode(ui);
 }

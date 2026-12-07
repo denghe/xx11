@@ -288,6 +288,10 @@ void Game::OnFocus(bool focused_) {
 	if (scene) scene->OnFocus(focused_);
 }
 
+void Game::OnMouseWheel(double xoffset, double yoffset) {
+	if (scene) scene->OnMouseWheel(xoffset, yoffset);
+}
+
 void Game::OnExit() {
 	delayUpdates.Clear();
 	ShaderEnd();
