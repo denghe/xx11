@@ -15,7 +15,8 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 include_directories(
 	src/
-	src_gen/
+	tp_base/
+	#... more tp_xxx here
 )
 
 file(GLOB sources CONFIGURE_DEPENDS
@@ -24,6 +25,9 @@ file(GLOB sources CONFIGURE_DEPENDS
 	src/*.h
 	src/*.hpp
 	src/*.inc
+	tp_base/*.h
+	tp_base/*.cpp
+	#... more tp_xxx here
 )
 
 add_executable(${name} ${sources})
@@ -31,7 +35,7 @@ target_sources(${name} PRIVATE ../../ufbx/ufbx.c)
 target_include_directories(${name} PRIVATE ../..)
 
 source_group("" FILES ${sources})
-source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src FILES ${sources})
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${sources})
 
 add_subdirectory(../../ xx)
 target_link_libraries(${name} xx)
@@ -39,26 +43,6 @@ target_link_libraries(${name} xx)
 target_precompile_headers(${name}
 	PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/pch.h>
 )
-
-file(GLOB_RECURSE sources_gen
-	src_gen/*.cpp
-	src_gen/*.c
-	src_gen/*.h
-	src_gen/*.hpp
-	src_gen/*.inc
-)
-add_library(${name}_gen ${sources_gen})
-
-source_group("" FILES ${sources_gen})
-source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/src_gen FILES ${sources_gen})
-
-target_link_libraries(${name}_gen xx)
-target_link_libraries(${name} ${name}_gen)
-
-target_precompile_headers(${name}_gen
-	PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src_gen/pch.h>
-)
-
 
 if(MSVC)
 
@@ -105,45 +89,7 @@ if(MSVC)
 	set_target_properties(${name} PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
 	#target_compile_options(${name} PRIVATE $<$<PLATFORM_ID:Windows>:/arch:AVX2>)
-	
-	
-	target_link_options(${name}_gen PRIVATE
-		$<$<CONFIG:MinSizeRel>:/LTCG>
-		$<$<CONFIG:Release>:/LTCG>
-		$<$<CONFIG:RelWithDebInfo>:/LTCG>
-	)
 
-	target_compile_options(${name}_gen PRIVATE
-		"$<$<CONFIG:MinSizeRel>:/GL>"
-		"$<$<CONFIG:Release>:/GL>"
-		"$<$<CONFIG:RelWithDebInfo>:/GL>"
-	)
-
-	target_link_options(${name}_gen PRIVATE
-		$<$<CONFIG:Debug>:/NODEFAULTLIB:libcmtd.lib>
-		$<$<CONFIG:MinSizeRel>:/NODEFAULTLIB:libcmt.lib>
-		$<$<CONFIG:Release>:/NODEFAULTLIB:libcmt.lib>
-		$<$<CONFIG:RelWithDebInfo>:/NODEFAULTLIB:libcmt.lib>
-	)
-	
-	target_compile_definitions(${name}_gen PRIVATE
-		"$<$<CONFIG:MinSizeRel>:_SECURE_SCL=0>"
-		"$<$<CONFIG:MinSizeRel>:_HAS_ITERATOR_DEBUGGING=0>"
-		"$<$<CONFIG:Release>:_SECURE_SCL=0>"
-		"$<$<CONFIG:Release>:_HAS_ITERATOR_DEBUGGING=0>"
-		"$<$<CONFIG:RelWithDebInfo>:_SECURE_SCL=0>"
-		"$<$<CONFIG:RelWithDebInfo>:_HAS_ITERATOR_DEBUGGING=0>"
-	)
-
-	add_compile_options($<$<PLATFORM_ID:Windows>:/MP${Biogears_BUILD_PARALLEL_LEVEL}>)
-	target_compile_options(${name}_gen PRIVATE
-		$<$<PLATFORM_ID:Windows>:/fp:fast>
-		$<$<COMPILE_LANGUAGE:C>:/std:c17>
-		$<$<PLATFORM_ID:Windows>:/bigobj>
-		$<$<PLATFORM_ID:Windows>:/MP${Biogears_BUILD_PARALLEL_LEVEL}>
-	)
-	
-	
 else()
 
 	target_compile_options(${name} PRIVATE -Wno-invalid-offsetof)

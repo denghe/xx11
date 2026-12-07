@@ -4,10 +4,10 @@
 struct Tp_base {
 	// ../tp_base/ui/button_h.png
 	static constexpr xx::FrameData _data_ui_button_h{ xx::UVRect{42, 2037, 6, 6}, xx::UVRect{}, xx::XY{0.5}, 0, 0 };
-	static constexpr xx::UVRect _scale9_ui_button_h{ 2, 2, 2, 2 };
+	static constexpr xx::FromTo<xx::XY> _scale9_ui_button_h{ {2, 2}, {2, 2} };
 	// ../tp_base/ui/button_n.png
 	static constexpr xx::FrameData _data_ui_button_n{ xx::UVRect{49, 2037, 6, 6}, xx::UVRect{}, xx::XY{0.5}, 0, 0 };
-	static constexpr xx::UVRect _scale9_ui_button_n{ 2, 2, 2, 2 };
+	static constexpr xx::FromTo<xx::XY> _scale9_ui_button_n{ {2, 2}, {2, 2} };
 	// ../tp_base/ui/dot.png
 	static constexpr xx::FrameData _data_ui_dot{ xx::UVRect{0, 2043, 1, 1}, xx::UVRect{}, xx::XY{0.5}, 0, 0 };
 	// ../tp_base/ui/dropdownlist_head.png
@@ -20,22 +20,22 @@ struct Tp_base {
 	static constexpr xx::FrameData _data_ui_heart{ xx::UVRect{0, 99, 32, 32}, xx::UVRect{}, xx::XY{0.5}, 0, 0 };
 	// ../tp_base/ui/imgbtn_h.png
 	static constexpr xx::FrameData _data_ui_imgbtn_h{ xx::UVRect{56, 2037, 6, 6}, xx::UVRect{}, xx::XY{0.5}, 0, 0 };
-	static constexpr xx::UVRect _scale9_ui_imgbtn_h{ 2, 2, 2, 2 };
+	static constexpr xx::FromTo<xx::XY> _scale9_ui_imgbtn_h{ {2, 2}, {2, 2} };
 	// ../tp_base/ui/imgbtn_n.png
 	static constexpr xx::FrameData _data_ui_imgbtn_n{ xx::UVRect{63, 2037, 6, 6}, xx::UVRect{}, xx::XY{0.5}, 0, 0 };
-	static constexpr xx::UVRect _scale9_ui_imgbtn_n{ 2, 2, 2, 2 };
+	static constexpr xx::FromTo<xx::XY> _scale9_ui_imgbtn_n{ {2, 2}, {2, 2} };
 	// ../tp_base/ui/panel.png
 	static constexpr xx::FrameData _data_ui_panel{ xx::UVRect{70, 2037, 6, 6}, xx::UVRect{}, xx::XY{0.5}, 0, 0 };
-	static constexpr xx::UVRect _scale9_ui_panel{ 2, 2, 2, 2 };
+	static constexpr xx::FromTo<xx::XY> _scale9_ui_panel{ {2, 2}, {2, 2} };
 	// ../tp_base/ui/s9.png
 	static constexpr xx::FrameData _data_ui_s9{ xx::UVRect{77, 2037, 6, 6}, xx::UVRect{}, xx::XY{0.5}, 0, 0 };
-	static constexpr xx::UVRect _scale9_ui_s9{ 2, 2, 2, 2 };
+	static constexpr xx::FromTo<xx::XY> _scale9_ui_s9{ {2, 2}, {2, 2} };
 	// ../tp_base/ui/slider_bar.png
 	static constexpr xx::FrameData _data_ui_slider_bar{ xx::UVRect{84, 2037, 6, 6}, xx::UVRect{}, xx::XY{0.5}, 0, 0 };
-	static constexpr xx::UVRect _scale9_ui_slider_bar{ 2, 2, 2, 2 };
+	static constexpr xx::FromTo<xx::XY> _scale9_ui_slider_bar{ {2, 2}, {2, 2} };
 	// ../tp_base/ui/slider_block.png
 	static constexpr xx::FrameData _data_ui_slider_block{ xx::UVRect{91, 2037, 6, 6}, xx::UVRect{}, xx::XY{0.5}, 0, 0 };
-	static constexpr xx::UVRect _scale9_ui_slider_block{ 2, 2, 2, 2 };
+	static constexpr xx::FromTo<xx::XY> _scale9_ui_slider_block{ {2, 2}, {2, 2} };
 	// ../tp_base/font0/32.png
 	static constexpr xx::FrameData _data_font0_32{ xx::UVRect{2037, 126, 8, 16}, xx::UVRect{}, xx::XY{0.5}, 0, 0 };
 	// ../tp_base/font0/33.png

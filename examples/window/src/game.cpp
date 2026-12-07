@@ -30,6 +30,7 @@ void Game::GLInit() {
 	// init bmfont by tp_base.fonts
 	constexpr auto charCount = std::size(tp_base_font0_chars);
 	static_assert(std::tuple_size_v<decltype(Tp_base::font0_)> == charCount);
+	static_assert(std::tuple_size_v<decltype(Tp_base::font2_)> == charCount);
 	font0.Emplace()->Init(tp_base.font0_.data(), charCount, tp_base_font0_chars);
 	font2.Emplace()->Init(tp_base.font2_.data(), charCount, tp_base_font0_chars);
 
