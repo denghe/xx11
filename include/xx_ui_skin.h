@@ -25,16 +25,10 @@ namespace xx {
 
 	struct Scale9Skin {
 		NineSliceAppearance background{};
-		float colorplus{ 1.f };
 	};
 
 	struct LabelSkin {
 		Shared<BMFont> font{};
-		float colorplus{ 1.f };
-	};
-
-	struct ImageSkin {
-		float colorplus{ 1.f };
 	};
 
 	struct ButtonSkin {
@@ -122,7 +116,6 @@ namespace xx {
 	struct Skin {
 		Scale9Skin scale9{};
 		LabelSkin label{};
-		ImageSkin image{};
 		InteractionSkin<ButtonSkin> button{};
 		InteractionSkin<LabelButtonSkin> labelButton{};
 		InteractionSkin<ImageButtonSkin> imageButton{};

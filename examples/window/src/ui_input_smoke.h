@@ -2323,21 +2323,18 @@ namespace ui_input_smoke {
                 auto font = makeFont();
                 font->charArray['A'].texId = texture.pointer;
                 drawingSkin->label.font = font;
-                drawingSkin->label.colorplus = 0.6f;
-                drawingSkin->image.colorplus = 0.8f;
-                drawingSkin->scale9.colorplus = 1.2f;
                 auto drawingLabel = configRoot->Make<xx::Label>();
                 drawingLabel->SetSkin(drawingSkin);
-                drawingLabel->colorplus = drawingSkin->label.colorplus;
+                drawingLabel->colorplus = 0.6f;
                 drawingLabel->Init(1, 0, 0, 20)("A");
                 auto drawingImage = configRoot->Make<xx::Image>();
                 drawingImage->SetSkin(drawingSkin);
-                drawingImage->colorplus = drawingSkin->image.colorplus;
+                drawingImage->colorplus = 0.8f;
                 xx::Frame drawingFrame{ texture, 0, 0, 16, 16 };
                 drawingImage->Init(1, 0, 0, drawingFrame);
                 auto drawingScale9 = configRoot->Make<xx::Scale9>();
                 drawingScale9->SetSkin(drawingSkin);
-                drawingScale9->colorplus = drawingSkin->scale9.colorplus;
+                drawingScale9->colorplus = 1.2f;
                 drawingScale9->Init(1, 0, 0, { 100, 80 });
                 // Capture submitted quads without opening a window or committing a GPU batch.
                 auto previousShader = game.shader;
@@ -2358,11 +2355,8 @@ namespace ui_input_smoke {
                 check(drawBrightnessIs(drawingLabel.pointer, 0.6f)
                     && drawBrightnessIs(drawingImage.pointer, 0.8f)
                     && drawBrightnessIs(drawingScale9.pointer, 1.2f),
-                    "drawing nodes render the brightness explicitly copied from their skin by the caller");
+                    "drawing nodes render the brightness explicitly assigned by the caller");
 
-                drawingSkin->label.colorplus = 0.91f;
-                drawingSkin->image.colorplus = 0.73f;
-                drawingSkin->scale9.colorplus = 1.31f;
                 drawingLabel->SetEnabledRecursive(false);
                 drawingImage->SetEnabledRecursive(false);
                 drawingScale9->SetEnabledRecursive(false);
@@ -2372,7 +2366,7 @@ namespace ui_input_smoke {
                 check(drawBrightnessIs(drawingLabel.pointer, 0.6f)
                     && drawBrightnessIs(drawingImage.pointer, 0.8f)
                     && drawBrightnessIs(drawingScale9.pointer, 1.2f),
-                    "skin edits SetSkin and enabled flags preserve caller-assigned drawing brightness");
+                    "SetSkin and enabled flags preserve caller-assigned drawing brightness");
 
                 drawingLabel->colorplus = 0.17f;
                 drawingImage->colorplus = 0.29f;
@@ -2383,8 +2377,6 @@ namespace ui_input_smoke {
                     && drawBrightnessIs(drawingScale9.pointer, 0.43f),
                     "explicitly assigning brightness members updates submitted drawing quads");
 
-                drawingSkin->label.colorplus = 0.6f;
-                drawingSkin->image.colorplus = 0.8f;
                 auto brightnessLayoutTarget = configRoot->Make<xx::Node>();
                 brightnessLayoutTarget->SetSkin(drawingSkin);
                 xx::Layouter brightnessLayout;

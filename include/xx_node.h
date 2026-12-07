@@ -66,16 +66,16 @@ namespace xx {
         // Empty selects the current defaultSkin; Init preserves this selection.
         virtual void SetSkin(Shared<Skin> skin_ = {});
 
-        // for init
-        void FillTrans();
-
         // for draw FillZNodes
         bool IsVisible() const;
         bool PosInArea(XY pos_) const;
         bool PosInScissor(XY pos_) const;
 
-        // for update
+        // for init end, apply changes, before draw ( manual invocation, will call TransUpdate )
         void FillTransRecursive();
+        void FillTrans();
+
+        // for update
         void SetVisibleRecursive(bool visible_);
         void SetEnabledRecursive(bool enabled_);
         void SetAlphaRecursive(float alpha_);
