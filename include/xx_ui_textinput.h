@@ -2,6 +2,7 @@
 #include "xx_ui_button.h"
 #include "xx_bmfont.h"
 #include "xx_s9.h"
+#include "xx_shader_quad.h"
 
 namespace xx {
 
@@ -14,6 +15,7 @@ namespace xx {
 		// Local tints multiply the corresponding skin colors.
 		RGBA8 color{ RGBA8_White }, placeholderColor{ RGBA8_White };
 		RGBA8 caretColor{ RGBA8_White }, selectionColor{ RGBA8_White };
+		// Receives a cached UTF-8 snapshot, stable even during reentrant edits.
 		std::function<void(std::string const&)> onChanged = [](std::string const&) {};
 		std::function<void(std::string const&)> onSubmit = [](std::string const&) {};
 		std::function<void()> onFocus = [] {};
@@ -39,7 +41,6 @@ namespace xx {
 		TextInput& SetSelection(size_t anchor_, size_t caret_);
 		TextInput& SelectAll();
 
-		void ApplySkin();
 		void SetFocus() override;
 		void LostFocus() override;
 		void OnKeyboardFocusLost() override;
@@ -49,21 +50,48 @@ namespace xx {
 		int32_t OnMouseUp(int32_t btnId_) override;
 		int32_t OnMouseMove() override;
 		int32_t Update() override;
+		void TransUpdate() override;
 		void Draw() override;
 
 	private:
+		friend struct Skin;
+
 		std::u32string text, placeholder;
+		// Byte boundaries let edits replace only the changed UTF-8 fragment.
+		// Share only while notifying, and copy on a reentrant edit.
+		Shared<std::string> text8{ MakeShared<std::string>() };
+		std::vector<size_t> byteOffsets{ 0 };
 		Shared<BMFont> bmf, resolvedFont;
-		float fontSize{ 32 }, scrollX{}, blinkTime{};
+		float fontSize{ 32 }, blinkTime{};
+		double scrollX{};
 		size_t maxLength{}, caret{}, selectionAnchor{};
 		bool dragging{};
 		int32_t modifiers{};
-		std::vector<float> advances{ 0.f };
-		// Draw together so content clipping composes with ScrollView's scissor.
+		// Prefix positions for the displayed text (including the placeholder).
+		// Subtract scrollX before converting to float, even for very long text.
+		std::vector<double> advances{ 0.0 };
+		double glyphMinX{}, glyphMaxX{};
+		bool advancesSorted{ true };
+		size_t negativeAdvances{};
+		// Content is clipped on the CPU; any parent scissor stays active.
 		S9 background;
+		// Cache only glyphs that intersect the content rectangle.
+		struct Glyph {
+			TextureHandle texture{};
+			Shader_QuadData quad;
+		};
+		std::vector<Glyph> glyphs;
+		XY contentMin{}, contentMax{};
+		XY selectionPos{}, selectionSize{}, caretPos{}, caretSize{};
+		// Coalesce layout, scroll and transform changes until Draw.
+		bool contentDirty{ true }, contentVisible{};
 
 		bool CanInput() const;
+		void AssignText(std::u32string txt_);
+		void ReplaceText(size_t first_, size_t last_, std::u32string_view inserted_);
+		void NotifyChanged();
 		void ApplyText();
+		void RefreshContent();
 		void EnsureCaretVisible();
 		size_t MousePosToCaret();
 		void ReplaceSelection(std::u32string_view txt_);

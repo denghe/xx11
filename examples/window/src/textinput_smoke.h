@@ -234,6 +234,269 @@ namespace textinput_smoke {
         check(!game.GetUIKeyboardHandler() && !detached->focused && detached->GetText() == "kept",
             "TextInput loses focus when its ancestor is removed even while shared references keep it alive");
 
+        // Capture submitted instances without a window or a GPU batch commit.
+        // At 24.75 pixels per character, the tail exceeds float's integer precision.
+        {
+            auto texture = xx::MakeShared<xx::GLTexture>();
+            auto drawingFont = xx::MakeShared<xx::BMFont>();
+            drawingFont->charArray.fill({});
+            drawingFont->fontSize = 1;
+            drawingFont->lineHeight = 2;
+            auto& glyph = drawingFont->charArray['A'];
+            glyph.width = glyph.height = 1;
+            glyph.xadvance = 2;
+            glyph.texId = texture.pointer;
+            field->SetFont(drawingFont).SetFontSize(12.375f);
+            auto& quad = game.shaderQuad;
+            auto previousShader = game.shader;
+            auto previousCount = quad.count;
+            auto previousTexture = quad.lastTexture;
+            game.shader = &quad;
+            auto capture = [&](xx::TextInput& target) -> std::vector<xx::Shader_QuadData> {
+                quad.count = 0;
+                quad.lastTexture = nullptr;
+                target.Draw();
+                return std::vector<xx::Shader_QuadData>(quad.data.get(), quad.data.get() + quad.count);
+            };
+            field->SetText(std::u32string(64, U'A'));
+            std::vector<xx::Shader_QuadData> shortTail = capture(*field);
+            field->SetText(std::u32string(1000000, U'A'));
+            std::vector<xx::Shader_QuadData> longTail = capture(*field);
+            bool same = !longTail.empty() && longTail.size() == shortTail.size() && longTail.size() < 32;
+            for (size_t i = 0; same && i < longTail.size(); ++i) {
+                auto const& a = shortTail[i];
+                auto const& b = longTail[i];
+                same = a.pos == b.pos && a.scale == b.scale && a.texRect.data == b.texRect.data;
+            }
+            check(same, "million-character text submits only visible glyphs with the same precise tail layout as short text");
+            auto const& p = skin->textInput.normal.paddings;
+            xx::XY min = field->worldMinXY + p.LeftBottom() * field->worldScale;
+            xx::XY max = min + (field->size - p.Total()) * field->worldScale;
+            bool clipped = !longTail.empty();
+            for (auto const& q : longTail) {
+                auto end = q.pos + xx::XY{ (float)q.texRect.w, (float)q.texRect.h } * q.scale;
+                clipped = clipped && q.pos.x >= min.x && q.pos.y >= min.y && end.x <= max.x && end.y <= max.y;
+            }
+            check(clipped && longTail.front().texRect.w == 1 && longTail.front().texRect.h == 1
+                && longTail.front().scale.x > 0 && longTail.front().scale.x < 12.375f,
+                "TextInput keeps a partially visible one-texel glyph with precisely clipped geometry");
+            field->SetText("").SetPlaceholder(std::u32string(1000000, U'A'));
+            std::vector<xx::Shader_QuadData> hint = capture(*field);
+            check(!hint.empty() && hint.size() < 32 && field->GetCaretPosition() == 0,
+                "million-character placeholder submits only its visible prefix and keeps the caret at zero");
+
+            drawingFont->fontSize = drawingFont->lineHeight = 10;
+            glyph.x = 40;
+            glyph.y = 60;
+            glyph.width = glyph.height = glyph.xadvance = 10;
+            glyph.xoffset = -2;
+            auto clippedField = root->Make<xx::TextInput>();
+            clippedField->Init(50, { 300, 240 }, 0, { 22.5f, 14.5f }, 10)
+                .SetFont(drawingFont).SetText("A").SetCaretPosition(0);
+            xx::XY clippedMin = clippedField->worldMinXY + p.LeftBottom() * clippedField->worldScale;
+            xx::XY clippedMax = clippedMin + xx::XY{ 6.5f, 6.5f };
+            std::vector<xx::Shader_QuadData> clippedGlyph = capture(*clippedField);
+            auto hasGeometry = [](xx::Shader_QuadData const& q, xx::XY pos, xx::XY size) {
+                auto actual = xx::XY{ q.texRect.w, q.texRect.h } * q.scale;
+                return q.pos == pos && std::abs(actual.x - size.x) < 0.0001f
+                    && std::abs(actual.y - size.y) < 0.0001f;
+            };
+            check(clippedGlyph.size() == 1 && clippedGlyph[0].texRect.data == xx::UVRect{ 42, 61, 7, 8 }.data
+                && hasGeometry(clippedGlyph[0], clippedMin, { 6.5f, 6.5f }),
+                "TextInput clips all four glyph edges with outward-rounded atlas UVs and exact geometry");
+            clippedField->SetCaretPosition(1);
+            std::vector<xx::Shader_QuadData> scrolledGlyph = capture(*clippedField);
+            check(scrolledGlyph.size() == 1 && scrolledGlyph[0].texRect.data == xx::UVRect{ 47, 61, 3, 8 }.data
+                && hasGeometry(scrolledGlyph[0], clippedMin, { 2.5f, 6.5f }),
+                "TextInput recomputes atlas UVs after fractional horizontal scrolling without sampling adjacent glyphs");
+
+            // Share the glyph texture with the selection and caret, then put
+            // ordinary quads on both sides of the focused input's submissions.
+            auto previousRect = game.uiTextInputRect;
+            game.uiTextInputRect = xx::Frame(texture, 80, 90, 1, 1);
+            clippedField->SetFocus();
+            clippedField->SetSelection(0, 1);
+            quad.count = 0;
+            quad.lastTexture = nullptr;
+            auto previousDrawCalls = game.drawCall;
+            game.Quad().Draw(texture.pointer, { 0, 0, 1, 1 });
+            clippedField->Draw();
+            game.Quad().Draw(texture.pointer, { 0, 0, 1, 1 });
+            bool sameBatch = game.shader == &quad && quad.count == 5
+                && quad.lastTexture == texture.pointer && game.drawCall == previousDrawCalls;
+            if (sameBatch) {
+                for (int i = 1; i <= 3; ++i) {
+                    auto const& q = quad.data[i];
+                    auto end = q.pos + xx::XY{ q.texRect.w, q.texRect.h } * q.scale;
+                    sameBatch = sameBatch && q.pos.x >= clippedMin.x && q.pos.y >= clippedMin.y
+                        && end.x <= clippedMax.x && end.y <= clippedMax.y;
+                }
+                sameBatch = sameBatch && quad.data[1].texRect.data == game.uiTextInputRect.uvRect.data
+                    && quad.data[3].texRect.data == game.uiTextInputRect.uvRect.data;
+            }
+            check(sameBatch, "TextInput selection, glyph and caret stay clipped and batch with adjacent Shader_Quad draws");
+            clippedField->LostFocus();
+            clippedField->SwapRemove();
+            game.uiTextInputRect = std::move(previousRect);
+            quad.count = previousCount;
+            quad.lastTexture = previousTexture;
+            game.shader = previousShader;
+        }
+
+        {
+            auto editor = make(*root, { 300, 240 });
+            editor->SetPlaceholder(U"hint\u4e2d\U0001f600").SetFocus();
+            int notifications{};
+            std::string observed;
+            editor->onChanged = [&](std::string const& value) { ++notifications; observed = value; };
+            std::u32string model;
+            constexpr char32_t scalars[]{ U'A', U'\u00a2', U'\u4e2d', U'\U0001f600' };
+            bool utf8Edits = editor->GetText().empty();
+            for (auto c : scalars) {
+                editor->OnChar(c);
+                model += c;
+                utf8Edits = utf8Edits && editor->GetText() == xx::StringU32ToU8(model)
+                    && observed == editor->GetText();
+            }
+            check(utf8Edits && notifications == 4,
+                "incremental typing encodes one through four byte scalars and replaces the placeholder");
+            for (size_t i = 0; i < std::size(scalars); ++i) {
+                editor->OnKey(GLFW_KEY_BACKSPACE, GLFW_PRESS, 0);
+                model.pop_back();
+                utf8Edits = utf8Edits && editor->GetText() == xx::StringU32ToU8(model)
+                    && observed == editor->GetText();
+            }
+            check(utf8Edits && notifications == 8 && editor->GetText32().empty(),
+                "incremental Backspace removes complete UTF-8 scalars and restores the placeholder");
+
+            auto before = notifications;
+            editor->SetMaxLength(4).SetText(U"A\u00a2\u4e2d\U0001f600Z");
+            check(editor->GetText() == xx::StringU32ToU8(U"A\u00a2\u4e2d\U0001f600") && notifications == before,
+                "silent SetText builds UTF-8 for the truncated value rather than the unfiltered source");
+            editor->SetSelection(1, 2);
+            editor->OnChar(U'\u00a2');
+            check(notifications == before && editor->GetCaretPosition() == 2,
+                "replacing a selected scalar with itself collapses selection without notifying");
+            editor->OnKey(GLFW_KEY_RIGHT, GLFW_PRESS, 0);
+            check(editor->GetCaretPosition() == 3,
+                "same-content replacement leaves no stale selection for subsequent navigation");
+            editor->SetSelection(2, 4);
+            editor->OnChar(U'Z');
+            editor->SetMaxLength(2);
+            check(editor->GetText() == xx::StringU32ToU8(U"A\u00a2") && notifications == before + 1,
+                "SetMaxLength trims the UTF-8 tail silently after an incremental selection replacement");
+            editor->SetMaxLength(0).SetText(U"\U0001f600\u4e2d\u00a2A");
+            auto cachedValue = editor->GetText();
+            editor->SetFontSize(18).SetFont(font).SetFont({});
+            check(editor->GetText() == cachedValue && notifications == before + 1,
+                "font and size changes preserve cached UTF-8 and do not emit text changes");
+            editor->SetTextEx(cachedValue);
+            check(notifications == before + 1,
+                "SetTextEx with the same UTF-8 value does not notify after silent setters");
+
+            // Compare edits with a separate Unicode model. Each replacement
+            // chooses its own range, so byte boundaries drift in both directions.
+            editor->SetText(U"A\u00a2\u4e2d\U0001f600Z");
+            model = editor->GetText32();
+            size_t limit{};
+            uint32_t random = 0x361f284bu;
+            auto next = [&] { random = random * 1664525u + 1013904223u; return random; };
+            bool differential = true;
+            for (int iteration = 0; iteration < 400; ++iteration) {
+                auto anchor = next() % (model.size() + 1), caret = next() % (model.size() + 1);
+                editor->SetSelection(anchor, caret);
+                auto first = std::min(anchor, caret), last = std::max(anchor, caret);
+                auto old = model;
+                auto oldNotifications = notifications;
+                auto operation = next() % 6;
+                bool mayNotify = operation < 3 || operation == 4;
+                if (operation == 0) {
+                    auto c = scalars[next() % std::size(scalars)];
+                    std::u32string inserted;
+                    if (!limit || model.size() - (last - first) < limit) inserted += c;
+                    model.replace(first, last - first, inserted);
+                    caret = first + inserted.size();
+                    editor->OnChar(c);
+                }
+                else if (operation == 1 || operation == 2) {
+                    if (first == last) {
+                        if (operation == 1 && first) --first;
+                        else if (operation == 2 && last < model.size()) ++last;
+                    }
+                    model.erase(first, last - first);
+                    caret = first;
+                    editor->OnKey(operation == 1 ? GLFW_KEY_BACKSPACE : GLFW_KEY_DELETE, GLFW_PRESS, 0);
+                }
+                else if (operation == 3) {
+                    limit = next() % 13;
+                    if (limit && model.size() > limit) model.resize(limit);
+                    caret = std::min(caret, model.size());
+                    editor->SetMaxLength(limit);
+                }
+                else if (operation == 4) {
+                    if (next() & 1) {
+                        model.clear();
+                        auto length = next() % 12;
+                        for (uint32_t i = 0; i < length; ++i) model += scalars[next() % std::size(scalars)];
+                        if (limit && model.size() > limit) model.resize(limit);
+                    }
+                    caret = model.size();
+                    editor->SetTextEx(model);
+                }
+                else editor->SetFontSize(16.f + next() % 8);
+                auto expected = xx::StringU32ToU8(model);
+                auto shouldNotify = mayNotify && old != model;
+                differential = differential && editor->GetText32() == model && editor->GetText() == expected
+                    && editor->GetCaretPosition() == caret
+                    && notifications == oldNotifications + (shouldNotify ? 1 : 0)
+                    && (!shouldNotify || observed == expected);
+            }
+            check(differential,
+                "400 deterministic Unicode edits match an independent model for text, UTF-8, caret and notifications");
+
+            editor->SetMaxLength(0).SetText("outer");
+            int depth{}, reentrantCalls{};
+            bool stableChanged = true;
+            editor->onChanged = [&](std::string const& value) {
+                ++reentrantCalls;
+                auto snapshot = value;
+                if (depth == 0) {
+                    stableChanged = stableChanged && value == "outerA";
+                    ++depth;
+                    editor->SetText(U"silent\u4e2d");
+                    stableChanged = stableChanged && value == snapshot;
+                    editor->OnChar(U'\U0001f600');
+                    stableChanged = stableChanged && value == snapshot;
+                    editor->SetTextEx("final"); // Already set by the inner callback.
+                    --depth;
+                }
+                else {
+                    stableChanged = stableChanged && value == xx::StringU32ToU8(U"silent\u4e2d\U0001f600");
+                    editor->SetText("final");
+                    stableChanged = stableChanged && value == snapshot;
+                }
+            };
+            editor->OnChar(U'A');
+            check(stableChanged && reentrantCalls == 2 && editor->GetText() == "final",
+                "onChanged keeps each argument stable across nested edits and same-value setters do not notify");
+
+            editor->onChanged = [&](std::string const& value) { ++notifications; observed = value; };
+            editor->SetText(U"submitted\U0001f600");
+            bool stableSubmitted{};
+            editor->onSubmit = [&](std::string const& value) {
+                auto snapshot = value;
+                editor->OnChar(U'\u4e2d');
+                editor->SetMaxLength(2);
+                stableSubmitted = value == snapshot && value == xx::StringU32ToU8(U"submitted\U0001f600");
+            };
+            editor->OnKey(GLFW_KEY_ENTER, GLFW_PRESS, 0);
+            check(stableSubmitted && editor->GetText() == "su",
+                "onSubmit retains its original UTF-8 argument while callbacks type and silently truncate the editor");
+            editor->LostFocus();
+            editor->onChanged = [](std::string const&) {};
+            editor->onSubmit = [](std::string const&) {};
+        }
+
         game.SetUIKeyboardHandler({});
         game.uiHandler.Reset();
         game.uiAutoUpdates.Clear();

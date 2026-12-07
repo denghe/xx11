@@ -19,9 +19,9 @@ void Game::GLInit() {
 	SetMinimumWindowSize();
 
 	// load single files
-	pics.tiled9 = gg.LoadTexture("res/tiled9.png");
-	wavs.heart_jump = gg.LoadSoundSource("res/heart_jump.opus");
-	wavs.bgm1 = gg.LoadSoundSource("res/bgm1.opus");
+	pics.tiled9 = LoadTexture("res/tiled9.png");
+	wavs.heart_jump = LoadSoundSource("res/heart_jump.opus");
+	wavs.bgm1 = LoadSoundSource("res/bgm1.opus");
 
 	// load texture packer s
 	auto&& resRootPath = std::filesystem::current_path() / u8"res";
@@ -34,6 +34,9 @@ void Game::GLInit() {
 	rp.AddFramePointsToFS(tp_base);
 	rp.AddFramePointsToFS(tp_res);
 	rp.AutoPack();
+
+	// replace cursor frame for combine tex
+	uiTextInputRect = tp_base.ui_dot;
 
 	// init bmfont by tp_base.fonts
 	constexpr auto charCount = std::size(tp_base_font0_chars);

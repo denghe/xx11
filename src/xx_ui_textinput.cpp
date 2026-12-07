@@ -47,6 +47,48 @@ namespace xx {
 			}
 			return r;
 		}
+
+		size_t TextInputUtf8Length(char32_t c) {
+			return c <= 0x7f ? 1 : c <= 0x7ff ? 2 : c <= 0xffff ? 3 : 4;
+		}
+
+		// Replace prefix boundaries, then shift the unchanged suffix by its delta.
+		// At the end of the text this touches only the inserted/deleted entries.
+		template<typename T>
+		void TextInputReplaceOffsets(std::vector<T>& offsets, size_t first, size_t last, std::vector<T> const& inserted) {
+			auto base = offsets[first], oldEnd = offsets[last], newEnd = base + inserted.back();
+			if (last - first != inserted.size() - 1) {
+				offsets.erase(offsets.begin() + first + 1, offsets.begin() + last + 1);
+				offsets.insert(offsets.begin() + first + 1, inserted.begin() + 1, inserted.end());
+			}
+			for (size_t i = 1; i < inserted.size(); ++i) offsets[first + i] = base + inserted[i];
+			if (newEnd != oldEnd) {
+				for (auto p = offsets.data() + first + inserted.size(), end = offsets.data() + offsets.size(); p != end; ++p) {
+					*p = *p - oldEnd + newEnd;
+				}
+			}
+		}
+
+		bool TextInputClipQuad(Shader_QuadData& q, XY min, XY max) {
+			auto fullSize = XY{ (float)q.texRect.w, (float)q.texRect.h } * q.scale;
+			auto left = std::max(q.pos.x, min.x), bottom = std::max(q.pos.y, min.y);
+			auto right = std::min(q.pos.x + fullSize.x, max.x), top = std::min(q.pos.y + fullSize.y, max.y);
+			if (right <= left || top <= bottom) return false;
+			if (left == q.pos.x && bottom == q.pos.y
+				&& right == q.pos.x + fullSize.x && top == q.pos.y + fullSize.y) return true;
+			auto clippedSize = XY{ right - left, top - bottom };
+			// Atlas V runs downwards, while local Y runs upwards.
+			// Round UV edges outwards to retain even sub-texel visible fragments.
+			auto x0 = std::clamp((int32_t)std::floor((left - q.pos.x) / q.scale.x), 0, (int32_t)q.texRect.w - 1);
+			auto x1 = std::clamp((int32_t)std::ceil((right - q.pos.x) / q.scale.x), x0 + 1, (int32_t)q.texRect.w);
+			auto y0 = std::clamp((int32_t)std::floor((q.pos.y + fullSize.y - top) / q.scale.y), 0, (int32_t)q.texRect.h - 1);
+			auto y1 = std::clamp((int32_t)std::ceil((q.pos.y + fullSize.y - bottom) / q.scale.y), y0 + 1, (int32_t)q.texRect.h);
+			q.texRect = { (uint16_t)(q.texRect.x + x0), (uint16_t)(q.texRect.y + y0),
+				(uint16_t)(x1 - x0), (uint16_t)(y1 - y0) };
+			q.pos = { left, bottom };
+			q.scale = clippedSize / XY{ (float)q.texRect.w, (float)q.texRect.h };
+			return true;
+		}
 	}
 
 	TextInput& TextInput::Init(int32_t z_, XY position_, XY anchor_, XY size_, float fontSize_) {
@@ -55,7 +97,7 @@ namespace xx {
 		assert(fontSize_ > 0);
 		fontSize = fontSize_;
 		InitDerived<TextInput>(z_, position_, anchor_, 1, size_);
-		ApplySkin();
+		skin->SkinUpdate(this);
 		assert(resolvedFont && resolvedFont->fontSize > 0);
 		ApplyText();
 		return *this;
@@ -66,9 +108,7 @@ namespace xx {
 	}
 
 	TextInput& TextInput::SetText(std::u32string_view txt_) {
-		text = TextInputFilter(txt_, maxLength);
-		caret = selectionAnchor = text.size();
-		ApplyText();
+		AssignText(TextInputFilter(txt_, maxLength));
 		return *this;
 	}
 
@@ -77,9 +117,10 @@ namespace xx {
 	}
 
 	TextInput& TextInput::SetTextEx(std::u32string_view txt_) {
-		auto bak = text;
-		SetText(txt_);
-		if (bak != text) onChanged(GetText());
+		auto filtered = TextInputFilter(txt_, maxLength);
+		auto changed = filtered != text;
+		AssignText(std::move(filtered));
+		if (changed) NotifyChanged();
 		return *this;
 	}
 
@@ -89,10 +130,11 @@ namespace xx {
 
 	TextInput& TextInput::SetPlaceholder(std::u32string_view txt_) {
 		placeholder = TextInputFilter(txt_);
+		if (text.empty()) ApplyText();
 		return *this;
 	}
 
-	std::string TextInput::GetText() const { return StringU32ToU8(text); }
+	std::string TextInput::GetText() const { return *text8; }
 	std::u32string const& TextInput::GetText32() const { return text; }
 	size_t TextInput::GetMaxLength() const { return maxLength; }
 	size_t TextInput::GetCaretPosition() const { return caret; }
@@ -100,7 +142,7 @@ namespace xx {
 	TextInput& TextInput::SetFont(Shared<BMFont> bmf_) {
 		assert(!bmf_ || bmf_->fontSize > 0);
 		bmf = std::move(bmf_);
-		ApplySkin();
+		skin->SkinUpdate(this);
 		ApplyText();
 		return *this;
 	}
@@ -114,10 +156,7 @@ namespace xx {
 
 	TextInput& TextInput::SetMaxLength(size_t maxLength_) {
 		maxLength = maxLength_;
-		if (maxLength && text.size() > maxLength) text.resize(maxLength);
-		caret = std::min(caret, text.size());
-		selectionAnchor = std::min(selectionAnchor, text.size());
-		ApplyText();
+		if (maxLength && text.size() > maxLength) ReplaceText(maxLength, text.size(), {});
 		return *this;
 	}
 
@@ -126,6 +165,7 @@ namespace xx {
 		if (!selecting_) selectionAnchor = caret;
 		blinkTime = GameBase::instance->time;
 		EnsureCaretVisible();
+		contentDirty = true;
 		return *this;
 	}
 
@@ -136,35 +176,147 @@ namespace xx {
 
 	TextInput& TextInput::SelectAll() { return SetSelection(0, text.size()); }
 
+	void TextInput::AssignText(std::u32string txt_) {
+		text = std::move(txt_);
+		if (text8.GetSharedCount() != 1) text8 = MakeShared<std::string>();
+		text8->clear();
+		text8->reserve(text.size());
+		StringU32ToU8(*text8, text);
+		byteOffsets.clear();
+		byteOffsets.reserve(text.size() + text.size() / 8 + 32);
+		byteOffsets.push_back(0);
+		for (auto c : text) byteOffsets.push_back(byteOffsets.back() + TextInputUtf8Length(c));
+		caret = selectionAnchor = text.size();
+		ApplyText();
+	}
+
+	void TextInput::NotifyChanged() {
+		// Ordinary notifications share the buffer. A nested edit detaches it.
+		auto snapshot = text8;
+		onChanged(*snapshot);
+	}
+
+	void TextInput::ReplaceText(size_t first_, size_t last_, std::u32string_view inserted_) {
+		auto hadText = !text.empty();
+		auto byteFirst = byteOffsets[first_], byteLast = byteOffsets[last_];
+		std::vector<size_t> insertedBytes{ 0 };
+		std::vector<double> insertedAdvances{ 0.0 };
+		auto s = resolvedFont ? (double)fontSize / resolvedFont->fontSize : 1.0;
+		if (hadText && negativeAdvances) {
+			for (auto i = first_; i < last_ && negativeAdvances; ++i) {
+				if (advances[i + 1] < advances[i]) --negativeAdvances;
+			}
+		}
+		for (auto c : inserted_) {
+			insertedBytes.push_back(insertedBytes.back() + TextInputUtf8Length(c));
+			auto r = resolvedFont ? resolvedFont->Get(c) : nullptr;
+			auto advance = r ? r->xadvance * s : fontSize;
+			insertedAdvances.push_back(insertedAdvances.back() + advance);
+			if (advance < 0) ++negativeAdvances;
+			if (r && r->width && r->height) {
+				// Conservative bounds remain safe when an extreme glyph is removed.
+				glyphMinX = std::min(glyphMinX, r->xoffset * s);
+				glyphMaxX = std::max(glyphMaxX, (r->xoffset + r->width) * s);
+			}
+		}
+		auto encoded = StringU32ToU8(inserted_);
+		if (text8.GetSharedCount() != 1) text8 = MakeShared<std::string>(*text8);
+		text8->replace(byteFirst, byteLast - byteFirst, encoded);
+		TextInputReplaceOffsets(byteOffsets, first_, last_, insertedBytes);
+		text.replace(first_, last_ - first_, inserted_);
+		caret = std::min(caret, text.size());
+		selectionAnchor = std::min(selectionAnchor, text.size());
+		if (!hadText || text.empty()) {
+			// Switching between text and placeholder changes the whole display.
+			ApplyText();
+		}
+		else {
+			TextInputReplaceOffsets(advances, first_, last_, insertedAdvances);
+			advancesSorted = negativeAdvances == 0;
+			blinkTime = GameBase::instance->time;
+			EnsureCaretVisible();
+			contentDirty = true;
+		}
+	}
+
 	void TextInput::ApplyText() {
 		advances.clear();
-		advances.push_back(0.f);
-		auto s = resolvedFont ? fontSize / resolvedFont->fontSize : 1.f;
-		for (auto c : text) {
+		auto const& displayed = text.empty() ? placeholder : text;
+		advances.reserve(displayed.size() + displayed.size() / 8 + 32);
+		advances.push_back(0.0);
+		glyphMinX = glyphMaxX = 0;
+		advancesSorted = true;
+		negativeAdvances = 0;
+		auto s = resolvedFont ? (double)fontSize / resolvedFont->fontSize : 1.0;
+		for (auto c : displayed) {
 			auto r = resolvedFont ? resolvedFont->Get(c) : nullptr;
-			advances.push_back(advances.back() + (r ? r->xadvance * s : fontSize));
+			auto advance = r ? r->xadvance * s : fontSize;
+			advances.push_back(advances.back() + advance);
+			if (advance < 0) ++negativeAdvances;
+			if (r && r->width && r->height) {
+				glyphMinX = std::min(glyphMinX, r->xoffset * s);
+				glyphMaxX = std::max(glyphMaxX, (r->xoffset + r->width) * s);
+			}
 		}
+		advancesSorted = negativeAdvances == 0;
 		blinkTime = GameBase::instance->time;
 		EnsureCaretVisible();
+		contentDirty = true;
+	}
+
+	void TextInput::RefreshContent() {
+		auto const& p = skin->textInput.Get(this).paddings;
+		auto contentSize = size - p.Total();
+		contentMin = worldMinXY + p.LeftBottom() * worldScale;
+		contentMax = contentMin + contentSize * worldScale;
+		contentVisible = resolvedFont && contentSize.x > 0 && contentSize.y > 0 && worldScale.x > 0 && worldScale.y > 0;
+		glyphs.clear();
+		contentDirty = false;
+		if (!contentVisible) return;
+		auto layoutScale = (double)fontSize / resolvedFont->fontSize;
+		auto s = (float)layoutScale;
+		auto lineHeight = resolvedFont->lineHeight * s;
+		auto origin = contentMin + XY{ 0, (contentSize.y - lineHeight) * 0.5f } * worldScale;
+		auto const& displayed = text.empty() ? placeholder : text;
+		size_t begin{}, end = displayed.size();
+		if (advancesSorted) {
+			// Bearings can extend past either side of the pen position.
+			auto terminal = advances.end() - 1;
+			begin = std::upper_bound(advances.begin(), terminal, scrollX - glyphMaxX) - advances.begin();
+			end = std::lower_bound(advances.begin(), terminal, scrollX + contentSize.x - glyphMinX) - advances.begin();
+		}
+		for (auto i = begin; i < end; ++i) {
+			auto r = resolvedFont->Get(displayed[i]);
+			if (!r || !r->width || !r->height) continue;
+			Shader_QuadData q;
+			q.anchor = 0;
+			q.texRect = { r->x, r->y, r->width, r->height };
+			q.pos = origin + XY{ (float)(advances[i] - scrollX + r->xoffset * layoutScale),
+				lineHeight - (r->yoffset + r->height) * s } * worldScale;
+			q.scale = worldScale * s;
+			if (TextInputClipQuad(q, contentMin, contentMax)) {
+				glyphs.push_back({ r->texId, q });
+			}
+		}
+		auto first = std::min(caret, selectionAnchor), last = std::max(caret, selectionAnchor);
+		auto clippedX = [&](double x) { return (float)std::clamp(x - scrollX, 0.0, (double)contentSize.x); };
+		auto left = clippedX(advances[first]), right = clippedX(advances[last]);
+		selectionPos = origin + XY{ left, 0 } * worldScale;
+		selectionSize = XY{ std::max(0.f, right - left), lineHeight } * worldScale;
+		left = clippedX(advances[caret]);
+		right = clippedX(advances[caret] + 2.0);
+		caretPos = origin + XY{ left, 0 } * worldScale;
+		caretSize = XY{ right - left, lineHeight } * worldScale;
 	}
 
 	void TextInput::EnsureCaretVisible() {
-		auto width = std::max(0.f, size.x - skin->textInput.Get(this).paddings.LeftRight());
+		auto oldScrollX = scrollX;
+		auto width = (double)std::max(0.f, size.x - skin->textInput.Get(this).paddings.LeftRight());
 		auto x = advances[caret];
-		scrollX = std::clamp(scrollX, 0.f, std::max(0.f, advances.back() + 2.f - width));
+		scrollX = std::clamp(scrollX, 0.0, std::max(0.0, (text.empty() ? 0.0 : advances.back()) + 2.0 - width));
 		if (x < scrollX) scrollX = x;
-		else if (x + 2.f > scrollX + width) scrollX = std::max(0.f, x + 2.f - width);
-	}
-
-	void TextInput::ApplySkin() {
-		auto const& cfg = skin->textInput.Get(this);
-		auto font = bmf ? bmf : cfg.font ? cfg.font : skin->font;
-		if (resolvedFont != font) {
-			assert(!font || font->fontSize > 0);
-			resolvedFont = std::move(font);
-			ApplyText();
-		}
-		else EnsureCaretVisible();
+		else if (x + 2.0 > scrollX + width) scrollX = std::max(0.0, x + 2.0 - width);
+		if (scrollX != oldScrollX) contentDirty = true;
 	}
 
 	bool TextInput::CanInput() const {
@@ -214,11 +366,10 @@ namespace xx {
 		auto inserted = TextInputFilter(txt_);
 		if (maxLength) inserted.resize(std::min(inserted.size(), maxLength - (text.size() - (last - first))));
 		if (first == last && inserted.empty()) return;
-		auto bak = text;
-		text.replace(first, last - first, inserted);
-		caret = selectionAnchor = first + inserted.size();
-		ApplyText();
-		if (bak != text) onChanged(GetText());
+		auto changed = std::u32string_view(text).substr(first, last - first) != inserted;
+		if (changed) ReplaceText(first, last, inserted);
+		SetCaretPosition(first + inserted.size());
+		if (changed) NotifyChanged();
 	}
 
 	void TextInput::OnChar(char32_t c_) {
@@ -241,7 +392,7 @@ namespace xx {
 		else if (command && (key_ == GLFW_KEY_C || key_ == GLFW_KEY_X)) {
 			auto first = std::min(caret, selectionAnchor), last = std::max(caret, selectionAnchor);
 			if (first != last && g.wnd) {
-				auto s = StringU32ToU8(std::u32string_view(text).substr(first, last - first));
+				auto s = text8->substr(byteOffsets[first], byteOffsets[last] - byteOffsets[first]);
 				if (g.wnd->SetClipboardText(s) && key_ == GLFW_KEY_X && !readOnly) ReplaceSelection({});
 			}
 		}
@@ -266,13 +417,25 @@ namespace xx {
 			}
 			ReplaceSelection({});
 		}
-		else if ((key_ == GLFW_KEY_ENTER || key_ == GLFW_KEY_KP_ENTER) && action_ == GLFW_PRESS) onSubmit(GetText());
+		else if ((key_ == GLFW_KEY_ENTER || key_ == GLFW_KEY_KP_ENTER) && action_ == GLFW_PRESS) {
+			auto snapshot = text8;
+			onSubmit(*snapshot);
+		}
 		else if (key_ == GLFW_KEY_ESCAPE) LostFocus();
 		return 1;
 	}
 
 	size_t TextInput::MousePosToCaret() {
-		auto x = ToLocalPos(GameBase::instance->mousePos).x - skin->textInput.Get(this).paddings.left + scrollX;
+		auto x = (double)ToLocalPos(GameBase::instance->mousePos).x - skin->textInput.Get(this).paddings.left + scrollX;
+		if (advancesSorted) {
+			size_t first{}, last = text.size();
+			while (first < last) {
+				auto mid = first + (last - first) / 2;
+				if (x < (advances[mid] + advances[mid + 1]) * 0.5) last = mid;
+				else first = mid + 1;
+			}
+			return first;
+		}
 		for (size_t i = 0; i < text.size(); ++i) {
 			if (x < (advances[i] + advances[i + 1]) * 0.5f) return i;
 		}
@@ -336,90 +499,44 @@ namespace xx {
 		return 0;
 	}
 
-	void TextInput::Draw() {
-		auto& g = *GameBase::instance;
-		auto const& cfg = skin->textInput.Get(this);
-		auto const& bg = cfg.background;
-		background.frame = bg.frame;
-		background.center = bg.center;
-		background.texScale = bg.textureScale;
+	void TextInput::TransUpdate() {
+		MouseEventHandlerNode::TransUpdate();
 		background.pos = worldMinXY;
 		background.size = size;
 		background.scale = worldScale;
 		background.anchor = 0;
-		background.color = bg.color;
-		background.color.a = (uint8_t)(bg.color.a * alpha);
-		background.colorplus = cfg.colorplus;
 		background.Update();
+		// Keep the source color intact so repeated refreshes apply alpha only once.
+		for (auto& q : background.cachedQuads) q.color.a = (uint8_t)(background.color.a * alpha);
+		contentDirty = true;
+	}
+
+	void TextInput::Draw() {
+		auto& g = *GameBase::instance;
+		auto const& cfg = skin->textInput.Get(this);
 		background.Draw();
-		EnsureCaretVisible();
-		auto const& p = cfg.paddings;
-		auto contentSize = size - p.Total();
-		if (!resolvedFont || contentSize.x <= 0 || contentSize.y <= 0 || worldScale.x <= 0 || worldScale.y <= 0) return;
-		auto min = worldMinXY + p.LeftBottom() * worldScale;
-		auto max = min + contentSize * worldScale;
-		g.ShaderEnd();
-		auto context = DX11GetContext();
-		if (!context) return;
-		Microsoft::WRL::ComPtr<ID3D11RasterizerState> rasterizer;
-		context->RSGetState(&rasterizer);
-		D3D11_RASTERIZER_DESC rasterDesc{};
-		if (rasterizer) rasterizer->GetDesc(&rasterDesc);
-		std::array<D3D11_RECT, D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE> oldClips{};
-		UINT numClips = (UINT)oldClips.size();
-		context->RSGetScissorRects(&numClips, oldClips.data());
-		D3D11_VIEWPORT viewport{};
-		UINT numViewports = 1;
-		context->RSGetViewports(&numViewports, &viewport);
-		if (!numViewports || g.windowSize.x <= 0 || g.windowSize.y <= 0) return;
-		auto sx = viewport.Width / g.windowSize.x, sy = viewport.Height / g.windowSize.y;
-		auto y1 = viewport.TopLeftY + (g.windowSize.y * 0.5f - min.y * g.flipY) * sy;
-		auto y2 = viewport.TopLeftY + (g.windowSize.y * 0.5f - max.y * g.flipY) * sy;
-		D3D11_RECT clip{
-			(LONG)ceilf(viewport.TopLeftX + (min.x + g.windowSize.x * 0.5f) * sx),
-			(LONG)ceilf(std::min(y1, y2)),
-			(LONG)floorf(viewport.TopLeftX + (max.x + g.windowSize.x * 0.5f) * sx),
-			(LONG)floorf(std::max(y1, y2))
-		};
-		if (rasterDesc.ScissorEnable && numClips) {
-			clip.left = std::max(clip.left, oldClips[0].left);
-			clip.top = std::max(clip.top, oldClips[0].top);
-			clip.right = std::min(clip.right, oldClips[0].right);
-			clip.bottom = std::min(clip.bottom, oldClips[0].bottom);
-		}
-		DX11SetScissorEnabled(true);
-		DX11SetScissorRect(clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top);
-		auto s = fontSize / resolvedFont->fontSize;
-		auto lineHeight = resolvedFont->lineHeight * s;
-		auto origin = min + XY{ -scrollX, (contentSize.y - lineHeight) * 0.5f } * worldScale;
+		if (contentDirty) RefreshContent();
+		if (!contentVisible) return;
 		auto tint = [&](RGBA8 skinColor, RGBA8 localColor) -> RGBA8 {
 			return { (uint8_t)(skinColor.r * localColor.r / 255), (uint8_t)(skinColor.g * localColor.g / 255),
 				(uint8_t)(skinColor.b * localColor.b / 255), (uint8_t)(skinColor.a * localColor.a / 255 * alpha) };
 		};
-		auto drawRect = [&](float x, float width, RGBA8 c) {
-			g.Quad().Draw(g.embed.png_white, { 0, 0, 1, 1 }, origin + XY{ x, 0 } * worldScale, 0,
-				XY{ width, lineHeight } * worldScale, 0, cfg.colorplus, c);
+		auto drawRect = [&](XY pos, XY size, RGBA8 c) {
+			auto& frame = g.uiTextInputRect;
+			Shader_QuadData q;
+			q.Fill(frame, pos, 0, size / frame.Size(), 0, cfg.colorplus, c);
+			if (TextInputClipQuad(q, contentMin, contentMax)) *g.Quad().Alloc(frame, 1) = q;
 		};
 		if (focused && caret != selectionAnchor) {
-			auto first = std::min(caret, selectionAnchor), last = std::max(caret, selectionAnchor);
-			drawRect(advances[first], advances[last] - advances[first], tint(cfg.selectionColor, selectionColor));
+			drawRect(selectionPos, selectionSize, tint(cfg.selectionColor, selectionColor));
 		}
 		auto c = text.empty() ? tint(cfg.placeholderColor, placeholderColor) : tint(cfg.textColor, color);
-		float px{};
-		for (auto ch : text.empty() ? placeholder : text) {
-			if (auto r = resolvedFont->Get(ch)) {
-				if (r->width && r->height) {
-					auto pos = origin + XY{ px + r->xoffset * s, lineHeight - (r->yoffset + r->height) * s } * worldScale;
-					g.Quad().Draw(r->texId, { r->x, r->y, r->width, r->height }, pos, 0, worldScale * s, 0, cfg.colorplus, c);
-				}
-				px += r->xadvance * s;
-			}
-			else px += fontSize;
+		for (auto const& glyph : glyphs) {
+			auto out = g.Quad().Alloc(glyph.texture, 1);
+			*out = glyph.quad;
+			out->color = c;
+			out->colorplus = cfg.colorplus;
 		}
-		if (focused && fmodf(g.time - blinkTime, 1.f) < 0.5f) drawRect(advances[caret], 2.f, tint(cfg.caretColor, caretColor));
-		g.ShaderEnd();
-		DX11SetScissorEnabled(rasterDesc.ScissorEnable != FALSE);
-		context->RSSetState(rasterizer.Get());
-		context->RSSetScissorRects(numClips, oldClips.data());
+		if (focused && fmodf(g.time - blinkTime, 1.f) < 0.5f) drawRect(caretPos, caretSize, tint(cfg.caretColor, caretColor));
 	}
 }

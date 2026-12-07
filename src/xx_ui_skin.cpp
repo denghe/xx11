@@ -166,7 +166,21 @@ namespace xx {
 	}
 
 	void Skin::SkinUpdate(TextInput* node) {
-		node->ApplySkin();
+		auto const& cfg = textInput.Get(node);
+		auto const& bg = cfg.background;
+		auto& background = node->background;
+		background.frame = bg.frame;
+		background.center = bg.center;
+		background.texScale = bg.textureScale;
+		background.color = bg.color;
+		background.colorplus = cfg.colorplus;
+		auto font = node->bmf ? node->bmf : cfg.font ? cfg.font : this->font;
+		if (node->resolvedFont != font) {
+			assert(!font || font->fontSize > 0);
+			node->resolvedFont = std::move(font);
+			node->ApplyText();
+		}
+		else node->EnsureCaretVisible();
 	}
 
 }

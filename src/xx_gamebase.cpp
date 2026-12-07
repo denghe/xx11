@@ -828,7 +828,7 @@ namespace xx {
 		// init embed res
 		embed.png_numbers = LoadGLTexture(embeds::png::numbers);
 		RGBA8 white = RGBA8_White;
-		embed.png_white = LoadGLTexture(&white, 1, 1, GL_RGBA);
+		uiTextInputRect = MakeShared<GLTexture>(LoadGLTexture(&white, 1, 1, GL_RGBA));
 		embed.ss_ui_focus = LoadSoundSourceFromData(embeds::opus::ui_focus);
 
 		// init shaders

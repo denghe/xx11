@@ -120,6 +120,7 @@ namespace xx {
         uint64_t uiKeyboardFocusVersion{};
         Grid2dBox uiGrid;
         List<Weak<Node>> uiAutoUpdates;
+        Frame uiTextInputRect;
 
         Shader* shader{};
 
@@ -157,7 +158,6 @@ namespace xx {
             // ...
 
             GLTexture png_numbers;
-			GLTexture png_white;
         } embed;
 
         void ExecuteDelayUpdates();
