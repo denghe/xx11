@@ -11,7 +11,6 @@
 Game gg;
 
 void Game::Init() {
-	DisableIME();
 	title = "examples_window";
 	windowSize = designSize = { 1280, 800 };
 }
@@ -64,6 +63,19 @@ void Game::GLInit() {
 		o.highlight = o.normal;
 		o.highlight.background.frame = p.ui_button_h;
 		o.highlight.background.center = p._scale9_ui_button_h;
+	}
+
+	// textInput
+	{
+		auto configure = [](xx::TextInputSkin& target, xx::LabelButtonSkin const& source) {
+			target.background = source.background;
+			target.paddings = source.paddings;
+			target.font = source.font;
+			target.colorplus = source.colorplus;
+		};
+		configure(s.textInput.normal, s.labelButton.normal);
+		configure(s.textInput.highlight, s.labelButton.highlight);
+		configure(s.textInput.dark, s.labelButton.dark);
 	}
 
 	// imageButton

@@ -6,6 +6,7 @@
 #include "xx_ui_checkbox.h"
 #include "xx_ui_dropdownlist.h"
 #include "xx_ui_slider.h"
+#include "xx_ui_textinput.h"
 #include "xx_ui_scrollview.h"
 #include "xx_ui_image.h"
 
@@ -35,6 +36,9 @@ namespace xx {
 		}
 		else if (node->IsBaseOf<Slider>()) {
 			SkinUpdate(static_cast<Slider*>(node));
+		}
+		else if (node->IsBaseOf<TextInput>()) {
+			SkinUpdate(static_cast<TextInput*>(node));
 		}
 		else if (node->IsBaseOf<CheckBox>()) {
 			SkinUpdate(static_cast<CheckBox*>(node));
@@ -159,6 +163,10 @@ namespace xx {
 
 		auto& background = cfg.background;
 		node->At<Scale9>(4).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
+	}
+
+	void Skin::SkinUpdate(TextInput* node) {
+		node->ApplySkin();
 	}
 
 }

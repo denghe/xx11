@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 #include <string_view>
 #include "xx_input_codes.h"
 
@@ -41,6 +42,10 @@ namespace xx {
         // Paint and modal move/size/menu refresh. Never recursively invoked.
         std::function<void()> refresh;
         std::function<void()> deviceChange;
+        // Text editing receives repeats separately from the game key-state stream.
+        std::function<void(int, int, int)> keyRepeat;
+        // Committed Unicode scalar values, including IME results.
+        std::function<void(char32_t)> character;
     };
 
     // HWND, UINT, WPARAM, LPARAM -> LRESULT, without including Windows headers.
@@ -75,6 +80,8 @@ namespace xx {
         bool Minimized() const noexcept;
         bool ShouldClose() const noexcept;
         void SetShouldClose(bool close = true) noexcept;
+        bool SetClipboardText(std::string_view text);
+        std::string GetClipboardText() const;
 
         void SetCallbacks(WindowCallbacks callbacks);
         void SetNativeMessageHook(NativeMessageHook hook);

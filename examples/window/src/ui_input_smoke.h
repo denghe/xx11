@@ -1,4 +1,5 @@
 #pragma once
+#include "textinput_smoke.h"
 
 namespace ui_input_smoke {
 
@@ -2651,6 +2652,7 @@ namespace ui_input_smoke {
             }
             game.uiAutoUpdates.Clear();
         }
+        textinput_smoke::Run(game, check);
         game.defaultSkin = std::move(originalSkin);
         std::println(std::cout, "UI input smoke: {} checks, {} failures", checks, failures);
         return failures ? 1 : 0;

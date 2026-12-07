@@ -6,7 +6,7 @@
 namespace {
 	constexpr std::array<char const*, SceneUI::pageCount> names{
 		"Button", "LabelButton", "ImageButton", "ImageLabelButton", "CheckBox",
-		"DropDownList", "Slider", "Label", "Image", "Scale9", "ScrollView", "Layouter", "Background"
+		"DropDownList", "Slider", "TextInput", "Label", "Image", "Scale9", "ScrollView", "Layouter", "Background"
 	};
 	constexpr std::array<char const*, SceneUI::pageCount> descriptions{
 		"Basic buttons: dimensions, selection, disabled input and overlapping layers.",
@@ -16,6 +16,7 @@ namespace {
 		"Checkboxes: checked, unchecked, selected, disabled and linked values.",
 		"Dropdown lists: sizes, initial selections, popup items and programmatic changes.",
 		"Sliders: live and release callbacks, value formats, boundaries and disabled input.",
+		"Text fields: Unicode, selection, clipboard shortcuts, length limits and submission.",
 		"Labels: font sizes, fonts, colors, Unicode and dynamic text.",
 		"Images: aspect ratio, stretching, rotation, color, opacity and disabled appearance.",
 		"Nine-slice panels: dimensions, texture scale, color and appearance changes.",
@@ -42,6 +43,7 @@ namespace {
 		states.clear();
 	}
 	void ReleaseFocus() {
+		gg.SetUIKeyboardHandler({});
 		if (auto handler = gg.uiHandler.TryGetPointer(); handler && handler->IsBaseOf<xx::InteractionNode>()) {
 			static_cast<xx::InteractionNode*>(handler)->LostFocus();
 		}
@@ -70,12 +72,12 @@ void SceneUI::Init() {
 		auto tab = ui->Make<xx::LabelButton>();
 		tabs[i] = tab;
 		tab->SetSkin(navSkin);
-		tab->Init(100, { -608, 280.f - i * 40.f }, gg.a7, 0, { 216, 34 })
+		tab->Init(100, { -608, 280.f - i * 37.f }, gg.a7, 0, { 216, 34 })
 			(std::format("{:02}  {}", i + 1, names[i])).onClicked = [this, i] { SetPage(i); };
 		pages[i] = ui->Make<xx::Node>();
 		pages[i]->Init();
 	}
-	Text(*ui, { -604, -232 }, "13 component pages", 16);
+	Text(*ui, { -604, -242 }, std::format("{} component pages", pageCount), 16);
 	Action(*ui, { -604, -274 }, "< Prev", [this] { SetPage((activePage + pageCount - 1) % pageCount); });
 	Action(*ui, { -490, -274 }, "Next >", [this] { SetPage((activePage + 1) % pageCount); });
 	Action(*ui, { -604, -332 }, "Back to menu", [] { gg.SwitchScene<SceneMenu>(); });
@@ -86,7 +88,7 @@ void SceneUI::Init() {
 	using Builder = void (SceneUI::*)(xx::Node&);
 	constexpr std::array<Builder, pageCount> builders{
 		&SceneUI::InitButton, &SceneUI::InitLabelButton, &SceneUI::InitImageButton, &SceneUI::InitImageLabelButton,
-		&SceneUI::InitCheckBox, &SceneUI::InitDropDownList, &SceneUI::InitSlider, &SceneUI::InitLabel,
+		&SceneUI::InitCheckBox, &SceneUI::InitDropDownList, &SceneUI::InitSlider, &SceneUI::InitTextInput, &SceneUI::InitLabel,
 		&SceneUI::InitImage, &SceneUI::InitScale9, &SceneUI::InitScrollView, &SceneUI::InitLayouter, &SceneUI::InitBackground
 	};
 	for (int32_t i = 0; i < pageCount; ++i) {

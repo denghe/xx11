@@ -174,6 +174,19 @@ namespace xx {
             SetLastError(0);
             return SetWindowLongPtrW(hwnd, index, value) != 0 || GetLastError() == 0;
         }
+
+        struct ClipboardScope {
+            bool opened;
+            explicit ClipboardScope(HWND hwnd) : opened(OpenClipboard(hwnd) != FALSE) {}
+            ~ClipboardScope() { if (opened) CloseClipboard(); }
+        };
+
+        struct GlobalMemoryLock {
+            HGLOBAL memory;
+            void* data;
+            explicit GlobalMemoryLock(HGLOBAL memory_) : memory(memory_), data(GlobalLock(memory)) {}
+            ~GlobalMemoryLock() { if (data) GlobalUnlock(memory); }
+        };
     }
 
     struct Window::Impl {
@@ -184,6 +197,8 @@ namespace xx {
         std::array<bool, GLFW_KEY_LAST + 1> keys{};
         std::array<int, GLFW_KEY_LAST + 1> scans{};
         std::array<bool, GLFW_MOUSE_BUTTON_LAST + 1> buttons{};
+        char16_t highSurrogate{};
+        bool composing{};
         WindowSize size{};
         WindowSize windowedSize{};
         int minWidth{}, minHeight{};
@@ -253,11 +268,26 @@ namespace xx {
                 if (previous[i]) Notify(callbacks.mouseButton, i, GLFW_RELEASE, 0);
         }
         void ReleaseInput() {
+            highSurrogate = {};
+            composing = false;
             auto previous = keys;
             keys.fill(false);
             for (int i = 0; i <= GLFW_KEY_LAST; ++i)
                 if (previous[i]) Notify(callbacks.key, i, scans[i], GLFW_RELEASE, 0);
             ReleaseButtons();
+        }
+
+        void Character(char16_t c) {
+            if (c >= 0xd800 && c <= 0xdbff) {
+                highSurrogate = c;
+                return;
+            }
+            auto high = std::exchange(highSurrogate, char16_t{});
+            if (c >= 0xdc00 && c <= 0xdfff) {
+                if (high) Notify(callbacks.character, char32_t(0x10000 + ((high - 0xd800) << 10) + (c - 0xdc00)));
+                return;
+            }
+            Notify(callbacks.character, char32_t(c));
         }
         void RestoreDisplay(bool releaseOwner) noexcept {
             if (displayChanged) {
@@ -433,8 +463,14 @@ namespace xx {
                 if (wp == VK_NUMLOCK) key = GLFW_KEY_NUM_LOCK;
                 int mods = Modifiers();
                 if (lp & 0x20000000) mods |= GLFW_MOD_ALT;
+                bool modifier = key == GLFW_KEY_LEFT_SHIFT || key == GLFW_KEY_RIGHT_SHIFT
+                    || key == GLFW_KEY_LEFT_CONTROL || key == GLFW_KEY_RIGHT_CONTROL
+                    || key == GLFW_KEY_LEFT_ALT || key == GLFW_KEY_RIGHT_ALT
+                    || key == GLFW_KEY_LEFT_SUPER || key == GLFW_KEY_RIGHT_SUPER;
+                if (down && composing && !modifier) return 0;
                 if (down) {
                     if (!(lp & 0x40000000)) Key(key, scan, GLFW_PRESS, mods);
+                    else if (key >= 0 && key <= GLFW_KEY_LAST && keys[key]) Notify(callbacks.keyRepeat, key, scan, mods);
                 } else {
                     // Print Screen commonly supplies only a native key-up.
                     if (key == GLFW_KEY_PRINT_SCREEN && !keys[key]) Key(key, scan, GLFW_PRESS, mods);
@@ -446,8 +482,24 @@ namespace xx {
                     return DefWindowProcW(handle, msg, wp, lp);
                 return 0;
             }
-            case WM_SYSCHAR: case WM_UNICHAR:
-                return msg == WM_UNICHAR && wp == UNICODE_NOCHAR ? TRUE : 0;
+            case WM_IME_STARTCOMPOSITION:
+                composing = true;
+                highSurrogate = {};
+                break;
+            case WM_IME_ENDCOMPOSITION:
+                composing = false;
+                break;
+            case WM_CHAR:
+                Character(static_cast<char16_t>(wp));
+                return 0;
+            case WM_UNICHAR:
+                if (wp == UNICODE_NOCHAR) return TRUE;
+                highSurrogate = {};
+                if (wp <= 0x10ffff && !(wp >= 0xd800 && wp <= 0xdfff))
+                    Notify(callbacks.character, static_cast<char32_t>(wp));
+                return 0;
+            case WM_SYSCHAR:
+                return 0;
             case WM_SYSCOMMAND:
                 if ((wp & 0xfff0) == SC_KEYMENU) return 0;
                 if (mode != WindowMode::Windowed && ((wp & 0xfff0) == SC_SCREENSAVE || (wp & 0xfff0) == SC_MONITORPOWER)) return 0;
@@ -521,6 +573,8 @@ namespace xx {
         state.mode = WindowMode::Windowed;
         state.keys.fill(false);
         state.buttons.fill(false);
+        state.highSurrogate = {};
+        state.composing = false;
         state.modalDepth = 0;
         state.minWidth = desc.minWidth;
         state.minHeight = desc.minHeight;
@@ -597,6 +651,49 @@ namespace xx {
     bool Window::Minimized() const noexcept { return impl->minimized; }
     bool Window::ShouldClose() const noexcept { return impl->close; }
     void Window::SetShouldClose(bool value) noexcept { impl->close = value; }
+
+    bool Window::SetClipboardText(std::string_view text) {
+        if (!impl->hwnd || text.size() > static_cast<std::size_t>((std::numeric_limits<int>::max)())) return false;
+        auto count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0);
+        if (!count && !text.empty()) return false;
+        auto memory = GlobalAlloc(GMEM_MOVEABLE, (static_cast<std::size_t>(count) + 1) * sizeof(wchar_t));
+        if (!memory) return false;
+        {
+            GlobalMemoryLock lock(memory);
+            if (!lock.data) {
+                GlobalFree(memory);
+                return false;
+            }
+            auto dest = static_cast<wchar_t*>(lock.data);
+            if (count) MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), dest, count);
+            dest[count] = L'\0';
+        }
+        ClipboardScope clipboard(impl->hwnd);
+        if (!clipboard.opened || !EmptyClipboard() || !SetClipboardData(CF_UNICODETEXT, memory)) {
+            GlobalFree(memory);
+            return false;
+        }
+        return true; // The clipboard owns memory after SetClipboardData succeeds.
+    }
+
+    std::string Window::GetClipboardText() const {
+        if (!impl->hwnd) return {};
+        ClipboardScope clipboard(impl->hwnd);
+        if (!clipboard.opened) return {};
+        auto memory = GetClipboardData(CF_UNICODETEXT);
+        if (!memory) return {};
+        GlobalMemoryLock lock(memory);
+        if (!lock.data) return {};
+        auto data = static_cast<wchar_t const*>(lock.data);
+        auto limit = GlobalSize(memory) / sizeof(wchar_t);
+        std::size_t length{};
+        while (length < limit && data[length]) ++length;
+        if (length == limit || length > static_cast<std::size_t>((std::numeric_limits<int>::max)())) return {};
+        auto count = WideCharToMultiByte(CP_UTF8, 0, data, static_cast<int>(length), nullptr, 0, nullptr, nullptr);
+        std::string text(static_cast<std::size_t>(count), '\0');
+        if (count) WideCharToMultiByte(CP_UTF8, 0, data, static_cast<int>(length), text.data(), count, nullptr, nullptr);
+        return text;
+    }
     void Window::SetCallbacks(WindowCallbacks callbacks) { impl->callbacks = std::move(callbacks); }
     void Window::SetNativeMessageHook(NativeMessageHook hook) { impl->hook = std::move(hook); }
     void Window::SetMinimumClientSize(int width, int height) {

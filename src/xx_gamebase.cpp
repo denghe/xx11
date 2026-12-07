@@ -429,6 +429,11 @@ namespace xx {
 
 	void GameBase::HandleMouseButtonPressed(int32_t idx) {
 		// known issue: macos maybe duplicate msg ( when click button switch full screen )
+		auto keyboardHandler = GetUIKeyboardHandler();
+		auto keyboardFocusVersion = uiKeyboardFocusVersion;
+		if (keyboardHandler && !keyboardHandler->PosInArea(mousePos)) {
+			SetUIKeyboardHandler({});
+		}
 		// search
 		uiGrid.ForeachPoint(uiGrid.worldSize * 0.5f + mousePos);
 
@@ -452,7 +457,16 @@ namespace xx {
 		for (auto& w : tmpWNodes) {
 			if (!w) continue;
 			if (!w->PosInScissor(mousePos)) continue;
-			if (w->OnMouseDown(idx)) break;
+			auto target = w.Lock();
+			if (target->OnMouseDown(idx)) {
+				// A callback may move focus away and then restore the original control.
+				if (keyboardHandler && target.pointer != keyboardHandler.pointer
+					&& uiKeyboardFocusVersion == keyboardFocusVersion
+					&& uiKeyboardHandler.TryGetPointer() == keyboardHandler.pointer) {
+					SetUIKeyboardHandler({});
+				}
+				break;
+			}
 		}
 
 		// cleanup
@@ -465,7 +479,11 @@ namespace xx {
 
 	void GameBase::HandleMouseButtonReleased(int32_t idx) {
 		if (!mouse[idx]) return;
+		auto handler = uiHandler.Lock();
 		mouse[idx].Release();
+		if (handler && handler->IsBaseOf<MouseEventHandlerNode>()) {
+			static_cast<MouseEventHandlerNode*>(handler.pointer)->OnMouseUp(idx);
+		}
 	}
 
 	void GameBase::HandleMouseWheel(double xoffset, double yoffset) {
@@ -495,6 +513,74 @@ namespace xx {
 		keyboard[idx].Release();
 	}
 
+	void GameBase::SetUIKeyboardHandler(Weak<MouseEventHandlerNode> handler_) {
+		if (uiKeyboardHandler.h == handler_.h) return;
+		auto previous = uiKeyboardHandler.Lock();
+		uiKeyboardHandler = std::move(handler_);
+		++uiKeyboardFocusVersion;
+		uiKeyboardRoot.Reset();
+		if (auto current = uiKeyboardHandler.Lock()) {
+			Shared<Node> root = current;
+			while (auto p = root->parent.Lock()) {
+				root = std::move(p);
+			}
+			uiKeyboardRoot = WeakFromThis(root.pointer);
+		}
+		// Publish the new handler before user code, which may change focus again.
+		if (previous) previous->OnKeyboardFocusLost();
+	}
+
+	Shared<MouseEventHandlerNode> GameBase::GetUIKeyboardHandler() {
+		auto handler = uiKeyboardHandler.Lock();
+		if (!handler) {
+			uiKeyboardHandler.Reset();
+			uiKeyboardRoot.Reset();
+			return {};
+		}
+		bool valid = bool(handler->parent) && bool(uiKeyboardRoot);
+		Shared<Node> current = handler;
+		while (valid) {
+			if (!current->visible || !current->enabled) {
+				valid = false;
+				break;
+			}
+			auto p = current->parent.Lock();
+			if (!p) {
+				valid = !current->parent.h && current.pointer == uiKeyboardRoot.TryGetPointer();
+				break;
+			}
+			auto index = current->indexAtParentChildren;
+			if (index < 0 || index >= p->children.len || p->children[index].pointer != current.pointer) {
+				valid = false;
+				break;
+			}
+			current = std::move(p);
+		}
+		if (!valid) {
+			SetUIKeyboardHandler({});
+			return {};
+		}
+		return handler;
+	}
+
+	void GameBase::HandleKey(int32_t key_, int32_t action_, int32_t mods_) {
+		if (key_ < 0 || key_ > GLFW_KEY_LAST) return;
+		auto handler = GetUIKeyboardHandler();
+		bool handled = handler && handler->OnKey(key_, action_, mods_);
+		if (action_ == GLFW_RELEASE || handled) {
+			HandleKeyboardReleased(key_);
+		}
+		else if (action_ == GLFW_PRESS) {
+			HandleKeyboardPressed(key_);
+		}
+	}
+
+	void GameBase::HandleChar(char32_t c_) {
+		if (auto handler = GetUIKeyboardHandler()) {
+			handler->OnChar(c_);
+		}
+	}
+
 	void GameBase::HandleJoystickConnected(int jid) {
         for (auto const& existing : joys) if (existing.jid == jid) return;
 		auto& joy = joys.Emplace();
@@ -517,6 +603,7 @@ namespace xx {
 		if (sound.Update()) {
 			OnSoundDeviceReset();
 		}
+		GetUIKeyboardHandler();
 
 		// call ui auto updates
 		for (int32_t i = uiAutoUpdates.len - 1; i >= 0; --i) {
@@ -666,6 +753,7 @@ namespace xx {
 		WindowCallbacks callbacks;
 		callbacks.focus = [this](bool focused_) {
 			focused = focused_;
+			if (!focused) SetUIKeyboardHandler({});
 			OnFocus(focused);
 		};
 		callbacks.resize = [this](int width, int height) {
@@ -682,9 +770,10 @@ namespace xx {
 				OnResize(true);
 				return;
 			}
-			if (action == GLFW_RELEASE) HandleKeyboardReleased(key);
-			else if (action == GLFW_PRESS) HandleKeyboardPressed(key);
+			HandleKey(key, action, mods);
 		};
+		callbacks.keyRepeat = [this](int key, int, int mods) { HandleKey(key, GLFW_REPEAT, mods); };
+		callbacks.character = [this](char32_t c) { HandleChar(c); };
 		callbacks.mouseButton = [this](int button, int action, int) {
 			if (action == GLFW_RELEASE) HandleMouseButtonReleased(button);
 			else if (action == GLFW_PRESS) HandleMouseButtonPressed(button);
@@ -738,6 +827,8 @@ namespace xx {
 
 		// init embed res
 		embed.png_numbers = LoadGLTexture(embeds::png::numbers);
+		RGBA8 white = RGBA8_White;
+		embed.png_white = LoadGLTexture(&white, 1, 1, GL_RGBA);
 		embed.ss_ui_focus = LoadSoundSourceFromData(embeds::opus::ui_focus);
 
 		// init shaders

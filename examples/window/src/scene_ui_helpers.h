@@ -42,6 +42,7 @@ namespace scene_ui {
 		compact(skin->dropDownList);
 		compact(skin->dropDownListItem);
 		compact(skin->slider);
+		compact(skin->textInput);
 		return skin;
 	}
 	inline xx::Shared<xx::LabelButton> Action(xx::Node& parent, xx::XY pos,
