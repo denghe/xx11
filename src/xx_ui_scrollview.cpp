@@ -47,7 +47,7 @@ namespace xx {
 
 	void ScrollView::UpdateBackground() {
 		if (!background) return;
-		auto const& cfg = skin->scrollView.Get(enabled, selected || focused);
+		auto const& cfg = skin->scrollView.Get(this);
 		auto const& paddings = cfg.backgroundPaddings;
 		auto backgroundSize = size + paddings.Total();
 		auto backgroundPosition = anchor * backgroundSize - paddings.LeftBottom();
@@ -149,7 +149,7 @@ namespace xx {
 			scrollBarsDirty = false;
 			return;
 		}
-		auto const& cfg = skin->scrollView.Get(enabled, selected || focused);
+		auto const& cfg = skin->scrollView.Get(this);
 		auto width = std::max(0.f, std::min(scrollBarWidth < 0.f ? cfg.scrollBarWidth : scrollBarWidth, size.x));
 		auto height = std::max(0.f, std::min(scrollBarHeight < 0.f ? cfg.scrollBarHeight : scrollBarHeight, size.y));
 		bool shown[2]{ scrollBarEnabled[0] && dragLimit.x < 0 && height > 0,
@@ -219,8 +219,7 @@ namespace xx {
 		focused = nextFocused;
 		auto view = static_cast<ScrollView*>(parent.TryGetPointer());
 		// The two bars share the view's skin, but choose their hover state independently.
-		auto const& cfg = (view ? view->skin : skin)->scrollView
-			.Get(enabled && (!view || view->enabled), focused);
+		auto const& cfg = (view ? view->skin : skin)->scrollView.Get(this);
 		auto& track = At<Scale9>(0);
 		auto& thumb = At<Scale9>(1);
 		auto colorplus = std::max(0.f, cfg.scrollBarColorplus);

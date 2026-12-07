@@ -73,13 +73,18 @@ namespace xx {
 		float colorplus{ 1.f };
 	};
 
+	namespace detail {
+		std::pair<bool, bool> GetInteractionSkinState(Node const* node);
+	}
+
 	// Each state owns a complete appearance. Copy normal into dark before customizing it.
 	// Disabled takes precedence over selection and focus.
 	template<typename T>
 	struct InteractionSkin {
 		T normal{}, highlight{}, dark{};
 
-		T const& Get(bool enabled, bool highlighted) const {
+		T const& Get(Node const* node) const {
+			auto [enabled, highlighted] = detail::GetInteractionSkinState(node);
 			return !enabled ? dark : highlighted ? highlight : normal;
 		}
 	};
@@ -116,8 +121,7 @@ namespace xx {
 
 		// Called by FillTrans before computing the control's transform.
 		// Apply appearance and layout without refreshing the control itself.
-		void SkinUpdate(Node* node);
-		virtual void SkinUpdate(InteractionNode* node);
+		virtual void SkinUpdate(Node* node);
 		virtual void SkinUpdate(LabelButton* node);
 		virtual void SkinUpdate(ImageButton* node);
 		virtual void SkinUpdate(ImageLabelButton* node);

@@ -49,7 +49,7 @@ void SceneUI::InitScrollView(xx::Node& page) {
 	auto thickness = barsCard->Make<xx::Slider>();
 	thickness->SetSkin(CompactSkin());
 	thickness->valueToString = [](double value) { return std::format("{:.0f}px", value * 40); };
-	auto initialThickness = both->skin->scrollView.Get(both->enabled, both->selected || both->focused).scrollBarWidth;
+	auto initialThickness = both->skin->scrollView.Get(both.pointer).scrollBarWidth;
 	thickness->Init(20, { 20, -128 }, gg.a7, 42, 104, 226, 90, initialThickness / 40.0)("Bar size");
 	thickness->callbackWhenBlockMoving = true;
 	thickness->onChanged = [this, bw](double value) {
@@ -62,7 +62,7 @@ void SceneUI::InitScrollView(xx::Node& page) {
 	opacity->SetSkin(CompactSkin());
 	opacity->valueToString = [](double value) { return std::format("{:.0f}%", value * 100); };
 	opacity->Init(20, { 20, -178 }, gg.a7, 42, 104, 226, 90,
-		both->skin->scrollView.Get(both->enabled, both->selected || both->focused).scrollBarVerticalAlpha)("Opacity");
+		both->skin->scrollView.Get(both.pointer).scrollBarVerticalAlpha)("Opacity");
 	opacity->callbackWhenBlockMoving = true;
 	opacity->onChanged = [this, bw](double value) {
 		bw->SetHorizontalScrollBarAlpha(float(value)).SetVerticalScrollBarAlpha(float(value));

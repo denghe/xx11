@@ -22,7 +22,10 @@ namespace ui_input_smoke {
 
     struct InputSkin : RecordingSkin {
         using xx::Skin::SkinUpdate;
-        void SkinUpdate(xx::InteractionNode* node) override { Record(node); }
+        void SkinUpdate(xx::Node* node) override {
+            if (node->IsBaseOf<xx::InteractionNode>()) Record(static_cast<xx::InteractionNode*>(node));
+            else xx::Skin::SkinUpdate(node);
+        }
         void SkinUpdate(xx::Slider* node) override { Record(node); }
     };
 
@@ -1925,7 +1928,7 @@ namespace ui_input_smoke {
                 && styledSlider->At<xx::Label>(0).bmf == stateFont
                 && styledSlider->At<xx::Label>(0).position == xx::XY{ 8, 6 },
                 "slider focus refreshes highlighted bar block geometry and both label styles");
-            styledSlider->ApplyValue();
+            styledSlider->FillTransRecursive();
             check(styledSlider->At<xx::Scale9>(1).size.x == 22
                 && styledSlider->At<xx::Scale9>(2).s9.color == xx::RGBA8_Red,
                 "slider value updates preserve the active highlighted appearance");
@@ -2246,13 +2249,13 @@ namespace ui_input_smoke {
                 && labelButton->At<xx::Label>(0).bmf == firstSkin->labelButton.normal.font
                 && labelButton->size == normalLabelSize,
                 "LabelButton text updates retain the captured skin's font paddings and auto size");
-            styledSlider->ApplyValue();
+            styledSlider->FillTransRecursive();
             check(styledSlider->skin == firstSkin && styledSlider->At<xx::Scale9>(1).size.x == 5
                 && styledSlider->At<xx::Scale9>(1).s9.color == xx::RGBA8_Blue
                 && styledSlider->At<xx::Scale9>(2).s9.color == xx::RGBA8_Yellow,
                 "slider value updates retain the skin captured during construction");
             styledSlider->SetSkin(secondSkin);
-            styledSlider->ApplyValue();
+            styledSlider->FillTransRecursive();
             check(styledSlider->At<xx::Scale9>(1).size.x == 9
                 && styledSlider->At<xx::Scale9>(1).s9.color == xx::RGBA8_Green
                 && styledSlider->At<xx::Scale9>(2).s9.color == xx::RGBA8_Blue,
@@ -2366,7 +2369,7 @@ namespace ui_input_smoke {
             styledSlider->SetEnabledRecursive(false);
             styledSlider->FillTransRecursive();
             styledSlider->SetValue(0.4);
-            styledSlider->ApplyValue();
+            styledSlider->FillTransRecursive();
             check(childBrightnessIs(styledSlider.pointer, 0.3f)
                 && styledSlider->At<xx::Scale9>(1).s9.color == xx::RGBA8_Green
                 && styledSlider->At<xx::Label>(0).bmf == stateFont,

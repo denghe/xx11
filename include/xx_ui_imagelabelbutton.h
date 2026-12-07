@@ -23,7 +23,7 @@ namespace xx {
 		template<typename S>
 		ImageLabelButton& operator()(S const& txt_) {
 			auto& states = skin->imageLabelButton;
-			auto& cfg = states.Get(enabled, selected || focused);
+			auto& cfg = states.Get(this);
 			XY pos{ marginLeft, cfg.paddings.bottom };
 			auto& label = At<Label>(0);
 			auto textSize = fontSize > 0 ? fontSize : fixedSize.y - cfg.paddings.TopBottom();

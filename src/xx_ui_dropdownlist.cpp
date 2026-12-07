@@ -31,7 +31,7 @@ namespace xx {
 		selectedIndex = selectedIndex_;
 		totalSize = { size.x, size.y * items.len };
 		auto& states = skin->dropDownList;
-		auto& cfg = states.Get(enabled, selected || focused);
+		auto& cfg = states.Get(this);
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		label = Make<Label>();
 		label->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.colorplus, cfg.font)(items[selectedIndex]);
@@ -56,7 +56,7 @@ namespace xx {
 
 	void DropDownList::PopList() {
 		auto& states = skin->dropDownList;
-		auto& cfg = states.Get(enabled, selected || focused);
+		auto& cfg = states.Get(this);
 		auto& popup = cfg.popup;
 		auto itemsBorder = Make<Scale9>();
 		itemsBorder->enabled = enabled;

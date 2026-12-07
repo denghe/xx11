@@ -18,7 +18,6 @@ namespace xx {
 			return std::to_string(int32_t(v * 100));
 		};
 
-		// InitBegin + set value/ToSting + InitEnd
 		Slider& Init(int32_t z_, XY position_, XY anchor_
 			, float height_
 			, float widthTxtLeft_, float widthBar_, float widthTxtRight_
@@ -33,12 +32,10 @@ namespace xx {
 
 		Slider& SetValue(double v);
 
-        // SetValue + ApplyValue + onChanged
+        // SetValue + FillTransRecursive + onChanged
 		Slider& SetValueEx(double v);
-		void ApplyValue();
-		void ApplyValue(SliderSkin const& cfg);
+
 		void DragEnd();
-		// todo: enable disable
         void MousePos2Value();
 		virtual int32_t OnMouseDown(int32_t btnId_) override;
 		int32_t OnMouseMove() override;
