@@ -41,7 +41,6 @@ namespace xx {
 	}
 
 	void Label::Draw() {
-		isDirty = false;
 		if (chars.Empty()) return;
 		auto& q = GameBase::instance->Quad();
 		RGBA8 c = { color.r, color.g, color.b, (uint8_t)(color.a * alpha) };

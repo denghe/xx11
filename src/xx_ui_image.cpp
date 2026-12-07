@@ -39,7 +39,6 @@ namespace xx {
 	}
 
 	void Image::Draw() {
-		isDirty = false;
 		if (!frame.tex) return;
 		GameBase::instance->Quad().Draw(*frame.tex, frame.uvRect, worldMinXY, 0
 			, worldScale * fixedScale, radians, colorplus, { color.r, color.g, color.b, (uint8_t)(color.a * alpha) });

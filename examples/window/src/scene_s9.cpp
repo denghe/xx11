@@ -50,7 +50,7 @@ void SceneS9::UpdateS9() {
 		auto const& p = samples[i];
 		s.frame.tex = source.tex;
 		s.frame.uvRect = source.uvRect;
-		s.center = { { 2, 2 }, { 4, 4 } };
+		s.center = { 2, 2, 2, 2 };
 		s.pos = p.pos * gg.scale;
 		s.size = p.size;
 		s.scale = p.scale * gg.scale;

@@ -24,8 +24,6 @@ namespace xx {
 		else if (node->IsBaseOf<DropDownListItem>()) {
 			SkinUpdate(static_cast<DropDownListItem*>(node));
 		}
-		else return;
-		node->isDirty = false;
 	}
 
 	void Skin::SkinUpdate(InteractionNode* node) {
@@ -56,16 +54,15 @@ namespace xx {
 		}
 		else {
 			auto& state = button.Get(node->enabled, node->selected || node->focused);
-			node->At<Scale9>(0).colorplus = state.colorplus;
 			auto& cfg = state.background;
-			node->At<Scale9>(0).Init(node->z, 0, 0, node->size, cfg.frame, cfg.center, cfg.textureScale, cfg.color);
+			node->At<Scale9>(0).Init(node->z, 0, 0, node->size, cfg.frame, cfg.center, cfg.textureScale, cfg.color, state.colorplus);
 		}
 	}
 
 	void Skin::SkinUpdate(LabelButton* node) {
 		assert(node->children.len == 2);
 		auto& cfg = labelButton.Get(node->enabled, node->selected || node->focused);
-		node->At<Label>(0).colorplus = node->At<Scale9>(1).colorplus = cfg.colorplus;
+		node->At<Label>(0).colorplus = cfg.colorplus;
 		auto& background = cfg.background;
 		auto& label = node->At<Label>(0);
 		auto textSize = node->fontSize > 0 ? node->fontSize : node->fixedSize.y - cfg.paddings.TopBottom();
@@ -74,20 +71,20 @@ namespace xx {
 		label.Init(node->z + 1, textPosition, label.anchor, textSize, label.color, cfg.font);
 		if (node->fixedSize.x > 0) node->size = node->fixedSize;
 		else node->size = label.scale * label.size + cfg.paddings.Total();
-		node->At<Scale9>(1).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color);
+		node->At<Scale9>(1).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
 		node->FillTransRecursive();
 	}
 
 	void Skin::SkinUpdate(ImageButton* node) {
 		auto& state = imageButton.Get(node->enabled, node->selected || node->focused);
-		node->At<Image>(0).colorplus = node->At<Scale9>(1).colorplus = state.colorplus;
+		node->At<Image>(0).colorplus = state.colorplus;
 		auto& cfg = state.background;
-		node->At<Scale9>(1).Init(node->z, -node->borderWidth, 0, node->size + node->borderWidth * 2, cfg.frame, cfg.center, cfg.textureScale, cfg.color);
+		node->At<Scale9>(1).Init(node->z, -node->borderWidth, 0, node->size + node->borderWidth * 2, cfg.frame, cfg.center, cfg.textureScale, cfg.color, state.colorplus);
 	}
 
 	void Skin::SkinUpdate(ImageLabelButton* node) {
 		auto& cfg = imageLabelButton.Get(node->enabled, node->selected || node->focused);
-		node->At<Label>(0).colorplus = node->At<Image>(1).colorplus = node->At<Scale9>(2).colorplus = cfg.colorplus;
+		node->At<Label>(0).colorplus = node->At<Image>(1).colorplus = cfg.colorplus;
 		auto& background = cfg.background;
 		if (node->autoMarginLeft) {
 			auto& image = node->At<Image>(1);
@@ -98,13 +95,13 @@ namespace xx {
 		label.Init(node->z + 1, { node->marginLeft, cfg.paddings.bottom }, label.anchor, textSize, label.color, cfg.font);
 		if (node->fixedSize.x > 0) node->size = node->fixedSize;
 		else node->size = label.scale * label.size + cfg.paddings.RightTopBottom() + XY{ node->marginLeft, 0 };
-		node->At<Scale9>(2).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color);
+		node->At<Scale9>(2).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
 		node->FillTransRecursive();
 	}
 
 	void Skin::SkinUpdate(CheckBox* node) {
 		auto& cfg = checkBox.Get(node->enabled, node->selected || node->focused);
-		node->At<Label>(0).colorplus = node->At<Image>(1).colorplus = node->At<Scale9>(2).colorplus = cfg.colorplus;
+		node->At<Label>(0).colorplus = node->At<Image>(1).colorplus = cfg.colorplus;
 		auto& label = node->At<Label>(0);
 		label.Init(node->z + 1, cfg.paddings.LeftBottom(), 0,
 			node->size.y - cfg.paddings.TopBottom(), label.color, cfg.font);
@@ -112,24 +109,23 @@ namespace xx {
 		node->At<Image>(1).Init(node->z + 2, { node->size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 },
 			node->value ? cfg.icon1 : cfg.icon0, imgSize);
 		auto& background = cfg.background;
-		node->At<Scale9>(2).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color);
+		node->At<Scale9>(2).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
 		node->FillTransRecursive();
 	}
 
 	void Skin::SkinUpdate(DropDownList* node) {
 		auto& cfg = dropDownList.Get(node->enabled, node->selected || node->focused);
-		node->At<Label>(0).colorplus = node->At<Image>(1).colorplus = node->At<Scale9>(2).colorplus = cfg.colorplus;
+		node->At<Label>(0).colorplus = node->At<Image>(1).colorplus = cfg.colorplus;
 		auto& label = node->At<Label>(0);
 		label.Init(node->z + 1, cfg.paddings.LeftBottom(), 0,
 			node->size.y - cfg.paddings.TopBottom(), label.color, cfg.font);
 		XY imgSize{ node->size.y - cfg.paddings.TopBottom() };
 		node->At<Image>(1).Init(node->z + 2, { node->size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 }, cfg.icon, imgSize);
 		auto& background = cfg.background;
-		node->At<Scale9>(2).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color);
+		node->At<Scale9>(2).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
 		if (node->children.len == 6) {
 			auto& popup = cfg.popup;
-			node->At<Scale9>(3).colorplus = cfg.colorplus;
-			node->At<Scale9>(3).SetAppearance(popup.frame, popup.center, popup.textureScale, popup.color);
+			node->At<Scale9>(3).Set(popup.frame, popup.center, popup.textureScale, popup.color, cfg.colorplus);
 		}
 		node->FillTransRecursive();
 	}
@@ -147,10 +143,9 @@ namespace xx {
 
 	void Skin::SkinUpdate(Slider* node) {
 		auto& cfg = slider.Get(node->enabled, node->selected || node->focused);
-		node->At<Scale9>(4).colorplus = cfg.colorplus;
 		node->ApplyValue(cfg);
 		auto& background = cfg.background;
-		node->At<Scale9>(4).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color);
+		node->At<Scale9>(4).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
 	}
 
 }

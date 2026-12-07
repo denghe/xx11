@@ -4,49 +4,32 @@
 namespace xx {
 
 	Scale9& Scale9::Init(int32_t z_, XY position_, XY anchor_, XY size_
-		, Frame const& frame_, UVRect center_, XY textureScale_, RGBA8 color_) {
+		, Frame const& frame_, UVRect center_, XY textureScale_, RGBA8 color_, float colorplus_) {
 		assert(typeId == cTypeId);
-		frame = frame_;
-		center = center_;
-		textureScale = textureScale_;
-		color = color_;
-		Node::InitDerived<Scale9>(z_, position_, anchor_, 1, size_);
-		return *this;
+		Set(frame_, center_, textureScale_, color_, colorplus_);
+		return Node::InitDerived<Scale9>(z_, position_, anchor_, 1, size_);
 	}
 
-	Scale9& Scale9::SetAppearance(Frame const& frame_, UVRect center_, XY textureScale_, RGBA8 color_) {
-		frame = frame_;
-		center = center_;
-		textureScale = textureScale_;
-		color = color_;
-		UpdateS9();
+	Scale9& Scale9::Set(Frame const& frame_, UVRect center_, XY textureScale_, RGBA8 color_, float colorplus_) {
+		s9.frame = frame_;
+		s9.center = center_;
+		s9.texScale = textureScale_;
+		s9.color = color_;
+		s9.colorplus = colorplus_;
 		return *this;
-	}
-
-	void Scale9::UpdateS9() {
-		s9.frame.tex = frame.tex;
-		s9.frame.uvRect = frame.uvRect;
-		s9.center = {
-			XY{ center.x, center.y },
-			XY{ center.x + center.w, center.y + center.h }
-		};
-		s9.pos = worldMinXY;
-		s9.size = worldSize;
-		s9.anchor = 0.f;
-		s9.texScale = textureScale * worldScale;
-		s9.color = { color.r, color.g, color.b, (uint8_t)(color.a * alpha) };
-		s9.colorplus = colorplus;
-		s9.Update();
-		isDirty = false;
 	}
 
 	void Scale9::TransUpdate() {
-		UpdateS9();
+		s9.pos = worldMinXY;
+		s9.size = size;
+		s9.scale = worldScale;
+		s9.anchor = 0.f;
+		s9.Update();
+		// Keep the source color intact so repeated refreshes apply alpha only once.
+		for (auto& q : s9.cachedQuads) q.color.a = (uint8_t)(s9.color.a * alpha);
 	}
 
 	void Scale9::Draw() {
-		if (isDirty) UpdateS9();
-		if (s9.colorplus != colorplus) s9.SetColorplus(colorplus);
 		s9.Draw();
 	}
 

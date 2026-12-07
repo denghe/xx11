@@ -32,7 +32,12 @@ namespace {
 			if (auto node = state.node.TryGetPointer()) {
 				node->visible = state.visible;
 				node->enabled = state.enabled;
-				node->isDirty = true;
+			}
+		}
+		for (auto const& state : states) {
+			if (auto node = state.node.TryGetPointer()) {
+				node->skin->SkinUpdate(node);
+				node->FillTrans();
 			}
 		}
 		states.clear();
@@ -103,6 +108,7 @@ void SceneUI::SetPage(int32_t index) {
 		SaveState(*pages[activePage], pageStates[activePage]);
 		pages[activePage]->SetVisibleRecursive(false);
 		pages[activePage]->SetEnabledRecursive(false);
+		pages[activePage]->FillTransRecursive();
 	}
 	activePage = index;
 	RestoreState(pageStates[index]);
@@ -127,6 +133,7 @@ void SceneUI::OpenModal(bool dismissOutside, bool dim) {
 	SaveState(*pages[activePage], modalStates);
 	// ScrollView reads wheel state during Update, independently of event swallowing.
 	pages[activePage]->SetEnabledRecursive(false);
+	pages[activePage]->FillTransRecursive();
 	auto layer = ui->Make<xx::Node>();
 	layer->Init();
 	modal = layer;

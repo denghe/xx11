@@ -54,11 +54,9 @@ namespace xx {
 		background->visible = visible;
 		background->enabled = enabled;
 		background->alpha = alpha;
-		background->colorplus = cfg.colorplus;
 		background->Init(z == std::numeric_limits<int32_t>::min() ? z : z - 1,
 			backgroundPosition, anchor, backgroundSize,
-			cfg.background.frame, cfg.background.center, cfg.background.textureScale, cfg.background.color);
-		isDirty = false;
+			cfg.background.frame, cfg.background.center, cfg.background.textureScale, cfg.background.color, cfg.colorplus);
 	}
 
 	ScrollView& ScrollView::SetMouseWheelSpeed(float multiplier_) {
@@ -185,7 +183,6 @@ namespace xx {
 			bar->size = bar->visible ? (vertical ? XY{ width, length } : XY{ length, height }) : XY{};
 			bar->FillTrans();
 			if (!bar->visible) {
-				bar->UpdateAppearance();
 				continue;
 			}
 			auto contentLength = vertical ? children[0]->size.y : children[0]->size.x;
@@ -201,32 +198,38 @@ namespace xx {
 				vertical ? XY{ 0.f, bar->thumbOffset } : XY{ bar->thumbOffset, 0.f }, {},
 				vertical ? XY{ width, bar->thumbLength } : XY{ bar->thumbLength, height },
 				cfg.scrollBarThumb.frame, cfg.scrollBarThumb.center, cfg.scrollBarThumb.textureScale, cfg.scrollBarThumb.color);
-			bar->UpdateAppearance();
+			bar->UpdateAppearance(true);
 		}
 		scrollBarsDirty = false;
 	}
 
-	void ScrollView::ScrollBar::UpdateAppearance() {
+	void ScrollView::ScrollBar::TransUpdate() {
+		MouseEventHandlerNode::TransUpdate();
+		UpdateAppearance(true);
+	}
+
+	void ScrollView::ScrollBar::UpdateAppearance(bool force) {
+		// InitDerived fills the transform before the track and thumb are created.
+		if (children.len < 2) return;
 		auto& g = *GameBase::instance;
 		auto captured = dragging && g.uiHandler.TryGetPointer() == this && g.mouse[GLFW_MOUSE_BUTTON_LEFT];
 		auto nextFocused = enabled && visible && parent && parent->enabled && parent->visible
 			&& (MousePosInArea() || captured);
-		if (!isDirty && focused == nextFocused) return;
+		if (!force && focused == nextFocused) return;
 		focused = nextFocused;
 		auto view = static_cast<ScrollView*>(parent.TryGetPointer());
-		// Preserve recursive state changes until the view refreshes the bar layout.
-		if (isDirty && view) view->scrollBarsDirty = true;
 		// The two bars share the view's skin, but choose their hover state independently.
 		auto const& cfg = (view ? view->skin : skin)->scrollView
 			.Get(enabled && (!view || view->enabled), focused);
 		auto& track = At<Scale9>(0);
 		auto& thumb = At<Scale9>(1);
-		track.colorplus = thumb.colorplus = std::max(0.f, cfg.scrollBarColorplus);
-		track.SetAppearance(cfg.scrollBarTrack.frame, cfg.scrollBarTrack.center,
-			cfg.scrollBarTrack.textureScale, cfg.scrollBarTrack.color);
-		thumb.SetAppearance(cfg.scrollBarThumb.frame, cfg.scrollBarThumb.center,
-			cfg.scrollBarThumb.textureScale, cfg.scrollBarThumb.color);
-		isDirty = false;
+		auto colorplus = std::max(0.f, cfg.scrollBarColorplus);
+		track.Set(cfg.scrollBarTrack.frame, cfg.scrollBarTrack.center,
+			cfg.scrollBarTrack.textureScale, cfg.scrollBarTrack.color, colorplus);
+		thumb.Set(cfg.scrollBarThumb.frame, cfg.scrollBarThumb.center,
+			cfg.scrollBarThumb.textureScale, cfg.scrollBarThumb.color, colorplus);
+		track.FillTrans();
+		thumb.FillTrans();
 	}
 
 	void ScrollView::ScrollBar::MousePos2Value() {
@@ -343,10 +346,6 @@ namespace xx {
 	}
 
 	void ScrollView::Draw() {
-		for (auto& bar : scrollBars) {
-			if (bar && bar->isDirty) scrollBarsDirty = true;
-		}
-		if (isDirty) UpdateBackground();
 		if (scrollBarsDirty) UpdateScrollBars();
 		if (auto bg = background.TryGetPointer(); bg && bg->visible) bg->Draw();
 		DirectDrawTo(worldMinXY, worldSize, [&] {
@@ -380,10 +379,6 @@ namespace xx {
 	}
 
 	int32_t ScrollView::Update() {
-		for (auto& bar : scrollBars) {
-			if (bar && bar->isDirty) scrollBarsDirty = true;
-		}
-		if (isDirty) UpdateBackground();
 		if (scrollBarsDirty) UpdateScrollBars();
 		auto& eb = *GameBase::instance;
 		auto handler = eb.uiHandler.TryGetPointer();

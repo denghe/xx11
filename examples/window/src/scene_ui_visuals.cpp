@@ -120,7 +120,10 @@ void SceneUI::InitScale9(xx::Node& page) {
 		auto panel = states->Make<xx::Scale9>();
 		panel->Init(10, { x, -88 }, gg.a7, { 120, 94 }, frame, center, { 3, 3 },
 			i == 0 ? colors[0] : xx::RGBA8_White);
-		if (i == 1) panel->SetAlphaRecursive(0.45f);
+		if (i == 1) {
+			panel->SetAlphaRecursive(0.45f);
+			panel->FillTrans();
+		}
 		if (i == 2) panel->SetEnabledRecursive(false);
 		Text(*states, { x, -198 }, stateNames[i], 16);
 	}
@@ -140,12 +143,14 @@ void SceneUI::InitScale9(xx::Node& page) {
 		xx::UVRect center;
 		center = gg.tp_base._scale9_ui_s9;
 		if (step % 2) center = appearance.center;
-		weak->SetAppearance(step % 2 ? appearance.frame : gg.tp_base.ui_s9, center,
+		weak->Set(step % 2 ? appearance.frame : gg.tp_base.ui_s9, center,
 			xx::XY{ float(step % 3 + 1) }, colors[step % colors.size()]);
+		weak->FillTrans();
 		SetStatus(std::format("Scale9: changed texture, tint and border scale ({}x).", step % 3 + 1));
 	});
 	Action(*live, { 240, -176 }, "Reset", [this, weak, appearance] {
-		weak->SetAppearance(appearance.frame, appearance.center, appearance.textureScale, appearance.color);
+		weak->Set(appearance.frame, appearance.center, appearance.textureScale, appearance.color);
+		weak->FillTrans();
 		SetStatus("Scale9: restored this panel's initial appearance.");
 	});
 }

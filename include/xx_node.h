@@ -49,7 +49,6 @@ namespace xx {
         int32_t indexAtParentChildren{ -1 };						// children[idx] == this
         int32_t z{};												// global z for event priority or batch combine
         float alpha{ 1 };											// for some logic & draw
-        bool isDirty{ true };                                        // refresh cached drawing data; set after direct field/skin edits
         bool inParentArea{ true };									// for child cut check. dropdownlist = false
         bool visible{ true };										// false: do not draw
         bool enabled{ true };										// false: do not callback & use the dark appearance
@@ -64,6 +63,7 @@ namespace xx {
         XY GetScaledSize() const;
 
         // Empty selects the current defaultSkin; Init preserves this selection.
+        // Apply SkinUpdate explicitly to refresh an initialized control's appearance.
         virtual void SetSkin(Shared<Skin> skin_ = {});
 
         // for draw FillZNodes
@@ -71,11 +71,12 @@ namespace xx {
         bool PosInArea(XY pos_) const;
         bool PosInScissor(XY pos_) const;
 
-        // for init end, apply changes, before draw ( manual invocation, will call TransUpdate )
+        // After geometry or drawing-field edits, explicitly refresh transforms and caches via TransUpdate.
+        // Use the recursive form when descendants also need refreshing.
         void FillTransRecursive();
         void FillTrans();
 
-        // for update
+        // Set descendant fields; explicitly refresh drawing caches with FillTransRecursive afterward.
         void SetVisibleRecursive(bool visible_);
         void SetEnabledRecursive(bool enabled_);
         void SetAlphaRecursive(float alpha_);

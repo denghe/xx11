@@ -7,9 +7,8 @@ namespace xx {
 		cacheValid = false;
 		auto const& rect = frame.uvRect;
 		if (!frame.tex || !rect.w || !rect.h) return;
-		if (!(center.to.x > center.from.x) || !(center.to.y > center.from.y)
-			|| center.from.x < 0.f || center.from.y < 0.f
-			|| center.to.x > rect.w || center.to.y > rect.h
+		if (!center.w || !center.h
+			|| center.x + center.w > rect.w || center.y + center.h > rect.h
 			|| texScale.x < 0.f || texScale.y < 0.f) return;
 
 		float width = size.x;
@@ -20,14 +19,14 @@ namespace xx {
 
 		// Source cell dimensions, ordered left-to-right and top-to-bottom.
 		float srcW[3] = {
-			center.from.x,
-			center.to.x - center.from.x,
-			(float)rect.w - center.to.x
+			(float)center.x,
+			(float)center.w,
+			(float)rect.w - center.x - center.w
 		};
 		float srcH[3] = {
-			center.from.y,
-			center.to.y - center.from.y,
-			(float)rect.h - center.to.y
+			(float)center.y,
+			(float)center.h,
+			(float)rect.h - center.y - center.h
 		};
 
 		// Keep borders at their source size unless the requested output is too small.
@@ -48,13 +47,13 @@ namespace xx {
 
 		float srcX[3] = {
 			(float)rect.x,
-			(float)rect.x + center.from.x,
-			(float)rect.x + center.to.x
+			(float)rect.x + center.x,
+			(float)rect.x + center.x + center.w
 		};
 		float srcY[3] = {
 			(float)rect.y,
-			(float)rect.y + center.from.y,
-			(float)rect.y + center.to.y
+			(float)rect.y + center.y,
+			(float)rect.y + center.y + center.h
 		};
 		float dstX[3] = { 0.f, dstW[0], width - dstW[2] };
 		float dstBottomY[3] = { height - dstH[0], dstH[2], 0.f }; // top, center, bottom

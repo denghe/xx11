@@ -25,7 +25,8 @@ namespace xx {
 			bool vertical{}, dragging{};
 			float thumbOffset{}, thumbLength{}, dragOffset{};
 
-			void UpdateAppearance();
+			void TransUpdate() override;
+			void UpdateAppearance(bool force = false);
 			void MousePos2Value();
 			int32_t OnMouseDown(int32_t btnId_) override;
 			int32_t OnMouseMove() override;

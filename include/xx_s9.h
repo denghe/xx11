@@ -3,7 +3,7 @@
 
 namespace xx {
 
-	// A standalone nine-slice sprite. `center` is a pixel range relative to
+	// A standalone nine-slice sprite. `center` is a pixel rectangle relative to
 	// frame.uvRect. `size` is the desired unscaled output size (zero uses the
 	// frame size); `anchor` is normalized from the bottom-left corner.
 	struct S9 {
@@ -13,7 +13,7 @@ namespace xx {
 		XY texScale{ 1.f }; // scales the fixed border pixels
 		XY anchor{ 0.5f };
 		XY size{};
-		FromTo<XY> center{};
+		UVRect center{};
 		float radians{};
 		float colorplus{ 1.f };
 		RGBA8 color{ RGBA8_White };

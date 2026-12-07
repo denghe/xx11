@@ -59,8 +59,6 @@ namespace xx {
 	void Slider::ApplyValue(SliderSkin const& cfg) {
 		assert(value >= 0 && value <= 1);
 		At<Label>(0).colorplus = cfg.colorplus;
-		At<Scale9>(1).colorplus = cfg.colorplus;
-		At<Scale9>(2).colorplus = cfg.colorplus;
 		At<Label>(3).colorplus = cfg.colorplus;
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		auto& left = At<Label>(0);
@@ -72,12 +70,12 @@ namespace xx {
 		auto barMinWidth = float(cfgBar.center.x + cfgBar.center.w) * cfgBar.textureScale.x + 1;
 		XY barSize{ std::max(widthBar * (float)value, barMinWidth), (height - cfg.paddings.TopBottom()) * 0.33f };
 		XY barPos{ widthTxtLeft, (height - barSize.y) * 0.5f };
-		At<Scale9>(1).Init(z + 1, barPos, 0, barSize, cfgBar.frame, cfgBar.center, cfgBar.textureScale, cfgBar.color);
+		At<Scale9>(1).Init(z + 1, barPos, 0, barSize, cfgBar.frame, cfgBar.center, cfgBar.textureScale, cfgBar.color, cfg.colorplus);
 
 		XY blockSize{ barSize.y * 2.f };
 		XY blockPos{ widthTxtLeft + widthBar * value - blockSize.x * 0.5f, (height - blockSize.y) * 0.5f };
 		auto& cfgBlock = cfg.block;
-		At<Scale9>(2).Init(z + 2, blockPos, 0, blockSize, cfgBlock.frame, cfgBlock.center, cfgBlock.textureScale, cfgBlock.color);
+		At<Scale9>(2).Init(z + 2, blockPos, 0, blockSize, cfgBlock.frame, cfgBlock.center, cfgBlock.textureScale, cfgBlock.color, cfg.colorplus);
 
 		auto txtRight = valueToString(value);
 		At<Label>(3)(txtRight);
