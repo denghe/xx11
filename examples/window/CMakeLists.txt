@@ -16,7 +16,8 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 include_directories(
 	src/
 	tp_base/
-	#... more tp_xxx here
+	tp_res/
+	#... more tp_xxx/ here
 )
 
 file(GLOB sources CONFIGURE_DEPENDS
@@ -27,7 +28,9 @@ file(GLOB sources CONFIGURE_DEPENDS
 	src/*.inc
 	tp_base/*.h
 	tp_base/*.cpp
-	#... more tp_xxx here
+	tp_res/*.h
+	tp_res/*.cpp
+	#... more tp_xxx/*.h *.cpp here
 )
 
 add_executable(${name} ${sources})
