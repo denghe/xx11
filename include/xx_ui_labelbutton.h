@@ -21,7 +21,7 @@ namespace xx {
 		template<typename S>
 		LabelButton& operator()(S const& txt_ = {}) {
 			At<Label>(0)(txt_);
-			skin->SkinUpdate(this);
+			FillTransRecursive();
 			return *this;
 		}
 	};

@@ -28,7 +28,7 @@ namespace xx {
 			auto& label = At<Label>(0);
 			auto textSize = fontSize > 0 ? fontSize : fixedSize.y - cfg.paddings.TopBottom();
 			label.Init(z + 1, pos, 0, textSize, RGBA8_White, cfg.colorplus, cfg.font)(txt_);
-			skin->SkinUpdate(this);
+			FillTransRecursive();
 			return *this;
 		}
 

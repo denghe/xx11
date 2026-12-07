@@ -5,11 +5,19 @@
 namespace {
 	using namespace scene_ui;
 
-	xx::Shared<xx::Button> PlainButton(xx::Node& parent, xx::XY pos, xx::XY size,
+	// Button supplies interaction; this derived control supplies the visuals.
+	xx::Shared<xx::LabelButton> PlainButton(xx::Node& parent, xx::XY pos, xx::XY size,
 		std::string_view caption, std::function<void()> onClick, int32_t z = 20) {
-		auto button = parent.Make<xx::Button>();
-		button->Init(z, pos, gg.a7, size).onClicked = std::move(onClick);
-		button->Make<xx::Label>()->Init(z + 1, size * 0.5f, gg.a5, 18)(caption);
+		auto button = parent.Make<xx::LabelButton>();
+		auto skin = CompactSkin();
+		auto paddingY = (size.y - 18.f) * 0.5f;
+		skin->labelButton.normal.paddings = skin->labelButton.highlight.paddings
+			= skin->labelButton.dark.paddings = { paddingY, 12, paddingY, 12 };
+		button->SetSkin(skin);
+		button->Init(z, pos, gg.a7, 0, size)(caption).onClicked = std::move(onClick);
+		auto& label = button->At<xx::Label>(0);
+		label.position.x = (size.x - label.GetScaledSize().x) * 0.5f;
+		button->FillTransRecursive();
 		return button;
 	}
 
@@ -33,7 +41,7 @@ namespace {
 
 void SceneUI::InitButton(xx::Node& page) {
 	using namespace scene_ui;
-	auto sizes = Card(page, 0, "Explicit dimensions", "Same control, different hit areas.");
+	auto sizes = Card(page, 0, "Explicit dimensions", "Button interaction, LabelButton visuals.");
 	PlainButton(*sizes, { 20, -88 }, { 120, 44 }, "120 x 44", [this] {
 		SetStatus("Button: compact 120 x 44 clicked");
 	});

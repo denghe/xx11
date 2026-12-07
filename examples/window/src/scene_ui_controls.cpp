@@ -47,6 +47,7 @@ void SceneUI::InitCheckBox(xx::Node& page) {
 	};
 	gate->onValueChanged = [this, targetWeak, feedbackWeak](int32_t value) {
 		targetWeak->SetEnabledRecursive(value != 0);
+		targetWeak->FillTransRecursive();
 		feedbackWeak->SetText(std::format("Option: {} / {}", targetWeak->value ? "checked" : "unchecked",
 			value ? "enabled" : "disabled"));
 		SetStatus(value ? "CheckBox option enabled" : "CheckBox option disabled; its value is preserved");
@@ -86,6 +87,7 @@ void SceneUI::InitDropDownList(xx::Node& page) {
 	State(*locked, false);
 	Action(*disabled, { 20, -166 }, "Enable / disable", [this, weak = xx::WeakFromThis(locked.pointer)] {
 		weak->SetEnabledRecursive(!weak->enabled);
+		weak->FillTransRecursive();
 		SetStatus(weak->enabled ? "DropDownList enabled" : "DropDownList disabled; selection preserved");
 	});
 

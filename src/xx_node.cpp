@@ -24,6 +24,8 @@ namespace xx {
 	}
 
 	void Node::FillTrans() {
+		// Skin layout may change size, so apply it before computing world bounds.
+		skin->SkinUpdate(this);
 		if (parent) {
 			trans() = SimpleAffineTransform::MakePosScaleAnchorSize(position, scale, anchor * size).MakeConcat(parent->trans());
 		}
@@ -74,8 +76,6 @@ namespace xx {
 		for (auto& c : children) {
 			c->SetEnabledRecursive(enabled_);
 		}
-		// Refresh the control's complete appearance after updating its descendants.
-		skin->SkinUpdate(this);
 	}
 
 	void Node::SetAlphaRecursive(float alpha_) {

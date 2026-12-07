@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "xx_ui_checkbox.h"
 #include "xx_ui_image.h"
+#include "xx_ui_scale9.h"
 #include "xx_gamebase.h"
 
 namespace xx {
@@ -22,12 +23,12 @@ namespace xx {
 		assert(imgSize.x > 0 && imgSize.y > 0);
 		Make<Image>()->Init(z + 2, { size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 }, value ? cfg.icon1 : cfg.icon0, imgSize);
 		Make<Scale9>();
-		skin->SkinUpdate(this);
+		FillTransRecursive();
 
 		onClicked = [this] {
 			if (!enabled) return;
 			value = !value;
-			skin->SkinUpdate(this);
+			FillTransRecursive();
 			onValueChanged(value);
 		};
 		return *this;

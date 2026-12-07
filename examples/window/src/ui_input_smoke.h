@@ -22,7 +22,7 @@ namespace ui_input_smoke {
 
     struct InputSkin : RecordingSkin {
         using xx::Skin::SkinUpdate;
-        void SkinUpdate(xx::Button* node) override { Record(node); }
+        void SkinUpdate(xx::InteractionNode* node) override { Record(node); }
         void SkinUpdate(xx::Slider* node) override { Record(node); }
     };
 
@@ -36,6 +36,15 @@ namespace ui_input_smoke {
         void SkinUpdate(xx::CheckBox* node) override { controlType = 4; Record(node); }
         void SkinUpdate(xx::DropDownList* node) override { controlType = 5; Record(node); }
         void SkinUpdate(xx::Slider* node) override { controlType = 6; Record(node); }
+    };
+
+    struct StateSkin : RecordingSkin {
+        using xx::Skin::SkinUpdate;
+
+        void SkinUpdate(xx::LabelButton* node) override {
+            Record(node);
+            xx::Skin::SkinUpdate(node);
+        }
     };
 
     struct DerivedLabelButton : xx::LabelButton {
@@ -61,7 +70,7 @@ namespace ui_input_smoke {
         root->InitRoot(1);
         auto makeButton = [&](int z, float y) {
             auto button = root->Make<xx::Button>();
-            button->InitDerived<xx::Button>(z, { 0, y }, { 0.5f, 0.5f }, 1, { 200, 88 });
+            button->Init(z, { 0, y }, { 0.5f, 0.5f }, { 200, 88 });
             return button;
         };
         auto low = makeButton(2, 60);
@@ -112,15 +121,17 @@ namespace ui_input_smoke {
             check(probe->indexAtUiGrid == -1, "input node leaves the grid when resized to zero width");
         }
 
+        auto initialSkinUpdates = skin->updateCalls;
+        auto initialSkinFocuses = skin->focusCalls;
         low->SetFocus();
         check(root->skin == skin && low->skin == skin && middle->skin == skin && high->skin == skin,
             "nodes capture the default skin during construction");
-        check(skin->lastFocus == low.pointer && skin->focusCalls == 1
-            && skin->lastUpdate == low.pointer && skin->updateCalls == 1 && skin->updatedFocused,
-            "focus uses the node skin's sound and Button styling hooks");
+        check(skin->lastFocus == low.pointer && skin->focusCalls == initialSkinFocuses + 1
+            && skin->lastUpdate == low.pointer && skin->updateCalls == initialSkinUpdates + 1 && skin->updatedFocused,
+            "focus uses the node skin's sound and interaction hooks");
         low->LostFocus();
-        check(skin->lastUpdate == low.pointer && skin->updateCalls == 2 && !skin->updatedFocused
-            && skin->focusCalls == 1 && !game.uiHandler,
+        check(skin->lastUpdate == low.pointer && skin->updateCalls == initialSkinUpdates + 2 && !skin->updatedFocused
+            && skin->focusCalls == initialSkinFocuses + 1 && !game.uiHandler,
             "lost focus updates the node skin after clearing focus");
 
         auto replacementSkin = xx::MakeShared<InputSkin>();
@@ -139,8 +150,8 @@ namespace ui_input_smoke {
         }
         low->SetFocus();
         low->LostFocus();
-        check(low->skin == skin && skin->lastFocus == low.pointer && skin->focusCalls == 2
-            && skin->lastUpdate == low.pointer && skin->updateCalls == 4 && !skin->updatedFocused
+        check(low->skin == skin && skin->lastFocus == low.pointer && skin->focusCalls == initialSkinFocuses + 2
+            && skin->lastUpdate == low.pointer && skin->updateCalls == initialSkinUpdates + 4 && !skin->updatedFocused
             && replacementSkin->focusCalls == 0 && replacementSkin->updateCalls == 0,
             "replacing the default skin preserves existing controls' focus hooks");
         {
@@ -149,12 +160,14 @@ namespace ui_input_smoke {
             check(newButton->skin == replacementSkin && root->skin == skin,
                 "new nodes capture the replacement default independently of their parent's skin");
         }
+        auto replacementSkinUpdates = replacementSkin->updateCalls;
+        auto replacementSkinFocuses = replacementSkin->focusCalls;
         low->SetSkin(replacementSkin);
         low->SetFocus();
         low->LostFocus();
-        check(replacementSkin->lastFocus == low.pointer && replacementSkin->focusCalls == 1
-            && replacementSkin->lastUpdate == low.pointer && replacementSkin->updateCalls == 2
-            && !replacementSkin->updatedFocused && skin->updateCalls == 4,
+        check(replacementSkin->lastFocus == low.pointer && replacementSkin->focusCalls == replacementSkinFocuses + 1
+            && replacementSkin->lastUpdate == low.pointer && replacementSkin->updateCalls == replacementSkinUpdates + 2
+            && !replacementSkin->updatedFocused && skin->updateCalls == initialSkinUpdates + 4,
             "assigning a node skin redirects only that control's focus hooks");
         low->SetSkin(skin);
 
@@ -306,10 +319,6 @@ namespace ui_input_smoke {
             hoverSkin->slider.highlight.background.color = xx::RGBA8_Green;
             hoverSkin->slider.dark = hoverSkin->slider.normal;
             hoverSkin->slider.dark.colorplus = 0.5f;
-            hoverSkin->button.normal.background = hoverSkin->slider.normal.background;
-            hoverSkin->button.highlight.background = hoverSkin->slider.highlight.background;
-            hoverSkin->button.dark = hoverSkin->button.normal;
-            hoverSkin->button.dark.colorplus = 0.5f;
             game.defaultSkin = hoverSkin;
             auto hoverRoot = xx::MakeShared<xx::Node>();
             hoverRoot->InitRoot(1);
@@ -370,11 +379,13 @@ namespace ui_input_smoke {
                 "slider live drag callback is not repeated when releasing into hover");
 
             hoveredSlider->SetEnabledRecursive(false);
+            hoveredSlider->FillTransRecursive();
             hoveredSlider->Update();
             game.HandleMouseMove({ 650, 140 });
             check(!hoveredSlider->focused && !owns(hoveredSlider) && normal(),
                 "disabled slider releases its hover and cannot highlight again");
             hoveredSlider->SetEnabledRecursive(true);
+            hoveredSlider->FillTransRecursive();
             game.HandleMouseMove({ 650, 140 });
             hoveredSlider->SetVisibleRecursive(false);
             hoveredSlider->Update();
@@ -1510,7 +1521,7 @@ namespace ui_input_smoke {
                 return font;
             };
             auto makeAppearance = [](float textureScale, xx::RGBA8 color) {
-                xx::NineSliceAppearance appearance;
+                xx::S9Cfg appearance;
                 appearance.frame.uvRect = { 0, 0, 16, 16 };
                 appearance.textureScale = textureScale;
                 appearance.center = { 2, 2, 2, 2 };
@@ -1535,7 +1546,7 @@ namespace ui_input_smoke {
                 result->dropDownListItem.normal.textColor = result->dropDownListItem.highlight.textColor = xx::RGBA8_White;
                 result->dropDownListItem.normal.markerColor = result->dropDownListItem.highlight.markerColor = xx::RGBA8_White;
                 result->dropDownListItem.normal.selectedMarkerColor = result->dropDownListItem.highlight.selectedMarkerColor = xx::RGBA8_Green;
-                auto initAppearance = [textureScale, makeAppearance](xx::NineSliceAppearance& appearance) {
+                auto initAppearance = [textureScale, makeAppearance](xx::S9Cfg& appearance) {
                     appearance = makeAppearance(textureScale, xx::RGBA8_White);
                 };
                 auto initButton = [&](auto& cfg) {
@@ -1544,7 +1555,6 @@ namespace ui_input_smoke {
                     cfg.normal.background.color = xx::RGBA8_Red;
                     cfg.highlight.background.color = xx::RGBA8_Green;
                 };
-                initButton(result->button);
                 initButton(result->labelButton);
                 initButton(result->imageButton);
                 initButton(result->imageLabelButton);
@@ -1574,7 +1584,6 @@ namespace ui_input_smoke {
                     states.dark = states.normal;
                     states.dark.colorplus = 0.5f;
                 };
-                initDark(result->button);
                 initDark(result->labelButton);
                 initDark(result->imageButton);
                 initDark(result->imageLabelButton);
@@ -1618,7 +1627,6 @@ namespace ui_input_smoke {
             {
                 auto presetSkin = makeConfigSkin(3, xx::RGBA8_Blue);
                 presetSkin->font = makeFont(18);
-                presetSkin->button.normal.background.color = xx::RGBA8_Yellow;
                 presetSkin->slider.normal.bar.color = xx::RGBA8_Green;
                 presetSkin->dropDownList.normal.background.color = xx::RGBA8_Green;
                 auto presetAppearance = makeAppearance(3, xx::RGBA8_Blue);
@@ -1649,7 +1657,7 @@ namespace ui_input_smoke {
                         && presetDropdown->skin == presetSkin && game.defaultSkin == firstSkin
                         && presetLabel->bmf == presetSkin->font
                         && presetScale9->s9.color == xx::RGBA8_Blue && presetScale9->s9.texScale == xx::XY{ 3, 3 }
-                        && presetButton->At<xx::Scale9>(0).s9.color == xx::RGBA8_Yellow
+                        && presetButton->children.Empty()
                         && presetSlider->At<xx::Scale9>(1).s9.color == xx::RGBA8_Green
                         && presetSlider->At<xx::Label>(0).bmf == presetSkin->slider.normal.font
                         && presetDropdown->At<xx::Scale9>(2).s9.color == xx::RGBA8_Green
@@ -1713,10 +1721,10 @@ namespace ui_input_smoke {
             delayedImageLabelButton->Init(1, 0, 0, 20)(icon, { 16, 16 }, { 12, 12 });
             auto highlightIs = [&](xx::InteractionNode* control, int32_t backgroundIndex, xx::RGBA8 expected) {
                 control->selected = true;
-                firstSkin->SkinUpdate(control);
+                control->FillTransRecursive();
                 auto matches = control->At<xx::Scale9>(backgroundIndex).s9.color == expected;
                 control->selected = false;
-                firstSkin->SkinUpdate(control);
+                control->FillTransRecursive();
                 return matches;
             };
             check(highlightIs(labelButton.pointer, 1, xx::RGBA8_Blue)
@@ -1733,9 +1741,97 @@ namespace ui_input_smoke {
             stateFont->charArray['A'].xadvance = 18;
             firstSkin->labelButton.highlight.font = stateFont;
             firstSkin->labelButton.highlight.paddings = { 7, 11, 13, 17 };
+            {
+                auto deferredSkin = xx::MakeShared<StateSkin>();
+                deferredSkin->labelButton = firstSkin->labelButton;
+                auto& normal = deferredSkin->labelButton.normal;
+                normal.background.frame.tex = xx::MakeShared<xx::GLTexture>();
+                normal.colorplus = 0.9f;
+                auto& dark = deferredSkin->labelButton.dark;
+                dark = normal;
+                dark.font = stateFont;
+                dark.paddings = { 7, 11, 13, 17 };
+                dark.background.color = xx::RGBA8_Red;
+                dark.colorplus = 0.25f;
+                auto stateRoot = configRoot->Make<xx::Node>();
+                stateRoot->Init(1, { 300, -300 }, 0, { 2, 3 });
+                auto control = stateRoot->Make<xx::LabelButton>();
+                control->SetSkin(deferredSkin);
+                control->Init(1, { 30, 40 }, 0.5f, 20)("AA");
+                auto& label = control->At<xx::Label>(0);
+                auto& background = control->At<xx::Scale9>(1);
+                auto normalSize = control->size;
+                auto normalMin = control->worldMinXY;
+                auto normalLabelMin = label.worldMinXY;
+                auto normalCachedQuad = background.s9.cachedQuads[0];
+                auto normalGrid = game.uiGrid.NodeAt(control->indexAtUiGrid).aabb;
+                auto updateCalls = deferredSkin->updateCalls;
+                stateRoot->SetEnabledRecursive(false);
+                check(!stateRoot->enabled && !control->enabled && !label.enabled && !background.enabled
+                    && deferredSkin->updateCalls == updateCalls
+                    && control->size == normalSize && control->worldMinXY == normalMin
+                    && label.worldMinXY == normalLabelMin && label.bmf == normal.font
+                    && background.s9.cacheValid && background.s9.colorplus == normal.colorplus
+                    && background.s9.cachedQuads[0].pos == normalCachedQuad.pos
+                    && background.s9.cachedQuads[0].color == normalCachedQuad.color
+                    && background.s9.cachedQuads[0].colorplus == normalCachedQuad.colorplus
+                    && game.uiGrid.NodeAt(control->indexAtUiGrid).aabb.from == normalGrid.from
+                    && game.uiGrid.NodeAt(control->indexAtUiGrid).aabb.to == normalGrid.to,
+                    "SetEnabledRecursive changes flags throughout the subtree without skin, geometry, cache or grid updates");
+
+                auto closeXY = [](xx::XY a, xx::XY b) {
+                    return std::abs(a.x - b.x) < 0.001f && std::abs(a.y - b.y) < 0.001f;
+                };
+                auto gridMatchesControl = [&] {
+                    if (control->indexAtUiGrid == -1) return false;
+                    auto const& aabb = game.uiGrid.NodeAt(control->indexAtUiGrid).aabb;
+                    auto halfWorld = game.uiGrid.worldSize * 0.5f;
+                    return closeXY(aabb.from, control->worldMinXY + halfWorld)
+                        && closeXY(aabb.to, control->worldMaxXY + halfWorld);
+                };
+                control->FillTrans();
+                check(deferredSkin->updateCalls == updateCalls + 1
+                    && label.bmf == dark.font && label.position == dark.paddings.LeftBottom()
+                    && control->size != normalSize
+                    && closeXY(control->worldMinXY,
+                        stateRoot->trans()(control->position - control->anchor * control->size))
+                    && gridMatchesControl(),
+                    "FillTrans applies the dark font and auto size before computing anchored bounds and the input grid");
+
+                auto descendantsMatchControl = [&] {
+                    auto const& topRight = background.s9.cachedQuads[2];
+                    auto cachedMax = topRight.pos + xx::XY{
+                        topRight.texRect.w * topRight.scale.x, topRight.texRect.h * topRight.scale.y };
+                    return closeXY(label.worldMinXY, control->trans()(label.position))
+                        && closeXY(background.worldMinXY, control->worldMinXY)
+                        && closeXY(background.s9.cachedQuads[6].pos, control->worldMinXY)
+                        && closeXY(cachedMax, control->worldMaxXY);
+                };
+                stateRoot->FillTransRecursive();
+                check(deferredSkin->updateCalls == updateCalls + 2
+                    && background.s9.cacheValid && background.s9.color == dark.background.color
+                    && background.s9.cachedQuads[0].colorplus == dark.colorplus
+                    && descendantsMatchControl() && gridMatchesControl(),
+                    "FillTransRecursive refreshes descendant positions and drawing caches using the new parent bounds");
+
+                auto darkSize = control->size;
+                auto darkCachedPosition = background.s9.cachedQuads[0].pos;
+                stateRoot->SetEnabledRecursive(true);
+                auto restoreDeferred = control->enabled && label.enabled && background.enabled
+                    && deferredSkin->updateCalls == updateCalls + 2 && control->size == darkSize
+                    && background.s9.cachedQuads[0].pos == darkCachedPosition
+                    && background.s9.cachedQuads[0].colorplus == dark.colorplus;
+                stateRoot->FillTransRecursive();
+                check(restoreDeferred && deferredSkin->updateCalls == updateCalls + 3
+                    && label.bmf == normal.font && control->size == normalSize
+                    && closeXY(control->worldMinXY, normalMin)
+                    && background.s9.cachedQuads[0].colorplus == normal.colorplus
+                    && descendantsMatchControl() && gridMatchesControl(),
+                    "re-enabling also defers appearance until FillTransRecursive restores the normal layout and caches");
+            }
             auto normalLabelSize = labelButton->size;
             labelButton->focused = true;
-            firstSkin->SkinUpdate(labelButton.pointer);
+            labelButton->FillTransRecursive();
             auto& stateLabel = labelButton->At<xx::Label>(0);
             check(stateLabel.bmf == stateFont && stateLabel.chars.len == 2
                 && stateLabel.chars[0].uvRect.x == 23
@@ -1744,19 +1840,19 @@ namespace ui_input_smoke {
                 && labelButton->size == (stateLabel.scale * stateLabel.size) + firstSkin->labelButton.highlight.paddings.Total(),
                 "highlight switches the entire text-button style and rebuilds cached glyphs and layout");
             labelButton->focused = false;
-            firstSkin->SkinUpdate(labelButton.pointer);
+            labelButton->FillTransRecursive();
             check(stateLabel.bmf == firstSkin->labelButton.normal.font
                 && stateLabel.chars[0].uvRect.x == 0
                 && stateLabel.position == xx::XY{ 8, 6 }
                 && labelButton->size == normalLabelSize,
                 "leaving highlight restores the normal font glyphs paddings and auto size");
             fixedLabelButton->focused = true;
-            firstSkin->SkinUpdate(fixedLabelButton.pointer);
+            fixedLabelButton->FillTransRecursive();
             check(fixedLabelButton->At<xx::Label>(0).fontSize == 60
                 && fixedLabelButton->size == xx::XY{ 200, 80 },
                 "fixed-height button derives its highlighted font size from highlighted paddings");
             fixedLabelButton->focused = false;
-            firstSkin->SkinUpdate(fixedLabelButton.pointer);
+            fixedLabelButton->FillTransRecursive();
             check(fixedLabelButton->At<xx::Label>(0).fontSize == 72,
                 "fixed-height button restores its normal font size after highlight");
 
@@ -1764,13 +1860,13 @@ namespace ui_input_smoke {
             firstSkin->imageLabelButton.highlight.paddings = { 5, 7, 9, 11 };
             auto normalImageTextPosition = imageLabelButton->At<xx::Label>(0).position;
             imageLabelButton->focused = true;
-            firstSkin->SkinUpdate(imageLabelButton.pointer);
+            imageLabelButton->FillTransRecursive();
             check(imageLabelButton->At<xx::Label>(0).bmf == stateFont
                 && imageLabelButton->At<xx::Label>(0).chars[0].uvRect.x == 23
                 && imageLabelButton->At<xx::Label>(0).position == xx::XY{ 25, 9 },
                 "image text button refreshes its font and automatic image margin for highlight");
             imageLabelButton->focused = false;
-            firstSkin->SkinUpdate(imageLabelButton.pointer);
+            imageLabelButton->FillTransRecursive();
             check(imageLabelButton->At<xx::Label>(0).position == normalImageTextPosition,
                 "image text button restores its automatic normal margin on mouse leave");
 
@@ -1779,7 +1875,7 @@ namespace ui_input_smoke {
             firstSkin->checkBox.highlight.icon0.uvRect = { 32, 0, 16, 8 };
             firstSkin->checkBox.highlight.icon1.uvRect = { 48, 0, 16, 8 };
             checkbox->focused = true;
-            firstSkin->SkinUpdate(checkbox.pointer);
+            checkbox->FillTransRecursive();
             check(!checkbox->value && checkbox->At<xx::Image>(1).frame.uvRect.x == 32
                 && checkbox->At<xx::Image>(1).size == xx::XY{ 86, 86 }
                 && std::abs(checkbox->At<xx::Image>(1).fixedScale.x - 86.f / 16.f) < 0.001f
@@ -1791,7 +1887,7 @@ namespace ui_input_smoke {
             check(checkbox->value && checkbox->At<xx::Image>(1).frame.uvRect.x == 48,
                 "checkbox checked value selects the highlighted checked icon independently of hover");
             checkbox->focused = false;
-            firstSkin->SkinUpdate(checkbox.pointer);
+            checkbox->FillTransRecursive();
             check(checkbox->value && checkbox->At<xx::Image>(1).frame.uvRect.x == 0
                 && checkbox->At<xx::Image>(1).frame.uvRect.w == 8
                 && checkbox->At<xx::Label>(0).bmf == firstSkin->checkBox.normal.font,
@@ -1801,7 +1897,7 @@ namespace ui_input_smoke {
             firstSkin->dropDownList.highlight.paddings = { 5, 7, 9, 11 };
             firstSkin->dropDownList.highlight.icon.uvRect = { 64, 0, 16, 8 };
             dropdown->focused = true;
-            firstSkin->SkinUpdate(dropdown.pointer);
+            dropdown->FillTransRecursive();
             check(dropdown->At<xx::Image>(1).frame.uvRect.x == 64
                 && dropdown->At<xx::Image>(1).position == xx::XY{ 193, 9 }
                 && dropdown->At<xx::Label>(0).bmf == stateFont
@@ -1809,7 +1905,7 @@ namespace ui_input_smoke {
                 && dropdown->At<xx::Label>(0).position == xx::XY{ 11, 9 },
                 "dropdown hover switches arrow font glyphs and paddings with its background");
             dropdown->focused = false;
-            firstSkin->SkinUpdate(dropdown.pointer);
+            dropdown->FillTransRecursive();
             check(dropdown->At<xx::Image>(1).frame.uvRect.x == 0
                 && dropdown->At<xx::Label>(0).position == xx::XY{ 10, 8 }
                 && dropdown->At<xx::Label>(0).bmf == firstSkin->dropDownList.normal.font,
@@ -1822,7 +1918,7 @@ namespace ui_input_smoke {
             firstSkin->slider.highlight.bar.color = xx::RGBA8_Green;
             firstSkin->slider.highlight.block.color = xx::RGBA8_Red;
             styledSlider->focused = true;
-            firstSkin->SkinUpdate(styledSlider.pointer);
+            styledSlider->FillTransRecursive();
             check(styledSlider->At<xx::Scale9>(1).size.x == 22
                 && styledSlider->At<xx::Scale9>(1).s9.color == xx::RGBA8_Green
                 && styledSlider->At<xx::Scale9>(2).s9.color == xx::RGBA8_Red
@@ -1834,21 +1930,23 @@ namespace ui_input_smoke {
                 && styledSlider->At<xx::Scale9>(2).s9.color == xx::RGBA8_Red,
                 "slider value updates preserve the active highlighted appearance");
             styledSlider->focused = false;
-            firstSkin->SkinUpdate(styledSlider.pointer);
+            styledSlider->FillTransRecursive();
             check(styledSlider->At<xx::Scale9>(1).size.x == 5
                 && styledSlider->At<xx::Scale9>(1).s9.color == xx::RGBA8_Blue
                 && styledSlider->At<xx::Scale9>(2).s9.color == xx::RGBA8_Yellow
                 && styledSlider->At<xx::Label>(0).position == xx::XY{ 40, 20 },
                 "slider mouse leave restores its normal bar block geometry and paddings");
 
-            secondSkin->SkinUpdate(styledSlider.pointer);
+            styledSlider->SetSkin(secondSkin);
+            styledSlider->FillTransRecursive();
             check(styledSlider->At<xx::Scale9>(1).size.x == 9
                 && styledSlider->At<xx::Scale9>(1).s9.color == xx::RGBA8_Green
                 && styledSlider->At<xx::Scale9>(2).s9.color == xx::RGBA8_Blue
                 && styledSlider->At<xx::Label>(0).bmf == secondSkin->slider.normal.font
                 && styledSlider->At<xx::Scale9>(4).s9.color == secondSkin->slider.normal.background.color,
-                "explicit Slider SkinUpdate uses one complete skin even when it is not the default");
-            firstSkin->SkinUpdate(styledSlider.pointer);
+                "FillTransRecursive applies the slider's assigned complete skin independently of the default");
+            styledSlider->SetSkin(firstSkin);
+            styledSlider->FillTransRecursive();
 
             auto layoutTarget = configRoot->Make<xx::Node>();
             auto layoutFont = makeFont();
@@ -2090,14 +2188,13 @@ namespace ui_input_smoke {
                     "ScrollView reinitialization immediately prepares its replacement background");
             }
 
-            auto styledButton = configRoot->Make<xx::Button>();
-            styledButton->Init(1, 0, 0, { 100, 80 });
-            check(styledButton->At<xx::Scale9>(0).s9.color == xx::RGBA8_Red,
-                "button uses the normal skin background");
-            styledButton->selected = true;
-            styledButton->skin->SkinUpdate(styledButton.pointer);
-            check(styledButton->At<xx::Scale9>(0).s9.color == xx::RGBA8_Green,
-                "selected button uses the highlighted skin background");
+            auto baseButton = configRoot->Make<xx::Button>();
+            baseButton->Init(1, 0, 0, { 100, 80 });
+            check(baseButton->children.Empty(), "Button initialization creates no drawing children");
+            baseButton->selected = true;
+            baseButton->FillTransRecursive();
+            baseButton->SetEnabledRecursive(false);
+            check(baseButton->children.Empty(), "Button state changes create no drawing children");
             game.defaultSkin = secondSkin;
             secondSkin->dropDownList.normal.popup.color = xx::RGBA8_Yellow;
             secondSkin->dropDownList.normal.popup.textureScale = 3;
@@ -2235,11 +2332,13 @@ namespace ui_input_smoke {
                 control->SetSkin(firstSkin);
                 control->selected = control->focused = false;
                 control->SetEnabledRecursive(true);
+                control->FillTransRecursive();
                 auto passes = childBrightnessIs(control, 0.8f);
                 control->selected = control->focused = true;
-                firstSkin->SkinUpdate(control);
+                control->FillTransRecursive();
                 passes = passes && childBrightnessIs(control, 1.25f);
                 control->SetEnabledRecursive(false);
+                control->FillTransRecursive();
                 passes = passes && childBrightnessIs(control, 0.3f)
                     && control->template At<xx::Scale9>(backgroundIndex).s9.frame.uvRect.x == 61;
                 if constexpr (requires { states.dark.font; }) {
@@ -2249,13 +2348,13 @@ namespace ui_input_smoke {
                     }
                 }
                 control->SetEnabledRecursive(true);
+                control->FillTransRecursive();
                 passes = passes && childBrightnessIs(control, 1.25f);
                 control->selected = control->focused = false;
-                firstSkin->SkinUpdate(control);
+                control->FillTransRecursive();
                 check(passes && childBrightnessIs(control, 0.8f),
                     std::format("{} applies each state brightness and disabled overrides selected and focused", name));
             };
-            checkControlStates(styledButton.pointer, firstSkin->button, 0, "Button");
             checkControlStates(labelButton.pointer, firstSkin->labelButton, 1, "LabelButton");
             checkControlStates(imageButton.pointer, firstSkin->imageButton, 1, "ImageButton");
             checkControlStates(imageLabelButton.pointer, firstSkin->imageLabelButton, 2, "ImageLabelButton");
@@ -2265,6 +2364,7 @@ namespace ui_input_smoke {
             firstSkin->slider.dark.bar.color = xx::RGBA8_Green;
             styledSlider->selected = styledSlider->focused = true;
             styledSlider->SetEnabledRecursive(false);
+            styledSlider->FillTransRecursive();
             styledSlider->SetValue(0.4);
             styledSlider->ApplyValue();
             check(childBrightnessIs(styledSlider.pointer, 0.3f)
@@ -2272,6 +2372,7 @@ namespace ui_input_smoke {
                 && styledSlider->At<xx::Label>(0).bmf == stateFont,
                 "updating a disabled slider value preserves dark geometry font and brightness");
             styledSlider->SetEnabledRecursive(true);
+            styledSlider->FillTransRecursive();
 
             auto& itemStates = firstSkin->dropDownListItem;
             itemStates.normal.colorplus = 0.7f;
@@ -2289,65 +2390,69 @@ namespace ui_input_smoke {
             popupBrightness = popupBrightness && childBrightnessIs(stateItem, 1.4f);
             dropdown->selected = dropdown->focused = true;
             dropdown->SetEnabledRecursive(false);
+            dropdown->FillTransRecursive();
             popupBrightness = popupBrightness && childBrightnessIs(stateItem, 0.2f)
                 && stateItem->At<xx::Label>(1).bmf == stateFont
                 && stateItem->At<xx::Label>(1).color == xx::RGBA8_Red
                 && dropdown->At<xx::Scale9>(3).s9.color == xx::RGBA8_Blue
                 && closeBrightness(dropdown->At<xx::Scale9>(3).s9.colorplus, 0.3f);
             dropdown->SetEnabledRecursive(true);
+            dropdown->FillTransRecursive();
             check(popupBrightness && childBrightnessIs(stateItem, 1.4f)
                 && closeBrightness(dropdown->At<xx::Scale9>(3).s9.colorplus, 1.25f),
                 "open dropdown popup and highlighted item switch to dark and restore after re-enabling");
             dropdown->At<xx::Background>(5).onOutsideClicked();
             dropdown->SetEnabledRecursive(false);
+            dropdown->FillTransRecursive();
             dropdown->PopList();
             check(dropdown->At<xx::Scale9>(3).s9.color == xx::RGBA8_Blue
                 && closeBrightness(dropdown->At<xx::Scale9>(3).s9.colorplus, 0.3f),
                 "a popup created while disabled starts with the dark appearance and brightness");
             dropdown->At<xx::Background>(5).onOutsideClicked();
             dropdown->SetEnabledRecursive(true);
+            dropdown->FillTransRecursive();
 
             labelButton->At<xx::Label>(0).SetEnabledRecursive(false);
             labelButton->At<xx::Scale9>(1).SetEnabledRecursive(false);
             labelButton->At<xx::Scale9>(1).FillTrans();
             auto ownerBrightness = childBrightnessIs(labelButton.pointer, firstSkin->labelButton.normal.colorplus);
             labelButton->selected = true;
-            firstSkin->SkinUpdate(labelButton.pointer);
+            labelButton->FillTransRecursive();
             ownerBrightness = ownerBrightness
                 && childBrightnessIs(labelButton.pointer, firstSkin->labelButton.highlight.colorplus);
             labelButton->SetEnabledRecursive(false);
+            labelButton->FillTransRecursive();
             ownerBrightness = ownerBrightness
                 && childBrightnessIs(labelButton.pointer, firstSkin->labelButton.dark.colorplus);
             labelButton->selected = false;
             labelButton->SetEnabledRecursive(true);
+            labelButton->FillTransRecursive();
             check(ownerBrightness
                 && childBrightnessIs(labelButton.pointer, firstSkin->labelButton.normal.colorplus),
                 "drawing children use their control's current skin brightness regardless of their own enabled state");
 
             xx::List<xx::ZNode> refreshedControlNodes;
-            styledButton->enabled = false;
-            styledButton->skin->SkinUpdate(styledButton.pointer);
-            styledButton->FillTransRecursive();
-            xx::FillZNodes(refreshedControlNodes, styledButton.pointer);
+            imageButton->enabled = false;
+            imageButton->FillTransRecursive();
+            xx::FillZNodes(refreshedControlNodes, imageButton.pointer);
             auto explicitStateApplied = !refreshedControlNodes.Empty()
-                && styledButton->At<xx::Scale9>(0).s9.frame.uvRect.x == firstSkin->button.dark.background.frame.uvRect.x
-                && closeBrightness(styledButton->At<xx::Scale9>(0).s9.colorplus, firstSkin->button.dark.colorplus);
+                && imageButton->At<xx::Scale9>(1).s9.frame.uvRect.x == firstSkin->imageButton.dark.background.frame.uvRect.x
+                && closeBrightness(imageButton->At<xx::Scale9>(1).s9.colorplus, firstSkin->imageButton.dark.colorplus);
             for (int pass = 0; pass < 2; ++pass) {
                 refreshedControlNodes.Clear();
-                styledButton->FillTransRecursive();
-                xx::FillZNodes(refreshedControlNodes, styledButton.pointer);
+                imageButton->FillTransRecursive();
+                xx::FillZNodes(refreshedControlNodes, imageButton.pointer);
                 explicitStateApplied = explicitStateApplied
-                    && childBrightnessIs(styledButton.pointer, firstSkin->button.dark.colorplus);
+                    && childBrightnessIs(imageButton.pointer, firstSkin->imageButton.dark.colorplus);
             }
             refreshedControlNodes.Clear();
-            styledButton->enabled = true;
-            styledButton->skin->SkinUpdate(styledButton.pointer);
-            styledButton->FillTransRecursive();
-            xx::FillZNodes(refreshedControlNodes, styledButton.pointer);
+            imageButton->enabled = true;
+            imageButton->FillTransRecursive();
+            xx::FillZNodes(refreshedControlNodes, imageButton.pointer);
             check(explicitStateApplied && !refreshedControlNodes.Empty()
-                && styledButton->At<xx::Scale9>(0).s9.frame.uvRect.x == firstSkin->button.normal.background.frame.uvRect.x
-                && closeBrightness(styledButton->At<xx::Scale9>(0).s9.colorplus, firstSkin->button.normal.colorplus),
-                "explicit skin and transform updates apply enabled changes before collecting drawing nodes");
+                && imageButton->At<xx::Scale9>(1).s9.frame.uvRect.x == firstSkin->imageButton.normal.background.frame.uvRect.x
+                && closeBrightness(imageButton->At<xx::Scale9>(1).s9.colorplus, firstSkin->imageButton.normal.colorplus),
+                "FillTransRecursive applies enabled changes before collecting drawing nodes");
 
             {
                 auto drawingSkin = makeConfigSkin(1, xx::RGBA8_White);

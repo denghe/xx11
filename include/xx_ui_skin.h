@@ -6,7 +6,6 @@ namespace xx {
 
 	struct Node;
 	struct InteractionNode;
-	struct Button;
 	struct LabelButton;
 	struct ImageButton;
 	struct ImageLabelButton;
@@ -16,39 +15,34 @@ namespace xx {
 	struct Slider;
 
 	// Drawing inputs only. Each control owns its layout and appearance values.
-	struct NineSliceAppearance {
+	struct S9Cfg {
 		Frame frame{};
 		XY textureScale{};
 		UVRect center{};
 		RGBA8 color{};
 	};
 
-	struct ButtonSkin {
-		NineSliceAppearance background{};
-		float colorplus{ 1.f };
-	};
-
 	struct LabelButtonSkin {
-		NineSliceAppearance background{};
+		S9Cfg background{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
 		float colorplus{ 1.f };
 	};
 
 	struct ImageButtonSkin {
-		NineSliceAppearance background{};
+		S9Cfg background{};
 		float colorplus{ 1.f };
 	};
 
 	struct ImageLabelButtonSkin {
-		NineSliceAppearance background{};
+		S9Cfg background{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
 		float colorplus{ 1.f };
 	};
 
 	struct CheckBoxSkin {
-		NineSliceAppearance background{};
+		S9Cfg background{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
 		Frame icon0{}, icon1{};
@@ -56,7 +50,7 @@ namespace xx {
 	};
 
 	struct DropDownListSkin {
-		NineSliceAppearance background{}, popup{};
+		S9Cfg background{}, popup{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
 		Frame icon{};
@@ -73,7 +67,7 @@ namespace xx {
 	};
 
 	struct SliderSkin {
-		NineSliceAppearance background{}, bar{}, block{};
+		S9Cfg background{}, bar{}, block{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
 		float colorplus{ 1.f };
@@ -91,7 +85,7 @@ namespace xx {
 	};
 
 	struct ScrollViewSkin {
-		NineSliceAppearance background{};
+		S9Cfg background{};
 		// Extra space around the viewport background (top, right, bottom, left).
 		Paddings backgroundPaddings{};
 		float colorplus{ 1.f };
@@ -101,13 +95,12 @@ namespace xx {
 		// Horizontal / vertical opacity, multiplied by the view's alpha.
 		float scrollBarHorizontalAlpha{}, scrollBarVerticalAlpha{};
 		// Each bar selects its own normal, highlight or dark appearance.
-		NineSliceAppearance scrollBarTrack{}, scrollBarThumb{};
+		S9Cfg scrollBarTrack{}, scrollBarThumb{};
 		float scrollBarColorplus{ 1.f };
 	};
 
 	struct Skin {
 		Shared<BMFont> font{};
-		InteractionSkin<ButtonSkin> button{};
 		InteractionSkin<LabelButtonSkin> labelButton{};
 		InteractionSkin<ImageButtonSkin> imageButton{};
 		InteractionSkin<ImageLabelButtonSkin> imageLabelButton{};
@@ -121,9 +114,10 @@ namespace xx {
 
 		virtual void OnFocus(InteractionNode* node);
 
+		// Called by FillTrans before computing the control's transform.
+		// Apply appearance and layout without refreshing the control itself.
 		void SkinUpdate(Node* node);
 		virtual void SkinUpdate(InteractionNode* node);
-		virtual void SkinUpdate(Button* node);
 		virtual void SkinUpdate(LabelButton* node);
 		virtual void SkinUpdate(ImageButton* node);
 		virtual void SkinUpdate(ImageLabelButton* node);

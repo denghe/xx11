@@ -40,20 +40,6 @@ void Game::GLInit() {
 	// default font
 	s.font = font0;
 
-	// button
-	{
-		auto& o = s.button;
-		o.normal.background.frame = p.ui_button_n;
-		o.normal.background.textureScale = { 3, 3 };
-		o.normal.background.center = p._scale9_ui_button_n;
-		o.normal.background.color = xx::RGBA8_White;
-		o.dark = o.normal;
-		o.dark.colorplus = 0.5f;
-		o.highlight = o.normal;
-		o.highlight.background.frame = p.ui_button_h;
-		o.highlight.background.center = p._scale9_ui_button_h;
-	}
-
 	// labelButton
 	{
 		auto& o = s.labelButton;

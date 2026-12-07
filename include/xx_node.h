@@ -63,7 +63,7 @@ namespace xx {
         XY GetScaledSize() const;
 
         // Empty selects the current defaultSkin; Init preserves this selection.
-        // Apply SkinUpdate explicitly to refresh an initialized control's appearance.
+        // Call FillTransRecursive to refresh an initialized control's appearance.
         virtual void SetSkin(Shared<Skin> skin_ = {});
 
         // for draw FillZNodes
@@ -71,12 +71,12 @@ namespace xx {
         bool PosInArea(XY pos_) const;
         bool PosInScissor(XY pos_) const;
 
-        // After geometry or drawing-field edits, explicitly refresh transforms and caches via TransUpdate.
-        // Use the recursive form when descendants also need refreshing.
+        // Apply the current skin, then refresh transforms and drawing caches via TransUpdate.
+        // Use the recursive form for composite controls or changes affecting descendants.
         void FillTransRecursive();
         void FillTrans();
 
-        // Set descendant fields; explicitly refresh drawing caches with FillTransRecursive afterward.
+        // Only set fields on this node and its descendants; call FillTransRecursive to apply them visually.
         void SetVisibleRecursive(bool visible_);
         void SetEnabledRecursive(bool enabled_);
         void SetAlphaRecursive(float alpha_);

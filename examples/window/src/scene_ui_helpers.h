@@ -55,6 +55,6 @@ namespace scene_ui {
 	void State(T& control, bool enabled, bool selected = false) {
 		control.selected = selected;
 		control.SetEnabledRecursive(enabled);
-		control.skin->SkinUpdate(&control);
+		control.FillTransRecursive();
 	}
 }

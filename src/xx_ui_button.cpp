@@ -9,7 +9,7 @@ namespace xx {
 		assert(!focused);
 		focused = true;
 		SetToUIHandler(true);
-		skin->SkinUpdate(this);
+		FillTransRecursive();
 		skin->OnFocus(this);
 	}
 
@@ -17,7 +17,7 @@ namespace xx {
 		if (!focused) return;
 		SetToUIHandler(false);
 		focused = false;
-		skin->SkinUpdate(this);
+		FillTransRecursive();
 	}
 
 
@@ -27,8 +27,6 @@ namespace xx {
 		anchor = anchor_;
 		size = size_;
 		FillTrans();
-		Make<Scale9>();
-		skin->SkinUpdate(this);
 		return *this;
 	}
 

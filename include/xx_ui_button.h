@@ -1,5 +1,5 @@
 ﻿#pragma once
-#include "xx_ui_scale9.h"
+#include "xx_node.h"
 
 namespace xx {
 
@@ -12,6 +12,7 @@ namespace xx {
 
 	struct Button : InteractionNode {
 		static constexpr uint32_t cTypeId{ 0x00001111 };
+		// Interaction only; derived controls provide drawing and appearance.
 
 		// need override
 		std::function<void()> onClicked = [] {

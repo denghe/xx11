@@ -130,7 +130,7 @@ void SceneUI::InitScale9(xx::Node& page) {
 
 	auto live = Card(page, 3, "Live appearance", "Cycle the texture, border scale and tint.");
 	auto panel = live->Make<xx::Scale9>();
-	xx::NineSliceAppearance appearance{};
+	xx::S9Cfg appearance{};
 	appearance.frame = gg.tp_base.ui_panel;
 	appearance.center = gg.tp_base._scale9_ui_panel;
 	appearance.textureScale = { 3, 3 };

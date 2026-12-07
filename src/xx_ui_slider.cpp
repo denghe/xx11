@@ -34,7 +34,7 @@ namespace xx {
 		Make<Scale9>();
 		Make<Label>()->Init(z + 1, { size.x - cfg.paddings.right,  cfg.paddings.bottom }, { 1, 0 }, fontSize, RGBA8_White, cfg.colorplus, cfg.font);
 		Make<Scale9>();
-		skin->SkinUpdate(this);
+		FillTransRecursive();
 		TryRegisterAutoUpdate();
 		return *this;
 	}
@@ -52,8 +52,7 @@ namespace xx {
 	}
 
 	void Slider::ApplyValue() {
-		auto& cfg = skin->slider.Get(enabled, selected || focused);
-		ApplyValue(cfg);
+		FillTransRecursive();
 	}
 
 	void Slider::ApplyValue(SliderSkin const& cfg) {

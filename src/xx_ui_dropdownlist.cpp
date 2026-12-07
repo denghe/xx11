@@ -41,7 +41,7 @@ namespace xx {
 		Make<Image>()->Init(z + 2, imgPos, {1, 0}, cfg.icon, imgSize);
 
 		Make<Scale9>();
-		skin->SkinUpdate(this);
+		FillTransRecursive();
 
 		onClicked = [w = WeakFromThis(this)] {
 			assert(w);
@@ -110,14 +110,14 @@ namespace xx {
 
 		Make<Image>();
 		Make<Label>();
-		skin->SkinUpdate(this);
+		FillTransRecursive();
 		At<Label>(1)(owner->items[idx_]);
 	}
 
 	void DropDownListItem::SetHighLight(bool b) {
 		if (highLight == b) return;
 		highLight = b;
-		skin->SkinUpdate(this);
+		FillTransRecursive();
 	}
 
 	int32_t DropDownListItem::OnMouseDown(int32_t btnId_) {

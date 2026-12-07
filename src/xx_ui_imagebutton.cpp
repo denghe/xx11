@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "xx_ui_imagebutton.h"
 #include "xx_ui_image.h"
+#include "xx_ui_scale9.h"
 #include "xx_gamebase.h"
 
 namespace xx {
@@ -22,7 +23,7 @@ namespace xx {
 		FillTrans();
 		Make<Image>()->Init(z_ + 1, 0, 0, std::move(frame_), fixedSize_, keepAspect_);
 		Make<Scale9>();
-		skin->SkinUpdate(this);
+		FillTransRecursive();
 		return *this;
 	}
 

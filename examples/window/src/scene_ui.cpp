@@ -36,8 +36,7 @@ namespace {
 		}
 		for (auto const& state : states) {
 			if (auto node = state.node.TryGetPointer()) {
-				node->skin->SkinUpdate(node);
-				node->FillTrans();
+				node->FillTransRecursive();
 			}
 		}
 		states.clear();
@@ -114,7 +113,7 @@ void SceneUI::SetPage(int32_t index) {
 	RestoreState(pageStates[index]);
 	for (int32_t i = 0; i < pageCount; ++i) {
 		tabs[i]->selected = i == index;
-		tabs[i]->skin->SkinUpdate(tabs[i].GetPointer());
+		tabs[i]->FillTransRecursive();
 	}
 	pageTitle->SetText(names[index]);
 	pageDescription->SetText(descriptions[index]);

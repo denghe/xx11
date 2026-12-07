@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "xx_ui_imagelabelbutton.h"
 #include "xx_ui_image.h"
+#include "xx_ui_scale9.h"
 #include "xx_gamebase.h"
 
 namespace xx {
