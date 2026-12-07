@@ -44,7 +44,11 @@ void SceneHDR::Init() {
 	// Keep output controls independent of the test pattern.
 	hdrPanel = ui->Make<xx::Node>();
 	hdrPanel->Init(100, gg.p7 + XY{ 16, -16 });
-	hdrPanel->Make<xx::Scale9>()->Init(100, 0, gg.a7, { hdrPanelWidth, 700 });
+	auto background = hdrPanel->Make<xx::Scale9>();
+	xx::UVRect panelCenter;
+	panelCenter = gg.tp_base._scale9_ui_panel;
+	background->Init(100, 0, gg.a7, { hdrPanelWidth, 700 },
+		gg.tp_base.ui_panel, panelCenter, { 3, 3 }, xx::RGBA8_White);
 	hdrPanel->Make<xx::Label>()->Init(101, { 16, -16 }, gg.a7, 26)("HDR / output");
 
 	auto makeButton = [&](XY position, XY fixedSize, char const* text) -> xx::Weak<xx::LabelButton> {

@@ -15,12 +15,10 @@ namespace xx {
 		S9 s9;
 
 		// Can be called repeatedly.
-		Scale9& Init(int32_t z_, XY position_, XY anchor_, XY size_);
 		Scale9& Init(int32_t z_, XY position_, XY anchor_, XY size_, Frame const& frame_, UVRect center_
 			, XY textureScale_ = { 3, 3 }, RGBA8 color_ = RGBA8_White);
 
-		// Copy this node's skin appearance, or explicitly supplied drawing inputs.
-		Scale9& SetAppearance();
+		// Copy explicitly supplied drawing inputs.
 		Scale9& SetAppearance(Frame const& frame_, UVRect center_
 			, XY textureScale_ = { 3, 3 }, RGBA8 color_ = RGBA8_White);
 

@@ -134,7 +134,10 @@ void SceneUI::OpenModal(bool dismissOutside, bool dim) {
 	modalShade->Init(4000, 0, gg.a5, gg.tp_base.ui_dot, gg.windowSize / scene_ui::GalleryScale(), false,
 		xx::ImageRadians::Zero, { 0, 0, 0, uint8_t(dim ? 180 : 0) });
 	auto panel = layer->Make<xx::Scale9>();
-	panel->Init(4002, 0, gg.a5, { 620, 310 });
+	xx::UVRect panelCenter;
+	panelCenter = gg.tp_base._scale9_ui_panel;
+	panel->Init(4002, 0, gg.a5, { 620, 310 },
+		gg.tp_base.ui_panel, panelCenter, { 3, 3 }, xx::RGBA8_White);
 	layer->Make<xx::Background>()->Init(4001, panel).onOutsideClicked = [this, dismissOutside] {
 		if (dismissOutside) {
 			CloseModal();

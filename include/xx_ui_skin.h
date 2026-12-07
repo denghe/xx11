@@ -23,14 +23,6 @@ namespace xx {
 		RGBA8 color{};
 	};
 
-	struct Scale9Skin {
-		NineSliceAppearance background{};
-	};
-
-	struct LabelSkin {
-		Shared<BMFont> font{};
-	};
-
 	struct ButtonSkin {
 		NineSliceAppearance background{};
 		float colorplus{ 1.f };
@@ -114,8 +106,7 @@ namespace xx {
 	};
 
 	struct Skin {
-		Scale9Skin scale9{};
-		LabelSkin label{};
+		Shared<BMFont> font{};
 		InteractionSkin<ButtonSkin> button{};
 		InteractionSkin<LabelButtonSkin> labelButton{};
 		InteractionSkin<ImageButtonSkin> imageButton{};

@@ -1496,9 +1496,17 @@ namespace ui_input_smoke {
                 font->charArray['A'].xadvance = 10;
                 return font;
             };
-            auto makeConfigSkin = [font = makeFont()](float textureScale, xx::RGBA8 backgroundColor) {
+            auto makeAppearance = [](float textureScale, xx::RGBA8 color) {
+                xx::NineSliceAppearance appearance;
+                appearance.frame.uvRect = { 0, 0, 16, 16 };
+                appearance.textureScale = textureScale;
+                appearance.center = { 2, 2, 2, 2 };
+                appearance.color = color;
+                return appearance;
+            };
+            auto makeConfigSkin = [font = makeFont(), makeAppearance](float textureScale, xx::RGBA8 backgroundColor) {
                 auto result = xx::MakeShared<xx::Skin>();
-                // Leave label.font empty: composed controls must supply their own font.
+                // Leave Skin::font empty: composed controls must supply their own font.
                 result->labelButton.normal.font = result->labelButton.highlight.font = font;
                 result->imageLabelButton.normal.font = result->imageLabelButton.highlight.font = font;
                 result->checkBox.normal.font = result->checkBox.highlight.font = font;
@@ -1514,11 +1522,8 @@ namespace ui_input_smoke {
                 result->dropDownListItem.normal.textColor = result->dropDownListItem.highlight.textColor = xx::RGBA8_White;
                 result->dropDownListItem.normal.markerColor = result->dropDownListItem.highlight.markerColor = xx::RGBA8_White;
                 result->dropDownListItem.normal.selectedMarkerColor = result->dropDownListItem.highlight.selectedMarkerColor = xx::RGBA8_Green;
-                auto initAppearance = [textureScale](xx::NineSliceAppearance& appearance) {
-                    appearance.frame.uvRect = { 0, 0, 16, 16 };
-                    appearance.textureScale = textureScale;
-                    appearance.center = { 2, 2, 2, 2 };
-                    appearance.color = xx::RGBA8_White;
+                auto initAppearance = [textureScale, makeAppearance](xx::NineSliceAppearance& appearance) {
+                    appearance = makeAppearance(textureScale, xx::RGBA8_White);
                 };
                 auto initButton = [&](auto& cfg) {
                     initAppearance(cfg.normal.background);
@@ -1533,12 +1538,10 @@ namespace ui_input_smoke {
                 initButton(result->checkBox);
                 initButton(result->dropDownList);
                 initButton(result->slider);
-                initAppearance(result->scale9.background);
                 initAppearance(result->dropDownList.normal.popup);
                 initAppearance(result->slider.normal.bar);
                 initAppearance(result->slider.normal.block);
                 initAppearance(result->scrollView.normal.background);
-                result->scale9.background.color = backgroundColor;
                 result->dropDownList.normal.popup.color = backgroundColor;
                 result->scrollView.normal.background.color = backgroundColor;
                 result->scrollView.normal.backgroundPaddings = { 4, 4, 4, 4 };
@@ -1601,10 +1604,11 @@ namespace ui_input_smoke {
 
             {
                 auto presetSkin = makeConfigSkin(3, xx::RGBA8_Blue);
-                presetSkin->label.font = makeFont(18);
+                presetSkin->font = makeFont(18);
                 presetSkin->button.normal.background.color = xx::RGBA8_Yellow;
                 presetSkin->slider.normal.bar.color = xx::RGBA8_Green;
                 presetSkin->dropDownList.normal.background.color = xx::RGBA8_Green;
+                auto presetAppearance = makeAppearance(3, xx::RGBA8_Blue);
                 auto presetLabel = configRoot->Make<xx::Label>();
                 auto presetScale9 = configRoot->Make<xx::Scale9>();
                 auto presetButton = configRoot->Make<xx::Button>();
@@ -1621,7 +1625,8 @@ namespace ui_input_smoke {
                     presetSlider->Clear();
                     presetDropdown->Clear();
                     presetLabel->Init(1, 0, 0, 20)("A");
-                    presetScale9->Init(1, 0, 0, { 100, 80 });
+                    presetScale9->Init(1, 0, 0, { 100, 80 }, presetAppearance.frame, presetAppearance.center,
+                        presetAppearance.textureScale, presetAppearance.color);
                     presetButton->Init(1, 0, 0, { 100, 80 });
                     presetSlider->Init(1, 0, 0, 100, 20, 100, 20, 0);
                     presetDropdown->InitBegin(1, 0, 0, { 200, 100 });
@@ -1629,14 +1634,14 @@ namespace ui_input_smoke {
                     check(presetLabel->skin == presetSkin && presetScale9->skin == presetSkin
                         && presetButton->skin == presetSkin && presetSlider->skin == presetSkin
                         && presetDropdown->skin == presetSkin && game.defaultSkin == firstSkin
-                        && presetLabel->bmf == presetSkin->label.font
+                        && presetLabel->bmf == presetSkin->font
                         && presetScale9->color == xx::RGBA8_Blue && presetScale9->textureScale == xx::XY{ 3, 3 }
                         && presetButton->At<xx::Scale9>(0).color == xx::RGBA8_Yellow
                         && presetSlider->At<xx::Scale9>(1).color == xx::RGBA8_Green
                         && presetSlider->At<xx::Label>(0).bmf == presetSkin->slider.normal.font
                         && presetDropdown->At<xx::Scale9>(2).color == xx::RGBA8_Green
                         && presetDropdown->At<xx::Label>(0).bmf == presetSkin->dropDownList.normal.font,
-                        pass == 0 ? "SetSkin before Init supplies each control's appearance and font"
+                        pass == 0 ? "Init preserves preselected skins and applies the supplied drawing inputs"
                             : "repeated Init preserves the explicitly selected skin and styling");
                 }
             }
@@ -1662,14 +1667,14 @@ namespace ui_input_smoke {
                 && imageLabelButton->skin == firstSkin && checkbox->skin == firstSkin
                 && styledSlider->skin == firstSkin && dropdown->skin == firstSkin,
                 "each control retains the default Shared Skin captured during construction");
-            check(!firstSkin->label.font
+            check(!firstSkin->font
                 && labelButton->At<xx::Label>(0).bmf == firstSkin->labelButton.normal.font
                 && imageLabelButton->At<xx::Label>(0).bmf == firstSkin->imageLabelButton.normal.font
                 && checkbox->At<xx::Label>(0).bmf == firstSkin->checkBox.normal.font
                 && dropdown->At<xx::Label>(0).bmf == firstSkin->dropDownList.normal.font
                 && styledSlider->At<xx::Label>(0).bmf == firstSkin->slider.normal.font
                 && styledSlider->At<xx::Label>(3).bmf == firstSkin->slider.normal.font,
-                "composed controls use their own fonts without requiring the Label default");
+                "composed controls use their own fonts without requiring the Skin default font");
             check(labelButton->At<xx::Label>(0).position == xx::XY{ 8, 6 }
                 && imageLabelButton->At<xx::Label>(0).position.y == 10
                 && checkbox->At<xx::Label>(0).position == xx::XY{ 9, 7 }
@@ -1836,10 +1841,10 @@ namespace ui_input_smoke {
             auto layoutFont = makeFont();
             xx::Layouter layout;
             layout.SetFont(layoutFont).InitBegin(layoutTarget, 1, 0, 0, 200).Text(U"AA", 20).InitEnd();
-            check(layoutTarget->At<xx::Label>(0).bmf == layoutFont && !firstSkin->label.font,
-                "Layouter uses its own font while the Skin's standalone Label font is empty");
+            check(layoutTarget->At<xx::Label>(0).bmf == layoutFont && !firstSkin->font,
+                "Layouter uses its own font while the Skin's default font is empty");
             auto standaloneFont = makeFont(16);
-            firstSkin->label.font = standaloneFont;
+            firstSkin->font = standaloneFont;
             auto standaloneLabel = configRoot->Make<xx::Label>();
             standaloneLabel->Init(1, 0, 0, 20)("AA");
             auto explicitLabel = configRoot->Make<xx::Label>();
@@ -1861,25 +1866,28 @@ namespace ui_input_smoke {
                 && layout.bmf == layoutFont
                 && labelButton->At<xx::Label>(0).bmf == firstSkin->labelButton.normal.font,
                 "Layouter keeps its local font across Skin changes and accepts a per-text font override");
-            firstSkin->label.font.Reset();
+            firstSkin->font.Reset();
 
             auto defaultScale9 = configRoot->Make<xx::Scale9>();
-            defaultScale9->Init(1, 0, 0, { 100, 80 });
+            auto scale9Appearance = makeAppearance(1, xx::RGBA8_Red);
+            defaultScale9->Init(1, 0, 0, { 100, 80 }, scale9Appearance.frame, scale9Appearance.center,
+                scale9Appearance.textureScale, scale9Appearance.color);
             auto explicitScale9 = configRoot->Make<xx::Scale9>();
             auto explicitFrame = icon;
             explicitScale9->Init(1, 0, 0, { 100, 80 }, explicitFrame, { 1, 1, 4, 4 }, { 4, 5 }, xx::RGBA8_Blue);
             explicitFrame.uvRect.w = 32;
-            firstSkin->scale9.background.color = xx::RGBA8_Yellow;
+            scale9Appearance.color = xx::RGBA8_Yellow;
             defaultScale9->FillTransRecursive();
             check(defaultScale9->color == xx::RGBA8_Red
                 && defaultScale9->s9.color == xx::RGBA8_Red
                 && explicitScale9->frame.uvRect.w == 8
                 && explicitScale9->textureScale == xx::XY{ 4, 5 }
                 && explicitScale9->color == xx::RGBA8_Blue,
-                "Scale9 defaults and explicit drawing parameters are copied as local snapshots");
-            defaultScale9->SetAppearance();
+                "Scale9 copies explicitly supplied drawing parameters as local snapshots");
+            defaultScale9->SetAppearance(scale9Appearance.frame, scale9Appearance.center,
+                scale9Appearance.textureScale, scale9Appearance.color);
             check(defaultScale9->color == xx::RGBA8_Yellow,
-                "Scale9 reloads current defaults through SetAppearance");
+                "Scale9 explicitly applies the changed local appearance through SetAppearance");
 
             auto styledScrollView = configRoot->Make<xx::ScrollView>();
             styledScrollView->SetSkin(firstSkin);
@@ -2074,8 +2082,6 @@ namespace ui_input_smoke {
             check(styledButton->At<xx::Scale9>(0).s9.color == xx::RGBA8_Green,
                 "selected button uses the highlighted skin background");
             game.defaultSkin = secondSkin;
-            secondSkin->scale9.background.color = xx::RGBA8_White;
-            secondSkin->scale9.background.textureScale = 7;
             secondSkin->dropDownList.normal.popup.color = xx::RGBA8_Yellow;
             secondSkin->dropDownList.normal.popup.textureScale = 3;
             secondSkin->dropDownListItem.normal.font = makeFont(24);
@@ -2086,27 +2092,31 @@ namespace ui_input_smoke {
             check(defaultScale9->color == xx::RGBA8_Yellow
                 && styledSlider->At<xx::Scale9>(1).color == xx::RGBA8_Blue,
                 "replacing the default Skin preserves existing Scale9 and Slider drawing inputs");
-            defaultScale9->SetAppearance();
+            defaultScale9->FillTransRecursive();
             explicitScale9->FillTransRecursive();
             check(defaultScale9->skin == firstSkin && defaultScale9->color == xx::RGBA8_Yellow
                 && defaultScale9->textureScale == xx::XY{ 1, 1 }
                 && explicitScale9->color == xx::RGBA8_Blue
                 && explicitScale9->textureScale == xx::XY{ 4, 5 },
-                "Scale9 refresh uses its captured skin after the default is replaced");
+                "Scale9 retains its captured skin and local appearance after the default is replaced");
             defaultScale9->SetSkin(secondSkin);
-            check(defaultScale9->skin == secondSkin && defaultScale9->color == xx::RGBA8_Yellow,
-                "SetSkin assigns the skin without refreshing the current appearance");
-            defaultScale9->SetAppearance();
+            check(defaultScale9->skin == secondSkin && defaultScale9->color == xx::RGBA8_Yellow
+                && defaultScale9->textureScale == xx::XY{ 1, 1 },
+                "SetSkin assigns the skin without changing local drawing inputs");
+            auto secondAppearance = makeAppearance(7, xx::RGBA8_White);
+            defaultScale9->SetAppearance(secondAppearance.frame, secondAppearance.center,
+                secondAppearance.textureScale, secondAppearance.color);
             check(defaultScale9->color == xx::RGBA8_White
                 && defaultScale9->textureScale == xx::XY{ 7, 7 }
                 && explicitScale9->color == xx::RGBA8_Blue
                 && explicitScale9->textureScale == xx::XY{ 4, 5 },
-                "assigning a Scale9 skin changes subsequent default appearance refreshes");
+                "Scale9 explicitly applies a new local appearance independently of its assigned skin");
             explicitScale9->SetAppearance(explicitFrame, { 1, 1, 4, 4 }, { 2, 4 }, xx::RGBA8_Green);
             check(explicitScale9->frame.uvRect.w == 32
                 && explicitScale9->s9.color == xx::RGBA8_Green
-                && secondSkin->scale9.background.color == xx::RGBA8_White,
-                "explicit SetAppearance updates the local drawing inputs without changing Skin");
+                && secondAppearance.color == xx::RGBA8_White && secondAppearance.textureScale == xx::XY{ 7, 7 }
+                && defaultScale9->color == xx::RGBA8_White && defaultScale9->textureScale == xx::XY{ 7, 7 },
+                "explicit SetAppearance updates one node without changing another node or its source appearance");
             delayedImageLabelButton->operator()("A");
             check(delayedImageLabelButton->skin == firstSkin
                 && delayedImageLabelButton->At<xx::Label>(0).bmf == firstSkin->imageLabelButton.normal.font,
@@ -2319,10 +2329,11 @@ namespace ui_input_smoke {
             {
                 auto drawingSkin = makeConfigSkin(1, xx::RGBA8_White);
                 auto texture = xx::MakeShared<xx::GLTexture>();
-                drawingSkin->scale9.background.frame.tex = texture;
+                auto drawingAppearance = makeAppearance(1, xx::RGBA8_White);
+                drawingAppearance.frame.tex = texture;
                 auto font = makeFont();
                 font->charArray['A'].texId = texture.pointer;
-                drawingSkin->label.font = font;
+                drawingSkin->font = font;
                 auto drawingLabel = configRoot->Make<xx::Label>();
                 drawingLabel->SetSkin(drawingSkin);
                 drawingLabel->colorplus = 0.6f;
@@ -2335,7 +2346,8 @@ namespace ui_input_smoke {
                 auto drawingScale9 = configRoot->Make<xx::Scale9>();
                 drawingScale9->SetSkin(drawingSkin);
                 drawingScale9->colorplus = 1.2f;
-                drawingScale9->Init(1, 0, 0, { 100, 80 });
+                drawingScale9->Init(1, 0, 0, { 100, 80 }, drawingAppearance.frame, drawingAppearance.center,
+                    drawingAppearance.textureScale, drawingAppearance.color);
                 // Capture submitted quads without opening a window or committing a GPU batch.
                 auto previousShader = game.shader;
                 auto& quad = game.shaderQuad;

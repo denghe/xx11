@@ -71,7 +71,7 @@ namespace xx {
 
 		template<typename S>
 		static CalcResult Calc(float fontSize_, float maxWidth_, S&& txt_
-			, Shared<BMFont> const& bmf_ = GameBase::instance->defaultSkin->label.font
+			, Shared<BMFont> const& bmf_ = GameBase::instance->defaultSkin->font
 		) {
 			return Calc(fontSize_, maxWidth_, bmf_, StrPtr(txt_), StrLen(txt_));
 		}

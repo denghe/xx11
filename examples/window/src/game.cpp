@@ -37,20 +37,8 @@ void Game::GLInit() {
 	auto& s = *defaultSkin;
 	auto& p = tp_base;
 
-	// scale9
-	{
-		auto& o = s.scale9;
-		o.background.frame = p.ui_panel;
-		o.background.textureScale = { 3, 3 };
-		o.background.center = p._scale9_ui_panel;
-		o.background.color = xx::RGBA8_White;
-	}
-
-	// label
-	{
-		auto& o = s.label;
-		o.font = font0;
-	}
+	// default font
+	s.font = font0;
 
 	// button
 	{

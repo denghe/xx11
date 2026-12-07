@@ -10,7 +10,7 @@ namespace xx {
 
 	Label& Label::Init(int32_t z_, XY position_, XY anchor_, float fontSize_, RGBA8 color_, Shared<BMFont> bmf_) {
 		assert(typeId == cTypeId);
-		if (!bmf_) bmf_ = skin->label.font;
+		if (!bmf_) bmf_ = skin->font;
 		assert(bmf_);
 		bmf = std::move(bmf_);
 		z = z_;

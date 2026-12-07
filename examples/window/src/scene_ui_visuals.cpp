@@ -127,20 +127,25 @@ void SceneUI::InitScale9(xx::Node& page) {
 
 	auto live = Card(page, 3, "Live appearance", "Cycle the texture, border scale and tint.");
 	auto panel = live->Make<xx::Scale9>();
-	panel->Init(10, { 20, -86 }, gg.a7, { 420, 66 });
+	xx::NineSliceAppearance appearance{};
+	appearance.frame = gg.tp_base.ui_panel;
+	appearance.center = gg.tp_base._scale9_ui_panel;
+	appearance.textureScale = { 3, 3 };
+	appearance.color = xx::RGBA8_White;
+	panel->Init(10, { 20, -86 }, gg.a7, { 420, 66 },
+		appearance.frame, appearance.center, appearance.textureScale, appearance.color);
 	auto weak = xx::WeakFromThis(panel.pointer);
-	Action(*live, { 20, -176 }, "Cycle style", [this, weak, step = 0]() mutable {
+	Action(*live, { 20, -176 }, "Cycle style", [this, weak, appearance, step = 0]() mutable {
 		++step;
 		xx::UVRect center;
 		center = gg.tp_base._scale9_ui_s9;
-		auto const& standard = weak->skin->scale9.background;
-		if (step % 2) center = standard.center;
-		weak->SetAppearance(step % 2 ? standard.frame : gg.tp_base.ui_s9, center,
+		if (step % 2) center = appearance.center;
+		weak->SetAppearance(step % 2 ? appearance.frame : gg.tp_base.ui_s9, center,
 			xx::XY{ float(step % 3 + 1) }, colors[step % colors.size()]);
 		SetStatus(std::format("Scale9: changed texture, tint and border scale ({}x).", step % 3 + 1));
 	});
-	Action(*live, { 240, -176 }, "Reset", [this, weak] {
-		weak->SetAppearance();
-		SetStatus("Scale9: restored this panel's skin appearance.");
+	Action(*live, { 240, -176 }, "Reset", [this, weak, appearance] {
+		weak->SetAppearance(appearance.frame, appearance.center, appearance.textureScale, appearance.color);
+		SetStatus("Scale9: restored this panel's initial appearance.");
 	});
 }

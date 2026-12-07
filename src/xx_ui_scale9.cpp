@@ -3,12 +3,6 @@
 
 namespace xx {
 
-	Scale9& Scale9::Init(int32_t z_, XY position_, XY anchor_, XY size_) {
-		auto const& appearance = skin->scale9.background;
-		return Init(z_, position_, anchor_, size_, appearance.frame, appearance.center,
-			appearance.textureScale, appearance.color);
-	}
-
 	Scale9& Scale9::Init(int32_t z_, XY position_, XY anchor_, XY size_
 		, Frame const& frame_, UVRect center_, XY textureScale_, RGBA8 color_) {
 		assert(typeId == cTypeId);
@@ -18,11 +12,6 @@ namespace xx {
 		color = color_;
 		Node::InitDerived<Scale9>(z_, position_, anchor_, 1, size_);
 		return *this;
-	}
-
-	Scale9& Scale9::SetAppearance() {
-		auto const& appearance = skin->scale9.background;
-		return SetAppearance(appearance.frame, appearance.center, appearance.textureScale, appearance.color);
 	}
 
 	Scale9& Scale9::SetAppearance(Frame const& frame_, UVRect center_, XY textureScale_, RGBA8 color_) {
