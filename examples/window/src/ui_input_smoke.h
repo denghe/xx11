@@ -1861,12 +1861,12 @@ namespace ui_input_smoke {
             auto standaloneLabel = configRoot->Make<xx::Label>();
             standaloneLabel->Init(1, 0, 0, 20)("AA");
             auto explicitLabel = configRoot->Make<xx::Label>();
-            explicitLabel->Init(1, 0, 0, 20, xx::RGBA8_White, firstSkin->checkBox.normal.font)("AA");
+            explicitLabel->Init(1, 0, 0, 20, xx::RGBA8_White, 1, firstSkin->checkBox.normal.font)("AA");
             auto overrideTarget = configRoot->Make<xx::Node>();
             overrideTarget->SetSkin(secondSkin);
             game.defaultSkin = secondSkin;
             layout.InitBegin(overrideTarget, 1, 0, 0, 200)
-                .Text(U"AA", 20, 0, xx::RGBA8_White, xx::VAligns::Center, 0, standaloneFont).EndLine()
+                .Text(U"AA", 20, 0, xx::RGBA8_White, 1, xx::VAligns::Center, 0, standaloneFont).EndLine()
                 .Text(U"AA", 20).InitEnd();
             game.defaultSkin = firstSkin;
             check(standaloneLabel->bmf == standaloneFont
@@ -2359,13 +2359,11 @@ namespace ui_input_smoke {
                 drawingSkin->font = font;
                 auto drawingLabel = configRoot->Make<xx::Label>();
                 drawingLabel->SetSkin(drawingSkin);
-                drawingLabel->colorplus = 0.6f;
-                drawingLabel->Init(1, 0, 0, 20)("A");
+                drawingLabel->Init(1, 0, 0, 20, xx::RGBA8_White, 0.6f)("A");
                 auto drawingImage = configRoot->Make<xx::Image>();
                 drawingImage->SetSkin(drawingSkin);
-                drawingImage->colorplus = 0.8f;
                 xx::Frame drawingFrame{ texture, 0, 0, 16, 16 };
-                drawingImage->Init(1, 0, 0, drawingFrame);
+                drawingImage->Init(1, 0, 0, drawingFrame, 0, true, xx::ImageRadians::Zero, xx::RGBA8_White, 0.8f);
                 auto drawingScale9 = configRoot->Make<xx::Scale9>();
                 drawingScale9->SetSkin(drawingSkin);
                 drawingScale9->Init(1, 0, 0, { 100, 80 }, drawingAppearance.frame, drawingAppearance.center,

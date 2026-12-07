@@ -63,6 +63,7 @@ namespace xx {
 			, float fontSize_
 			, float lineHeight_ = 0
 			, RGBA8 color_ = RGBA8_White
+			, float colorplus_ = 1
 			, VAligns valign_ = VAligns::Center
 			, float newX_ = 0
 			, Shared<BMFont> bmf_ = {}
@@ -80,8 +81,7 @@ namespace xx {
 			auto widthLimit = width - xy.x;
 			auto r = T::Calc(fontSize_, widthLimit, bmf_, txt, charMode ? 1 : len);
 			if (r.width > 0) {
-				auto& L = target->Make<T>()->SetFont(bmf_)
-					.Init(target->z, xy, { 0, 1 }, fontSize_, color_).SetText(txt, r.len);
+				auto& L = target->Make<T>()->Init(target->z, xy, { 0, 1 }, fontSize_, color_, colorplus_, bmf_).SetText(txt, r.len);
 				assert(L.size.x == r.width);
 				xy.x += r.width;
 				++lineItemsCount;
@@ -101,6 +101,7 @@ namespace xx {
 			, bool keepAspect_ = true
 			, ImageRadians radians_ = ImageRadians::Zero
 			, RGBA8 color_ = RGBA8_White
+			, float colorplus_ = 1
 			, VAligns valign_ = VAligns::Center);
 
 		// ...

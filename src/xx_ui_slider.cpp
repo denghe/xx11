@@ -29,10 +29,10 @@ namespace xx {
 
 		auto& cfg = skin->slider.Get(enabled, selected || focused);
 		auto fontSize = size.y - cfg.paddings.TopBottom();
-		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.font);
+		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.colorplus, cfg.font);
 		Make<Scale9>();
 		Make<Scale9>();
-		Make<Label>()->Init(z + 1, { size.x - cfg.paddings.right,  cfg.paddings.bottom }, { 1, 0 }, fontSize, RGBA8_White, cfg.font);
+		Make<Label>()->Init(z + 1, { size.x - cfg.paddings.right,  cfg.paddings.bottom }, { 1, 0 }, fontSize, RGBA8_White, cfg.colorplus, cfg.font);
 		Make<Scale9>();
 		skin->SkinUpdate(this);
 		TryRegisterAutoUpdate();
@@ -58,13 +58,11 @@ namespace xx {
 
 	void Slider::ApplyValue(SliderSkin const& cfg) {
 		assert(value >= 0 && value <= 1);
-		At<Label>(0).colorplus = cfg.colorplus;
-		At<Label>(3).colorplus = cfg.colorplus;
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		auto& left = At<Label>(0);
-		left.Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, left.color, cfg.font);
+		left.Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, left.color, cfg.colorplus, cfg.font);
 		auto& right = At<Label>(3);
-		right.Init(z + 1, { size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 }, fontSize, right.color, cfg.font);
+		right.Init(z + 1, { size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 }, fontSize, right.color, cfg.colorplus, cfg.font);
 
 		auto& cfgBar = cfg.bar;
 		auto barMinWidth = float(cfgBar.center.x + cfgBar.center.w) * cfgBar.textureScale.x + 1;

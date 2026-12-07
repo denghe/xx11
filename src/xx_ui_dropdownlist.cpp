@@ -34,7 +34,7 @@ namespace xx {
 		auto& cfg = states.Get(enabled, selected || focused);
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		label = Make<Label>();
-		label->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.font)(items[selectedIndex]);
+		label->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.colorplus, cfg.font)(items[selectedIndex]);
 			
 		XY imgSize{ size.y - cfg.paddings.TopBottom() };
 		XY imgPos{ size.x - cfg.paddings.right, cfg.paddings.bottom };

@@ -26,7 +26,8 @@ namespace xx {
 			, XY fixedSize_ = 0
 			, bool keepAspect_ = true
 			, ImageRadians radians_ = ImageRadians::Zero
-			, RGBA8 color_ = RGBA8_White);
+			, RGBA8 color_ = RGBA8_White
+			, float colorplus_ = 1);
 
 		void Draw() override;
 	};

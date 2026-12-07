@@ -34,10 +34,10 @@ namespace xx {
 	}
 
 	ImageLabelButton& ImageLabelButton::operator()(Frame frame_, XY fixedSize_, XY offset_, bool keepAspect_) {
-		At<Image>(1).Init(z + 2, offset_, 0.5f, std::move(frame_), fixedSize_, keepAspect_);
+		auto& states = skin->imageLabelButton;
+		auto& cfg = states.Get(enabled, selected || focused);
+		At<Image>(1).Init(z + 2, offset_, 0.5f, std::move(frame_), fixedSize_, keepAspect_, {}, RGBA8_White, cfg.colorplus);
 		if (autoMarginLeft) {
-			auto& states = skin->imageLabelButton;
-			auto& cfg = states.Get(enabled, selected || focused);
 			marginLeft = offset_.x + fixedSize_.x * 0.5f + cfg.paddings.top;
 		}
 		return *this;

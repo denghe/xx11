@@ -26,7 +26,7 @@ namespace xx {
 		else {
 			assert(fontSize_ > 0);
 		}
-		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize_, RGBA8_White, cfg.font);
+		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize_, RGBA8_White, cfg.colorplus, cfg.font);
 		textPadding = cfg.paddings.LeftBottom();
 		Make<Scale9>();
 		return *this;

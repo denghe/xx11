@@ -24,8 +24,7 @@ namespace xx {
 		float colorplus{ 1.f };
 		RGBA8 color{};
 
-		Label& Init(int32_t z_, XY position_, XY anchor_ = 0, float fontSize_ = 32, RGBA8 color_ = RGBA8_White);
-		Label& Init(int32_t z_, XY position_, XY anchor_, float fontSize_, RGBA8 color_, Shared<BMFont> bmf_);
+		Label& Init(int32_t z_, XY position_, XY anchor_ = 0, float fontSize_ = 32, RGBA8 color_ = RGBA8_White, float colorplus_ = 1, Shared<BMFont> bmf_ = {});
 
 		Label& SetColor(RGBA8 color_);
 

@@ -4,19 +4,16 @@
 
 namespace xx {
 
-	Label& Label::Init(int32_t z_, XY position_, XY anchor_, float fontSize_, RGBA8 color_) {
-		return Init(z_, position_, anchor_, fontSize_, color_, bmf);
-	}
-
-	Label& Label::Init(int32_t z_, XY position_, XY anchor_, float fontSize_, RGBA8 color_, Shared<BMFont> bmf_) {
+	Label& Label::Init(int32_t z_, XY position_, XY anchor_, float fontSize_, RGBA8 color_, float colorplus_, Shared<BMFont> bmf_) {
 		assert(typeId == cTypeId);
-		if (!bmf_) bmf_ = skin->font;
+		if (!bmf_) bmf_ = bmf ? bmf : skin->font;
 		assert(bmf_);
 		bmf = std::move(bmf_);
 		z = z_;
 		position = position_;
 		anchor = anchor_;
 		color = color_;
+		colorplus = colorplus_;
 		fontSize = fontSize_;
 		baseScale = fontSize / bmf->fontSize;
 		Refresh();

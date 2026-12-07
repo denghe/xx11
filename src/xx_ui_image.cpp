@@ -9,7 +9,8 @@ namespace xx {
 		, XY fixedSize_
 		, bool keepAspect_
 		, ImageRadians radians_
-		, RGBA8 color_) {
+		, RGBA8 color_
+		, float colorplus_) {
 		assert(typeId == cTypeId);
 		z = z_;
 		position = position_;
@@ -21,6 +22,7 @@ namespace xx {
 		frame = std::move(frame_);
 		radians = float(M_PI) * 0.5f * (int32_t)radians_;
 		color = color_;
+		colorplus = colorplus_;
 
 		if (keepAspect_) {
 			auto s = fixedSize_.x / frame.uvRect.w;
