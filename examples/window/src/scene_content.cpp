@@ -4,22 +4,14 @@
 #include "scene_menu.h"
 
 SceneContent::~SceneContent() {
-	if (gg.sound.soloud && gg.sound.bgm.w.TryGetPointer() == wavs.bgm1.pointer) {
+	if (gg.sound.soloud && gg.sound.bgm.w.TryGetPointer() == gg.wavs.bgm1.pointer) {
 		gg.sound.StopBGM();
-	}
-	if (wavs.heart_jump) {
-		wavs.heart_jump->stop();
-		gg.sound.playingWavs.erase(wavs.heart_jump.pointer);
 	}
 }
 
 void SceneContent::Init() {
-	pics.heart = gg.LoadTexture("res/heart.png");
-	pics.tiled9 = gg.LoadTexture("res/tiled9.png");
-	wavs.heart_jump = gg.LoadSoundSource("res/heart_jump.opus");
-	wavs.bgm1 = gg.LoadSoundSource("res/bgm1.opus");
 	cam.Init(gg.scale, 1.f, {});
-	heart.Emplace()->Init(pics.heart, wavs.heart_jump);
+	heart.Emplace()->Init(gg.tp_res.pics_heart, gg.wavs.heart_jump);
 
 	ui.Emplace()->InitRoot(gg.scale);
 	ui->Make<xx::Label>()->Init(1, gg.p5 + XY{ 0, -69 }, gg.a5, 48)("hi");
@@ -43,7 +35,7 @@ void SceneContent::Init() {
 	};
 
 	GenTiledBG();
-	gg.PlayMusic(wavs.bgm1, 0.5f);
+	gg.PlayMusic(gg.wavs.bgm1, 0.5f);
 }
 
 void SceneContent::Update() {
@@ -69,12 +61,12 @@ void SceneContent::Update() {
 
 void SceneContent::Draw() {
 	if (bgChanged) {
-		gg.Tiled().Alloc(pics.tiled9.tex, tiledData)->Fill(0, tiledBGScale * cam.scale, 32.f);
+		gg.Tiled().Alloc(gg.pics.tiled9.tex, tiledData)->Fill(0, tiledBGScale * cam.scale, 32.f);
 	}
 	else {
-		gg.QuadEx().DrawFrame(pics.heart
+		gg.QuadEx().DrawFrame(gg.tp_res.pics_heart
 			, { 0.f, 0.f }
-			, gg.designSize.x / pics.heart.uvRect.w * cam.scale
+			, gg.designSize.x / gg.tp_res.pics_heart.uvRect.w * cam.scale
 			, 100
 			, bgOffset
 			, 0.f
@@ -96,7 +88,7 @@ void SceneContent::OnResize(bool modeChanged_) {
 
 void SceneContent::GenTiledBG() {
 #if 1
-	XYi gridSize{ 4096, 4096 };
+	XYi gridSize{ 1024, 1024 };
 	XYi tiledTexSize{ (gridSize.x + 7) & ~7u, (gridSize.y + 7) & ~7u };
 	tiledBGScale = gg.designSize.y / (float)gridSize.y / 32;
 	std::println("gridSize: {} x {}", gridSize.x, gridSize.y);

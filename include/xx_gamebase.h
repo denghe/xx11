@@ -54,7 +54,7 @@ namespace xx {
         XY worldMinXY{}, worldMaxXY{};						// for node( worldMinXY = -windowSize / 2,  worldMaxXY = windowSize / 2 );
         XY size{}, size_2{};								// actual design size
         float scale{};										// base scale. actual design size * base scale = physics resolution
-        float flipY{ 1 };									// -1: flip  for ogl frame buffer
+        float flipY{ 1 };									// view Y multiplier; DX11 uses 1 for both window and render targets
 
         /*
          screen anchor points

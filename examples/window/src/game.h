@@ -1,6 +1,8 @@
 ﻿#pragma once
 #include "pch.h"
 #include <tp_base.h>
+#include <tp_res.h>
+// ...
 
 struct Game : xx::GameBaseEx {
 	static constexpr float cFps{ 120 };
@@ -22,6 +24,17 @@ struct Game : xx::GameBaseEx {
 
 	// tps
 	Tp_base tp_base{};
+	Tp_res tp_res{};
+	// ...
+
+	struct {
+		xx::Frame tiled9;	// pixel: 32*9 * 32
+	} pics;
+	struct {
+		xx::Shared<SoLoud::Wav> bgm1;
+		xx::Shared<SoLoud::Wav> heart_jump;
+	} wavs;
+
 
 	void Init() override;
 	void GLInit() override;

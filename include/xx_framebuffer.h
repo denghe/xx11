@@ -13,7 +13,7 @@ namespace xx {
         std::array<uint32_t, 3> bakBlend{};
         GLTexture* target{};
 
-        // need ogl frame env
+        // Requires an initialized DX11 device.
         FrameBuffer& Init();
 
         template<typename Func>

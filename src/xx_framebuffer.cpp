@@ -17,7 +17,8 @@ void FrameBuffer::Begin(Shared<GLTexture>& t, std::optional<RGBA8> const& c) {
     bakTexSiz = t->size;
     target = t.pointer;
     g.SetWindowSize(t->size);
-    g.flipY = -1;
+    // D3D render targets and sampled textures share the top-left origin.
+    g.flipY = 1;
     BindGLFrameBufferTexture(fb, *t);
     g.GLViewport();
     if (c) g.GLClear(*c);

@@ -79,7 +79,8 @@ namespace xx {
 			int32_t i{};
 			for (int32_t y = 0; y < numRows; ++y) {
 				for (int32_t x = 0; x < numCols; ++x) {
-					XY pos{ origin.x + stepX * x, origin.y + texSize - stepY * (y + 1) };
+					// Align the image top with the UV row, leaving any cell gap below it.
+					XY pos{ origin.x + stepX * x, origin.y + texSize - stepY * y - size.y };
 					pos += offset_;
 
 					sp.SetPosition(pos);

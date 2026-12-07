@@ -42,7 +42,8 @@ namespace xx {
     }
 
     XY Frame::CalcTrimAnchor(XY a) const {
-        auto oy = /* uvTrim.y */ uvTrim.h - uvTrim.y - uvRect.h;  // for opengl flip Y
+        // Convert top trim to bottom trim for Y-up anchors.
+        auto oy = uvTrim.h - uvTrim.y - uvRect.h;
         return { (a.x * uvTrim.w - uvTrim.x) / uvRect.w, (a.y * uvTrim.h - oy) / uvRect.h };
     }
 

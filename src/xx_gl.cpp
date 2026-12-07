@@ -436,8 +436,8 @@ void GLFrameBufferSaveTo(Data& target, GLTexture& texture, int x, int y, int wid
     auto dst = target.buf;
     auto rowBytes = static_cast<size_t>(width) * 4;
     for (int row = 0; row < height; ++row) {
-        // D3D rows are top-to-bottom; the legacy GL readback exposed bottom-to-top.
-        auto sourceRow = static_cast<uint8_t const*>(mapped.pData) + static_cast<size_t>(height - 1 - row) * mapped.RowPitch;
+        // Keep the same top-to-bottom row order as texture loading and sampling.
+        auto sourceRow = static_cast<uint8_t const*>(mapped.pData) + static_cast<size_t>(row) * mapped.RowPitch;
         std::memcpy(dst + static_cast<size_t>(row) * rowBytes, sourceRow, rowBytes);
     }
     context->Unmap(staging.Get(), 0);

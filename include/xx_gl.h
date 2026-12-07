@@ -85,6 +85,7 @@ namespace xx {
     GLFrameBuffer MakeGLFrameBuffer();
     void BindGLFrameBufferTexture(GLFrameBuffer& framebuffer, GLTexture& texture);
     void UnbindGLFrameBuffer();
+    // Read a top-left-origin RGBA8 rectangle into tightly packed, top-to-bottom rows.
     void GLFrameBufferSaveTo(Data& target, GLTexture& texture, int x, int y, int width, int height);
 
     GLVertTexture LoadGLVertTexture(void* data, int width, int height, int32_t numVerts, int32_t numFrames);

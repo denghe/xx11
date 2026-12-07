@@ -14,11 +14,21 @@ namespace xx {
         List<stbrp_node> nodes;
 
         // return 0: success
-        int32_t Pack(XY texSize_, XY padding_ = 4);
+        int32_t Pack(XY texSize_, XY padding_ = 1);
         // try resize & auto generate mipmap
-        int32_t AutoPack(int32_t minPackSize_ = 1024, XY padding_ = 8);
+        int32_t AutoPack(int32_t minPackSize_ = 1024, XY padding_ = 1);
         // after pack, visit tex
         GLTexture& Tex();
+
+        // TP: xxtp to code gen class
+        template<typename TP>
+        void AddFramePointsToFS(TP& tp) {
+            auto p = (xx::Frame*)&tp;
+            auto s = sizeof(TP) / sizeof(xx::Frame);
+            for (size_t i = 0; i < s; ++i) {
+                fs.Emplace(&p[i]);
+            }
+        }
     };
 
 }
