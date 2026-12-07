@@ -8,6 +8,7 @@
 #include "scene_frames.h"
 #include "scene_frames_gpu.h"
 #include "scene_model_viewer.h"
+#include "scene_spreadsheet.h"
 
 void SceneMenu::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
@@ -32,6 +33,9 @@ void SceneMenu::Init() {
 	};
 	ui->Make<xx::LabelButton>()->Init(2, { 290, -80 }, gg.a5, 30)("Mage Model Stand").onClicked = [] {
 		gg.SwitchScene<SceneModelViewer>();
+	};
+	ui->Make<xx::LabelButton>()->Init(2, { 290, -190 }, gg.a5, 30)("Excel Spreadsheet").onClicked = [] {
+		gg.SwitchScene<SceneSpreadsheet>();
 	};
 	ui->Make<xx::Label>()->Init(1, { 0, -310 }, gg.a5, 17)("Esc: Back to main menu / Exit from main menu");
 }

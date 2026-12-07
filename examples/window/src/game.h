@@ -13,6 +13,7 @@ struct Game : xx::GameBaseEx {
 	bool startWithFrames{};	// --frames opens the FBX frame animation scene
 	bool startWithGpuFrames{};	// --gpu-frames opens the D3D11 FBX frame animation scene
 	bool startWithModelViewer{};	// --model-viewer opens the interactive GPU FBX model stand
+	bool startWithSpreadsheet{};	// --spreadsheet opens the dense spreadsheet scene
 	double runSeconds{};
 	float runStartTime{};
 	bool runClockStarted{}, escapeDown{};

@@ -6,6 +6,7 @@
 #include "scene_frames.h"
 #include "scene_frames_gpu.h"
 #include "scene_model_viewer.h"
+#include "scene_spreadsheet.h"
 #include <tp_base_font0_chars.h>
 
 Game gg;
@@ -218,7 +219,8 @@ void Game::GLInit() {
 	}
 
 	// init entry scene
-	if (startWithModelViewer) SwitchScene<SceneModelViewer>();
+	if (startWithSpreadsheet) SwitchScene<SceneSpreadsheet>();
+	else if (startWithModelViewer) SwitchScene<SceneModelViewer>();
 	else if (startWithGpuFrames) SwitchScene<SceneFramesGpu>();
 	else if (startWithFrames) SwitchScene<SceneFrames>();
 	else if (startWithUI) SwitchScene<SceneUI>();
@@ -240,7 +242,10 @@ void Game::Update() {
 	auto escape = bool(keyboard[GLFW_KEY_ESCAPE]);
 	if (escape && !escapeDown) {
 		auto uiScene = dynamic_cast<SceneUI*>(scene.pointer);
-		if (!uiScene || !uiScene->HandleESC()) {
+		auto spreadsheetScene = dynamic_cast<SceneSpreadsheet*>(scene.pointer);
+		auto handled = (uiScene && uiScene->HandleESC())
+			|| (spreadsheetScene && spreadsheetScene->HandleESC());
+		if (!handled) {
 			if (dynamic_cast<SceneMenu*>(scene.pointer)) {
 				running = false;
 				return;

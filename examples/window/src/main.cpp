@@ -15,6 +15,7 @@ int32_t main(int argc, char** argv) {
 		else if (arg == "--auto") gg.outputConfig.mode = xx::DX11OutputMode::Auto;
 		else if (arg == "--vsync") gg.outputConfig.vsync = true;
 		else if (arg == "--test") {
+			gg.startWithSpreadsheet = false;
 			gg.startWithHDR = true;
 			gg.startWithUI = false;
 			gg.startWithFrames = false;
@@ -22,6 +23,7 @@ int32_t main(int argc, char** argv) {
 			gg.startWithModelViewer = false;
 		}
 		else if (arg == "--ui") {
+			gg.startWithSpreadsheet = false;
 			gg.startWithUI = true;
 			gg.startWithHDR = false;
 			gg.startWithFrames = false;
@@ -29,6 +31,7 @@ int32_t main(int argc, char** argv) {
 			gg.startWithModelViewer = false;
 		}
 		else if (arg == "--frames") {
+			gg.startWithSpreadsheet = false;
 			gg.startWithFrames = true;
 			gg.startWithUI = false;
 			gg.startWithHDR = false;
@@ -36,6 +39,7 @@ int32_t main(int argc, char** argv) {
 			gg.startWithModelViewer = false;
 		}
 		else if (arg == "--gpu-frames") {
+			gg.startWithSpreadsheet = false;
 			gg.startWithGpuFrames = true;
 			gg.startWithFrames = false;
 			gg.startWithUI = false;
@@ -43,7 +47,16 @@ int32_t main(int argc, char** argv) {
 			gg.startWithModelViewer = false;
 		}
 		else if (arg == "--model-viewer") {
+			gg.startWithSpreadsheet = false;
 			gg.startWithModelViewer = true;
+			gg.startWithGpuFrames = false;
+			gg.startWithFrames = false;
+			gg.startWithUI = false;
+			gg.startWithHDR = false;
+		}
+		else if (arg == "--spreadsheet") {
+			gg.startWithSpreadsheet = true;
+			gg.startWithModelViewer = false;
 			gg.startWithGpuFrames = false;
 			gg.startWithFrames = false;
 			gg.startWithUI = false;
@@ -71,12 +84,13 @@ int32_t main(int argc, char** argv) {
 			}
 		}
 		else if (arg == "--help") {
-			std::println("examples_window [--auto|--sdr|--hdr] [--vsync] [--test|--ui|--frames|--gpu-frames|--model-viewer] [--seconds N]\n"
+			std::println("examples_window [--auto|--sdr|--hdr] [--vsync] [--test|--ui|--frames|--gpu-frames|--model-viewer|--spreadsheet] [--seconds N]\n"
 				"Defaults: Auto, VSync off, paper white 203 nits, main menu.\n"
 				"--test opens the HDR scene with steady sample-only patches.\n"
 				"--ui opens UI controls; --frames opens the CPU FBX demo; --gpu-frames opens the D3D11 FBX demo; --model-viewer opens the mage model stand.\n"
-				"The last --test/--ui/--frames/--gpu-frames/--model-viewer option wins.\n"
-				"Esc closes an open UI popup, otherwise returns to the main menu; Esc in the menu exits.\n"
+				"--spreadsheet opens an Excel-style dense spreadsheet.\n"
+				"The last --test/--ui/--frames/--gpu-frames/--model-viewer/--spreadsheet option wins.\n"
+				"Esc closes an open UI popup or cancels cell editing, otherwise returns to the main menu; Esc in the menu exits.\n"
 				"--triangle forwards all arguments to RunRenderSmoke.\n"
 				"--ui-input-smoke checks UI hover priority and capture without creating a window.");
 			return 0;
@@ -88,6 +102,6 @@ int32_t main(int argc, char** argv) {
 	}
 	std::println("Output request={} vsync={} white={:.0f} nits start={} seconds={:.2f}",
 		xx::DX11OutputModeName(gg.outputConfig.mode), gg.outputConfig.vsync ? "on" : "off",
-		gg.outputConfig.paperWhiteNits, gg.startWithModelViewer ? "model viewer" : gg.startWithGpuFrames ? "GPU FBX frames" : gg.startWithFrames ? "FBX frames" : gg.startWithUI ? "UI" : gg.startWithHDR ? "HDR" : "menu", gg.runSeconds);
+		gg.outputConfig.paperWhiteNits, gg.startWithSpreadsheet ? "spreadsheet" : gg.startWithModelViewer ? "model viewer" : gg.startWithGpuFrames ? "GPU FBX frames" : gg.startWithFrames ? "FBX frames" : gg.startWithUI ? "UI" : gg.startWithHDR ? "HDR" : "menu", gg.runSeconds);
 	return gg.Run();
 }
