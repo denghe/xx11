@@ -1,6 +1,8 @@
 ﻿#pragma once
 #include "xx_ui_label.h"
 #include "xx_ui_button.h"
+#include "xx_ui_image.h"
+#include "xx_ui_scale9.h"
 
 namespace xx {
 
@@ -11,9 +13,13 @@ namespace xx {
 
 		CheckBox& Init(int32_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_);
 
+		Label& RefLabel() { return At<Label>(0); }
+		Image& RefImage() { return At<Image>(1); }
+		Scale9& RefScale9() { return At<Scale9>(2); }
+
 		template<typename S>
-		CheckBox& operator()(S const& txt_) {
-			At<Label>(0).SetText(txt_);
+		CheckBox& SetText(S const& txt_) {
+			RefLabel().SetText(txt_);
 			return *this;
 		}
 

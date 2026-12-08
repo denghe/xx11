@@ -75,39 +75,39 @@ namespace xx {
 	void Skin::SkinUpdate(ImageButton* node) {
 		if (node->children.len < 2) return;
 		auto& state = imageButton.Get(node);
-		node->At<Image>(0).colorplus = state.colorplus;
+		node->RefImage().colorplus = state.colorplus;
 		auto& cfg = state.background;
-		node->At<Scale9>(1).Init(node->z, -node->borderWidth, 0, node->size + node->borderWidth * 2, cfg.frame, cfg.center, cfg.textureScale, cfg.color, state.colorplus);
+		node->RefScale9().Init(node->z, -node->borderWidth, 0, node->size + node->borderWidth * 2, cfg.frame, cfg.center, cfg.textureScale, cfg.color, state.colorplus);
 	}
 
 	void Skin::SkinUpdate(ImageLabelButton* node) {
 		if (node->children.len < 3) return;
 		auto& cfg = imageLabelButton.Get(node);
-		node->At<Image>(1).colorplus = cfg.colorplus;
+		node->RefImage().colorplus = cfg.colorplus;
 		auto& background = cfg.background;
 		if (node->autoMarginLeft) {
-			auto& image = node->At<Image>(1);
+			auto& image = node->RefImage();
 			node->marginLeft = image.position.x + image.size.x * 0.5f + cfg.paddings.top;
 		}
-		auto& label = node->At<Label>(0);
+		auto& label = node->RefLabel();
 		auto textSize = node->fontSize > 0 ? node->fontSize : node->fixedSize.y - cfg.paddings.TopBottom();
 		label.Init(node->z + 1, { node->marginLeft, cfg.paddings.bottom }, label.anchor, textSize, label.color, cfg.colorplus, cfg.font);
 		if (node->fixedSize.x > 0) node->size = node->fixedSize;
 		else node->size = label.scale * label.size + cfg.paddings.RightTopBottom() + XY{ node->marginLeft, 0 };
-		node->At<Scale9>(2).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
+		node->RefScale9().Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
 	}
 
 	void Skin::SkinUpdate(CheckBox* node) {
 		if (node->children.len < 3) return;
 		auto& cfg = checkBox.Get(node);
-		auto& label = node->At<Label>(0);
+		auto& label = node->RefLabel();
 		label.Init(node->z + 1, cfg.paddings.LeftBottom(), 0,
 			node->size.y - cfg.paddings.TopBottom(), label.color, cfg.colorplus, cfg.font);
 		XY imgSize{ node->size.y - cfg.paddings.TopBottom() };
-		node->At<Image>(1).Init(node->z + 2, { node->size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 },
+		node->RefImage().Init(node->z + 2, { node->size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 },
 			node->value ? cfg.icon1 : cfg.icon0, imgSize, true, {}, RGBA8_White, cfg.colorplus);
 		auto& background = cfg.background;
-		node->At<Scale9>(2).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
+		node->RefScale9().Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
 	}
 
 	void Skin::SkinUpdate(DropDownList* node) {

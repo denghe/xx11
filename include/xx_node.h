@@ -24,7 +24,7 @@ namespace xx {
     struct alignas(8) Node {
         Node();
 
-        static constexpr uint32_t cTypeId{ 0x00000001 };				// need set typeId in Init
+        static constexpr uint32_t cTypeId{ 0x00000001 };		    // need set typeId in Init
         template<typename T, typename = std::enable_if_t<std::is_base_of_v<Node, T>>>
         constexpr bool IsBaseOf() const noexcept {
             static_assert(T::cTypeId != 0, "cTypeId must be nonzero");
@@ -36,7 +36,7 @@ namespace xx {
         List<Shared<Node>> children;
         Weak<Node> parent;											// fill by Make
         Weak<Node> scissor;											// fill by scroll view MakeContent
-        Shared<Skin> skin;										// defaults to defaultSkin; assigned by SetSkin
+        Shared<Skin> skin;										    // defaults to defaultSkin; assigned by SetSkin
 
         SimpleAffineTransform& trans() { return (SimpleAffineTransform&)worldScale; }
         XY worldScale{}, worldMinXY{};

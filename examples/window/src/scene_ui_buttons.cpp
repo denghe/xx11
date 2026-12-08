@@ -34,7 +34,7 @@ namespace {
 		button->SetSkin(CompactSkin());
 		auto height = fixedSize.y > 0 ? fixedSize.y : 44.f;
 		button->Init(20, pos, gg.a7, fixedSize.x > 0 ? 0.f : 20.f, 0, fixedSize)
-			(frame, { iconSize, iconSize }, { 28, height * 0.5f })(caption);
+			.SetIcon(frame, { iconSize, iconSize }, { 28, height * 0.5f }).SetText(caption);
 		return button;
 	}
 }
@@ -176,7 +176,7 @@ void SceneUI::InitImageButton(xx::Node& page) {
 	});
 	Action(*interactive, { 190, -158 }, "Swap icon", [this, weak, gear = false]() mutable {
 		gear = !gear;
-		weak->At<xx::Image>(0).Init(21, 0, 0, gear ? gg.tp_base.ui_gear : gg.tp_base.ui_heart, { 72, 72 });
+		weak->RefImage().Init(21, 0, 0, gear ? gg.tp_base.ui_gear : gg.tp_base.ui_heart, { 72, 72 });
 		State(*weak, weak->enabled, weak->selected);
 		SetStatus("ImageButton: icon replaced; state preserved");
 	});
@@ -217,8 +217,8 @@ void SceneUI::InitImageLabelButton(xx::Node& page) {
 	};
 	Action(*dynamic, { 20, -158 }, "Change content", [this, weak, alternate = false]() mutable {
 		alternate = !alternate;
-		weak->operator()(alternate ? gg.tp_base.ui_gear : gg.tp_base.ui_heart, { 28, 28 }, { 28, 22 })
-			(alternate ? "Settings" : "Save item");
+		weak->SetIcon(alternate ? gg.tp_base.ui_gear : gg.tp_base.ui_heart, { 28, 28 }, { 28, 22 })
+			.SetText(alternate ? "Settings" : "Save item");
 		SetStatus("ImageLabelButton: changed icon and text; width recalculated");
 	});
 	Action(*dynamic, { 230, -158 }, "Enable / disable", [this, weak] {

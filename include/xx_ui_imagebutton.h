@@ -1,5 +1,7 @@
 ﻿#pragma once
 #include "xx_ui_button.h"
+#include "xx_ui_image.h"
+#include "xx_ui_scale9.h"
 
 namespace xx {
 
@@ -13,6 +15,8 @@ namespace xx {
 			, bool keepAspect_ = true
 		);
 
+		Image& RefImage() { return At<Image>(0); }
+		Scale9& RefScale9() { return At<Scale9>(1); }
 	};
 
 }

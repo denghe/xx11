@@ -40,7 +40,7 @@ void SceneUI::InitScrollView(xx::Node& page) {
 		auto check = barsCard->Make<xx::CheckBox>();
 		check->SetSkin(CompactSkin());
 		check->Init(20, { 20.f + axis * 218.f, -78 }, gg.a7, { 202, 42 }, true)
-			(axis ? "Vertical" : "Horizontal").onValueChanged = [this, bw, axis](int32_t value) {
+			.SetText(axis ? "Vertical" : "Horizontal").onValueChanged = [this, bw, axis](int32_t value) {
 			if (axis) bw->SetVerticalScrollBarEnabled(value != 0);
 			else bw->SetHorizontalScrollBarEnabled(value != 0);
 			SetStatus(std::format("ScrollView: {} bar {}.", axis ? "vertical" : "horizontal", value ? "shown" : "hidden"));
@@ -70,7 +70,7 @@ void SceneUI::InitScrollView(xx::Node& page) {
 	};
 	auto inertia = motionCard->Make<xx::CheckBox>();
 	inertia->SetSkin(CompactSkin());
-	inertia->Init(20, { 20, -78 }, gg.a7, { 190, 42 }, true)("Inertia").onValueChanged = [this, vw, bw](int32_t value) {
+	inertia->Init(20, { 20, -78 }, gg.a7, { 190, 42 }, true).SetText("Inertia").onValueChanged = [this, vw, bw](int32_t value) {
 		vw->SetInertiaEnabled(value != 0);
 		bw->SetInertiaEnabled(value != 0);
 		SetStatus(std::format("ScrollView: release inertia {}.", value ? "enabled" : "disabled"));

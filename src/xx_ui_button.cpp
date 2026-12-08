@@ -58,9 +58,7 @@ namespace xx {
 
 		if (handlerPointer != nullptr && handlerPointer != scissor && handlerPointer != this) {
 			if (scissor || (handlerPointer->z >= z && handlerPointer->PosInArea(eb.mousePos))) return 0;
-			for (int32_t i = 0; i <= GLFW_MOUSE_BUTTON_LAST; ++i) {
-				if (eb.mouse[i]) return 0;
-			}
+			if (eb.mouse[GLFW_MOUSE_BUTTON_LEFT]) return 0;
 			if (!handlerPointer->IsBaseOf<InteractionNode>()) return 0;
 			auto oldControl = static_cast<InteractionNode*>(handlerPointer);
 			if (oldControl->scissor || oldControl->pressedInScissor || !oldControl->focused) return 0;

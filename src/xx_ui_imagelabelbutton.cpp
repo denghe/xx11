@@ -34,10 +34,10 @@ namespace xx {
 		return *this;
 	}
 
-	ImageLabelButton& ImageLabelButton::operator()(Frame frame_, XY fixedSize_, XY offset_, bool keepAspect_) {
+	ImageLabelButton& ImageLabelButton::SetIcon(Frame frame_, XY fixedSize_, XY offset_, bool keepAspect_) {
 		auto& states = skin->imageLabelButton;
 		auto& cfg = states.Get(this);
-		At<Image>(1).Init(z + 2, offset_, 0.5f, std::move(frame_), fixedSize_, keepAspect_, {}, RGBA8_White, cfg.colorplus);
+		RefImage().Init(z + 2, offset_, 0.5f, std::move(frame_), fixedSize_, keepAspect_, {}, RGBA8_White, cfg.colorplus);
 		if (autoMarginLeft) {
 			marginLeft = offset_.x + fixedSize_.x * 0.5f + cfg.paddings.top;
 		}
