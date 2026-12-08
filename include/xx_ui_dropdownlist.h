@@ -1,6 +1,9 @@
 ﻿#pragma once
 #include "xx_ui_label.h"
 #include "xx_ui_button.h"
+#include "xx_ui_image.h"
+#include "xx_ui_scale9.h"
+#include "xx_ui_background.h"
 
 namespace xx {
 
@@ -15,6 +18,9 @@ namespace xx {
 		void Init(int32_t z_, Weak<DropDownList> owner_, int32_t idx_, bool highLight_);
 
 		void SetHighLight(bool enable);
+
+		Image& RefImage() { return At<Image>(0); }
+		Label& RefLabel() { return At<Label>(1); }
 
 		virtual int32_t OnMouseDown(int32_t btnId_) override;
 		virtual int32_t OnMouseMove() override;
@@ -42,6 +48,13 @@ namespace xx {
 		// init step 2/2
 		// need items.Add(...
 		void InitEnd(int32_t selectedIndex_ = 0);
+
+		Label& RefLabel() { return At<Label>(0); }
+		Image& RefImage() { return At<Image>(1); }
+		Scale9& RefScale9() { return At<Scale9>(2); }
+		// These popup children exist only while the list is open.
+		Scale9& RefPopupScale9() { return At<Scale9>(3); }
+		Background& RefPopupBackground() { return At<Background>(5); }
 
 		void SetSelectedIndex(int32_t selectedIndex_);
 		void PopList();

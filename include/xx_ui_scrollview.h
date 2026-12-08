@@ -25,6 +25,9 @@ namespace xx {
 			bool vertical{}, dragging{};
 			float thumbOffset{}, thumbLength{}, dragOffset{};
 
+			Scale9& RefTrack() { return At<Scale9>(0); }
+			Scale9& RefThumb() { return At<Scale9>(1); }
+
 			void TransUpdate() override;
 			void UpdateAppearance(bool force = false);
 			void MousePos2Value();
@@ -49,6 +52,7 @@ namespace xx {
 		void UpdateScrollBars();
 
 		void Init(int32_t z_, XY const& position_, XY const& anchor_, XY const& scale_,  XY const& size_, XY const& contentSize_);
+		Scale9& RefBackground() { return At<Scale9>(1); }
 		void SetSkin(Shared<Skin> skin_ = {}) override;
 		virtual void TransUpdate() override;
 

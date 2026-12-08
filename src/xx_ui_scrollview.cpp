@@ -192,9 +192,9 @@ namespace xx {
 			auto value = vertical ? (children[0]->position.y - basePos.y) / dragLimit.y
 				: children[0]->position.x / dragLimit.x;
 			bar->thumbOffset = (length - bar->thumbLength) * std::clamp(value, 0.f, 1.f);
-			bar->At<Scale9>(0).Init(barZ, {}, {}, bar->size,
+			bar->RefTrack().Init(barZ, {}, {}, bar->size,
 				cfg.scrollBarTrack.frame, cfg.scrollBarTrack.center, cfg.scrollBarTrack.textureScale, cfg.scrollBarTrack.color);
-			bar->At<Scale9>(1).Init(thumbZ,
+			bar->RefThumb().Init(thumbZ,
 				vertical ? XY{ 0.f, bar->thumbOffset } : XY{ bar->thumbOffset, 0.f }, {},
 				vertical ? XY{ width, bar->thumbLength } : XY{ bar->thumbLength, height },
 				cfg.scrollBarThumb.frame, cfg.scrollBarThumb.center, cfg.scrollBarThumb.textureScale, cfg.scrollBarThumb.color);
@@ -220,8 +220,8 @@ namespace xx {
 		auto view = static_cast<ScrollView*>(parent.TryGetPointer());
 		// The two bars share the view's skin, but choose their hover state independently.
 		auto const& cfg = (view ? view->skin : skin)->scrollView.Get(this);
-		auto& track = At<Scale9>(0);
-		auto& thumb = At<Scale9>(1);
+		auto& track = RefTrack();
+		auto& thumb = RefThumb();
 		auto colorplus = std::max(0.f, cfg.scrollBarColorplus);
 		track.Set(cfg.scrollBarTrack.frame, cfg.scrollBarTrack.center,
 			cfg.scrollBarTrack.textureScale, cfg.scrollBarTrack.color, colorplus);

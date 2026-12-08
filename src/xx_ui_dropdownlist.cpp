@@ -84,7 +84,7 @@ namespace xx {
 	}
 
 	void DropDownList::ItemCommit(int32_t idx_) {
-		At<Background>(5).onOutsideClicked();	// unsafe
+		RefPopupBackground().onOutsideClicked();	// unsafe
 		if (selectedIndex != idx_) {
 			selectedIndex = idx_;
 			label->SetText(items[idx_]);
@@ -111,7 +111,7 @@ namespace xx {
 		Make<Image>();
 		Make<Label>();
 		FillTransRecursive();
-		At<Label>(1).SetText(owner->items[idx_]);
+		RefLabel().SetText(owner->items[idx_]);
 	}
 
 	void DropDownListItem::SetHighLight(bool b) {

@@ -126,17 +126,17 @@ namespace xx {
 	void Skin::SkinUpdate(DropDownList* node) {
 		if (node->children.len < 3) return;
 		auto& cfg = dropDownList.Get(node);
-		auto& label = node->At<Label>(0);
+		auto& label = node->RefLabel();
 		label.Init(node->z + 1, cfg.paddings.LeftBottom(), 0,
 			node->size.y - cfg.paddings.TopBottom(), label.color, cfg.colorplus, cfg.font);
 		XY imgSize{ node->size.y - cfg.paddings.TopBottom() };
-		node->At<Image>(1).Init(node->z + 2, { node->size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 }, cfg.icon, imgSize,
+		node->RefImage().Init(node->z + 2, { node->size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 }, cfg.icon, imgSize,
 			true, {}, RGBA8_White, cfg.colorplus);
 		auto& background = cfg.background;
-		node->At<Scale9>(2).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
+		node->RefScale9().Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
 		if (node->children.len == 6) {
 			auto& popup = cfg.popup;
-			node->At<Scale9>(3).Set(popup.frame, popup.center, popup.textureScale, popup.color, cfg.colorplus);
+			node->RefPopupScale9().Set(popup.frame, popup.center, popup.textureScale, popup.color, cfg.colorplus);
 		}
 	}
 
@@ -145,8 +145,8 @@ namespace xx {
 		auto& cfg = dropDownListItem.Get(node);
 		XY imgSize{ node->size.y - cfg.paddings.TopBottom() };
 		auto markerColor = node->idx == node->owner->selectedIndex ? cfg.selectedMarkerColor : cfg.markerColor;
-		node->At<Image>(0).Init(node->z, cfg.paddings.LeftBottom(), 0, cfg.icon, imgSize, true, {}, markerColor, cfg.colorplus);
-		node->At<Label>(1).Init(node->z, cfg.paddings.LeftBottom() + XY{ imgSize.x, 0 }, 0,
+		node->RefImage().Init(node->z, cfg.paddings.LeftBottom(), 0, cfg.icon, imgSize, true, {}, markerColor, cfg.colorplus);
+		node->RefLabel().Init(node->z, cfg.paddings.LeftBottom() + XY{ imgSize.x, 0 }, 0,
 			imgSize.y, cfg.textColor, cfg.colorplus, cfg.font);
 	}
 
@@ -155,27 +155,27 @@ namespace xx {
 		auto& cfg = slider.Get(node);
 		assert(node->value >= 0 && node->value <= 1);
 		auto fontSize = node->size.y - cfg.paddings.TopBottom();
-		auto& left = node->At<Label>(0);
+		auto& left = node->RefLeftLabel();
 		left.Init(node->z + 1, cfg.paddings.LeftBottom(), 0, fontSize, left.color, cfg.colorplus, cfg.font);
-		auto& right = node->At<Label>(3);
+		auto& right = node->RefRightLabel();
 		right.Init(node->z + 1, { node->size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 }, fontSize, right.color, cfg.colorplus, cfg.font);
 
 		auto& cfgBar = cfg.bar;
 		auto barMinWidth = float(cfgBar.center.x + cfgBar.center.w) * cfgBar.textureScale.x + 1;
 		XY barSize{ std::max(node->widthBar * (float)node->value, barMinWidth), (node->height - cfg.paddings.TopBottom()) * 0.33f };
 		XY barPos{ node->widthTxtLeft, (node->height - barSize.y) * 0.5f };
-		node->At<Scale9>(1).Init(node->z + 1, barPos, 0, barSize, cfgBar.frame, cfgBar.center, cfgBar.textureScale, cfgBar.color, cfg.colorplus);
+		node->RefBar().Init(node->z + 1, barPos, 0, barSize, cfgBar.frame, cfgBar.center, cfgBar.textureScale, cfgBar.color, cfg.colorplus);
 
 		XY blockSize{ barSize.y * 2.f };
 		XY blockPos{ node->widthTxtLeft + node->widthBar * node->value - blockSize.x * 0.5f, (node->height - blockSize.y) * 0.5f };
 		auto& cfgBlock = cfg.block;
-		node->At<Scale9>(2).Init(node->z + 2, blockPos, 0, blockSize, cfgBlock.frame, cfgBlock.center, cfgBlock.textureScale, cfgBlock.color, cfg.colorplus);
+		node->RefBlock().Init(node->z + 2, blockPos, 0, blockSize, cfgBlock.frame, cfgBlock.center, cfgBlock.textureScale, cfgBlock.color, cfg.colorplus);
 
 		auto txtRight = node->valueToString(node->value);
-		node->At<Label>(3).SetText(txtRight);
+		right.SetText(txtRight);
 
 		auto& background = cfg.background;
-		node->At<Scale9>(4).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
+		node->RefBackground().Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
 	}
 
 	void Skin::SkinUpdate(TextInput* node) {
