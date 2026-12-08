@@ -1,8 +1,5 @@
 ﻿#pragma once
 #include "xx_ui_dropdownlist.h"
-#include "xx_ui_label.h"
-#include "xx_ui_image.h"
-#include "xx_ui_background.h"
 #include "xx_gamebase.h"
 
 namespace xx {
@@ -84,7 +81,7 @@ namespace xx {
 	}
 
 	void DropDownList::ItemCommit(int32_t idx_) {
-		RefPopupBackground().onOutsideClicked();	// unsafe
+		RefPopupDismissArea().onOutsideClicked();	// unsafe
 		if (selectedIndex != idx_) {
 			selectedIndex = idx_;
 			label->SetText(items[idx_]);
@@ -111,7 +108,7 @@ namespace xx {
 		Make<Image>();
 		Make<Label>();
 		FillTransRecursive();
-		RefLabel().SetText(owner->items[idx_]);
+		RefText().SetText(owner->items[idx_]);
 	}
 
 	void DropDownListItem::SetHighLight(bool b) {

@@ -18,13 +18,13 @@ namespace xx {
 			, float fontSize_ = 0, XY fixedSize_ = {}
 		);
 
-		Label& RefLabel() { return At<Label>(0); }
-		Scale9& RefScale9() { return At<Scale9>(1); }
+		Label& RefText() { return At<Label>(0); }
+		Scale9& RefBackground() { return At<Scale9>(1); }
 
 		// Label.SetText & Commit( calc trans & apply skin )
 		template<typename S>
 		LabelButton& SetTextFTR(S const& txt_ = {}) {
-			RefLabel().SetText(txt_);
+			RefText().SetText(txt_);
 			FillTransRecursive();
 			return *this;
 		}

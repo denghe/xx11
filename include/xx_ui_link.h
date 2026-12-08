@@ -13,7 +13,7 @@ namespace xx {
 		// Make Label; interaction states affect the text only.
 		Link& Init(int32_t z_, XY position_, XY anchor_, float fontSize_ = 32);
 
-		Label& RefLabel() { return At<Label>(0); }
+		Label& RefText() { return At<Label>(0); }
 
 		int32_t OnMouseMove() override;
 		int32_t Update() override;
@@ -22,7 +22,7 @@ namespace xx {
 		// Label.SetText & Commit( calc trans & apply skin )
 		template<typename S>
 		Link& SetTextFTR(S const& txt_ = {}) {
-			RefLabel().SetText(txt_);
+			RefText().SetText(txt_);
 			FillTransRecursive();
 			return *this;
 		}

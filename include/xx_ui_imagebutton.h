@@ -15,8 +15,8 @@ namespace xx {
 			, bool keepAspect_ = true
 		);
 
-		Image& RefImage() { return At<Image>(0); }
-		Scale9& RefScale9() { return At<Scale9>(1); }
+		Image& RefIcon() { return At<Image>(0); }
+		Scale9& RefBackground() { return At<Scale9>(1); }
 	};
 
 }

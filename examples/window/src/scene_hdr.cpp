@@ -9,7 +9,7 @@ namespace {
 	}
 
 	void CenterButtonText(xx::LabelButton& button) {
-		auto& label = button.RefLabel();
+		auto& label = button.RefText();
 		auto const& paddings = button.skin->labelButton.normal.paddings;
 		bool hasGlyph{};
 		xx::XY glyphMin{}, glyphMax{};

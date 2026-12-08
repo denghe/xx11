@@ -13,13 +13,13 @@ namespace xx {
 
 		CheckBox& Init(int32_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_);
 
-		Label& RefLabel() { return At<Label>(0); }
-		Image& RefImage() { return At<Image>(1); }
-		Scale9& RefScale9() { return At<Scale9>(2); }
+		Label& RefText() { return At<Label>(0); }
+		Image& RefCheckMark() { return At<Image>(1); }
+		Scale9& RefBackground() { return At<Scale9>(2); }
 
 		template<typename S>
 		CheckBox& SetText(S const& txt_) {
-			RefLabel().SetText(txt_);
+			RefText().SetText(txt_);
 			return *this;
 		}
 

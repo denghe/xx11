@@ -1,5 +1,4 @@
 #include "xx_ui_scale9.h"
-#include "xx_gamebase.h"
 
 namespace xx {
 

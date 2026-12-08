@@ -19,8 +19,8 @@ namespace xx {
 
 		void SetHighLight(bool enable);
 
-		Image& RefImage() { return At<Image>(0); }
-		Label& RefLabel() { return At<Label>(1); }
+		Image& RefSelectionMarker() { return At<Image>(0); }
+		Label& RefText() { return At<Label>(1); }
 
 		virtual int32_t OnMouseDown(int32_t btnId_) override;
 		virtual int32_t OnMouseMove() override;
@@ -49,12 +49,12 @@ namespace xx {
 		// need items.Add(...
 		void InitEnd(int32_t selectedIndex_ = 0);
 
-		Label& RefLabel() { return At<Label>(0); }
-		Image& RefImage() { return At<Image>(1); }
-		Scale9& RefScale9() { return At<Scale9>(2); }
+		Label& RefSelectedText() { return At<Label>(0); }
+		Image& RefArrow() { return At<Image>(1); }
+		Scale9& RefBackground() { return At<Scale9>(2); }
 		// These popup children exist only while the list is open.
-		Scale9& RefPopupScale9() { return At<Scale9>(3); }
-		Background& RefPopupBackground() { return At<Background>(5); }
+		Scale9& RefPopupBackground() { return At<Scale9>(3); }
+		Background& RefPopupDismissArea() { return At<Background>(5); }
 
 		void SetSelectedIndex(int32_t selectedIndex_);
 		void PopList();

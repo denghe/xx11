@@ -1,6 +1,8 @@
 ﻿#pragma once
-#include "xx_ui_imagebutton.h"
+#include "xx_ui_button.h"
+#include "xx_ui_image.h"
 #include "xx_ui_label.h"
+#include "xx_ui_scale9.h"
 
 namespace xx {
 
@@ -16,9 +18,9 @@ namespace xx {
 			, float fontSize_ = 0, float marginLeft_ = 0, XY fixedSize_ = {}
 		);
 
-		Label& RefLabel() { return At<Label>(0); }
-		Image& RefImage() { return At<Image>(1); }
-		Scale9& RefScale9() { return At<Scale9>(2); }
+		Label& RefText() { return At<Label>(0); }
+		Image& RefIcon() { return At<Image>(1); }
+		Scale9& RefBackground() { return At<Scale9>(2); }
 
 		// step2: set icon( offset_'s pivot: 0.5 )
 		ImageLabelButton& SetIcon(Frame frame_, XY fixedSize_, XY offset_, bool keepAspect_ = true);
@@ -29,7 +31,7 @@ namespace xx {
 			auto& states = skin->imageLabelButton;
 			auto& cfg = states.Get(this);
 			XY pos{ marginLeft, cfg.paddings.bottom };
-			auto& label = RefLabel();
+			auto& label = RefText();
 			auto textSize = fontSize > 0 ? fontSize : fixedSize.y - cfg.paddings.TopBottom();
 			label.Init(z + 1, pos, 0, textSize, RGBA8_White, cfg.colorplus, cfg.font).SetText(txt_);
 			FillTransRecursive();

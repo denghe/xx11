@@ -51,7 +51,7 @@ namespace xx {
 		if (children.Empty()) return;
 		auto& cfg = skin->link.Get(this);
 		if (cfg.underlineThickness <= 0) return;
-		auto& label = RefLabel();
+		auto& label = RefText();
 		if (!label.visible || label.chars.Empty()) return;
 		auto& g = *GameBase::instance;
 		auto& frame = g.uiTextInputRect;

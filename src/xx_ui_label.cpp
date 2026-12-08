@@ -1,6 +1,5 @@
 ﻿#pragma once
 #include "xx_ui_label.h"
-#include "xx_gamebase.h"
 
 namespace xx {
 

@@ -24,15 +24,15 @@ namespace xx {
 			, double value_
 		);
 
-		Label& RefLeftLabel() { return At<Label>(0); }
-		Label& RefRightLabel() { return At<Label>(3); }
-		Scale9& RefBar() { return At<Scale9>(1); }
-		Scale9& RefBlock() { return At<Scale9>(2); }
+		Label& RefCaption() { return At<Label>(0); }
+		Label& RefValueText() { return At<Label>(3); }
+		Scale9& RefFill() { return At<Scale9>(1); }
+		Scale9& RefThumb() { return At<Scale9>(2); }
 		Scale9& RefBackground() { return At<Scale9>(4); }
 
 		template<typename S>
 		Slider& operator()(S const& txtLeft_) {
-			RefLeftLabel().SetText(txtLeft_);
+			RefCaption().SetText(txtLeft_);
 			return *this;
 		}
 

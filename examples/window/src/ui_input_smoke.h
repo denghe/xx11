@@ -1669,10 +1669,10 @@ namespace ui_input_smoke {
                         && presetLabel->bmf == presetSkin->font
                         && presetScale9->s9.color == xx::RGBA8_Blue && presetScale9->s9.texScale == xx::XY{ 3, 3 }
                         && presetButton->children.Empty()
-                        && presetSlider->RefBar().s9.color == xx::RGBA8_Green
-                        && presetSlider->RefLeftLabel().bmf == presetSkin->slider.normal.font
-                        && presetDropdown->RefScale9().s9.color == xx::RGBA8_Green
-                        && presetDropdown->RefLabel().bmf == presetSkin->dropDownList.normal.font,
+                        && presetSlider->RefFill().s9.color == xx::RGBA8_Green
+                        && presetSlider->RefCaption().bmf == presetSkin->slider.normal.font
+                        && presetDropdown->RefBackground().s9.color == xx::RGBA8_Green
+                        && presetDropdown->RefSelectedText().bmf == presetSkin->dropDownList.normal.font,
                         pass == 0 ? "Init preserves preselected skins and applies the supplied drawing inputs"
                             : "repeated Init preserves the explicitly selected skin and styling");
                 }
@@ -1689,7 +1689,7 @@ namespace ui_input_smoke {
             checkbox->Init(1, 0, 0, { 200, 100 }, false).SetText("A");
             auto styledSlider = configRoot->Make<xx::Slider>();
             styledSlider->Init(1, 0, 0, 100, 20, 100, 20, 0);
-            check(styledSlider->RefBar().size.x == 5,
+            check(styledSlider->RefFill().size.x == 5,
                 "slider starts with the current skin's minimum bar width");
             auto dropdown = configRoot->Make<xx::DropDownList>();
             dropdown->InitBegin(1, 0, 0, { 200, 100 });
@@ -1700,31 +1700,31 @@ namespace ui_input_smoke {
                 && styledSlider->skin == firstSkin && dropdown->skin == firstSkin,
                 "each control retains the default Shared Skin captured during construction");
             check(!firstSkin->font
-                && labelButton->RefLabel().bmf == firstSkin->labelButton.normal.font
-                && imageLabelButton->RefLabel().bmf == firstSkin->imageLabelButton.normal.font
-                && checkbox->RefLabel().bmf == firstSkin->checkBox.normal.font
-                && dropdown->RefLabel().bmf == firstSkin->dropDownList.normal.font
-                && styledSlider->RefLeftLabel().bmf == firstSkin->slider.normal.font
-                && styledSlider->RefRightLabel().bmf == firstSkin->slider.normal.font,
+                && labelButton->RefText().bmf == firstSkin->labelButton.normal.font
+                && imageLabelButton->RefText().bmf == firstSkin->imageLabelButton.normal.font
+                && checkbox->RefText().bmf == firstSkin->checkBox.normal.font
+                && dropdown->RefSelectedText().bmf == firstSkin->dropDownList.normal.font
+                && styledSlider->RefCaption().bmf == firstSkin->slider.normal.font
+                && styledSlider->RefValueText().bmf == firstSkin->slider.normal.font,
                 "composed controls use their own fonts without requiring the Skin default font");
-            check(labelButton->RefLabel().position == xx::XY{ 8, 6 }
-                && imageLabelButton->RefLabel().position.y == 10
-                && checkbox->RefLabel().position == xx::XY{ 9, 7 }
-                && dropdown->RefLabel().position == xx::XY{ 10, 8 }
-                && styledSlider->RefLeftLabel().position == xx::XY{ 40, 20 }
-                && labelButton->RefScale9().s9.color == xx::RGBA8_Yellow
-                && imageButton->RefScale9().s9.color == xx::RGBA8_Blue
-                && imageLabelButton->RefScale9().s9.color == xx::RGBA8_White
-                && checkbox->RefScale9().s9.color == xx::RGBA8_Green
-                && dropdown->RefScale9().s9.color == xx::RGBA8_Yellow
+            check(labelButton->RefText().position == xx::XY{ 8, 6 }
+                && imageLabelButton->RefText().position.y == 10
+                && checkbox->RefText().position == xx::XY{ 9, 7 }
+                && dropdown->RefSelectedText().position == xx::XY{ 10, 8 }
+                && styledSlider->RefCaption().position == xx::XY{ 40, 20 }
+                && labelButton->RefBackground().s9.color == xx::RGBA8_Yellow
+                && imageButton->RefBackground().s9.color == xx::RGBA8_Blue
+                && imageLabelButton->RefBackground().s9.color == xx::RGBA8_White
+                && checkbox->RefBackground().s9.color == xx::RGBA8_Green
+                && dropdown->RefBackground().s9.color == xx::RGBA8_Yellow
                 && styledSlider->RefBackground().s9.color == xx::RGBA8_Red,
                 "each control applies independent paddings and backgrounds");
             auto fixedLabelButton = configRoot->Make<xx::LabelButton>();
             fixedLabelButton->Init(1, 0, 0, 0, { 200, 80 }).SetTextFTR("A");
             auto fixedImageLabelButton = configRoot->Make<xx::ImageLabelButton>();
             fixedImageLabelButton->Init(1, 0, 0, 0, 0, { 200, 80 }).SetIcon(icon, { 16, 16 }, { 12, 12 }).SetText("A");
-            check(fixedLabelButton->RefLabel().fontSize == 72
-                && fixedImageLabelButton->RefLabel().fontSize == 64
+            check(fixedLabelButton->RefText().fontSize == 72
+                && fixedImageLabelButton->RefText().fontSize == 64
                 && fixedLabelButton->size == xx::XY{ 200, 80 }
                 && fixedImageLabelButton->size == xx::XY{ 200, 80 },
                 "fixed-size text buttons derive font size from their height and own paddings");
@@ -1738,11 +1738,11 @@ namespace ui_input_smoke {
                 control->FillTransRecursive();
                 return matches;
             };
-            check(highlightIs(labelButton.pointer, labelButton->RefScale9(), xx::RGBA8_Blue)
-                && highlightIs(imageButton.pointer, imageButton->RefScale9(), xx::RGBA8_Yellow)
-                && highlightIs(imageLabelButton.pointer, imageLabelButton->RefScale9(), xx::RGBA8_Red)
-                && highlightIs(checkbox.pointer, checkbox->RefScale9(), xx::RGBA8_White)
-                && highlightIs(dropdown.pointer, dropdown->RefScale9(), xx::RGBA8_Blue)
+            check(highlightIs(labelButton.pointer, labelButton->RefBackground(), xx::RGBA8_Blue)
+                && highlightIs(imageButton.pointer, imageButton->RefBackground(), xx::RGBA8_Yellow)
+                && highlightIs(imageLabelButton.pointer, imageLabelButton->RefBackground(), xx::RGBA8_Red)
+                && highlightIs(checkbox.pointer, checkbox->RefBackground(), xx::RGBA8_White)
+                && highlightIs(dropdown.pointer, dropdown->RefBackground(), xx::RGBA8_Blue)
                 && highlightIs(styledSlider.pointer, styledSlider->RefBackground(), xx::RGBA8_Yellow),
                 "runtime skin routing selects each control's independent highlighted background");
 
@@ -1769,8 +1769,8 @@ namespace ui_input_smoke {
                 auto control = stateRoot->Make<xx::LabelButton>();
                 control->SetSkin(deferredSkin);
                 control->Init(1, { 30, 40 }, 0.5f, 20).SetTextFTR("AA");
-                auto& label = control->RefLabel();
-                auto& background = control->RefScale9();
+                auto& label = control->RefText();
+                auto& background = control->RefBackground();
                 auto normalSize = control->size;
                 auto normalMin = control->worldMinXY;
                 auto normalLabelMin = label.worldMinXY;
@@ -1843,7 +1843,7 @@ namespace ui_input_smoke {
             auto normalLabelSize = labelButton->size;
             labelButton->focused = true;
             labelButton->FillTransRecursive();
-            auto& stateLabel = labelButton->RefLabel();
+            auto& stateLabel = labelButton->RefText();
             check(stateLabel.bmf == stateFont && stateLabel.chars.len == 2
                 && stateLabel.chars[0].uvRect.x == 23
                 && stateLabel.position == xx::XY{ 17, 13 }
@@ -1859,26 +1859,26 @@ namespace ui_input_smoke {
                 "leaving highlight restores the normal font glyphs paddings and auto size");
             fixedLabelButton->focused = true;
             fixedLabelButton->FillTransRecursive();
-            check(fixedLabelButton->RefLabel().fontSize == 60
+            check(fixedLabelButton->RefText().fontSize == 60
                 && fixedLabelButton->size == xx::XY{ 200, 80 },
                 "fixed-height button derives its highlighted font size from highlighted paddings");
             fixedLabelButton->focused = false;
             fixedLabelButton->FillTransRecursive();
-            check(fixedLabelButton->RefLabel().fontSize == 72,
+            check(fixedLabelButton->RefText().fontSize == 72,
                 "fixed-height button restores its normal font size after highlight");
 
             firstSkin->imageLabelButton.highlight.font = stateFont;
             firstSkin->imageLabelButton.highlight.paddings = { 5, 7, 9, 11 };
-            auto normalImageTextPosition = imageLabelButton->RefLabel().position;
+            auto normalImageTextPosition = imageLabelButton->RefText().position;
             imageLabelButton->focused = true;
             imageLabelButton->FillTransRecursive();
-            check(imageLabelButton->RefLabel().bmf == stateFont
-                && imageLabelButton->RefLabel().chars[0].uvRect.x == 23
-                && imageLabelButton->RefLabel().position == xx::XY{ 25, 9 },
+            check(imageLabelButton->RefText().bmf == stateFont
+                && imageLabelButton->RefText().chars[0].uvRect.x == 23
+                && imageLabelButton->RefText().position == xx::XY{ 25, 9 },
                 "image text button refreshes its font and automatic image margin for highlight");
             imageLabelButton->focused = false;
             imageLabelButton->FillTransRecursive();
-            check(imageLabelButton->RefLabel().position == normalImageTextPosition,
+            check(imageLabelButton->RefText().position == normalImageTextPosition,
                 "image text button restores its automatic normal margin on mouse leave");
 
             firstSkin->checkBox.highlight.paddings = { 5, 7, 9, 11 };
@@ -1887,21 +1887,21 @@ namespace ui_input_smoke {
             firstSkin->checkBox.highlight.icon1.uvRect = { 48, 0, 16, 8 };
             checkbox->focused = true;
             checkbox->FillTransRecursive();
-            check(!checkbox->value && checkbox->RefImage().frame.uvRect.x == 32
-                && checkbox->RefImage().size == xx::XY{ 86, 86 }
-                && std::abs(checkbox->RefImage().fixedScale.x - 86.f / 16.f) < 0.001f
-                && checkbox->RefLabel().position == xx::XY{ 11, 9 }
-                && checkbox->RefLabel().bmf == stateFont,
+            check(!checkbox->value && checkbox->RefCheckMark().frame.uvRect.x == 32
+                && checkbox->RefCheckMark().size == xx::XY{ 86, 86 }
+                && std::abs(checkbox->RefCheckMark().fixedScale.x - 86.f / 16.f) < 0.001f
+                && checkbox->RefText().position == xx::XY{ 11, 9 }
+                && checkbox->RefText().bmf == stateFont,
                 "checkbox hover switches both the unchecked icon and complete label and icon layout");
             checkbox->onValueChanged = [](int32_t) {};
             checkbox->onClicked();
-            check(checkbox->value && checkbox->RefImage().frame.uvRect.x == 48,
+            check(checkbox->value && checkbox->RefCheckMark().frame.uvRect.x == 48,
                 "checkbox checked value selects the highlighted checked icon independently of hover");
             checkbox->focused = false;
             checkbox->FillTransRecursive();
-            check(checkbox->value && checkbox->RefImage().frame.uvRect.x == 0
-                && checkbox->RefImage().frame.uvRect.w == 8
-                && checkbox->RefLabel().bmf == firstSkin->checkBox.normal.font,
+            check(checkbox->value && checkbox->RefCheckMark().frame.uvRect.x == 0
+                && checkbox->RefCheckMark().frame.uvRect.w == 8
+                && checkbox->RefText().bmf == firstSkin->checkBox.normal.font,
                 "leaving checkbox hover restores normal assets while preserving checked value");
 
             firstSkin->dropDownList.highlight.font = stateFont;
@@ -1909,17 +1909,17 @@ namespace ui_input_smoke {
             firstSkin->dropDownList.highlight.icon.uvRect = { 64, 0, 16, 8 };
             dropdown->focused = true;
             dropdown->FillTransRecursive();
-            check(dropdown->RefImage().frame.uvRect.x == 64
-                && dropdown->RefImage().position == xx::XY{ 193, 9 }
-                && dropdown->RefLabel().bmf == stateFont
-                && dropdown->RefLabel().chars[0].uvRect.x == 23
-                && dropdown->RefLabel().position == xx::XY{ 11, 9 },
+            check(dropdown->RefArrow().frame.uvRect.x == 64
+                && dropdown->RefArrow().position == xx::XY{ 193, 9 }
+                && dropdown->RefSelectedText().bmf == stateFont
+                && dropdown->RefSelectedText().chars[0].uvRect.x == 23
+                && dropdown->RefSelectedText().position == xx::XY{ 11, 9 },
                 "dropdown hover switches arrow font glyphs and paddings with its background");
             dropdown->focused = false;
             dropdown->FillTransRecursive();
-            check(dropdown->RefImage().frame.uvRect.x == 0
-                && dropdown->RefLabel().position == xx::XY{ 10, 8 }
-                && dropdown->RefLabel().bmf == firstSkin->dropDownList.normal.font,
+            check(dropdown->RefArrow().frame.uvRect.x == 0
+                && dropdown->RefSelectedText().position == xx::XY{ 10, 8 }
+                && dropdown->RefSelectedText().bmf == firstSkin->dropDownList.normal.font,
                 "dropdown mouse leave restores its complete normal style");
 
             firstSkin->slider.highlight.font = stateFont;
@@ -1930,30 +1930,30 @@ namespace ui_input_smoke {
             firstSkin->slider.highlight.block.color = xx::RGBA8_Red;
             styledSlider->focused = true;
             styledSlider->FillTransRecursive();
-            check(styledSlider->RefBar().size.x == 22
-                && styledSlider->RefBar().s9.color == xx::RGBA8_Green
-                && styledSlider->RefBlock().s9.color == xx::RGBA8_Red
-                && styledSlider->RefLeftLabel().bmf == stateFont
-                && styledSlider->RefLeftLabel().position == xx::XY{ 8, 6 },
+            check(styledSlider->RefFill().size.x == 22
+                && styledSlider->RefFill().s9.color == xx::RGBA8_Green
+                && styledSlider->RefThumb().s9.color == xx::RGBA8_Red
+                && styledSlider->RefCaption().bmf == stateFont
+                && styledSlider->RefCaption().position == xx::XY{ 8, 6 },
                 "slider focus refreshes highlighted bar block geometry and both label styles");
             styledSlider->FillTransRecursive();
-            check(styledSlider->RefBar().size.x == 22
-                && styledSlider->RefBlock().s9.color == xx::RGBA8_Red,
+            check(styledSlider->RefFill().size.x == 22
+                && styledSlider->RefThumb().s9.color == xx::RGBA8_Red,
                 "slider value updates preserve the active highlighted appearance");
             styledSlider->focused = false;
             styledSlider->FillTransRecursive();
-            check(styledSlider->RefBar().size.x == 5
-                && styledSlider->RefBar().s9.color == xx::RGBA8_Blue
-                && styledSlider->RefBlock().s9.color == xx::RGBA8_Yellow
-                && styledSlider->RefLeftLabel().position == xx::XY{ 40, 20 },
+            check(styledSlider->RefFill().size.x == 5
+                && styledSlider->RefFill().s9.color == xx::RGBA8_Blue
+                && styledSlider->RefThumb().s9.color == xx::RGBA8_Yellow
+                && styledSlider->RefCaption().position == xx::XY{ 40, 20 },
                 "slider mouse leave restores its normal bar block geometry and paddings");
 
             styledSlider->SetSkin(secondSkin);
             styledSlider->FillTransRecursive();
-            check(styledSlider->RefBar().size.x == 9
-                && styledSlider->RefBar().s9.color == xx::RGBA8_Green
-                && styledSlider->RefBlock().s9.color == xx::RGBA8_Blue
-                && styledSlider->RefLeftLabel().bmf == secondSkin->slider.normal.font
+            check(styledSlider->RefFill().size.x == 9
+                && styledSlider->RefFill().s9.color == xx::RGBA8_Green
+                && styledSlider->RefThumb().s9.color == xx::RGBA8_Blue
+                && styledSlider->RefCaption().bmf == secondSkin->slider.normal.font
                 && styledSlider->RefBackground().s9.color == secondSkin->slider.normal.background.color,
                 "FillTransRecursive applies the slider's assigned complete skin independently of the default");
             styledSlider->SetSkin(firstSkin);
@@ -1986,7 +1986,7 @@ namespace ui_input_smoke {
                 && overrideTarget->At<xx::Label>(0).bmf == standaloneFont
                 && overrideTarget->At<xx::Label>(1).bmf == layoutFont
                 && layout.bmf == layoutFont
-                && labelButton->RefLabel().bmf == firstSkin->labelButton.normal.font,
+                && labelButton->RefText().bmf == firstSkin->labelButton.normal.font,
                 "Layouter keeps its local font across Skin changes and accepts a per-text font override");
             firstSkin->font.Reset();
 
@@ -2215,7 +2215,7 @@ namespace ui_input_smoke {
             secondSkin->dropDownListItem.highlight.textColor = xx::RGBA8_Red;
             secondSkin->dropDownListItem.normal.selectedMarkerColor = xx::RGBA8_Yellow;
             check(defaultScale9->s9.color == xx::RGBA8_Yellow
-                && styledSlider->RefBar().s9.color == xx::RGBA8_Blue,
+                && styledSlider->RefFill().s9.color == xx::RGBA8_Blue,
                 "replacing the default Skin preserves existing Scale9 and Slider drawing inputs");
             defaultScale9->FillTransRecursive();
             explicitScale9->FillTransRecursive();
@@ -2246,47 +2246,47 @@ namespace ui_input_smoke {
                 "explicit Set updates one node without changing another node or its source appearance");
             delayedImageLabelButton->SetText("A");
             check(delayedImageLabelButton->skin == firstSkin
-                && delayedImageLabelButton->RefLabel().bmf == firstSkin->imageLabelButton.normal.font,
+                && delayedImageLabelButton->RefText().bmf == firstSkin->imageLabelButton.normal.font,
                 "ImageLabelButton delayed text uses its captured skin");
             delayedImageLabelButton->SetSkin(secondSkin);
             delayedImageLabelButton->SetText("A");
-            check(delayedImageLabelButton->RefLabel().bmf == secondSkin->imageLabelButton.normal.font,
+            check(delayedImageLabelButton->RefText().bmf == secondSkin->imageLabelButton.normal.font,
                 "ImageLabelButton delayed text follows its explicitly assigned skin");
             labelButton->SetTextFTR("AA");
             check(labelButton->skin == firstSkin
-                && labelButton->RefLabel().bmf == firstSkin->labelButton.normal.font
+                && labelButton->RefText().bmf == firstSkin->labelButton.normal.font
                 && labelButton->size == normalLabelSize,
                 "LabelButton text updates retain the captured skin's font paddings and auto size");
             styledSlider->FillTransRecursive();
-            check(styledSlider->skin == firstSkin && styledSlider->RefBar().size.x == 5
-                && styledSlider->RefBar().s9.color == xx::RGBA8_Blue
-                && styledSlider->RefBlock().s9.color == xx::RGBA8_Yellow,
+            check(styledSlider->skin == firstSkin && styledSlider->RefFill().size.x == 5
+                && styledSlider->RefFill().s9.color == xx::RGBA8_Blue
+                && styledSlider->RefThumb().s9.color == xx::RGBA8_Yellow,
                 "slider value updates retain the skin captured during construction");
             styledSlider->SetSkin(secondSkin);
             styledSlider->FillTransRecursive();
-            check(styledSlider->RefBar().size.x == 9
-                && styledSlider->RefBar().s9.color == xx::RGBA8_Green
-                && styledSlider->RefBlock().s9.color == xx::RGBA8_Blue,
+            check(styledSlider->RefFill().size.x == 9
+                && styledSlider->RefFill().s9.color == xx::RGBA8_Green
+                && styledSlider->RefThumb().s9.color == xx::RGBA8_Blue,
                 "assigning a slider skin changes subsequent geometry and bar and block styles");
             dropdown->PopList();
             auto capturedItem = dropdown->ItemsAt(0);
             check(dropdown->skin == firstSkin
-                && dropdown->RefPopupScale9().s9.color == firstSkin->dropDownList.normal.popup.color
-                && dropdown->RefPopupScale9().s9.texScale.x == 1
+                && dropdown->RefPopupBackground().s9.color == firstSkin->dropDownList.normal.popup.color
+                && dropdown->RefPopupBackground().s9.texScale.x == 1
                 && capturedItem->skin == firstSkin
-                && capturedItem->RefLabel().bmf == firstSkin->dropDownListItem.normal.font,
+                && capturedItem->RefText().bmf == firstSkin->dropDownListItem.normal.font,
                 "delayed dropdown popup and items use the owner's captured skin");
-            dropdown->RefPopupBackground().onOutsideClicked();
+            dropdown->RefPopupDismissArea().onOutsideClicked();
             dropdown->SetSkin(secondSkin);
             dropdown->PopList();
-            check(dropdown->RefPopupScale9().s9.color == xx::RGBA8_Yellow
-                && dropdown->RefPopupScale9().s9.texScale.x == 3,
+            check(dropdown->RefPopupBackground().s9.color == xx::RGBA8_Yellow
+                && dropdown->RefPopupBackground().s9.texScale.x == 3,
                 "dropdown popup follows the owner's assigned skin independently from Scale9 defaults");
             auto item = dropdown->ItemsAt(0);
-            check(item->skin == secondSkin && item->RefLabel().bmf == secondSkin->dropDownListItem.normal.font
-                && item->RefImage().position == xx::XY{ 4, 3 }
-                && item->RefImage().color == xx::RGBA8_Yellow
-                && item->RefLabel().color == xx::RGBA8_Blue,
+            check(item->skin == secondSkin && item->RefText().bmf == secondSkin->dropDownListItem.normal.font
+                && item->RefSelectionMarker().position == xx::XY{ 4, 3 }
+                && item->RefSelectionMarker().color == xx::RGBA8_Yellow
+                && item->RefText().color == xx::RGBA8_Blue,
                 "dropdown items use their own font, paddings and marker colors");
             auto& highlightedItem = secondSkin->dropDownListItem.highlight;
             highlightedItem.font = stateFont;
@@ -2294,23 +2294,23 @@ namespace ui_input_smoke {
             highlightedItem.icon.uvRect = { 70, 0, 16, 8 };
             highlightedItem.selectedMarkerColor = xx::RGBA8_Red;
             item->SetHighLight(true);
-            check(item->RefLabel().color == xx::RGBA8_Red
-                && item->RefLabel().bmf == stateFont
-                && item->RefLabel().chars[0].uvRect.x == 23
-                && item->RefImage().position == xx::XY{ 11, 9 }
-                && item->RefImage().frame.uvRect.x == 70
-                && item->RefImage().color == xx::RGBA8_Red
-                && std::abs(item->RefImage().fixedScale.x - 86.f / 16.f) < 0.001f,
+            check(item->RefText().color == xx::RGBA8_Red
+                && item->RefText().bmf == stateFont
+                && item->RefText().chars[0].uvRect.x == 23
+                && item->RefSelectionMarker().position == xx::XY{ 11, 9 }
+                && item->RefSelectionMarker().frame.uvRect.x == 70
+                && item->RefSelectionMarker().color == xx::RGBA8_Red
+                && std::abs(item->RefSelectionMarker().fixedScale.x - 86.f / 16.f) < 0.001f,
                 "dropdown item hover applies its complete font glyph icon layout and selected marker style");
             item->SetHighLight(false);
-            check(item->RefLabel().color == xx::RGBA8_Blue
-                && item->RefLabel().bmf == secondSkin->dropDownListItem.normal.font
-                && item->RefLabel().chars[0].uvRect.x == 0
-                && item->RefImage().position == xx::XY{ 4, 3 }
-                && item->RefImage().frame.uvRect.x == 0
-                && item->RefImage().color == xx::RGBA8_Yellow,
+            check(item->RefText().color == xx::RGBA8_Blue
+                && item->RefText().bmf == secondSkin->dropDownListItem.normal.font
+                && item->RefText().chars[0].uvRect.x == 0
+                && item->RefSelectionMarker().position == xx::XY{ 4, 3 }
+                && item->RefSelectionMarker().frame.uvRect.x == 0
+                && item->RefSelectionMarker().color == xx::RGBA8_Yellow,
                 "dropdown item mouse leave restores all normal style fields without losing selection");
-            dropdown->RefPopupBackground().onOutsideClicked();
+            dropdown->RefPopupDismissArea().onOutsideClicked();
 
             auto closeBrightness = [](float a, float b) { return std::abs(a - b) < 0.0001f; };
             auto childBrightnessIs = [&](xx::Node* control, float expected) {
@@ -2366,11 +2366,11 @@ namespace ui_input_smoke {
                 check(passes && childBrightnessIs(control, 0.8f),
                     std::format("{} applies each state brightness and disabled overrides selected and focused", name));
             };
-            checkControlStates(labelButton.pointer, firstSkin->labelButton, labelButton->RefScale9(), "LabelButton");
-            checkControlStates(imageButton.pointer, firstSkin->imageButton, imageButton->RefScale9(), "ImageButton");
-            checkControlStates(imageLabelButton.pointer, firstSkin->imageLabelButton, imageLabelButton->RefScale9(), "ImageLabelButton");
-            checkControlStates(checkbox.pointer, firstSkin->checkBox, checkbox->RefScale9(), "CheckBox");
-            checkControlStates(dropdown.pointer, firstSkin->dropDownList, dropdown->RefScale9(), "DropDownList");
+            checkControlStates(labelButton.pointer, firstSkin->labelButton, labelButton->RefBackground(), "LabelButton");
+            checkControlStates(imageButton.pointer, firstSkin->imageButton, imageButton->RefBackground(), "ImageButton");
+            checkControlStates(imageLabelButton.pointer, firstSkin->imageLabelButton, imageLabelButton->RefBackground(), "ImageLabelButton");
+            checkControlStates(checkbox.pointer, firstSkin->checkBox, checkbox->RefBackground(), "CheckBox");
+            checkControlStates(dropdown.pointer, firstSkin->dropDownList, dropdown->RefBackground(), "DropDownList");
             checkControlStates(styledSlider.pointer, firstSkin->slider, styledSlider->RefBackground(), "Slider");
             firstSkin->slider.dark.bar.color = xx::RGBA8_Green;
             styledSlider->selected = styledSlider->focused = true;
@@ -2379,8 +2379,8 @@ namespace ui_input_smoke {
             styledSlider->SetValue(0.4);
             styledSlider->FillTransRecursive();
             check(childBrightnessIs(styledSlider.pointer, 0.3f)
-                && styledSlider->RefBar().s9.color == xx::RGBA8_Green
-                && styledSlider->RefLeftLabel().bmf == stateFont,
+                && styledSlider->RefFill().s9.color == xx::RGBA8_Green
+                && styledSlider->RefCaption().bmf == stateFont,
                 "updating a disabled slider value preserves dark geometry font and brightness");
             styledSlider->SetEnabledRecursive(true);
             styledSlider->FillTransRecursive();
@@ -2395,7 +2395,7 @@ namespace ui_input_smoke {
             firstSkin->dropDownList.dark.popup.color = xx::RGBA8_Blue;
             dropdown->PopList();
             auto stateItem = dropdown->ItemsAt(0);
-            auto popupBrightness = closeBrightness(dropdown->RefPopupScale9().s9.colorplus, 0.8f)
+            auto popupBrightness = closeBrightness(dropdown->RefPopupBackground().s9.colorplus, 0.8f)
                 && childBrightnessIs(stateItem, 0.7f);
             stateItem->SetHighLight(true);
             popupBrightness = popupBrightness && childBrightnessIs(stateItem, 1.4f);
@@ -2403,29 +2403,29 @@ namespace ui_input_smoke {
             dropdown->SetEnabledRecursive(false);
             dropdown->FillTransRecursive();
             popupBrightness = popupBrightness && childBrightnessIs(stateItem, 0.2f)
-                && stateItem->RefLabel().bmf == stateFont
-                && stateItem->RefLabel().color == xx::RGBA8_Red
-                && dropdown->RefPopupScale9().s9.color == xx::RGBA8_Blue
-                && closeBrightness(dropdown->RefPopupScale9().s9.colorplus, 0.3f);
+                && stateItem->RefText().bmf == stateFont
+                && stateItem->RefText().color == xx::RGBA8_Red
+                && dropdown->RefPopupBackground().s9.color == xx::RGBA8_Blue
+                && closeBrightness(dropdown->RefPopupBackground().s9.colorplus, 0.3f);
             dropdown->SetEnabledRecursive(true);
             dropdown->FillTransRecursive();
             check(popupBrightness && childBrightnessIs(stateItem, 1.4f)
-                && closeBrightness(dropdown->RefPopupScale9().s9.colorplus, 1.25f),
+                && closeBrightness(dropdown->RefPopupBackground().s9.colorplus, 1.25f),
                 "open dropdown popup and highlighted item switch to dark and restore after re-enabling");
-            dropdown->RefPopupBackground().onOutsideClicked();
+            dropdown->RefPopupDismissArea().onOutsideClicked();
             dropdown->SetEnabledRecursive(false);
             dropdown->FillTransRecursive();
             dropdown->PopList();
-            check(dropdown->RefPopupScale9().s9.color == xx::RGBA8_Blue
-                && closeBrightness(dropdown->RefPopupScale9().s9.colorplus, 0.3f),
+            check(dropdown->RefPopupBackground().s9.color == xx::RGBA8_Blue
+                && closeBrightness(dropdown->RefPopupBackground().s9.colorplus, 0.3f),
                 "a popup created while disabled starts with the dark appearance and brightness");
-            dropdown->RefPopupBackground().onOutsideClicked();
+            dropdown->RefPopupDismissArea().onOutsideClicked();
             dropdown->SetEnabledRecursive(true);
             dropdown->FillTransRecursive();
 
-            labelButton->RefLabel().SetEnabledRecursive(false);
-            labelButton->RefScale9().SetEnabledRecursive(false);
-            labelButton->RefScale9().FillTrans();
+            labelButton->RefText().SetEnabledRecursive(false);
+            labelButton->RefBackground().SetEnabledRecursive(false);
+            labelButton->RefBackground().FillTrans();
             auto ownerBrightness = childBrightnessIs(labelButton.pointer, firstSkin->labelButton.normal.colorplus);
             labelButton->selected = true;
             labelButton->FillTransRecursive();
@@ -2447,8 +2447,8 @@ namespace ui_input_smoke {
             imageButton->FillTransRecursive();
             xx::FillZNodes(refreshedControlNodes, imageButton.pointer);
             auto explicitStateApplied = !refreshedControlNodes.Empty()
-                && imageButton->RefScale9().s9.frame.uvRect.x == firstSkin->imageButton.dark.background.frame.uvRect.x
-                && closeBrightness(imageButton->RefScale9().s9.colorplus, firstSkin->imageButton.dark.colorplus);
+                && imageButton->RefBackground().s9.frame.uvRect.x == firstSkin->imageButton.dark.background.frame.uvRect.x
+                && closeBrightness(imageButton->RefBackground().s9.colorplus, firstSkin->imageButton.dark.colorplus);
             for (int pass = 0; pass < 2; ++pass) {
                 refreshedControlNodes.Clear();
                 imageButton->FillTransRecursive();
@@ -2461,8 +2461,8 @@ namespace ui_input_smoke {
             imageButton->FillTransRecursive();
             xx::FillZNodes(refreshedControlNodes, imageButton.pointer);
             check(explicitStateApplied && !refreshedControlNodes.Empty()
-                && imageButton->RefScale9().s9.frame.uvRect.x == firstSkin->imageButton.normal.background.frame.uvRect.x
-                && closeBrightness(imageButton->RefScale9().s9.colorplus, firstSkin->imageButton.normal.colorplus),
+                && imageButton->RefBackground().s9.frame.uvRect.x == firstSkin->imageButton.normal.background.frame.uvRect.x
+                && closeBrightness(imageButton->RefBackground().s9.colorplus, firstSkin->imageButton.normal.colorplus),
                 "FillTransRecursive applies enabled changes before collecting drawing nodes");
 
             {
@@ -2690,7 +2690,7 @@ namespace ui_input_smoke {
             auto link = linkRoot->Make<xx::Link>();
             link->SetSkin(linkSkin);
             link->Init(50, { -1200, -1000 }, 0, 20).SetTextFTR("AA");
-            auto& label = link->RefLabel();
+            auto& label = link->RefText();
             auto appearanceIs = [&](xx::LinkSkin const& cfg) {
                 return label.color == cfg.textColor && label.colorplus == cfg.colorplus;
             };

@@ -1,7 +1,6 @@
 ﻿#pragma once
 #include "xx_ui_scrollview.h"
 #include "xx_gamebase.h"
-#include "xx_ui_scale9.h"
 #include "xx_ui_button.h"
 #include "xx_glfw.h"
 

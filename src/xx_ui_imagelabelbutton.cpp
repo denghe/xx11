@@ -1,7 +1,5 @@
 ﻿#pragma once
 #include "xx_ui_imagelabelbutton.h"
-#include "xx_ui_image.h"
-#include "xx_ui_scale9.h"
 #include "xx_gamebase.h"
 
 namespace xx {
@@ -37,7 +35,7 @@ namespace xx {
 	ImageLabelButton& ImageLabelButton::SetIcon(Frame frame_, XY fixedSize_, XY offset_, bool keepAspect_) {
 		auto& states = skin->imageLabelButton;
 		auto& cfg = states.Get(this);
-		RefImage().Init(z + 2, offset_, 0.5f, std::move(frame_), fixedSize_, keepAspect_, {}, RGBA8_White, cfg.colorplus);
+		RefIcon().Init(z + 2, offset_, 0.5f, std::move(frame_), fixedSize_, keepAspect_, {}, RGBA8_White, cfg.colorplus);
 		if (autoMarginLeft) {
 			marginLeft = offset_.x + fixedSize_.x * 0.5f + cfg.paddings.top;
 		}

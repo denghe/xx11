@@ -15,7 +15,7 @@ namespace {
 			= skin->labelButton.dark.paddings = { paddingY, 12, paddingY, 12 };
 		button->SetSkin(skin);
 		button->Init(z, pos, gg.a7, 0, size).SetTextFTR(caption).onClicked = std::move(onClick);
-		auto& label = button->RefLabel();
+		auto& label = button->RefText();
 		label.position.x = (size.x - label.GetScaledSize().x) * 0.5f;
 		button->FillTransRecursive();
 		return button;
@@ -239,7 +239,7 @@ void SceneUI::InitImageButton(xx::Node& page) {
 	});
 	Action(*interactive, { 190, -158 }, "Swap icon", [this, weak, gear = false]() mutable {
 		gear = !gear;
-		weak->RefImage().Init(21, 0, 0, gear ? gg.tp_base.ui_gear : gg.tp_base.ui_heart, { 72, 72 });
+		weak->RefIcon().Init(21, 0, 0, gear ? gg.tp_base.ui_gear : gg.tp_base.ui_heart, { 72, 72 });
 		State(*weak, weak->enabled, weak->selected);
 		SetStatus("ImageButton: icon replaced; state preserved");
 	});
