@@ -61,8 +61,6 @@ void SceneUI::Init() {
 		xx::ImageRadians::Zero, { 15, 22, 33, 255 });
 	ui->Make<xx::Image>()->Init(-5, { -624, 384 }, gg.a7, gg.tp_base.ui_dot, { 248, 768 }, false,
 		xx::ImageRadians::Zero, { 21, 30, 43, 255 });
-	Text(*ui, { -604, 360 }, "UI Gallery", 28, accent);
-	Text(*ui, { -604, 316 }, "One component per page", 16);
 	pageTitle = Text(*ui, { -344, 358 }, "", 30, xx::RGBA8_White);
 	pageDescription = Text(*ui, { -344, 308 }, "", 16);
 	pageNumber = Text(*ui, { 608, 354 }, "", 18, accent);
@@ -70,20 +68,19 @@ void SceneUI::Init() {
 
 	auto navSkin = CompactSkin();
 	navSkin->labelButton.normal.paddings = navSkin->labelButton.highlight.paddings
-		= navSkin->labelButton.dark.paddings = { 8, 14, 8, 14 };
+		= navSkin->labelButton.dark.paddings = { 8, 6, 8, 6 };
 	for (int32_t i = 0; i < pageCount; ++i) {
 		auto tab = ui->Make<xx::LabelButton>();
 		tabs[i] = tab;
 		tab->SetSkin(navSkin);
-		tab->Init(100, { -608, 280.f - i * 30.f }, gg.a7, 0, { 216, 30 })
+		tab->Init(100, { -614, 330.f - i * 36.f }, gg.a7, 0, { 228, 32 })
 			.SetTextFTR(std::format("{:02}  {}", i + 1, names[i])).onClicked = [this, i] { SetPage(i); };
 		pages[i] = ui->Make<xx::Node>();
 		pages[i]->Init();
 	}
-	Text(*ui, { -604, -262 }, std::format("{} component pages", pageCount), 16);
-	Action(*ui, { -604, -294 }, "< Prev", [this] { SetPage((activePage + pageCount - 1) % pageCount); });
-	Action(*ui, { -490, -294 }, "Next >", [this] { SetPage((activePage + 1) % pageCount); });
-	Action(*ui, { -604, -352 }, "Back to menu", [] { gg.SwitchScene<SceneMenu>(); });
+	Action(*ui, { -604, -294 }, "<", [this] { SetPage((activePage + pageCount - 1) % pageCount); });
+	Action(*ui, { -550, -294 }, ">", [this] { SetPage((activePage + 1) % pageCount); });
+	Action(*ui, { -496, -294 }, "Back", [] { gg.SwitchScene<SceneMenu>(); });
 	Text(*ui, { -344, -288 }, "LAST EVENT", 16, accent);
 	status = Text(*ui, { -344, -318 }, "Ready", 17, xx::RGBA8_White);
 	Text(*ui, { -344, -367 }, "Hover / click / drag to explore.  Esc: close popup, then return to menu.", 16);
