@@ -49,4 +49,5 @@
 #include "xx_ui_background.h"
 #include "xx_ui_dropdownlist.h"
 #include "xx_ui_scrollview.h"
+#include "xx_ui_dropdownlist2.h"
 #include "xx_ui_layouter.h"

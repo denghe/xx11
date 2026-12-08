@@ -39,7 +39,8 @@ source_group("" FILES ${sources})
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${sources})
 
 add_subdirectory(../../ xx)
-target_link_libraries(${name} xx)
+add_subdirectory(../../DirectXMath DirectXMath)
+target_link_libraries(${name} PRIVATE xx DirectXMath)
 
 target_precompile_headers(${name}
 	PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/pch.h>
@@ -62,6 +63,7 @@ if(MSVC)
 	# target_link_options(${name} PRIVATE "/SUBSYSTEM:WINDOWS")
 	add_compile_definitions(UNICODE _UNICODE)
 	add_compile_options("/utf-8")
+	target_compile_options(${name} PRIVATE /utf-8)
 
 	target_link_options(${name} PRIVATE
 		$<$<CONFIG:MinSizeRel>:/LTCG>

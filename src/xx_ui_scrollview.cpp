@@ -2,6 +2,7 @@
 #include "xx_ui_scrollview.h"
 #include "xx_gamebase.h"
 #include "xx_ui_button.h"
+#include "xx_ui_background.h"
 #include "xx_glfw.h"
 
 namespace xx {
@@ -405,10 +406,19 @@ namespace xx {
 		}
 		if (MousePosInArea()) {
 			if (leftDown && handler != this) StopInertia();
-			if (eb.mouse[GLFW_MOUSE_BUTTON_WHEEL_UP]) {
+			bool acceptsWheel = true;
+			if (eb.mouse[GLFW_MOUSE_BUTTON_WHEEL_UP] || eb.mouse[GLFW_MOUSE_BUTTON_WHEEL_DOWN]) {
+				Node* root = this;
+				while (root->parent) root = root->parent.GetPointer();
+				auto overlay = root->FindTopESCHandler();
+				// Modal backgrounds also block wheel polling by views behind them.
+				if (overlay && overlay->IsBaseOf<Background>() && overlay->enabled && overlay->visible
+					&& overlay->z > z) acceptsWheel = false;
+			}
+			if (acceptsWheel && eb.mouse[GLFW_MOUSE_BUTTON_WHEEL_UP]) {
 				UpdateContentPosition(children[0]->position - XY{ 0.f, mouseWheelY });
 			}
-			else if (eb.mouse[GLFW_MOUSE_BUTTON_WHEEL_DOWN]) {
+			else if (acceptsWheel && eb.mouse[GLFW_MOUSE_BUTTON_WHEEL_DOWN]) {
 				UpdateContentPosition(children[0]->position + XY{ 0.f, mouseWheelY });
 			}
 		}

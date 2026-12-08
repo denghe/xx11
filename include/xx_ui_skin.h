@@ -13,6 +13,8 @@ namespace xx {
 	struct CheckBox;
 	struct DropDownList;
 	struct DropDownListItem;
+	struct DropDownList2;
+	struct DropDownList2Item;
 	struct Slider;
 	struct TextInput;
 
@@ -152,6 +154,9 @@ namespace xx {
 		virtual void SkinUpdate(CheckBox* node);
 		virtual void SkinUpdate(DropDownList* node);
 		virtual void SkinUpdate(DropDownListItem* node);
+		// Both dropdown variants share dropDownList / dropDownListItem appearance settings.
+		virtual void SkinUpdate(DropDownList2* node);
+		virtual void SkinUpdate(DropDownList2Item* node);
 		virtual void SkinUpdate(Slider* node);
 		virtual void SkinUpdate(TextInput* node);
 	};

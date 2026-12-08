@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <chrono>
 #include <thread>
+#include <algorithm>
+#include <iomanip>
 
 namespace {
 
@@ -60,11 +62,11 @@ Image ReadFrame(xx::Frame const& frame, int width, int height) {
 }
 
 Image Render(meshing::VoxelRenderer& renderer, meshing::Map& map, meshing::Camera const& camera,
-    int width, int height, bool wireframe = false) {
+    int width, int height, bool wireframe = false, bool frustumCulling = true) {
     auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
     meshing::RenderStats total;
     for (;;) {
-        auto const& frame = renderer.Render(map, camera, width, height, wireframe);
+        auto const& frame = renderer.Render(map, camera, width, height, wireframe, frustumCulling);
         auto const& stats = renderer.Stats();
         Require(stats.taskCapacity >= 1 && stats.taskCapacity <= 4
             && stats.pendingTaskCount <= stats.taskCapacity, "Task statistics exceeded scheduler capacity");
@@ -91,6 +93,219 @@ void Box(meshing::Map& map, int x0, int y0, int z0, int x1, int y1, int z1) {
     for (int z = z0; z < z1; ++z)
         for (int x = x0; x < x1; ++x)
             for (int y = y0; y < y1; ++y) map.SetVoxel(x, y, z, 1);
+}
+
+#ifndef MESHING_LEGACY_RENDERER
+void CheckFrustumCulling(std::filesystem::path const& outputDir, Pixel background) {
+    meshing::Map map(192, 64, 192);
+    for (int z = 0; z < 192; z += 32)
+        for (int x = 0; x < 192; x += 32) Box(map, x + 8, 1, z + 8, x + 24, 28, z + 24);
+    meshing::VoxelRenderer renderer;
+    struct View {
+        char const* name;
+        meshing::Float3 eye, target;
+        float nearPlane, farPlane, fov;
+    };
+    std::array<View, 7> views{{
+        {"front", {96, 20, -48}, {96, 12, 96}, .1f, 2000.f, 60.f},
+        {"side", {-48, 20, 96}, {96, 12, 96}, .1f, 2000.f, 60.f},
+        {"away", {96, 20, -48}, {96, 20, -96}, .1f, 2000.f, 60.f},
+        {"inside", {96, 20, 96}, {96, 20, 160}, .1f, 2000.f, 60.f},
+        {"near", {96, 20, -8}, {96, 20, 100}, 24.f, 2000.f, 60.f},
+        {"far", {96, 20, -8}, {96, 20, 100}, .1f, 80.f, 60.f},
+        {"edges", {96, 16, -64}, {96, 16, 96}, .1f, 192.f, 90.f},
+    }};
+    for (auto const& view : views) {
+        meshing::Camera camera;
+        camera.position = view.eye;
+        camera.target = view.target;
+        camera.nearPlane = view.nearPlane;
+        camera.farPlane = view.farPlane;
+        camera.verticalFovDegrees = view.fov;
+        for (bool wireframe : {false, true}) {
+            auto off = Render(renderer, map, camera, 320, 320, wireframe, false);
+            auto on = Render(renderer, map, camera, 320, 320, wireframe, true);
+            Require(on.rgba == off.rgba, std::format("Frustum culling changed {} {} pixels", view.name, wireframe ? "wireframe" : "solid"));
+            Require(on.stats.meshedChunkCount == 0 && !on.stats.pendingTaskCount,
+                "Changing the camera or culling rebuilt static chunk meshes");
+            Require(off.stats.drawnChunkCount == 36 && off.stats.culledChunkCount == 0
+                && off.stats.drawnVertexCount == off.stats.vertexCount,
+                "Disabling culling did not submit every resident mesh");
+            Require(on.stats.drawnChunkCount + on.stats.culledChunkCount == 36
+                && on.stats.drawnVertexCount <= off.stats.drawnVertexCount,
+                "Culling statistics do not account for resident meshes");
+            if (std::string_view(view.name) == "away") {
+                Require(on.stats.drawnChunkCount == 0 && on.stats.culledChunkCount == 36
+                    && on.Colored(background) == 0, "Chunks behind the camera were not culled");
+            } else {
+                Require(on.stats.drawnChunkCount > 0 && on.Colored(background) > 100,
+                    "Culling test did not retain visible geometry");
+            }
+            if (!wireframe) {
+                off.Save(outputDir / std::format("culling_{}_off.ppm", view.name));
+                on.Save(outputDir / std::format("culling_{}_on.ppm", view.name));
+                std::println("meshing culling: view={} draws={}->{} vertices={}->{} identical_pixels=true",
+                    view.name, off.stats.drawnChunkCount, on.stats.drawnChunkCount,
+                    off.stats.drawnVertexCount, on.stats.drawnVertexCount);
+            }
+        }
+    }
+    // Visibility never gates result acceptance, dirty clearing, or admission.
+    // Two edits straddle a submission, so the first result is stale even when
+    // its worker has already completed before the second edit.
+    meshing::Camera away;
+    away.position = {96, 20, -48};
+    away.target = {96, 20, -96};
+    Render(renderer, map, away, 320, 320);
+    map.SetVoxel(8, 4, 8, 0);
+    renderer.Render(map, away, 320, 320, false);
+    Require(renderer.Stats().pendingTaskCount == 1 && renderer.Stats().meshedChunkCount == 0
+        && renderer.Stats().drawnChunkCount == 0, "Offscreen edit did not queue background work");
+    map.SetVoxel(8, 4, 8, 1);
+    auto rebuilt = Render(renderer, map, away, 320, 320);
+    Require(rebuilt.stats.discardedChunkCount == 1 && rebuilt.stats.meshedChunkCount == 1
+        && rebuilt.stats.pendingChunkCount == 0 && rebuilt.stats.drawnChunkCount == 0,
+        "Offscreen edits lost stale-result rejection or failed to settle");
+    away.target = {96, 12, 96};
+    auto returned = Render(renderer, map, away, 320, 320);
+    auto unculled = Render(renderer, map, away, 320, 320, false, false);
+    Require(returned.stats.meshedChunkCount == 0 && returned.rgba == unculled.rgba,
+        "Returning to an edited offscreen mesh rebuilt it or changed its visible result");
+}
+#endif
+
+template<typename T>
+T QueryResult(ID3D11DeviceContext* context, ID3D11Query* query) {
+    T result{};
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    for (;;) {
+        auto status = context->GetData(query, &result, sizeof(result), 0);
+        if (status == S_OK) return result;
+        Require(status == S_FALSE, "D3D11 benchmark query failed");
+        Require(std::chrono::steady_clock::now() < deadline, "D3D11 benchmark query timed out");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+Microsoft::WRL::ComPtr<ID3D11Query> MakeQuery(D3D11_QUERY type) {
+    Microsoft::WRL::ComPtr<ID3D11Query> query;
+    D3D11_QUERY_DESC desc{type, 0};
+    Require(SUCCEEDED(xx::DX11GetDevice()->CreateQuery(&desc, &query)), "Cannot create D3D11 benchmark query");
+    return query;
+}
+
+void CheckCullingBenchmark(std::filesystem::path const& outputDir) {
+    auto device = xx::DX11GetDevice();
+    auto context = xx::DX11GetContext();
+    Microsoft::WRL::ComPtr<IDXGIDevice> dxgiDevice;
+    Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
+    DXGI_ADAPTER_DESC adapterDesc{};
+    Require(SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&dxgiDevice)))
+        && SUCCEEDED(dxgiDevice->GetAdapter(&adapter)) && SUCCEEDED(adapter->GetDesc(&adapterDesc)),
+        "Cannot identify benchmark GPU");
+    auto nameLength = WideCharToMultiByte(CP_UTF8, 0, adapterDesc.Description, -1, nullptr, 0, nullptr, nullptr);
+    Require(nameLength > 0, "Cannot encode benchmark GPU name");
+    std::string adapterName(static_cast<std::size_t>(nameLength), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, adapterDesc.Description, -1, adapterName.data(), nameLength, nullptr, nullptr);
+    adapterName.pop_back();
+    std::ofstream info(outputDir / "benchmark-info.txt");
+#ifdef _DEBUG
+    char const* configuration = "Debug";
+#else
+    char const* configuration = "Release";
+#endif
+#ifdef MESHING_LEGACY_RENDERER
+    char const* implementation = "legacy";
+    constexpr int modes = 1;
+#else
+    char const* implementation = "directxmath";
+    constexpr int modes = 2;
+#endif
+    info << std::format("implementation={}\nconfiguration={}\nadapter={}\nfeature_level=0x{:x}\n"
+        "resolution=640x400\nworld=256x128x256\nsamples=7\nframes_per_sample=20\n"
+        "cpu=Render wall time; excludes build, warmup, readback and query wait\n"
+        "gpu=timestamp elapsed over a 20-frame command batch; excludes query wait and Present\n",
+        implementation, configuration, adapterName, static_cast<unsigned>(device->GetFeatureLevel()));
+    Require(static_cast<bool>(info), "Cannot write benchmark metadata");
+    std::ofstream csv(outputDir / "culling-benchmark.csv");
+    Require(static_cast<bool>(csv), "Cannot create benchmark output");
+    csv << "implementation,view,culling,sample,frames,resident_chunks,draws,culled,drawn_vertices,resident_vertices,cpu_ms_per_frame,gpu_ms_per_frame\n";
+    csv << std::fixed << std::setprecision(6);
+    meshing::Map map(256, 128, 256);
+    for (int z = 0; z < 256; ++z) for (int x = 0; x < 256; ++x) {
+        int height = 8 + static_cast<int>((std::sin(z / 18.f) + 1.f) * 11.f)
+            + static_cast<int>((std::sin(x / 14.f) + 1.f) * 11.f);
+        for (int y = 0; y < height; ++y) map.SetVoxel(x, y, z, 1);
+    }
+    meshing::VoxelRenderer renderer;
+    struct View { char const* name; meshing::Float3 eye, target; };
+    std::array<View, 3> views{{
+        {"wide", {368, 250, 368}, {128, 28, 128}},
+        {"local", {128, 70, 128}, {128, 24, 240}},
+        {"away", {368, 250, 368}, {600, 350, 600}},
+    }};
+    auto event = MakeQuery(D3D11_QUERY_EVENT);
+    auto disjoint = MakeQuery(D3D11_QUERY_TIMESTAMP_DISJOINT);
+    auto begin = MakeQuery(D3D11_QUERY_TIMESTAMP);
+    auto end = MakeQuery(D3D11_QUERY_TIMESTAMP);
+    for (auto const& view : views) {
+        meshing::Camera camera;
+        camera.position = view.eye;
+        camera.target = view.target;
+        auto reference = Render(renderer, map, camera, 640, 400, false, false);
+        reference.Save(outputDir / std::format("benchmark_{}_off.ppm", view.name));
+#ifndef MESHING_LEGACY_RENDERER
+        auto culled = Render(renderer, map, camera, 640, 400, false, true);
+        Require(culled.rgba == reference.rgba, "Culling changed the benchmark scene's pixels");
+        culled.Save(outputDir / std::format("benchmark_{}_on.ppm", view.name));
+        if (std::string_view(view.name) != "wide")
+            Require(culled.stats.drawnChunkCount < reference.stats.drawnChunkCount,
+                "Benchmark view did not reduce submitted chunks");
+#endif
+        std::array<std::vector<double>, 2> cpu, gpu;
+        // Interleave enabled/disabled samples, reversing their order each round.
+        // Warm up and drain the queue before every measured batch.
+        for (int sample = 0; sample < 7; ++sample) for (int pass = 0; pass < modes; ++pass) {
+            bool culling = modes == 2 && ((sample + pass) % 2 != 0);
+            for (int frame = 0; frame < 12; ++frame) renderer.Render(map, camera, 640, 400, false, culling);
+            context->End(event.Get());
+            Require(QueryResult<BOOL>(context, event.Get()), "GPU benchmark event was not signaled");
+            context->Begin(disjoint.Get());
+            context->End(begin.Get());
+            auto started = std::chrono::steady_clock::now();
+            constexpr int frames = 20;
+            for (int frame = 0; frame < frames; ++frame) renderer.Render(map, camera, 640, 400, false, culling);
+            auto cpuMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count() / frames;
+            context->End(end.Get());
+            context->End(disjoint.Get());
+            auto timing = QueryResult<D3D11_QUERY_DATA_TIMESTAMP_DISJOINT>(context, disjoint.Get());
+            auto first = QueryResult<UINT64>(context, begin.Get());
+            auto last = QueryResult<UINT64>(context, end.Get());
+            Require(!timing.Disjoint && timing.Frequency && last >= first, "GPU clock changed during benchmark sample");
+            auto gpuMilliseconds = static_cast<double>(last - first) * 1000.0 / static_cast<double>(timing.Frequency) / frames;
+            auto const& stats = renderer.Stats();
+            Require(!stats.pendingChunkCount && !stats.pendingTaskCount && !stats.meshedChunkCount
+                && !stats.uploadMilliseconds && !stats.failedChunkCount, "Static benchmark unexpectedly rebuilt or uploaded a chunk");
+            std::size_t culledCount{};
+            auto drawnVertices = stats.vertexCount;
+#ifndef MESHING_LEGACY_RENDERER
+            culledCount = stats.culledChunkCount;
+            drawnVertices = stats.drawnVertexCount;
+#endif
+            csv << implementation << ',' << view.name << ',' << culling << ',' << sample << ',' << frames
+                << ',' << stats.chunkCount << ',' << stats.drawnChunkCount << ',' << culledCount
+                << ',' << drawnVertices << ',' << stats.vertexCount << ',' << cpuMilliseconds << ',' << gpuMilliseconds << '\n';
+            Require(static_cast<bool>(csv), "Cannot write benchmark sample");
+            cpu[culling].push_back(cpuMilliseconds);
+            gpu[culling].push_back(gpuMilliseconds);
+        }
+        for (int mode = 0; mode < modes; ++mode) {
+            std::sort(cpu[mode].begin(), cpu[mode].end());
+            std::sort(gpu[mode].begin(), gpu[mode].end());
+            std::println("meshing benchmark: implementation={} view={} culling={} cpu_median={:.4f}ms gpu_median={:.4f}ms",
+                implementation, view.name, mode, cpu[mode][3], gpu[mode][3]);
+        }
+    }
 }
 
 void CheckRendererLifetimes(meshing::Camera const& camera, Pixel background) {
@@ -347,6 +562,11 @@ int RunMeshingSmoke(xx::GameBase& game, std::filesystem::path const& outputDir) 
         empty.Save(outputDir / "empty.ppm");
         Render(renderer, map, camera, 640, 400);
         Require(renderer.Stats().meshedChunkCount == 0, "An empty static frame rebuilt geometry");
+
+#ifndef MESHING_LEGACY_RENDERER
+        CheckFrustumCulling(outputDir, background);
+#endif
+        CheckCullingBenchmark(outputDir);
 
         std::println("meshing smoke passed: chunks=4 vertices={} quads={} coloredPixels={} wireframeChanged={} mesh={:.3f}ms upload={:.3f}ms images={}",
             baselineStats.vertexCount, baselineStats.quadCount, colored, changedPixels,

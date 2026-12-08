@@ -172,8 +172,8 @@ void SceneMeshing::Draw() {
         lastUploadMilliseconds = stats.uploadMilliseconds;
     }
     if (gg.time >= nextStatsTime) {
-        counts->SetText(std::format("Chunks: {} / {}   Quads: {}   Vertices: {}",
-            stats.drawnChunkCount, stats.chunkCount, stats.quadCount, stats.vertexCount));
+        counts->SetText(std::format("Chunks: {} / {}   Culled: {}   Vertices: {} / {}",
+            stats.drawnChunkCount, stats.chunkCount, stats.culledChunkCount, stats.drawnVertexCount, stats.vertexCount));
         workStats->SetText(std::format("Tasks: {} / {}   Pending chunks: {}   Discarded (total): {}   Auto: {}",
             stats.pendingTaskCount, stats.taskCapacity, stats.pendingChunkCount, stats.discardedChunkTotal, autoEditing ? "ON" : "OFF"));
         timings->SetText(std::format("Mesh {:.2f} ms   Upload {:.2f} ms   FPS {}   Wire {}   Tower {}",

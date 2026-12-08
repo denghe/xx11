@@ -1,5 +1,6 @@
 #pragma once
 #include "textinput_smoke.h"
+#include "dropdownlist2_smoke.h"
 
 namespace ui_input_smoke {
 
@@ -94,6 +95,7 @@ namespace ui_input_smoke {
             ++checks;
             if (!passed) ++failures;
             std::println(std::cout, "{}: {}", passed ? "PASS" : "FAIL", name);
+            std::cout.flush();
         };
 
         {
@@ -2936,6 +2938,7 @@ namespace ui_input_smoke {
             game.mousePos = previousMousePos;
             game.defaultSkin = std::move(previousSkin);
         }
+        dropdownlist2_smoke::Run(game, check);
         textinput_smoke::Run(game, check);
         game.defaultSkin = std::move(originalSkin);
         std::println(std::cout, "UI input smoke: {} checks, {} failures", checks, failures);

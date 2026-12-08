@@ -8,6 +8,7 @@
 #include <unordered_map>
 
 namespace {
+	using namespace DirectX;
 	using Vec3 = FbxGpuFrameBaker::Vec3;
 	// Interactive previews rebake on mouse input; synchronous tracing stalls them.
 	constexpr bool EnableBakerLog = false;
@@ -38,41 +39,47 @@ namespace {
 	}
 
 	struct Vertex {
-		float px, py, pz;
-		float nx, ny, nz;
-		float r, g, b, a;
+		XMFLOAT3 position;
+		XMFLOAT3 normal;
+		XMFLOAT4 color;
 		float uv[7][2];
 	};
 	static_assert(sizeof(Vertex) == 96);
-
-	struct Matrix4 {
-		float m[4][4]{};
-	};
+	static_assert(offsetof(Vertex, position) == 0 && offsetof(Vertex, normal) == 12);
+	static_assert(offsetof(Vertex, color) == 24 && offsetof(Vertex, uv) == 40);
 
 	struct CameraConstants {
-		Matrix4 viewProjection;
-		float cameraPosition[4];
-		float lightDirection[4];
-		float ambient[4];
-		float diffuse[4];
-		float specular[4];
-		float renderSettings[4];
-		float pointLightPositionRange[4][4];
-		float pointLightColorIntensity[4][4];
-		float pointLightCount[4];
+		XMFLOAT4X4 viewProjection;
+		XMFLOAT4 cameraPosition;
+		XMFLOAT4 lightDirection;
+		XMFLOAT4 ambient;
+		XMFLOAT4 diffuse;
+		XMFLOAT4 specular;
+		XMFLOAT4 renderSettings;
+		XMFLOAT4 pointLightPositionRange[4];
+		XMFLOAT4 pointLightColorIntensity[4];
+		XMFLOAT4 pointLightCount;
 	};
-	static_assert(sizeof(CameraConstants) % 16 == 0);
+	static_assert(sizeof(CameraConstants) == 304);
+	static_assert(offsetof(CameraConstants, viewProjection) == 0 && offsetof(CameraConstants, cameraPosition) == 64);
+	static_assert(offsetof(CameraConstants, lightDirection) == 80 && offsetof(CameraConstants, ambient) == 96);
+	static_assert(offsetof(CameraConstants, diffuse) == 112 && offsetof(CameraConstants, specular) == 128);
+	static_assert(offsetof(CameraConstants, renderSettings) == 144 && offsetof(CameraConstants, pointLightPositionRange) == 160);
+	static_assert(offsetof(CameraConstants, pointLightColorIntensity) == 224 && offsetof(CameraConstants, pointLightCount) == 288);
 
 	struct MaterialConstants {
-		float baseColor[4];
-		float surface[4];             // roughness, metalness, opacity, normal scale
-		float specular[4];            // RGB specular tint, A specular multiplier
-		float emissive[4];
-		float maps0[4];               // base color, roughness, metalness, normal
-		float maps1[4];               // emissive, opacity, alpha clip, alpha cutoff
-		float maps2[4];               // specular
+		XMFLOAT4 baseColor;
+		XMFLOAT4 surface;             // roughness, metalness, opacity, normal scale
+		XMFLOAT4 specular;            // RGB specular tint, A specular multiplier
+		XMFLOAT4 emissive;
+		XMFLOAT4 maps0;               // base color, roughness, metalness, normal
+		XMFLOAT4 maps1;               // emissive, opacity, alpha clip, alpha cutoff
+		XMFLOAT4 maps2;               // specular
 	};
-	static_assert(sizeof(MaterialConstants) % 16 == 0);
+	static_assert(sizeof(MaterialConstants) == 112);
+	static_assert(offsetof(MaterialConstants, baseColor) == 0 && offsetof(MaterialConstants, surface) == 16);
+	static_assert(offsetof(MaterialConstants, specular) == 32 && offsetof(MaterialConstants, emissive) == 48);
+	static_assert(offsetof(MaterialConstants, maps0) == 64 && offsetof(MaterialConstants, maps1) == 80 && offsetof(MaterialConstants, maps2) == 96);
 
 	struct Bounds3 {
 		Vec3 min{ FLT_MAX, FLT_MAX, FLT_MAX };
@@ -96,9 +103,9 @@ namespace {
 	};
 
 	struct SurfaceMaterial {
-		std::array<float, 4> baseColor{ 1.f, 1.f, 1.f, 1.f };
-		std::array<float, 4> specular{ 1.f, 1.f, 1.f, 1.f };
-		std::array<float, 4> emissive{ 0.f, 0.f, 0.f, 1.f };
+		XMFLOAT4 baseColor{ 1.f, 1.f, 1.f, 1.f };
+		XMFLOAT4 specular{ 1.f, 1.f, 1.f, 1.f };
+		XMFLOAT4 emissive{ 0.f, 0.f, 0.f, 1.f };
 		float roughness{ 0.68f };
 		float metalness{};
 		float opacity{ 1.f };
@@ -361,16 +368,16 @@ float4 main(I i) : SV_TARGET {
 		auto ps = defines + std::string(pixelShader);
 		if (singleBaseColor) {
 			pipeline.Init(vs, ps, {
-				{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, px), false, 0},
-				{"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, nx), false, 0},
-				{"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(Vertex, r), false, 0},
+				{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, position), false, 0},
+				{"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, normal), false, 0},
+				{"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(Vertex, color), false, 0},
 				{"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, uv), false, 0}
 			}, sizeof(Vertex));
 		} else {
 			pipeline.Init(vs, ps, {
-				{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, px), false, 0},
-				{"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, nx), false, 0},
-				{"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(Vertex, r), false, 0},
+				{"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, position), false, 0},
+				{"NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(Vertex, normal), false, 0},
+				{"COLOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(Vertex, color), false, 0},
 				{"TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, uv), false, 0},
 				{"TEXCOORD", 1, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, uv) + sizeof(float) * 2, false, 0},
 				{"TEXCOORD", 2, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(Vertex, uv) + sizeof(float) * 4, false, 0},
@@ -382,71 +389,132 @@ float4 main(I i) : SV_TARGET {
 		}
 	}
 
-	Vec3 Add(Vec3 a, Vec3 b) { return { a.x + b.x, a.y + b.y, a.z + b.z }; }
-	Vec3 Sub(Vec3 a, Vec3 b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
-	Vec3 Mul(Vec3 a, float b) { return { a.x * b, a.y * b, a.z * b }; }
-	Vec3 Hadamard(Vec3 a, Vec3 b) { return { a.x * b.x, a.y * b.y, a.z * b.z }; }
-	Vec3 RotateEulerDegrees(Vec3 p, Vec3 degrees) {
-		// Apply intrinsic XYZ Euler rotation.  Keeping this in the baker (rather
-		// than in the camera) makes the transform affect bounds, normals and
-		// auto-framing consistently.
-		auto const d = std::numbers::pi_v<float> / 180.f;
-		auto sx = std::sin(degrees.x * d), cx = std::cos(degrees.x * d);
-		auto sy = std::sin(degrees.y * d), cy = std::cos(degrees.y * d);
-		auto sz = std::sin(degrees.z * d), cz = std::cos(degrees.z * d);
-		Vec3 x{ p.x, cx * p.y - sx * p.z, sx * p.y + cx * p.z };
-		Vec3 y{ cy * x.x + sy * x.z, x.y, -sy * x.x + cy * x.z };
-		return { cz * y.x - sz * y.y, sz * y.x + cz * y.y, y.z };
-	}
-	float Dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-	Vec3 Cross(Vec3 a, Vec3 b) { return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x }; }
-	float Length(Vec3 v) { return std::sqrt(Dot(v, v)); }
-	Vec3 Normalize(Vec3 v, char const* what) {
-		auto len = Length(v);
+	XMVECTOR XM_CALLCONV NormalizeVector(FXMVECTOR v, char const* what) {
+		auto len = XMVectorGetX(XMVector3Length(v));
 		if (!(len > 1e-8f) || !std::isfinite(len)) throw std::invalid_argument(std::format("Invalid {} vector", what));
-		return Mul(v, 1.f / len);
-	}
-	Vec3 ToVec3(ufbx_vec3 v) { return { static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z) }; }
-	Vec3 TransformPosition(ufbx_matrix const& m, ufbx_vec3 p) { return ToVec3(ufbx_transform_position(&m, p)); }
-	Vec3 TransformNormal(ufbx_matrix const& m, ufbx_vec3 normal) {
-		// Inverse-transpose of the affine 3x3 linear part, robust under nonuniform scale.
-		Vec3 x{ static_cast<float>(m.cols[0].x), static_cast<float>(m.cols[0].y), static_cast<float>(m.cols[0].z) };
-		Vec3 y{ static_cast<float>(m.cols[1].x), static_cast<float>(m.cols[1].y), static_cast<float>(m.cols[1].z) };
-		Vec3 z{ static_cast<float>(m.cols[2].x), static_cast<float>(m.cols[2].y), static_cast<float>(m.cols[2].z) };
-		auto c0 = Cross(y, z), c1 = Cross(z, x), c2 = Cross(x, y);
-		auto determinant = Dot(x, c0);
-		if (std::abs(determinant) < 1e-10f) return Normalize(ToVec3(ufbx_transform_direction(&m, normal)), "normal");
-		auto n = ToVec3(normal);
-		return Normalize(Mul(Add(Add(Mul(c0, n.x), Mul(c1, n.y)), Mul(c2, n.z)), 1.f / determinant), "normal");
+		return XMVectorScale(v, 1.f / len);
 	}
 
-	Matrix4 Multiply(Matrix4 const& a, Matrix4 const& b) {
-		Matrix4 c{};
-		for (int r = 0; r < 4; ++r) for (int col = 0; col < 4; ++col)
-			for (int k = 0; k < 4; ++k) c.m[r][col] += a.m[r][k] * b.m[k][col];
-		return c;
+	XMVECTOR XM_CALLCONV ToVector(ufbx_vec3 v) {
+		return XMVectorSet(static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z), 0.f);
 	}
-	Matrix4 LookAtRH(Vec3 eye, Vec3 target, Vec3 up) {
-		auto z = Normalize(Sub(eye, target), "camera forward");
-		auto x = Normalize(Cross(up, z), "camera up/forward cross");
-		auto y = Cross(z, x);
-		Matrix4 m{};
-		m.m[0][0] = x.x; m.m[0][1] = y.x; m.m[0][2] = z.x;
-		m.m[1][0] = x.y; m.m[1][1] = y.y; m.m[1][2] = z.y;
-		m.m[2][0] = x.z; m.m[2][1] = y.z; m.m[2][2] = z.z;
-		m.m[3][0] = -Dot(x, eye); m.m[3][1] = -Dot(y, eye); m.m[3][2] = -Dot(z, eye); m.m[3][3] = 1.f;
-		return m;
+
+	XMMATRIX XM_CALLCONV MakeEulerRotation(Vec3 degrees) {
+		auto const toRadians = std::numbers::pi_v<float> / 180.f;
+		auto x = degrees.x * toRadians, y = degrees.y * toRadians, z = degrees.z * toRadians;
+		if (std::abs(x) > XM_2PI || std::abs(y) > XM_2PI || std::abs(z) > XM_2PI) {
+			// Keep the original six C-runtime calls together: fast-math can
+			// otherwise reduce huge sin/cos arguments differently across helpers.
+			auto sx = std::sin(degrees.x * toRadians), cx = std::cos(degrees.x * toRadians);
+			auto sy = std::sin(degrees.y * toRadians), cy = std::cos(degrees.y * toRadians);
+			auto sz = std::sin(degrees.z * toRadians), cz = std::cos(degrees.z * toRadians);
+			auto rx = XMMatrixSet(1, 0, 0, 0, 0, cx, sx, 0, 0, -sx, cx, 0, 0, 0, 0, 1);
+			auto ry = XMMatrixSet(cy, 0, -sy, 0, 0, 1, 0, 0, sy, 0, cy, 0, 0, 0, 0, 1);
+			auto rz = XMMatrixSet(cz, sz, 0, 0, -sz, cz, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+			return XMMatrixMultiply(XMMatrixMultiply(rx, ry), rz);
+		}
+		// Row vectors apply the original X, then Y, then Z rotation order.
+		return XMMatrixMultiply(XMMatrixMultiply(XMMatrixRotationX(x), XMMatrixRotationY(y)), XMMatrixRotationZ(z));
 	}
-	Matrix4 PerspectiveFovRH(float fovYRadians, float aspect, float nearPlane, float farPlane) {
-		auto y = 1.f / std::tan(fovYRadians * 0.5f);
-		auto x = y / aspect;
-		Matrix4 m{};
-		m.m[0][0] = x;
-		m.m[1][1] = y;
-		m.m[2][2] = farPlane / (nearPlane - farPlane);
-		m.m[2][3] = -1.f;
-		m.m[3][2] = nearPlane * farPlane / (nearPlane - farPlane);
-		return m;
+
+	struct ModelTransform {
+		XMMATRIX normal;
+		Vec3 scale;
+		Vec3 translation;
+		Vec3 sinRotation;
+		Vec3 cosRotation;
+	};
+
+	ModelTransform MakeModelTransform(FbxGpuFrameBaker::Options const& options) {
+		auto rotation = MakeEulerRotation(options.modelRotationDegrees);
+		auto const toRadians = std::numbers::pi_v<float> / 180.f;
+		Vec3 sinRotation{ std::sin(options.modelRotationDegrees.x * toRadians),
+			std::sin(options.modelRotationDegrees.y * toRadians), std::sin(options.modelRotationDegrees.z * toRadians) };
+		Vec3 cosRotation{ std::cos(options.modelRotationDegrees.x * toRadians),
+			std::cos(options.modelRotationDegrees.y * toRadians), std::cos(options.modelRotationDegrees.z * toRadians) };
+		return {
+			XMMatrixMultiply(XMMatrixScaling(1.f / options.modelScale.x, 1.f / options.modelScale.y,
+				1.f / options.modelScale.z), rotation),
+			options.modelScale,
+			options.modelOffset,
+			sinRotation,
+			cosRotation,
+		};
+	}
+
+	XMVECTOR XM_CALLCONV TransformModelPosition(ModelTransform const& transform, FXMVECTOR position) {
+		auto scaled = XMVectorMultiply(position, XMLoadFloat3(&transform.scale));
+		XMFLOAT3 p{};
+		XMStoreFloat3(&p, scaled);
+		// Keep the original per-axis evaluation order. This avoids moving a
+		// handful of raster edge samples when an equivalent combined matrix
+		// rounds its coefficients differently.
+		Vec3 x{ p.x, transform.cosRotation.x * p.y - transform.sinRotation.x * p.z,
+			transform.sinRotation.x * p.y + transform.cosRotation.x * p.z };
+		Vec3 y{ transform.cosRotation.y * x.x + transform.sinRotation.y * x.z, x.y,
+			-transform.sinRotation.y * x.x + transform.cosRotation.y * x.z };
+		Vec3 z{ transform.cosRotation.z * y.x - transform.sinRotation.z * y.y,
+			transform.sinRotation.z * y.x + transform.cosRotation.z * y.y, y.z };
+		return XMVectorAdd(XMLoadFloat3(&z), XMLoadFloat3(&transform.translation));
+	}
+
+	XMVECTOR XM_CALLCONV TransformPosition(ufbx_matrix const& m, ufbx_vec3 p) {
+		// Preserve ufbx's double-precision transform before converting to float.
+		return ToVector(ufbx_transform_position(&m, p));
+	}
+
+	struct NodeNormalTransform {
+		XMMATRIX cofactor;
+		float reciprocalDeterminant;
+		bool singular;
+	};
+
+	NodeNormalTransform MakeNodeNormalTransform(ufbx_matrix const& m) {
+		auto x = ToVector(m.cols[0]), y = ToVector(m.cols[1]), z = ToVector(m.cols[2]);
+		auto c0 = XMVector3Cross(y, z), c1 = XMVector3Cross(z, x), c2 = XMVector3Cross(x, y);
+		auto determinant = XMVectorGetX(XMVector3Dot(x, c0));
+		auto singular = std::abs(determinant) < 1e-10f;
+		return { XMMATRIX(c0, c1, c2, g_XMIdentityR3), singular ? 0.f : 1.f / determinant, singular };
+	}
+
+	XMVECTOR XM_CALLCONV TransformNormal(NodeNormalTransform const& transform, ufbx_matrix const& m, ufbx_vec3 normal) {
+		if (transform.singular) return NormalizeVector(ToVector(ufbx_transform_direction(&m, normal)), "normal");
+		return NormalizeVector(XMVectorScale(XMVector3TransformNormal(ToVector(normal), transform.cofactor),
+			transform.reciprocalDeterminant), "normal");
+	}
+
+	void XM_CALLCONV AccumulateBounds(Bounds3& bounds, FXMVECTOR p) {
+		auto min = XMLoadFloat3(&bounds.min), max = XMLoadFloat3(&bounds.max);
+		// Select only on a strict comparison, as std::min/max did: keep the
+		// previous value for equal signed zeros and for a new NaN component.
+		XMStoreFloat3(&bounds.min, XMVectorSelect(min, p, XMVectorLess(p, min)));
+		XMStoreFloat3(&bounds.max, XMVectorSelect(max, p, XMVectorGreater(p, max)));
+	}
+
+	XMMATRIX XM_CALLCONV LookAtRH(FXMVECTOR eye, FXMVECTOR target, FXMVECTOR up) {
+		auto z = NormalizeVector(XMVectorSubtract(eye, target), "camera forward");
+		auto x = NormalizeVector(XMVector3Cross(up, z), "camera up/forward cross");
+		auto y = XMVector3Cross(z, x);
+		// Reuse the checked reciprocal-length normalization. Re-normalizing in
+		// XMMatrixLookAtRH changes cancellation at distant, narrow-FOV cameras.
+		auto translation = XMVectorSet(-XMVectorGetX(XMVector3Dot(x, eye)), -XMVectorGetX(XMVector3Dot(y, eye)),
+			-XMVectorGetX(XMVector3Dot(z, eye)), 1.f);
+		auto view = XMMatrixTranspose(XMMATRIX(x, y, z, g_XMIdentityR3));
+		view.r[3] = translation;
+		return view;
+	}
+
+	XMMATRIX XM_CALLCONV PerspectiveFovRH(float fovYRadians, float aspect, float nearPlane, float farPlane) {
+		if (XMScalarNearEqual(aspect, 0.f, 1e-5f) || XMScalarNearEqual(farPlane, nearPlane, 1e-5f)
+			|| !std::isfinite(nearPlane * farPlane)) {
+			// These inputs were accepted before migration, but can trip the
+			// library's Debug assertions or change the old overflow behavior.
+			auto y = 1.f / std::tan(fovYRadians * 0.5f);
+			return XMMatrixSet(y / aspect, 0, 0, 0, 0, y, 0, 0, 0, 0,
+				farPlane / (nearPlane - farPlane), -1, 0, 0,
+				nearPlane * farPlane / (nearPlane - farPlane), 0);
+		}
+		return XMMatrixPerspectiveFovRH(fovYRadians, aspect, nearPlane, farPlane);
 	}
 
 	std::string FormatUfbxError(ufbx_error const& error) {
@@ -620,15 +688,15 @@ float4 main(I i) : SV_TARGET {
 		return false;
 	}
 
-	void SetColor(std::array<float, 4>& target, ufbx_material_map const& map) {
+	void SetColor(XMFLOAT4& target, ufbx_material_map const& map) {
 		if (!map.has_value) return;
 		if (map.value_components >= 3) {
-			target[0] = static_cast<float>(map.value_vec3.x);
-			target[1] = static_cast<float>(map.value_vec3.y);
-			target[2] = static_cast<float>(map.value_vec3.z);
-			if (map.value_components >= 4) target[3] = static_cast<float>(map.value_vec4.w);
+			target.x = static_cast<float>(map.value_vec3.x);
+			target.y = static_cast<float>(map.value_vec3.y);
+			target.z = static_cast<float>(map.value_vec3.z);
+			if (map.value_components >= 4) target.w = static_cast<float>(map.value_vec4.w);
 		} else if (map.value_components == 1) {
-			target[0] = target[1] = target[2] = static_cast<float>(map.value_real);
+			target.x = target.y = target.z = static_cast<float>(map.value_real);
 		}
 	}
 
@@ -646,9 +714,9 @@ float4 main(I i) : SV_TARGET {
 		auto const& fbx = material->fbx;
 		auto const& baseColor = PreferMap(pbr.base_color, fbx.diffuse_color);
 		SetColor(out.baseColor, baseColor);
-		out.baseColor[0] *= MapScalar(pbr.base_factor, MapScalar(fbx.diffuse_factor, 1.f));
-		out.baseColor[1] *= MapScalar(pbr.base_factor, MapScalar(fbx.diffuse_factor, 1.f));
-		out.baseColor[2] *= MapScalar(pbr.base_factor, MapScalar(fbx.diffuse_factor, 1.f));
+		out.baseColor.x *= MapScalar(pbr.base_factor, MapScalar(fbx.diffuse_factor, 1.f));
+		out.baseColor.y *= MapScalar(pbr.base_factor, MapScalar(fbx.diffuse_factor, 1.f));
+		out.baseColor.z *= MapScalar(pbr.base_factor, MapScalar(fbx.diffuse_factor, 1.f));
 
 		out.roughness = MapScalar(pbr.roughness, out.roughness);
 		if (!pbr.roughness.has_value && fbx.specular_exponent.has_value) {
@@ -658,22 +726,22 @@ float4 main(I i) : SV_TARGET {
 		out.metalness = MapScalar(pbr.metalness, 0.f);
 		auto const& specular = PreferMap(pbr.specular_color, fbx.specular_color);
 		SetColor(out.specular, specular);
-		out.specular[3] = MapScalar(pbr.specular_factor, 1.f);
+		out.specular.w = MapScalar(pbr.specular_factor, 1.f);
 		out.opacity = MapScalar(pbr.opacity, 1.f);
 		if (!pbr.opacity.has_value && (fbx.transparency_factor.has_value || fbx.transparency_color.has_value)) {
 			// Legacy FBX transparency is color * factor: black stays opaque even at factor 1.
-			std::array<float, 4> transparencyColor{ 1.f, 1.f, 1.f, 1.f };
+			XMFLOAT4 transparencyColor{ 1.f, 1.f, 1.f, 1.f };
 			SetColor(transparencyColor, fbx.transparency_color);
-			auto transparency = (transparencyColor[0] + transparencyColor[1] + transparencyColor[2]) / 3.f;
+			auto transparency = (transparencyColor.x + transparencyColor.y + transparencyColor.z) / 3.f;
 			transparency *= MapScalar(fbx.transparency_factor, 1.f);
 			out.opacity = 1.f - std::clamp(transparency, 0.f, 1.f);
 		}
 
 		auto const& emission = PreferMap(pbr.emission_color, fbx.emission_color);
 		SetColor(out.emissive, emission);
-		out.emissive[0] *= MapScalar(pbr.emission_factor, MapScalar(fbx.emission_factor, 1.f));
-		out.emissive[1] *= MapScalar(pbr.emission_factor, MapScalar(fbx.emission_factor, 1.f));
-		out.emissive[2] *= MapScalar(pbr.emission_factor, MapScalar(fbx.emission_factor, 1.f));
+		out.emissive.x *= MapScalar(pbr.emission_factor, MapScalar(fbx.emission_factor, 1.f));
+		out.emissive.y *= MapScalar(pbr.emission_factor, MapScalar(fbx.emission_factor, 1.f));
+		out.emissive.z *= MapScalar(pbr.emission_factor, MapScalar(fbx.emission_factor, 1.f));
 
 		out.maps[0] = MakeTextureSlot(baseColor, true, fbxPath, options, cache);
 		out.maps[1] = MakeTextureSlot(pbr.roughness, false, fbxPath, options, cache);
@@ -685,10 +753,8 @@ float4 main(I i) : SV_TARGET {
 		return out;
 	}
 
-	void SetVertexPosition(Vertex& v, Vec3 p, FbxGpuFrameBaker::Options const& options) {
-		p = RotateEulerDegrees(Hadamard(p, options.modelScale), options.modelRotationDegrees);
-		p = Add(p, options.modelOffset);
-		v.px = p.x; v.py = p.y; v.pz = p.z;
+	void XM_CALLCONV SetVertexPosition(Vertex& v, FXMVECTOR p, ModelTransform const& transform) {
+		XMStoreFloat3(&v.position, TransformModelPosition(transform, p));
 	}
 
 	ufbx_vertex_vec2 const* FindUVSet(ufbx_mesh const& mesh, TextureSlot const& slot) {
@@ -734,7 +800,7 @@ float4 main(I i) : SV_TARGET {
 				batch.nodeIndex = ni;
 				batch.materialIndex = materialIndex;
 				batch.surface = MakeSurfaceMaterial(material, fbxPath, options, textureCache);
-				batch.hasTransparentPixels = batch.surface.baseColor[3] < 0.999f || batch.surface.opacity < 0.999f
+				batch.hasTransparentPixels = batch.surface.baseColor.w < 0.999f || batch.surface.opacity < 0.999f
 					|| HasTransparentVertexColor(*mesh, materialIndex)
 					|| (batch.surface.maps[0].gpu && batch.surface.maps[0].gpu->hasTransparentPixels)
 					|| (batch.surface.maps[5].gpu && batch.surface.maps[5].gpu->hasTransparentPixels);
@@ -747,6 +813,7 @@ float4 main(I i) : SV_TARGET {
 	void BuildGeometry(ufbx_scene const& scene, FbxGpuFrameBaker::Options const& options,
 		std::vector<Vertex>& vertices, std::vector<uint32_t>* indices, Bounds3& bounds,
 		std::vector<DrawBatch>& batches, std::map<MaterialKey, size_t> const& batchByMaterial) {
+		auto const modelTransform = MakeModelTransform(options);
 		vertices.clear();
 		if (indices) indices->clear();
 		std::vector<std::vector<uint32_t>> batchIndices;
@@ -760,6 +827,7 @@ float4 main(I i) : SV_TARGET {
 			vertices.resize(vertices.size() + mesh->num_indices);
 			auto const& positionAttribute = mesh->skinned_position.exists ? mesh->skinned_position : mesh->vertex_position;
 			auto const& normalAttribute = mesh->skinned_normal.exists ? mesh->skinned_normal : mesh->vertex_normal;
+			auto const nodeNormalTransform = MakeNodeNormalTransform(node->geometry_to_world);
 			std::vector<bool> assigned(mesh->num_indices);
 
 			for (size_t fi = 0; fi < mesh->faces.count; ++fi) {
@@ -774,23 +842,24 @@ float4 main(I i) : SV_TARGET {
 					auto& v = vertices[baseVertex + corner];
 					auto rawPosition = ufbx_get_vertex_vec3(&positionAttribute, corner);
 					auto pos = mesh->skinned_position.exists && !mesh->skinned_is_local
-						? ToVec3(rawPosition) : TransformPosition(node->geometry_to_world, rawPosition);
-					SetVertexPosition(v, pos, options);
+						? ToVector(rawPosition) : TransformPosition(node->geometry_to_world, rawPosition);
+					SetVertexPosition(v, pos, modelTransform);
 
 					if (normalAttribute.exists) {
 						auto rawNormal = ufbx_get_vertex_vec3(&normalAttribute, corner);
 						auto n = mesh->skinned_normal.exists && !mesh->skinned_is_local
-							? Normalize(ToVec3(rawNormal), "skinned normal") : TransformNormal(node->geometry_to_world, rawNormal);
-					n = Normalize(RotateEulerDegrees({ n.x / options.modelScale.x, n.y / options.modelScale.y, n.z / options.modelScale.z }, options.modelRotationDegrees), "scaled normal");
-						v.nx = n.x; v.ny = n.y; v.nz = n.z;
+							? NormalizeVector(ToVector(rawNormal), "skinned normal")
+							: TransformNormal(nodeNormalTransform, node->geometry_to_world, rawNormal);
+						n = NormalizeVector(XMVector3TransformNormal(n, modelTransform.normal), "scaled normal");
+						XMStoreFloat3(&v.normal, n);
 					}
-					else v.nx = v.ny = v.nz = 0.f;
-				std::array<float, 4> cornerColor{ 1.f, 1.f, 1.f, 1.f };
+					else v.normal = {};
+					XMFLOAT4 cornerColor{ 1.f, 1.f, 1.f, 1.f };
 					if (mesh->vertex_color.exists) {
 						auto vc = ufbx_get_vertex_vec4(&mesh->vertex_color, corner);
 						cornerColor = { static_cast<float>(vc.x), static_cast<float>(vc.y), static_cast<float>(vc.z), static_cast<float>(vc.w) };
 					}
-					v.r = cornerColor[0]; v.g = cornerColor[1]; v.b = cornerColor[2]; v.a = cornerColor[3];
+					v.color = cornerColor;
 					for (size_t mapIndex = 0; mapIndex < material.maps.size(); ++mapIndex) {
 						auto uv = GetTextureUV(*mesh, corner, material.maps[mapIndex], options);
 						v.uv[mapIndex][0] = uv[0]; v.uv[mapIndex][1] = uv[1];
@@ -801,11 +870,12 @@ float4 main(I i) : SV_TARGET {
 					auto c0 = vertices[baseVertex + face.index_begin];
 					auto c1 = vertices[baseVertex + face.index_begin + 1];
 					auto c2 = vertices[baseVertex + face.index_begin + 2];
-					auto normal = Normalize(Cross(Sub({ c1.px, c1.py, c1.pz }, { c0.px, c0.py, c0.pz }),
-						Sub({ c2.px, c2.py, c2.pz }, { c0.px, c0.py, c0.pz })), "face normal");
+					auto origin = XMLoadFloat3(&c0.position);
+					auto normal = NormalizeVector(XMVector3Cross(XMVectorSubtract(XMLoadFloat3(&c1.position), origin),
+						XMVectorSubtract(XMLoadFloat3(&c2.position), origin)), "face normal");
 					for (size_t corner = face.index_begin; corner < static_cast<size_t>(face.index_begin) + face.num_indices; ++corner) {
 						auto& v = vertices[baseVertex + corner];
-						v.nx = normal.x; v.ny = normal.y; v.nz = normal.z;
+						XMStoreFloat3(&v.normal, normal);
 					}
 				}
 				if (indices) {
@@ -818,13 +888,11 @@ float4 main(I i) : SV_TARGET {
 			for (size_t corner = 0; corner < mesh->num_indices; ++corner) {
 				if (!assigned[corner]) continue;
 				auto& v = vertices[baseVertex + corner];
-				if (v.nx == 0.f && v.ny == 0.f && v.nz == 0.f) {
+				if (v.normal.x == 0.f && v.normal.y == 0.f && v.normal.z == 0.f) {
 					// Rare files without normals: the requested ufbx option normally generates them.
-					v.ny = 1.f;
+					v.normal.y = 1.f;
 				}
-				auto p = Vec3{ v.px, v.py, v.pz };
-				bounds.min.x = std::min(bounds.min.x, p.x); bounds.min.y = std::min(bounds.min.y, p.y); bounds.min.z = std::min(bounds.min.z, p.z);
-				bounds.max.x = std::max(bounds.max.x, p.x); bounds.max.y = std::max(bounds.max.y, p.y); bounds.max.z = std::max(bounds.max.z, p.z);
+				AccumulateBounds(bounds, XMLoadFloat3(&v.position));
 			}
 		}
 		if (indices) {
@@ -852,82 +920,61 @@ float4 main(I i) : SV_TARGET {
 	MaterialConstants MakeMaterialConstants(DrawBatch const& batch, FbxGpuFrameBaker::Options const& options) {
 		MaterialConstants constants{};
 		auto const& surface = batch.surface;
-		std::copy(surface.baseColor.begin(), surface.baseColor.end(), constants.baseColor);
-		constants.surface[0] = std::clamp(surface.roughness, 0.04f, 1.f);
-		constants.surface[1] = std::clamp(surface.metalness, 0.f, 1.f);
-		constants.surface[2] = std::clamp(surface.opacity, 0.f, 1.f);
-		constants.surface[3] = options.normalMapScale;
-		std::copy(surface.specular.begin(), surface.specular.end(), constants.specular);
-		std::copy(surface.emissive.begin(), surface.emissive.end(), constants.emissive);
+		constants.baseColor = surface.baseColor;
+		constants.surface = { std::clamp(surface.roughness, 0.04f, 1.f), std::clamp(surface.metalness, 0.f, 1.f),
+			std::clamp(surface.opacity, 0.f, 1.f), options.normalMapScale };
+		constants.specular = surface.specular;
+		constants.emissive = surface.emissive;
 		if (!options.useFbxMaterials) {
-			std::fill(std::begin(constants.baseColor), std::end(constants.baseColor), 1.f);
-			constants.surface[0] = std::sqrt(2.f / (options.shininess + 2.f));
-			constants.surface[1] = 0.f;
-			constants.surface[2] = 1.f;
-			std::fill(std::begin(constants.specular), std::end(constants.specular), 1.f);
-			std::fill(std::begin(constants.emissive), std::end(constants.emissive), 0.f);
+			constants.baseColor = { 1.f, 1.f, 1.f, 1.f };
+			constants.surface = { std::sqrt(2.f / (options.shininess + 2.f)), 0.f, 1.f, options.normalMapScale };
+			constants.specular = { 1.f, 1.f, 1.f, 1.f };
+			constants.emissive = {};
 		}
 		auto textureMask = EffectiveTextureMask(surface, options);
-		for (size_t i = 0; i < surface.maps.size(); ++i) {
-			if (!(textureMask & (1u << i))) continue;
-			if (i < 4) constants.maps0[i] = 1.f;
-			else if (i < 6) constants.maps1[i - 4] = 1.f;
-			else constants.maps2[0] = 1.f;
-		}
-		constants.maps1[2] = options.alphaClip ? 1.f : 0.f;
-		constants.maps1[3] = options.alphaCutoff;
+		constants.maps0 = { static_cast<float>((textureMask >> 0) & 1u), static_cast<float>((textureMask >> 1) & 1u),
+			static_cast<float>((textureMask >> 2) & 1u), static_cast<float>((textureMask >> 3) & 1u) };
+		constants.maps1 = { static_cast<float>((textureMask >> 4) & 1u), static_cast<float>((textureMask >> 5) & 1u),
+			options.alphaClip ? 1.f : 0.f, options.alphaCutoff };
+		constants.maps2.x = static_cast<float>((textureMask >> 6) & 1u);
 		return constants;
 	}
 
 	CameraConstants MakeCameraConstants(FbxGpuFrameBaker::Options const& options, Bounds3 const& bounds, float cameraAspect) {
 		auto const& camera = options.camera;
 		auto fovY = camera.verticalFovDegrees * std::numbers::pi_v<float> / 180.f;
-		auto target = camera.target;
-		auto eye = camera.position;
+		auto target = XMLoadFloat3(&camera.target);
+		auto eye = XMLoadFloat3(&camera.position);
 		if (camera.autoFrame) {
-			auto center = Mul(Add(bounds.min, bounds.max), 0.5f);
-			auto radius = std::max(1e-4f, Length(Mul(Sub(bounds.max, bounds.min), 0.5f)));
-			target = Add(center, camera.target);
-			auto direction = Sub(camera.position, camera.target);
-			if (Length(direction) < 1e-6f) direction = { 4.f, 3.f, 6.f };
-			direction = Normalize(direction, "camera position");
+			auto min = XMLoadFloat3(&bounds.min), max = XMLoadFloat3(&bounds.max);
+			auto center = XMVectorScale(XMVectorAdd(min, max), 0.5f);
+			auto radius = std::max(1e-4f, XMVectorGetX(XMVector3Length(XMVectorScale(XMVectorSubtract(max, min), 0.5f))));
+			target = XMVectorAdd(center, target);
+			auto direction = XMVectorSubtract(eye, XMLoadFloat3(&camera.target));
+			if (XMVectorGetX(XMVector3Length(direction)) < 1e-6f) direction = XMVectorSet(4.f, 3.f, 6.f, 0.f);
+			direction = NormalizeVector(direction, "camera position");
 			auto halfFovY = fovY * 0.5f;
 			auto halfFovX = std::atan(std::tan(halfFovY) * cameraAspect);
 			auto limitingHalfFov = std::min(halfFovY, halfFovX);
 			auto distance = radius * camera.frameMargin / std::sin(limitingHalfFov);
-			eye = Add(target, Mul(direction, distance));
+			eye = XMVectorAdd(target, XMVectorScale(direction, distance));
 		}
-		auto view = LookAtRH(eye, target, camera.up);
+		auto view = LookAtRH(eye, target, XMLoadFloat3(&camera.up));
 		auto projection = PerspectiveFovRH(fovY, cameraAspect, camera.nearPlane, camera.farPlane);
 		CameraConstants constants{};
-		constants.viewProjection = Multiply(view, projection);
-		constants.cameraPosition[0] = eye.x; constants.cameraPosition[1] = eye.y; constants.cameraPosition[2] = eye.z;
-		auto light = Normalize(options.lightDirection, "light direction");
-		constants.lightDirection[0] = light.x; constants.lightDirection[1] = light.y; constants.lightDirection[2] = light.z;
-		constants.ambient[0] = options.ambientColor.x * options.ambientIntensity;
-		constants.ambient[1] = options.ambientColor.y * options.ambientIntensity;
-		constants.ambient[2] = options.ambientColor.z * options.ambientIntensity;
-		constants.diffuse[0] = options.diffuseColor.x * options.diffuseIntensity;
-		constants.diffuse[1] = options.diffuseColor.y * options.diffuseIntensity;
-		constants.diffuse[2] = options.diffuseColor.z * options.diffuseIntensity;
-		constants.specular[0] = options.specularColor.x;
-		constants.specular[1] = options.specularColor.y;
-		constants.specular[2] = options.specularColor.z;
-		constants.specular[3] = options.specularIntensity;
-		constants.renderSettings[0] = options.lightingEnabled ? 1.f : 0.f;
-		constants.renderSettings[1] = options.exposure;
-		constants.renderSettings[2] = options.toneMapping ? 1.f : 0.f;
-		constants.pointLightCount[0] = static_cast<float>(options.pointLightCount);
+		// HLSL already uses row_major and mul(position, viewProjection).
+		XMStoreFloat4x4(&constants.viewProjection, XMMatrixMultiply(view, projection));
+		XMStoreFloat4(&constants.cameraPosition, eye);
+		XMStoreFloat4(&constants.lightDirection, NormalizeVector(XMLoadFloat3(&options.lightDirection), "light direction"));
+		XMStoreFloat4(&constants.ambient, XMVectorScale(XMLoadFloat3(&options.ambientColor), options.ambientIntensity));
+		XMStoreFloat4(&constants.diffuse, XMVectorScale(XMLoadFloat3(&options.diffuseColor), options.diffuseIntensity));
+		constants.specular = { options.specularColor.x, options.specularColor.y, options.specularColor.z, options.specularIntensity };
+		constants.renderSettings = { options.lightingEnabled ? 1.f : 0.f, options.exposure, options.toneMapping ? 1.f : 0.f, 0.f };
+		constants.pointLightCount.x = static_cast<float>(options.pointLightCount);
 		for (size_t i = 0; i < options.pointLightCount; ++i) {
 			auto const& point = options.pointLights[i];
-			constants.pointLightPositionRange[i][0] = point.position.x;
-			constants.pointLightPositionRange[i][1] = point.position.y;
-			constants.pointLightPositionRange[i][2] = point.position.z;
-			constants.pointLightPositionRange[i][3] = point.range;
-			constants.pointLightColorIntensity[i][0] = point.color.x;
-			constants.pointLightColorIntensity[i][1] = point.color.y;
-			constants.pointLightColorIntensity[i][2] = point.color.z;
-			constants.pointLightColorIntensity[i][3] = point.intensity;
+			constants.pointLightPositionRange[i] = { point.position.x, point.position.y, point.position.z, point.range };
+			constants.pointLightColorIntensity[i] = { point.color.x, point.color.y, point.color.z, point.intensity };
 		}
 		return constants;
 	}
@@ -1210,7 +1257,8 @@ static std::vector<xx::Frame> BakeLoadedImpl(
 		|| std::abs(options.modelScale.x) < 1e-6f || std::abs(options.modelScale.y) < 1e-6f || std::abs(options.modelScale.z) < 1e-6f)
 		throw std::invalid_argument("Model scale components must be finite and nonzero");
 	if (!(options.exposure >= 0.f) || !(options.shininess > 0.f) || !(options.specularIntensity >= 0.f)) throw std::invalid_argument("Lighting and exposure parameters are invalid");
-	for (auto c : options.background) if (!std::isfinite(c) || c < 0.f || c > 1.f) throw std::invalid_argument("Background components must be in [0, 1]");
+	float const background[]{ options.background.x, options.background.y, options.background.z, options.background.w };
+	for (auto c : background) if (!std::isfinite(c) || c < 0.f || c > 1.f) throw std::invalid_argument("Background components must be in [0, 1]");
 	auto finiteVec = [](Vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
 	if (!finiteVec(options.camera.position) || !finiteVec(options.camera.target) || !finiteVec(options.camera.up)
 		|| !finiteVec(options.modelOffset) || !finiteVec(options.modelRotationDegrees) || !finiteVec(options.lightDirection)
@@ -1235,21 +1283,14 @@ static std::vector<xx::Frame> BakeLoadedImpl(
 	auto sampleAt = [&](uint32_t index) -> std::vector<Vertex> const& {
 		return realtimeVertices ? *realtimeVertices : sampledVertices[index];
 	};
+	auto const modelTransform = MakeModelTransform(options);
 	Bounds3 bounds;
-	auto accumulateBounds = [&](Vertex const& v) {
-		bounds.min.x = std::min(bounds.min.x, v.px); bounds.min.y = std::min(bounds.min.y, v.py); bounds.min.z = std::min(bounds.min.z, v.pz);
-		bounds.max.x = std::max(bounds.max.x, v.px); bounds.max.y = std::max(bounds.max.y, v.py); bounds.max.z = std::max(bounds.max.z, v.pz);
-	};
 	for (int32_t outputIndex = 0; outputIndex < frameCount; ++outputIndex) {
 		auto sampleIndex = firstSample + static_cast<uint32_t>(outputIndex);
 		auto const& sample = sampleAt(sampleIndex);
 		for (auto index : indices) {
 			auto const& v = sample[index];
-			auto p = RotateEulerDegrees(Hadamard({ v.px, v.py, v.pz }, options.modelScale), options.modelRotationDegrees);
-			p = Add(p, options.modelOffset);
-			Vertex transformed = v;
-			transformed.px = p.x; transformed.py = p.y; transformed.pz = p.z;
-			accumulateBounds(transformed);
+			AccumulateBounds(bounds, TransformModelPosition(modelTransform, XMLoadFloat3(&v.position)));
 		}
 	}
 	BakerLog(std::format("Bake source ready: frames={} vertices/frame={} indices={} textures={}",
@@ -1259,7 +1300,7 @@ static std::vector<xx::Frame> BakeLoadedImpl(
 
 	auto aspect = options.camera.aspectRatio > 0.f ? options.camera.aspectRatio : static_cast<float>(options.width) / options.height;
 	// Validate camera vectors before the render loop.
-	Normalize(options.camera.up, "camera up");
+	NormalizeVector(XMLoadFloat3(&options.camera.up), "camera up");
 	auto cameraConstants = MakeCameraConstants(options, bounds, aspect);
 	BakerLog("creating render states");
 	if (!asset.depthState) asset.depthState = MakeDepthState();
@@ -1292,10 +1333,10 @@ static std::vector<xx::Frame> BakeLoadedImpl(
 	auto& uploadPipeline = asset.pipelines[usedPipelines[0] ? 0u : 1u];
 
 	auto clearColor = xx::RGBA8{
-		static_cast<uint8_t>(std::lround(options.background[0] * 255.f)),
-		static_cast<uint8_t>(std::lround(options.background[1] * 255.f)),
-		static_cast<uint8_t>(std::lround(options.background[2] * 255.f)),
-		static_cast<uint8_t>(std::lround(options.background[3] * 255.f))
+		static_cast<uint8_t>(std::lround(options.background.x * 255.f)),
+		static_cast<uint8_t>(std::lround(options.background.y * 255.f)),
+		static_cast<uint8_t>(std::lround(options.background.z * 255.f)),
+		static_cast<uint8_t>(std::lround(options.background.w * 255.f))
 	};
 	std::vector<xx::Frame> frames;
 	frames.reserve(frameCount);
@@ -1328,13 +1369,9 @@ static std::vector<xx::Frame> BakeLoadedImpl(
 		auto sampleIndex = firstSample + static_cast<uint32_t>(sampleOffset);
 		auto vertices = sampleAt(sampleIndex);
 		for (auto& vertex : vertices) {
-			auto p = RotateEulerDegrees(Hadamard({ vertex.px, vertex.py, vertex.pz }, options.modelScale), options.modelRotationDegrees);
-			p = Add(p, options.modelOffset);
-			vertex.px = p.x; vertex.py = p.y; vertex.pz = p.z;
-			auto normal = RotateEulerDegrees({ vertex.nx / options.modelScale.x,
-				vertex.ny / options.modelScale.y, vertex.nz / options.modelScale.z }, options.modelRotationDegrees);
-			normal = Normalize(normal, "scaled normal");
-			vertex.nx = normal.x; vertex.ny = normal.y; vertex.nz = normal.z;
+			XMStoreFloat3(&vertex.position, TransformModelPosition(modelTransform, XMLoadFloat3(&vertex.position)));
+			XMStoreFloat3(&vertex.normal, NormalizeVector(XMVector3TransformNormal(XMLoadFloat3(&vertex.normal),
+				modelTransform.normal), "scaled normal"));
 		}
 		if (renderedFrame == 0 || renderedFrame + 1 == frameCount || renderedFrame % 24 == 0)
 			BakerLog(std::format("rendering frame {}/{}", sampleIndex + 1, sampledVertices.size()));
@@ -1347,14 +1384,14 @@ static std::vector<xx::Frame> BakeLoadedImpl(
 				opaqueBatches.emplace_back(batchIndex);
 				continue;
 			}
-			Vec3 center{};
+			auto center = XMVectorZero();
 			for (size_t index = batch.startIndex; index < static_cast<size_t>(batch.startIndex) + batch.indexCount; ++index) {
 				auto const& vertex = vertices[indices[index]];
-				center = Add(center, { vertex.px, vertex.py, vertex.pz });
+				center = XMVectorAdd(center, XMLoadFloat3(&vertex.position));
 			}
-			center = Mul(center, 1.f / static_cast<float>(batch.indexCount));
-			auto cameraPosition = Vec3{ cameraConstants.cameraPosition[0], cameraConstants.cameraPosition[1], cameraConstants.cameraPosition[2] };
-			transparentBatches.emplace_back(Dot(Sub(center, cameraPosition), Sub(center, cameraPosition)), batchIndex);
+			center = XMVectorScale(center, 1.f / static_cast<float>(batch.indexCount));
+			auto toCenter = XMVectorSubtract(center, XMLoadFloat4(&cameraConstants.cameraPosition));
+			transparentBatches.emplace_back(XMVectorGetX(XMVector3LengthSq(toCenter)), batchIndex);
 		}
 		std::sort(transparentBatches.begin(), transparentBatches.end(), [](auto const& a, auto const& b) { return a.first > b.first; });
 		auto target = realtimeVertices ? asset.previewTarget : xx::Shared<xx::GLTexture>{};
@@ -1372,7 +1409,7 @@ static std::vector<xx::Frame> BakeLoadedImpl(
 			context->OMSetRenderTargets(1, &colorView, renderTargets.dsv.Get());
 			context->RSSetState(rasterizerState.Get());
 			SetLetterboxViewport(options.width, options.height, aspect);
-			if (options.msaaSamples > 1) context->ClearRenderTargetView(colorView, options.background.data());
+			if (options.msaaSamples > 1) context->ClearRenderTargetView(colorView, background);
 			context->ClearDepthStencilView(renderTargets.dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.f, 0);
 			uploadPipeline.UpdateVertices(vertices.data(), static_cast<UINT>(vertices.size()));
 			uploadPipeline.SetConstants(0, &cameraConstants, sizeof(cameraConstants));

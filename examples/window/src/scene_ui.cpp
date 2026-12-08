@@ -6,7 +6,7 @@
 namespace {
 	constexpr std::array<char const*, SceneUI::pageCount> names{
 		"Button", "LabelButton", "Link", "ImageButton", "ImageLabelButton", "CheckBox",
-		"DropDownList", "Slider", "TextInput", "Label", "Image", "Scale9", "ScrollView", "Layouter", "Background"
+		"DropDownList", "DropDownList2", "Slider", "TextInput", "Label", "Image", "Scale9", "ScrollView", "Layouter", "Background"
 	};
 	constexpr std::array<char const*, SceneUI::pageCount> descriptions{
 		"Basic buttons: dimensions, selection, disabled input and overlapping layers.",
@@ -16,6 +16,7 @@ namespace {
 		"Icon and text: spacing, content updates, fixed bounds and interaction states.",
 		"Checkboxes: checked, unchecked, selected, disabled and linked values.",
 		"Dropdown lists: sizes, initial selections, popup items and programmatic changes.",
+		"Scrollable dropdowns: automatic popup direction, height limits and selection.",
 		"Sliders: live and release callbacks, value formats, boundaries and disabled input.",
 		"Text fields: Unicode, selection, clipboard shortcuts, length limits and submission.",
 		"Labels: font sizes, fonts, colors, Unicode and dynamic text.",
@@ -73,15 +74,15 @@ void SceneUI::Init() {
 		auto tab = ui->Make<xx::LabelButton>();
 		tabs[i] = tab;
 		tab->SetSkin(navSkin);
-		tab->Init(100, { -608, 280.f - i * 34.f }, gg.a7, 0, { 216, 32 })
+		tab->Init(100, { -608, 280.f - i * 32.f }, gg.a7, 0, { 216, 32 })
 			.SetTextFTR(std::format("{:02}  {}", i + 1, names[i])).onClicked = [this, i] { SetPage(i); };
 		pages[i] = ui->Make<xx::Node>();
 		pages[i]->Init();
 	}
-	Text(*ui, { -604, -242 }, std::format("{} component pages", pageCount), 16);
-	Action(*ui, { -604, -274 }, "< Prev", [this] { SetPage((activePage + pageCount - 1) % pageCount); });
-	Action(*ui, { -490, -274 }, "Next >", [this] { SetPage((activePage + 1) % pageCount); });
-	Action(*ui, { -604, -332 }, "Back to menu", [] { gg.SwitchScene<SceneMenu>(); });
+	Text(*ui, { -604, -262 }, std::format("{} component pages", pageCount), 16);
+	Action(*ui, { -604, -294 }, "< Prev", [this] { SetPage((activePage + pageCount - 1) % pageCount); });
+	Action(*ui, { -490, -294 }, "Next >", [this] { SetPage((activePage + 1) % pageCount); });
+	Action(*ui, { -604, -352 }, "Back to menu", [] { gg.SwitchScene<SceneMenu>(); });
 	Text(*ui, { -344, -288 }, "LAST EVENT", 16, accent);
 	status = Text(*ui, { -344, -318 }, "Ready", 17, xx::RGBA8_White);
 	Text(*ui, { -344, -367 }, "Hover / click / drag to explore.  Esc: close popup, then return to menu.", 16);
@@ -89,7 +90,7 @@ void SceneUI::Init() {
 	using Builder = void (SceneUI::*)(xx::Node&);
 	constexpr std::array<Builder, pageCount> builders{
 		&SceneUI::InitButton, &SceneUI::InitLabelButton, &SceneUI::InitLink, &SceneUI::InitImageButton, &SceneUI::InitImageLabelButton,
-		&SceneUI::InitCheckBox, &SceneUI::InitDropDownList, &SceneUI::InitSlider, &SceneUI::InitTextInput, &SceneUI::InitLabel,
+		&SceneUI::InitCheckBox, &SceneUI::InitDropDownList, &SceneUI::InitDropDownList2, &SceneUI::InitSlider, &SceneUI::InitTextInput, &SceneUI::InitLabel,
 		&SceneUI::InitImage, &SceneUI::InitScale9, &SceneUI::InitScrollView, &SceneUI::InitLayouter, &SceneUI::InitBackground
 	};
 	for (int32_t i = 0; i < pageCount; ++i) {

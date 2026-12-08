@@ -2,7 +2,7 @@
 #include "pch.h"
 
 struct SceneUI : xx::SceneBase {
-	static constexpr int32_t pageCount = 15;
+	static constexpr int32_t pageCount = 16;
 	struct NodeState {
 		xx::Weak<xx::Node> node;
 		bool visible{}, enabled{};
@@ -28,6 +28,7 @@ struct SceneUI : xx::SceneBase {
 	void InitImageLabelButton(xx::Node& page);
 	void InitCheckBox(xx::Node& page);
 	void InitDropDownList(xx::Node& page);
+	void InitDropDownList2(xx::Node& page);
 	void InitSlider(xx::Node& page);
 	void InitTextInput(xx::Node& page);
 	void InitLabel(xx::Node& page);

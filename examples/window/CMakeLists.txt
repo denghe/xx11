@@ -41,7 +41,8 @@ source_group("" FILES ${sources})
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${sources})
 
 add_subdirectory(../../ xx)
-target_link_libraries(${name} xx)
+add_subdirectory(../../DirectXMath DirectXMath)
+target_link_libraries(${name} xx DirectXMath)
 
 target_precompile_headers(${name}
 	PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/pch.h>
@@ -97,4 +98,34 @@ else()
 
 	target_compile_options(${name} PRIVATE -Wno-invalid-offsetof)
 
+endif()
+
+option(XX_BUILD_FBX_REGRESSION "Build GPU FBX capture and numerical regression tools" OFF)
+if(XX_BUILD_FBX_REGRESSION)
+	add_executable(fbx_math_regression
+		../../tests/window/fbx_math_regression.cpp
+		src/fbx_gpu_frame_baker.cpp
+		../../ufbx/ufbx.c
+	)
+	# The numerical tool includes the baker implementation once to test private
+	# helpers against the frozen scalar reference without expanding its public API.
+	add_executable(fbx_math_numeric
+		../../tests/window/fbx_math_numeric.cpp
+		../../ufbx/ufbx.c
+	)
+	foreach(fbx_test_target IN ITEMS fbx_math_regression fbx_math_numeric)
+		target_include_directories(${fbx_test_target} PRIVATE src ../..)
+		target_link_libraries(${fbx_test_target} PRIVATE xx DirectXMath)
+		if(MSVC)
+			target_compile_options(${fbx_test_target} PRIVATE /utf-8 /bigobj /fp:fast)
+			target_compile_definitions(${fbx_test_target} PRIVATE
+				$<$<NOT:$<CONFIG:Debug>>:_SECURE_SCL=0>
+				$<$<NOT:$<CONFIG:Debug>>:_HAS_ITERATOR_DEBUGGING=0>
+			)
+			target_link_options(${fbx_test_target} PRIVATE
+				$<$<CONFIG:Debug>:/NODEFAULTLIB:libcmtd.lib>
+				$<$<NOT:$<CONFIG:Debug>>:/NODEFAULTLIB:libcmt.lib>
+			)
+		endif()
+	endforeach()
 endif()

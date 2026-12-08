@@ -1,6 +1,6 @@
 **FBX GPU baker 接入 DirectXMath：改动范围报告**
 
-审计日期：2026-12-09。本轮仅整理方案，尚未修改渲染代码或执行构建、图像对比。
+审计日期：2026-12-09。以下主体保留迁移前的改动范围和验证计划，作为实施前记录。迁移现已完成；最终构建、数值回归和固定帧图像比较结果见本报告末尾。
 
 建议将这次迁移控制在 GPU FBX baker 及其依赖接入：使用 DirectXMath 的原生存储类型和 SIMD 计算接口，保留当前的右手坐标系、变换顺序、自动构图和光照结果。预计必改 **3 个已有文件**；实施时另补用于数值与固定时刻图像对比的验证工具。
 
@@ -80,3 +80,10 @@ GPU 顶点和常量数据使用普通 `XMFLOAT*` 存储类型。`XMVECTOR`、`XM
 **范围边界**
 
 二维 `xx::XY`、二维数学库、UI、UV 数据布局和 CPU `fbx_frame_baker.cpp` 不纳入本次迁移；其他三维示例也不扩展修改。shader、材质公式、纹理加载、采样、MSAA 和动画行为作为回归对照保持现状。保留 ufbx 的数据类型和必要的转换边界，不迁移第三方源码。工作区已有的其他修改不属于本报告的实现范围。
+
+**实施与验证结果**
+
+- 已按范围接入 `DirectXMath`，使用 `XMFLOAT*` 存储、`XMVECTOR/XMMATRIX` 计算，并对顶点及常量缓冲的大小和偏移添加静态断言。相机矩阵、投影、法线和向量计算已迁移；模型位置保留预计算正弦/余弦和原有 X→Y→Z 求值顺序，以避免组合矩阵的浮点舍入改变边缘像素。
+- Release 配置下，`examples_window`、`fbx_math_regression` 和 `fbx_math_numeric` 均构建通过；Debug 下 `examples_window` 和 `fbx_math_numeric` 构建通过。两种配置的数值回归均覆盖 117 组、1454 个数值，0 失败。Release 最大绝对误差为 `7.62939453e-06`；Debug 为 `0.0625`（对应大数值输入，仍在相对误差容差内）。
+- 使用迁移前保存的二进制和源码快照建立基线，固定帧 GPU 对比覆盖 16 种 baker 场景。最终结果为 16/16 通过、15/16 张图逐字节相同；剩余一张在 3 个像素有 1/255 的 RGB 通道差异，透明覆盖完全相同。结果文件：[`comparison.json`](../.codex-build-window/fbx-directxmath/final-comparison-3/comparison.json)。基线、候选截图和差异图保存在 [`fbx-directxmath`](../.codex-build-window/fbx-directxmath/)。
+- 固定帧工具和比较方法见 [FBX GPU baker 回归说明](../tests/window/FBX_REGRESSION.md)。本次未迁移二维数学、UI、UV 布局或 CPU `fbx_frame_baker.cpp`。

@@ -6,6 +6,7 @@
 #include "xx_ui_imagelabelbutton.h"
 #include "xx_ui_checkbox.h"
 #include "xx_ui_dropdownlist.h"
+#include "xx_ui_dropdownlist2.h"
 #include "xx_ui_slider.h"
 #include "xx_ui_textinput.h"
 #include "xx_ui_scrollview.h"
@@ -14,6 +15,10 @@
 namespace xx {
 
 	std::pair<bool, bool> detail::GetInteractionSkinState(Node const* node) {
+		if (node->IsBaseOf<DropDownList2Item>()) {
+			auto item = static_cast<DropDownList2Item const*>(node);
+			return { item->enabled && item->owner && item->owner->enabled, item->highLight };
+		}
 		if (node->IsBaseOf<DropDownListItem>()) {
 			auto item = static_cast<DropDownListItem const*>(node);
 			return { item->enabled && item->owner->enabled, item->highLight };
@@ -58,6 +63,12 @@ namespace xx {
 		}
 		else if (node->IsBaseOf<DropDownListItem>()) {
 			SkinUpdate(static_cast<DropDownListItem*>(node));
+		}
+		else if (node->IsBaseOf<DropDownList2>()) {
+			SkinUpdate(static_cast<DropDownList2*>(node));
+		}
+		else if (node->IsBaseOf<DropDownList2Item>()) {
+			SkinUpdate(static_cast<DropDownList2Item*>(node));
 		}
 	}
 
@@ -123,9 +134,10 @@ namespace xx {
 		node->RefBackground().Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
 	}
 
-	void Skin::SkinUpdate(DropDownList* node) {
+	template<typename T>
+	static void UpdateDropDownList(Skin& skin, T* node) {
 		if (node->children.len < 3) return;
-		auto& cfg = dropDownList.Get(node);
+		auto& cfg = skin.dropDownList.Get(node);
 		auto& label = node->RefSelectedText();
 		label.Init(node->z + 1, cfg.paddings.LeftBottom(), 0,
 			node->size.y - cfg.paddings.TopBottom(), label.color, cfg.colorplus, cfg.font);
@@ -134,21 +146,31 @@ namespace xx {
 			true, {}, RGBA8_White, cfg.colorplus);
 		auto& background = cfg.background;
 		node->RefBackground().Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
-		if (node->children.len == 6) {
+		bool open;
+		if constexpr (std::is_same_v<T, DropDownList>) open = node->children.len == 6;
+		else open = node->IsOpen();
+		if (open) {
 			auto& popup = cfg.popup;
 			node->RefPopupBackground().Set(popup.frame, popup.center, popup.textureScale, popup.color, cfg.colorplus);
 		}
 	}
 
-	void Skin::SkinUpdate(DropDownListItem* node) {
+	void Skin::SkinUpdate(DropDownList* node) { UpdateDropDownList(*this, node); }
+	void Skin::SkinUpdate(DropDownList2* node) { UpdateDropDownList(*this, node); }
+
+	template<typename T>
+	static void UpdateDropDownListItem(Skin& skin, T* node) {
 		if (node->children.len < 2) return;
-		auto& cfg = dropDownListItem.Get(node);
+		auto& cfg = skin.dropDownListItem.Get(node);
 		XY imgSize{ node->size.y - cfg.paddings.TopBottom() };
 		auto markerColor = node->idx == node->owner->selectedIndex ? cfg.selectedMarkerColor : cfg.markerColor;
 		node->RefSelectionMarker().Init(node->z, cfg.paddings.LeftBottom(), 0, cfg.icon, imgSize, true, {}, markerColor, cfg.colorplus);
 		node->RefText().Init(node->z, cfg.paddings.LeftBottom() + XY{ imgSize.x, 0 }, 0,
 			imgSize.y, cfg.textColor, cfg.colorplus, cfg.font);
 	}
+
+	void Skin::SkinUpdate(DropDownListItem* node) { UpdateDropDownListItem(*this, node); }
+	void Skin::SkinUpdate(DropDownList2Item* node) { UpdateDropDownListItem(*this, node); }
 
 	void Skin::SkinUpdate(Slider* node) {
 		if (node->children.len < 5) return;

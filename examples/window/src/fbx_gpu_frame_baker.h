@@ -1,5 +1,6 @@
 #pragma once
 #include "pch.h"
+#include <DirectXMath.h>
 
 // GPU renderer for baking high-resolution FBX animation frames.
 // Animation evaluation and skinning are performed by ufbx on CPU; triangle
@@ -16,9 +17,7 @@ struct FbxGpuFrameBaker {
 		General,    // force the full material shader for comparison
 	};
 
-	struct Vec3 {
-		float x{}, y{}, z{};
-	};
+	using Vec3 = DirectX::XMFLOAT3;
 
 	struct PointLight {
 		Vec3 position{};
@@ -54,7 +53,7 @@ struct FbxGpuFrameBaker {
 		Vec3 modelOffset{};
 		// Euler rotation in degrees, applied in XYZ order to model vertices.
 		Vec3 modelRotationDegrees{};
-		std::array<float, 4> background{ 0.f, 0.f, 0.f, 0.f };
+		DirectX::XMFLOAT4 background{ 0.f, 0.f, 0.f, 0.f };
 
 		Vec3 lightDirection{ -0.35f, 0.8f, 0.5f }; // direction from surface toward light
 		Vec3 ambientColor{ 1.f, 1.f, 1.f };

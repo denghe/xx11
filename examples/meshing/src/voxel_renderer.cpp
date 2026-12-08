@@ -9,7 +9,7 @@
 // Copyright (c) 2024 Vercidium; see third_party/licenses/vercidium-meshing-MIT.txt.
 #include <chrono>
 #include <limits>
-#include <numbers>
+#include <optional>
 #include <stdexcept>
 
 namespace meshing {
@@ -26,61 +26,14 @@ double Milliseconds(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
-Float3 Subtract(Float3 a, Float3 b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
-float Dot(Float3 a, Float3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-Float3 Cross(Float3 a, Float3 b) {
-    return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
-}
-Float3 Normalize(Float3 value) {
-    auto length = std::sqrt(Dot(value, value));
-    if (!std::isfinite(length) || length < 1e-6f) throw std::invalid_argument("Invalid voxel camera direction");
-    return { value.x / length, value.y / length, value.z / length };
-}
-
-struct Matrix4 { float m[4][4]{}; };
-
-Matrix4 Multiply(Matrix4 const& a, Matrix4 const& b) {
-    Matrix4 result{};
-    for (int r = 0; r < 4; ++r) for (int c = 0; c < 4; ++c)
-        for (int k = 0; k < 4; ++k) result.m[r][c] += a.m[r][k] * b.m[k][c];
-    return result;
-}
-
-Matrix4 ViewProjection(Camera const& camera, float aspect) {
-    if (!(camera.verticalFovDegrees > 1.f && camera.verticalFovDegrees < 179.f)
-        || !(camera.nearPlane > 0.f && camera.farPlane > camera.nearPlane)
-        || !std::isfinite(camera.farPlane)
-        || !std::isfinite(camera.position.x) || !std::isfinite(camera.position.y) || !std::isfinite(camera.position.z)
-        || !std::isfinite(camera.target.x) || !std::isfinite(camera.target.y) || !std::isfinite(camera.target.z)) {
-        throw std::invalid_argument("Invalid voxel camera parameters");
-    }
-    auto z = Normalize(Subtract(camera.position, camera.target));
-    auto x = Normalize(Cross(camera.up, z));
-    auto y = Cross(z, x);
-    Matrix4 view{};
-    view.m[0][0] = x.x; view.m[0][1] = y.x; view.m[0][2] = z.x;
-    view.m[1][0] = x.y; view.m[1][1] = y.y; view.m[1][2] = z.y;
-    view.m[2][0] = x.z; view.m[2][1] = y.z; view.m[2][2] = z.z;
-    view.m[3][0] = -Dot(x, camera.position);
-    view.m[3][1] = -Dot(y, camera.position);
-    view.m[3][2] = -Dot(z, camera.position);
-    view.m[3][3] = 1.f;
-    auto f = 1.f / std::tan(camera.verticalFovDegrees * std::numbers::pi_v<float> / 360.f);
-    Matrix4 projection{};
-    projection.m[0][0] = f / aspect;
-    projection.m[1][1] = f;
-    projection.m[2][2] = camera.farPlane / (camera.nearPlane - camera.farPlane);
-    projection.m[2][3] = -1.f;
-    projection.m[3][2] = camera.nearPlane * camera.farPlane / (camera.nearPlane - camera.farPlane);
-    return Multiply(view, projection);
-}
-
 struct alignas(16) SceneConstants {
-    Matrix4 viewProjection;
+    DirectX::XMFLOAT4X4 viewProjection;
     float wireframe{};
     float padding[3]{};
 };
 struct alignas(16) ChunkConstants { float worldPosition[4]{}; };
+static_assert(sizeof(SceneConstants) == 80 && offsetof(SceneConstants, wireframe) == 64);
+static_assert(sizeof(ChunkConstants) == 16);
 
 constexpr std::string_view vertexShader = R"(
 cbuffer Scene : register(b0) {
@@ -369,12 +322,14 @@ VoxelRenderer::VoxelRenderer() : impl(std::make_unique<Impl>()) {}
 VoxelRenderer::~VoxelRenderer() = default;
 RenderStats const& VoxelRenderer::Stats() const { return impl->stats; }
 
-xx::Frame const& VoxelRenderer::Render(Map& map, Camera const& camera, int width, int height, bool wireframe) {
+xx::Frame const& VoxelRenderer::Render(Map& map, Camera const& camera, int width, int height,
+    bool wireframe, bool frustumCulling) {
     if (width <= 0 || height <= 0 || width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION
         || height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION) {
         throw std::invalid_argument("Invalid voxel render target dimensions");
     }
-    auto projection = ViewProjection(camera, static_cast<float>(width) / height);
+    auto const matrices = CalculateCameraMatrices(camera, static_cast<float>(width) / height);
+    auto const frustum = frustumCulling ? std::optional<ChunkFrustum>{matrices} : std::nullopt;
     impl->Initialize();
     impl->Resize(width, height);
     impl->Rebuild(map);
@@ -383,7 +338,9 @@ xx::Frame const& VoxelRenderer::Render(Map& map, Camera const& camera, int width
     if (!game) throw std::runtime_error("VoxelRenderer requires an active GameBase");
     game->ShaderEnd();
     StateRestore restore(context);
-    SceneConstants scene{ projection, wireframe ? 1.f : 0.f, {} };
+    SceneConstants scene{};
+    DirectX::XMStoreFloat4x4(&scene.viewProjection, matrices.viewProjection);
+    scene.wireframe = wireframe ? 1.f : 0.f;
     impl->framebuffer.DrawTo(impl->frame.tex, xx::RGBA8{ 24, 31, 43, 255 }, [&] {
         auto target = impl->frame.tex->rtv.Get();
         context->OMSetRenderTargets(1, &target, impl->depthView.Get());
@@ -399,6 +356,12 @@ xx::Frame const& VoxelRenderer::Render(Map& map, Camera const& camera, int width
             auto const& gpu = impl->gpuChunks[i];
             if (!gpu.vertexCount) continue;
             auto position = chunks[i]->position;
+            // Use the complete fixed chunk bounds: edits may still display the
+            // previous GPU mesh until a current worker result is uploaded.
+            if (frustum && !frustum->Intersects(position)) {
+                ++impl->stats.culledChunkCount;
+                continue;
+            }
             ChunkConstants constants{ { static_cast<float>(position.x * Chunk::Size), static_cast<float>(position.y * Chunk::Size),
                 static_cast<float>(position.z * Chunk::Size), 0.f } };
             impl->pipeline.SetConstants(1, &constants, sizeof(constants), true, false);
@@ -406,6 +369,7 @@ xx::Frame const& VoxelRenderer::Render(Map& map, Camera const& camera, int width
             context->IASetVertexBuffers(0, 1, &vertices, &stride, &offset);
             impl->pipeline.Draw(gpu.vertexCount);
             ++impl->stats.drawnChunkCount;
+            impl->stats.drawnVertexCount += gpu.vertexCount;
             ++game->drawCall;
             game->drawVerts += static_cast<int32_t>(gpu.vertexCount);
         }
