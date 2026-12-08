@@ -1,6 +1,58 @@
 #include "pch.h"
 #include "game.h"
+#include "meshing_smoke.h"
 
-int32_t main() {
-	return gg.Run();
+int32_t main(int argc, char** argv) {
+    try {
+        for (int i = 1; i < argc; ++i) {
+            auto arg = std::string_view(argv[i]);
+            if (arg == "--smoke") {
+                if (++i == argc) throw std::invalid_argument("--smoke requires an output directory");
+                return RunMeshingSmoke(gg, std::filesystem::absolute(argv[i]));
+            }
+            if (arg == "--sdr") gg.outputConfig.mode = xx::DX11OutputMode::SDR;
+            else if (arg == "--hdr") gg.outputConfig.mode = xx::DX11OutputMode::HDR;
+            else if (arg == "--auto") gg.outputConfig.mode = xx::DX11OutputMode::Auto;
+            else if (arg == "--vsync") gg.outputConfig.vsync = true;
+            else if (arg == "--wireframe") gg.startWireframe = true;
+            else if (arg == "--seconds") {
+                if (++i == argc) throw std::invalid_argument("--seconds requires a positive number");
+                auto value = std::string_view(argv[i]);
+                auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), gg.runSeconds);
+                if (error != std::errc{} || end != value.data() + value.size()
+                    || !std::isfinite(gg.runSeconds) || gg.runSeconds <= 0) {
+                    throw std::invalid_argument("--seconds requires a positive finite number");
+                }
+            }
+            else if (arg == "--help") {
+                std::println("examples_meshing [--auto|--sdr|--hdr] [--vsync] [--wireframe] [--seconds N]\n"
+                    "WASD move; Q/E down/up; Shift sprint; right-drag or arrows look.\n"
+                    "Wheel changes speed; R resets view; Space toggles wireframe.\n"
+                    "T toggles a tower across chunk seams; Esc returns to menu/exits.\n"
+                    "--smoke DIRECTORY runs hidden GPU checks and saves readback images.");
+                return 0;
+            }
+            else throw std::invalid_argument(std::format("Unknown option: {} (use --help)", arg));
+        }
+        // Prefer the caller's resource directory, then the copy beside the executable.
+        if (!std::filesystem::is_regular_file("res/tp_base.png")) {
+            std::wstring executable(32768, L'\0');
+            auto length = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
+            if (!length || length >= executable.size()) throw std::runtime_error("Cannot resolve executable directory");
+            executable.resize(length);
+            auto directory = std::filesystem::path(executable).parent_path();
+            if (!std::filesystem::is_regular_file(directory / "res/tp_base.png")) {
+                throw std::runtime_error("Resources are missing; rebuild examples_meshing to copy res beside the executable");
+            }
+            std::filesystem::current_path(directory);
+        }
+        return gg.Run();
+    } catch (std::exception const& error) {
+        std::println(std::cerr, "examples_meshing: {}", error.what());
+    } catch (std::string const& error) {
+        std::println(std::cerr, "examples_meshing: {}", error);
+    } catch (...) {
+        std::println(std::cerr, "examples_meshing: unknown failure");
+    }
+    return 1;
 }

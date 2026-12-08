@@ -1,17 +1,19 @@
 ﻿#include "pch.h"
 #include "game.h"
 #include "scene_menu.h"
+#include "scene_meshing.h"
 #include <tp_base_font0_chars.h>
 
 Game gg;
 
 void Game::Init() {
-	title = "examples_meshing";
+	title = "examples_meshing - Voxel Terrain";
 	windowSize = designSize = { 1280, 800 };
+	SetDefaultGLClearColor({16, 24, 36, 255});
 }
 
 void Game::GLInit() {
-	SetMinimumWindowSize();
+	SetMinimumWindowSize({640, 400});
 
 	// load single files
 	pics.tiled9 = LoadTexture("res/tiled9.png");
@@ -228,10 +230,14 @@ void Game::GLInit() {
 	}
 
 	// init entry scene
-	SwitchScene<SceneMenu>();
+	SwitchScene<SceneMeshing>();
 }
 
 void Game::Update() {
+	if (runSeconds > 0 && time >= runSeconds) {
+		running = false;
+		return;
+	}
 	auto escape = bool(keyboard[GLFW_KEY_ESCAPE]);
 	if (escape && !escapeDown) {
 		if (dynamic_cast<SceneMenu*>(scene.pointer)) {

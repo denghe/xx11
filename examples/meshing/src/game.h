@@ -10,6 +10,8 @@ struct Game : xx::GameBaseEx {
 
 	bool escapeDown{};
 	int32_t fps{};
+	bool startWireframe{};
+	double runSeconds{};
 
 	// fonts
 	// 0 / 2 : thickness( init by tp_base )

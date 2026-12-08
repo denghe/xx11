@@ -1,0 +1,45 @@
+#pragma once
+
+// Adapted from Vercidium's meshing demo, Copyright (c) 2024 Vercidium.
+// MIT license: third_party/licenses/vercidium-meshing-MIT.txt.
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace meshing {
+
+struct Int3 {
+    int x{}, y{}, z{};
+    bool operator==(Int3 const&) const = default;
+};
+
+class Chunk {
+public:
+    static constexpr int Size = 32;
+    static constexpr int ColumnCount = Size * Size;
+    static constexpr int VoxelCount = Size * Size * Size;
+
+    explicit Chunk(Int3 position = {});
+
+    // Coordinates are local to this chunk. Out-of-range reads return air.
+    [[nodiscard]] std::uint8_t GetVoxel(int x, int y, int z) const noexcept;
+    // Returns true only when a valid voxel changes; updates its column bounds.
+    // World edits must use Map::SetVoxel so adjacent meshes are invalidated too.
+    bool SetVoxel(int x, int y, int z, std::uint8_t material) noexcept;
+
+    Int3 position;
+    bool dirty = true;
+    // XZ column index: x + z * Size. An empty column has min=Size, max=0.
+    std::array<std::uint8_t, ColumnCount> minAltitude{};
+    std::array<std::uint8_t, ColumnCount> maxAltitude{};
+
+private:
+    static constexpr std::size_t Index(int x, int y, int z) noexcept {
+        return static_cast<std::size_t>(y + x * Size + z * Size * Size);
+    }
+
+    std::array<std::uint8_t, VoxelCount> voxels_{};
+};
+
+} // namespace meshing

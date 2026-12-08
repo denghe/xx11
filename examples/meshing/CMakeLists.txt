@@ -45,6 +45,18 @@ target_precompile_headers(${name}
 	PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/pch.h>
 )
 
+# Keep the CPU mesher independent of the window/render headers and usable in tests.
+set_source_files_properties(
+	src/voxel_chunk.cpp src/voxel_map.cpp src/voxel_mesher.cpp
+	PROPERTIES SKIP_PRECOMPILE_HEADERS ON
+)
+
+# The executable can also be launched directly from its build directory.
+add_custom_command(TARGET ${name} POST_BUILD
+	COMMAND ${CMAKE_COMMAND} -E copy_directory
+		"${CMAKE_CURRENT_SOURCE_DIR}/res" "$<TARGET_FILE_DIR:${name}>/res"
+)
+
 if(MSVC)
 
 	# target_link_options(${name} PRIVATE "/SUBSYSTEM:WINDOWS")
