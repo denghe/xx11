@@ -40,17 +40,16 @@ namespace xx {
 		T& Append(T& o, VAligns valign_ = VAligns::Center) {
 			assert(o.size.x <= width);
 			auto lineHeight_ = std::max(defaultLineHeight, o.size.y);
-			if (lineHeight_ > lineHeight) {
-				lineHeight = lineHeight_;
-			}
 			if (width - xy.x < o.size.x + leftMargin) {
 				EndLine(true, 0, lineHeight_, 1);
 			}
 			else {
 				xy.x += leftMargin;
 			}
+			lineHeight = std::max(lineHeight, lineHeight_);
 			o.position = xy;
 			o.anchor = { 0, 1 };
+			o.valign = valign_;
 			xy.x += o.size.x;
 			++lineItemsCount;
 			return o;
@@ -74,24 +73,36 @@ namespace xx {
 			if (!len) return *this;
 			if (!bmf_) bmf_ = bmf;
 			assert(bmf_);
-		LabLoop:
-			if (lineHeight_ > lineHeight) {
-				lineHeight = lineHeight_;
+			assert(width > 0);
+			auto textLineHeight = std::max({ defaultLineHeight, lineHeight_, bmf_->lineHeight * fontSize_ / bmf_->fontSize });
+			while (len > 0) {
+				// Calc treats a non-positive width as unlimited.
+				auto widthLimit = std::max(std::numeric_limits<float>::min(), width - xy.x);
+				auto r = T::Calc(fontSize_, widthLimit, txt, charMode ? 1 : len, bmf_);
+				if (r.len == 0) {
+					if (lineItemsCount > 0) {
+						EndLine(true, newX_);
+						continue;
+					}
+					// An oversized first glyph still consumes one input code unit.
+					r = T::Calc(fontSize_, std::numeric_limits<float>::max(), txt, 1, bmf_);
+				}
+				lineHeight = std::max(lineHeight, textLineHeight);
+				if (r.width > 0) {
+					auto& L = target->Make<T>()->Init(target->z, xy, { 0, 1 }, fontSize_, color_, colorplus_, bmf_).SetText(txt, r.len, sizeof(txt[0]));
+					assert(L.size.x == r.width);
+					L.valign = valign_;
+					lineHeight = std::max(lineHeight, L.size.y);
+					// Treat an oversized glyph as occupying the full remaining line.
+					xy.x = std::min(width, xy.x + r.width);
+					++lineItemsCount;
+				}
+				if (r.lineEnd) {
+					EndLine(true, newX_);
+				}
+				len -= r.len;
+				txt += r.len;
 			}
-			auto widthLimit = width - xy.x;
-			auto r = T::Calc(fontSize_, widthLimit, txt, charMode ? 1 : len, bmf_);
-			if (r.width > 0) {
-				auto& L = target->Make<T>()->Init(target->z, xy, { 0, 1 }, fontSize_, color_, colorplus_, bmf_).SetText(txt, r.len, sizeof(txt[0]));
-				assert(L.size.x == r.width);
-				xy.x += r.width;
-				++lineItemsCount;
-			}
-			if (r.lineEnd) {
-				EndLine(true, newX_);
-			}
-			len -= r.len;
-			txt += r.len;
-			if (len > 0) goto LabLoop;
 			return *this;
 		}
 

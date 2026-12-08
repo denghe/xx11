@@ -6,7 +6,7 @@
 namespace {
 	constexpr std::array<char const*, SceneUI::pageCount> names{
 		"Button", "LabelButton", "Link", "ImageButton", "ImageLabelButton", "CheckBox",
-		"DropDownList", "DropDownList2", "Slider", "TextInput", "Label", "Image", "Scale9", "ScrollView", "Layouter", "Background"
+		"DropDownList", "DropDownList2", "Slider", "TextInput", "Label", "Image", "Scale9", "ScrollView", "LogView", "Layouter", "Background"
 	};
 	constexpr std::array<char const*, SceneUI::pageCount> descriptions{
 		"Basic buttons: dimensions, selection, disabled input and overlapping layers.",
@@ -23,6 +23,7 @@ namespace {
 		"Images: aspect ratio, stretching, rotation, color, opacity and disabled appearance.",
 		"Nine-slice panels: dimensions, texture scale, color and appearance changes.",
 		"Scroll views: vertical and horizontal content, bars, wheel speed and inertia.",
+		"Logs: append mixed content, browse history and retain up to 100,000 entries.",
 		"Flow layout: wrapping width, alignment, line spacing and mixed content.",
 		"Modal backgrounds: outside clicks, input blocking, dimming and dismissal."
 	};
@@ -74,7 +75,7 @@ void SceneUI::Init() {
 		auto tab = ui->Make<xx::LabelButton>();
 		tabs[i] = tab;
 		tab->SetSkin(navSkin);
-		tab->Init(100, { -608, 280.f - i * 32.f }, gg.a7, 0, { 216, 32 })
+		tab->Init(100, { -608, 280.f - i * 30.f }, gg.a7, 0, { 216, 30 })
 			.SetTextFTR(std::format("{:02}  {}", i + 1, names[i])).onClicked = [this, i] { SetPage(i); };
 		pages[i] = ui->Make<xx::Node>();
 		pages[i]->Init();
@@ -91,7 +92,7 @@ void SceneUI::Init() {
 	constexpr std::array<Builder, pageCount> builders{
 		&SceneUI::InitButton, &SceneUI::InitLabelButton, &SceneUI::InitLink, &SceneUI::InitImageButton, &SceneUI::InitImageLabelButton,
 		&SceneUI::InitCheckBox, &SceneUI::InitDropDownList, &SceneUI::InitDropDownList2, &SceneUI::InitSlider, &SceneUI::InitTextInput, &SceneUI::InitLabel,
-		&SceneUI::InitImage, &SceneUI::InitScale9, &SceneUI::InitScrollView, &SceneUI::InitLayouter, &SceneUI::InitBackground
+		&SceneUI::InitImage, &SceneUI::InitScale9, &SceneUI::InitScrollView, &SceneUI::InitLogView, &SceneUI::InitLayouter, &SceneUI::InitBackground
 	};
 	for (int32_t i = 0; i < pageCount; ++i) {
 		(this->*builders[i])(*pages[i]);

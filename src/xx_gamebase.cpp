@@ -609,8 +609,11 @@ namespace xx {
 		// Run automatic UI updates.
 		uiCursor = uiCursor_arrow;
 		for (int32_t i = uiAutoUpdates.len - 1; i >= 0; --i) {
-			auto& o = uiAutoUpdates[i];
-			if (!o || o->Update()) {
+			if (i >= uiAutoUpdates.len) continue;
+			auto w = uiAutoUpdates[i];
+			auto o = w.Lock();
+			// Callbacks may suspend or replace registrations, or release this node.
+			if ((!o || o->Update()) && i < uiAutoUpdates.len && uiAutoUpdates[i].h == w.h) {
 				uiAutoUpdates.SwapRemoveAt(i);
 			}
 		}

@@ -51,3 +51,4 @@
 #include "xx_ui_scrollview.h"
 #include "xx_ui_dropdownlist2.h"
 #include "xx_ui_layouter.h"
+#include "xx_ui_logview.h"

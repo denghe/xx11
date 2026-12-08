@@ -156,10 +156,13 @@ namespace xx {
 	void Node::TryRegisterAutoUpdate() {
 		auto& c = GameBase::instance->uiAutoUpdates;
 		auto w = WeakFromThis(this);
+		int32_t emptyIndex{ -1 };
 		for (int32_t i = 0, e = c.len; i < e; ++i) {
 			if (c[i].h == w.h) return;
+			if (emptyIndex == -1 && !c[i]) emptyIndex = i;
 		}
-		c.Emplace(std::move(w));
+		if (emptyIndex != -1) c[emptyIndex] = std::move(w);
+		else c.Emplace(std::move(w));
 	}
 
 
