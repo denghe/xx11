@@ -50,9 +50,8 @@ bool FaceVisible(Map const& map, Chunk const& chunk, std::array<int, 3> coordina
     return map.GetVoxel(x, y, z) == 0;
 }
 
-} // namespace
-
-void Mesher::Generate(Map const& map, Chunk const& chunk, std::vector<VoxelVertex>& out) {
+template<typename Visibility>
+void GenerateMesh(Chunk const& chunk, std::vector<VoxelVertex>& out, Visibility&& visible) {
     out.clear();
     std::array<std::uint8_t, Chunk::ColumnCount> mask{};
     for (int axis = 0; axis < 3; ++axis) {
@@ -72,7 +71,7 @@ void Mesher::Generate(Map const& map, Chunk const& chunk, std::vector<VoxelVerte
                         }
                         auto const material = chunk.GetVoxel(coordinate[0], coordinate[1], coordinate[2]);
                         mask[u + v * Chunk::Size] = material != 0
-                            && FaceVisible(map, chunk, coordinate, axis, sign) ? material : 0;
+                            && visible(coordinate, axis, sign) ? material : 0;
                     }
                 }
                 for (int v = 0; v < Chunk::Size; ++v) {
@@ -104,6 +103,50 @@ void Mesher::Generate(Map const& map, Chunk const& chunk, std::vector<VoxelVerte
             }
         }
     }
+}
+
+} // namespace
+
+MeshSnapshot MeshSnapshot::Capture(Map const& map, Chunk const& chunk) {
+    MeshSnapshot snapshot;
+    snapshot.chunk = chunk;
+    for (int axis = 0; axis < 3; ++axis) {
+        int const uAxis = (axis + 1) % 3, vAxis = (axis + 2) % 3;
+        for (int sign : {-1, 1}) {
+            auto& slab = snapshot.neighbors[axis * 2 + (sign > 0)];
+            for (int v = 0; v < Chunk::Size; ++v) {
+                for (int u = 0; u < Chunk::Size; ++u) {
+                    std::array<int, 3> coordinate{};
+                    coordinate[axis] = sign < 0 ? 0 : Chunk::Size - 1;
+                    coordinate[uAxis] = u;
+                    coordinate[vAxis] = v;
+                    // Only occupancy affects visibility. Encoding the already
+                    // resolved policy keeps snapshots independent of the map.
+                    slab[u + v * Chunk::Size] = FaceVisible(map, chunk, coordinate, axis, sign) ? 0 : 1;
+                }
+            }
+        }
+    }
+    return snapshot;
+}
+
+void Mesher::Generate(Map const& map, Chunk const& chunk, std::vector<VoxelVertex>& out) {
+    GenerateMesh(chunk, out, [&](std::array<int, 3> coordinate, int axis, int sign) {
+        return FaceVisible(map, chunk, coordinate, axis, sign);
+    });
+}
+
+void Mesher::Generate(MeshSnapshot const& snapshot, std::vector<VoxelVertex>& out) {
+    GenerateMesh(snapshot.chunk, out, [&](std::array<int, 3> coordinate, int axis, int sign) {
+        int const adjacent = coordinate[axis] + sign;
+        if (adjacent >= 0 && adjacent < Chunk::Size) {
+            coordinate[axis] = adjacent;
+            return snapshot.chunk.GetVoxel(coordinate[0], coordinate[1], coordinate[2]) == 0;
+        }
+        int const uAxis = (axis + 1) % 3, vAxis = (axis + 2) % 3;
+        return snapshot.neighbors[axis * 2 + (sign > 0)]
+            [coordinate[uAxis] + coordinate[vAxis] * Chunk::Size] == 0;
+    });
 }
 
 } // namespace meshing

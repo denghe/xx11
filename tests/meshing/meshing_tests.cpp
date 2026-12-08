@@ -139,7 +139,11 @@ void Verify(Map const& map, std::string const& label) {
         bool const dirty = chunk->dirty;
         Mesher::Generate(map, *chunk, vertices);
         Check(chunk->dirty == dirty, "CPU generation changed dirty flag");
-        Check(ExpandMesh(*chunk, vertices) == ReferenceFaces(map, *chunk), label + ": surface mismatch");
+        auto reference = ReferenceFaces(map, *chunk);
+        Check(ExpandMesh(*chunk, vertices) == reference, label + ": surface mismatch");
+        auto snapshot = MeshSnapshot::Capture(map, *chunk);
+        Mesher::Generate(snapshot, vertices);
+        Check(ExpandMesh(snapshot.chunk, vertices) == reference, label + ": snapshot surface mismatch");
     }
 }
 

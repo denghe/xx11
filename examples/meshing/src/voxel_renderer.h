@@ -20,8 +20,15 @@ struct RenderStats {
     size_t chunkCount{};
     size_t drawnChunkCount{};
     size_t meshedChunkCount{};
+    size_t pendingChunkCount{};
+    size_t pendingTaskCount{};
+    size_t taskCapacity{};
+    size_t discardedChunkCount{};
+    size_t failedChunkCount{};
     uint64_t vertexCount{};
     uint64_t quadCount{};
+    // Total discarded results over this renderer's lifetime, including world switches.
+    uint64_t discardedChunkTotal{};
     double meshMilliseconds{};
     double uploadMilliseconds{};
 };

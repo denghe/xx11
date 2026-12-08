@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "voxel_renderer.h"
+#include "voxel_mesh_tasks.h"
 
 // Checker shading and barycentric wireframe adapted from Vercidium's meshing
 // demo, Copyright (c) 2024 Vercidium. MIT license in
@@ -226,6 +227,7 @@ public:
 struct VoxelRenderer::Impl {
     struct GpuChunkMesh {
         Chunk const* owner{};
+        uint64_t revision{};
         ComPtr<ID3D11Buffer> vertices;
         UINT vertexCount{};
     };
@@ -237,10 +239,14 @@ struct VoxelRenderer::Impl {
     ComPtr<ID3D11DepthStencilState> depthState;
     ComPtr<ID3D11RasterizerState> rasterizer;
     std::vector<GpuChunkMesh> gpuChunks;
-    std::vector<VoxelVertex> scratch;
-    Mesher mesher;
     RenderStats stats;
     int width{}, height{};
+    uint64_t mapId{};
+    uint64_t discardedChunkTotal{};
+    size_t nextChunk{};
+    MeshTaskQueue tasks;
+
+    ~Impl() { tasks.Shutdown(); } // Join CPU work before releasing any renderer resources.
 
     void Initialize() {
         if (pipeline.vertexShader && depthState && rasterizer) return;
@@ -293,38 +299,68 @@ struct VoxelRenderer::Impl {
     void Rebuild(Map& map) {
         stats = {};
         auto const& chunks = map.Chunks();
+        if (mapId != map.Id()) {
+            tasks.CancelAll();
+            gpuChunks.clear();
+            mapId = map.Id();
+            nextChunk = 0;
+        }
         gpuChunks.resize(chunks.size());
+        auto completed = tasks.Poll(map, [&](MeshResult const& result) {
+            if (result.error) return; // Still dirty; a later frame can retry.
+            auto& chunk = *chunks[result.chunkIndex];
+            auto& gpu = gpuChunks[result.chunkIndex];
+            auto const start = Clock::now();
+            try {
+                if (result.vertices.size() > std::numeric_limits<UINT>::max() / sizeof(VoxelVertex))
+                    throw std::length_error("Voxel chunk vertex buffer exceeds D3D11 limits");
+                ComPtr<ID3D11Buffer> newBuffer;
+                if (!result.vertices.empty()) {
+                    D3D11_BUFFER_DESC desc{};
+                    desc.ByteWidth = static_cast<UINT>(result.vertices.size() * sizeof(VoxelVertex));
+                    desc.Usage = D3D11_USAGE_IMMUTABLE;
+                    desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+                    D3D11_SUBRESOURCE_DATA data{};
+                    data.pSysMem = result.vertices.data();
+                    Check(xx::DX11GetDevice()->CreateBuffer(&desc, &data, &newBuffer), "Could not upload voxel chunk");
+                }
+                gpu.vertices = std::move(newBuffer);
+                gpu.vertexCount = static_cast<UINT>(result.vertices.size());
+                gpu.owner = &chunk;
+                gpu.revision = result.revision;
+                chunk.dirty = false;
+                ++stats.meshedChunkCount;
+            } catch (std::exception const&) {
+                // Preserve the previous GPU mesh and dirty revision on failure.
+                ++stats.failedChunkCount;
+            }
+            stats.uploadMilliseconds += Milliseconds(start);
+        });
+        stats.discardedChunkCount = completed.discarded;
+        discardedChunkTotal += completed.discarded;
+        stats.discardedChunkTotal = discardedChunkTotal;
+        stats.failedChunkCount += completed.failed;
+        stats.meshMilliseconds = completed.meshMilliseconds;
         for (size_t i = 0; i < chunks.size(); ++i) {
             auto& gpu = gpuChunks[i];
             if (!chunks[i]) { gpu = {}; continue; }
             auto& chunk = *chunks[i];
             ++stats.chunkCount;
-            if (chunk.dirty || gpu.owner != &chunk) {
-                auto start = Clock::now();
-                mesher.Generate(map, chunk, scratch);
-                stats.meshMilliseconds += Milliseconds(start);
-                if (scratch.size() > std::numeric_limits<UINT>::max() / sizeof(VoxelVertex))
-                    throw std::length_error("Voxel chunk vertex buffer exceeds D3D11 limits");
-                start = Clock::now();
-                ComPtr<ID3D11Buffer> newBuffer;
-                if (!scratch.empty()) {
-                    D3D11_BUFFER_DESC desc{};
-                    desc.ByteWidth = static_cast<UINT>(scratch.size() * sizeof(VoxelVertex));
-                    desc.Usage = D3D11_USAGE_IMMUTABLE;
-                    desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-                    D3D11_SUBRESOURCE_DATA data{};
-                    data.pSysMem = scratch.data();
-                    Check(xx::DX11GetDevice()->CreateBuffer(&desc, &data, &newBuffer), "Could not upload voxel chunk");
-                }
-                gpu.vertices = std::move(newBuffer);
-                gpu.vertexCount = static_cast<UINT>(scratch.size());
-                gpu.owner = &chunk;
-                chunk.dirty = false;
-                stats.uploadMilliseconds += Milliseconds(start);
-                ++stats.meshedChunkCount;
-            }
+            if (chunk.dirty || gpu.owner != &chunk || gpu.revision != chunk.MeshRevision()) ++stats.pendingChunkCount;
             stats.vertexCount += gpu.vertexCount;
         }
+        // Round-robin admission prevents continuous edits of early slots from
+        // starving later chunks. At most one snapshot/result per worker exists.
+        for (size_t scanned = 0; scanned < chunks.size() && tasks.Pending() < tasks.Capacity(); ++scanned) {
+            auto const i = nextChunk;
+            nextChunk = (nextChunk + 1) % chunks.size();
+            auto const& chunk = chunks[i];
+            auto const& gpu = gpuChunks[i];
+            if (chunk && (chunk->dirty || gpu.owner != chunk.get() || gpu.revision != chunk->MeshRevision()))
+                tasks.Submit(map, i);
+        }
+        stats.pendingTaskCount = tasks.Pending();
+        stats.taskCapacity = tasks.Capacity();
         stats.quadCount = stats.vertexCount / 6;
     }
 };

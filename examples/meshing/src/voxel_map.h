@@ -13,6 +13,13 @@ class Map {
 public:
     // All dimensions must be positive multiples of 32, at most 1024.
     Map(int sx, int sy, int sz);
+    Map(Map const&) = delete;
+    Map& operator=(Map const&) = delete;
+    Map(Map&& other) noexcept;
+    Map& operator=(Map&& other) noexcept;
+
+    // Stable world identity, independent of this object's address. Moves transfer it.
+    [[nodiscard]] std::uint64_t Id() const noexcept { return id_; }
 
     void SetVoxel(int x, int y, int z, std::uint8_t material);
     [[nodiscard]] std::uint8_t GetVoxel(int x, int y, int z) const noexcept;
@@ -37,6 +44,7 @@ private:
     std::vector<std::unique_ptr<Chunk>> chunks_;
     bool meshExterior_ = true;
     bool meshBetweenChunks_ = false;
+    std::uint64_t id_{};
 };
 
 } // namespace meshing

@@ -27,6 +27,9 @@ public:
     // Returns true only when a valid voxel changes; updates its column bounds.
     // World edits must use Map::SetVoxel so adjacent meshes are invalidated too.
     bool SetVoxel(int x, int y, int z, std::uint8_t material) noexcept;
+    // Revision includes both local edits and changes to adjacent visibility.
+    [[nodiscard]] std::uint64_t MeshRevision() const noexcept { return meshRevision_; }
+    void InvalidateMesh() noexcept { ++meshRevision_; dirty = true; }
 
     Int3 position;
     bool dirty = true;
@@ -40,6 +43,7 @@ private:
     }
 
     std::array<std::uint8_t, VoxelCount> voxels_{};
+    std::uint64_t meshRevision_ = 1;
 };
 
 } // namespace meshing

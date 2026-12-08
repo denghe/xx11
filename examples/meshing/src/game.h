@@ -11,6 +11,7 @@ struct Game : xx::GameBaseEx {
 	bool escapeDown{};
 	int32_t fps{};
 	bool startWireframe{};
+	bool startAutoEdit{};
 	double runSeconds{};
 
 	// fonts

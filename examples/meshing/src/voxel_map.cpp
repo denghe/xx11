@@ -1,15 +1,37 @@
 #include "voxel_map.h"
+#include <atomic>
 #include <stdexcept>
+#include <utility>
 
 namespace meshing {
+namespace {
+std::atomic<std::uint64_t> nextMapId{1};
+}
 
-Map::Map(int sx, int sy, int sz) : voxelCounts_{sx, sy, sz} {
+Map::Map(int sx, int sy, int sz) : voxelCounts_{sx, sy, sz}, id_(nextMapId.fetch_add(1, std::memory_order_relaxed)) {
     auto valid = [](int size) { return size > 0 && size <= 1024 && size % Chunk::Size == 0; };
     if (!valid(sx) || !valid(sy) || !valid(sz)) {
         throw std::invalid_argument("Voxel map dimensions must be multiples of 32 in [32, 1024]");
     }
     chunkCounts_ = {sx / Chunk::Size, sy / Chunk::Size, sz / Chunk::Size};
     chunks_.resize(static_cast<std::size_t>(chunkCounts_.x * chunkCounts_.y * chunkCounts_.z));
+}
+
+Map::Map(Map&& other) noexcept
+    : voxelCounts_(std::exchange(other.voxelCounts_, {})),
+      chunkCounts_(std::exchange(other.chunkCounts_, {})), chunks_(std::move(other.chunks_)),
+      meshExterior_(other.meshExterior_), meshBetweenChunks_(other.meshBetweenChunks_),
+      id_(std::exchange(other.id_, 0)) {}
+
+Map& Map::operator=(Map&& other) noexcept {
+    if (this == &other) return *this;
+    voxelCounts_ = std::exchange(other.voxelCounts_, {});
+    chunkCounts_ = std::exchange(other.chunkCounts_, {});
+    chunks_ = std::move(other.chunks_);
+    meshExterior_ = other.meshExterior_;
+    meshBetweenChunks_ = other.meshBetweenChunks_;
+    id_ = std::exchange(other.id_, 0);
+    return *this;
 }
 
 bool Map::InBounds(int x, int y, int z) const noexcept {
@@ -40,7 +62,7 @@ std::uint8_t Map::GetVoxel(int x, int y, int z) const noexcept {
 }
 
 void Map::MarkNeighborDirty(int cx, int cy, int cz) noexcept {
-    if (auto chunk = GetChunk(cx, cy, cz)) chunk->dirty = true;
+    if (auto chunk = GetChunk(cx, cy, cz)) chunk->InvalidateMesh();
 }
 
 void Map::SetVoxel(int x, int y, int z, std::uint8_t material) {
@@ -69,7 +91,7 @@ void Map::SetVoxel(int x, int y, int z, std::uint8_t material) {
 }
 
 void Map::MarkAllDirty() noexcept {
-    for (auto const& chunk : chunks_) if (chunk) chunk->dirty = true;
+    for (auto const& chunk : chunks_) if (chunk) chunk->InvalidateMesh();
 }
 
 void Map::SetMeshExterior(bool value) noexcept {

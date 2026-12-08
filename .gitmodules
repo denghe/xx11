@@ -40,3 +40,6 @@
 [submodule "ufbx"]
 	path = ufbx
 	url = https://github.com/ufbx/ufbx.git
+[submodule "DirectXMath"]
+	path = DirectXMath
+	url = https://github.com/microsoft/DirectXMath.git

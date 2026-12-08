@@ -3,6 +3,8 @@
 #include "voxel_renderer.h"
 
 #include <stdexcept>
+#include <chrono>
+#include <thread>
 
 namespace {
 
@@ -15,6 +17,7 @@ void Require(bool condition, std::string_view message) {
 struct Image {
     int width{}, height{};
     std::vector<std::uint8_t> rgba;
+    meshing::RenderStats stats;
 
     Pixel At(int x, int y) const {
         auto p = rgba.data() + (static_cast<std::size_t>(y) * width + x) * 4;
@@ -58,13 +61,69 @@ Image ReadFrame(xx::Frame const& frame, int width, int height) {
 
 Image Render(meshing::VoxelRenderer& renderer, meshing::Map& map, meshing::Camera const& camera,
     int width, int height, bool wireframe = false) {
-    return ReadFrame(renderer.Render(map, camera, width, height, wireframe), width, height);
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    meshing::RenderStats total;
+    for (;;) {
+        auto const& frame = renderer.Render(map, camera, width, height, wireframe);
+        auto const& stats = renderer.Stats();
+        Require(stats.taskCapacity >= 1 && stats.taskCapacity <= 4
+            && stats.pendingTaskCount <= stats.taskCapacity, "Task statistics exceeded scheduler capacity");
+        total.meshedChunkCount += stats.meshedChunkCount;
+        total.discardedChunkCount += stats.discardedChunkCount;
+        total.meshMilliseconds += stats.meshMilliseconds;
+        total.uploadMilliseconds += stats.uploadMilliseconds;
+        Require(stats.failedChunkCount == 0, "Background meshing or GPU upload failed");
+        if (!stats.pendingChunkCount && !stats.pendingTaskCount) {
+            auto image = ReadFrame(frame, width, height);
+            image.stats = stats;
+            image.stats.meshedChunkCount = total.meshedChunkCount;
+            image.stats.discardedChunkCount = total.discardedChunkCount;
+            image.stats.meshMilliseconds = total.meshMilliseconds;
+            image.stats.uploadMilliseconds = total.uploadMilliseconds;
+            return image;
+        }
+        Require(std::chrono::steady_clock::now() < deadline, "Background meshing did not settle within ten seconds");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
 }
 
 void Box(meshing::Map& map, int x0, int y0, int z0, int x1, int y1, int z1) {
     for (int z = z0; z < z1; ++z)
         for (int x = x0; x < x1; ++x)
             for (int y = y0; y < y1; ++y) map.SetVoxel(x, y, z, 1);
+}
+
+void CheckRendererLifetimes(meshing::Camera const& camera, Pixel background) {
+    meshing::Map world(64, 32, 32);
+    Box(world, 28, 1, 12, 36, 12, 20);
+    meshing::VoxelRenderer renderer;
+    Render(renderer, world, camera, 320, 240);
+    world.SetVoxel(31, 1, 16, 0);
+    renderer.Render(world, camera, 320, 240, false);
+    Require(renderer.Stats().pendingTaskCount == 2, "World-switch check did not start pending edits");
+    world = meshing::Map(32, 32, 32); // Reuse the Map object and renderer with a different world.
+    auto switched = ReadFrame(renderer.Render(world, camera, 320, 240, false), 320, 240);
+    auto discarded = renderer.Stats().discardedChunkCount;
+    Require(switched.Colored(background) == 0 && renderer.Stats().vertexCount == 0,
+        "Switching worlds retained the old world's GPU mesh");
+    auto settled = Render(renderer, world, camera, 320, 240);
+    Require(discarded + settled.stats.discardedChunkCount == 2,
+        "Switching worlds accepted or lost an old world's pending result");
+    Require(settled.stats.discardedChunkTotal == 2,
+        "Switching worlds reset the renderer's cumulative discarded-result count");
+    world.SetVoxel(16, 4, 16, 1);
+    auto replacement = Render(renderer, world, camera, 320, 240);
+    Require(replacement.stats.vertexCount == 36, "Replacement world did not build independently");
+    Require(replacement.stats.discardedChunkTotal == 2,
+        "A replacement world's successful build changed the cumulative discarded-result count");
+    for (int i = 0; i < 12; ++i) {
+        meshing::VoxelRenderer leaving;
+        leaving.Render(world, camera, 160, 100, false);
+        Require(leaving.Stats().pendingTaskCount == 1 && leaving.Stats().meshedChunkCount == 0,
+            "Exit check did not leave a CPU task awaiting completion");
+        Require(leaving.Stats().discardedChunkTotal == 0, "A new renderer inherited another renderer's discarded count");
+        // Destruction cancels and joins before the next renderer or GPU teardown.
+    }
 }
 
 void CheckFaceDirections(std::filesystem::path const& outputDir, Pixel background) {
@@ -216,8 +275,11 @@ int RunMeshingSmoke(xx::GameBase& game, std::filesystem::path const& outputDir) 
                 for (int y = 0; y < height; ++y) map.SetVoxel(x, y, z, 1);
             }
         }
+        renderer.Render(map, camera, 640, 400, false);
+        Require(renderer.Stats().meshedChunkCount == 0 && renderer.Stats().pendingTaskCount > 0
+            && renderer.Stats().vertexCount == 0, "Initial Render did not defer meshing and upload");
         auto baseline = Render(renderer, map, camera, 640, 400);
-        auto baselineStats = renderer.Stats();
+        auto baselineStats = baseline.stats;
         auto colored = baseline.Colored(background);
         Require(colored > 1000, "Voxel terrain did not reach the GPU color target");
         Require(baselineStats.meshedChunkCount == 4 && baselineStats.drawnChunkCount == 4,
@@ -227,7 +289,7 @@ int RunMeshingSmoke(xx::GameBase& game, std::filesystem::path const& outputDir) 
         baseline.Save(outputDir / "baseline.ppm");
 
         auto stable = Render(renderer, map, camera, 640, 400);
-        Require(renderer.Stats().meshedChunkCount == 0 && renderer.Stats().drawnChunkCount == 4,
+        Require(stable.stats.meshedChunkCount == 0 && renderer.Stats().drawnChunkCount == 4,
             "A static frame rebuilt or lost a chunk buffer");
         Require(renderer.Stats().vertexCount == baselineStats.vertexCount && stable.rgba == baseline.rgba,
             "Static chunk buffers changed the rendered image");
@@ -236,25 +298,44 @@ int RunMeshingSmoke(xx::GameBase& game, std::filesystem::path const& outputDir) 
         for (int y = 0; y < wireframe.height; ++y)
             for (int x = 0; x < wireframe.width; ++x) changedPixels += wireframe.At(x, y) != baseline.At(x, y);
         Require(changedPixels > 100, "Wireframe mode did not change the GPU image");
-        Require(renderer.Stats().meshedChunkCount == 0, "Wireframe toggle rebuilt CPU geometry");
+        Require(wireframe.stats.meshedChunkCount == 0, "Wireframe toggle rebuilt CPU geometry");
         wireframe.Save(outputDir / "wireframe.ppm");
 
         for (int edit = 0; edit < 6; ++edit) {
             map.SetVoxel(31, 1, 16, static_cast<std::uint8_t>(edit % 2));
             auto width = 420 + edit * 17, height = 280 + edit * 11;
             auto edited = Render(renderer, map, camera, width, height);
-            Require(renderer.Stats().meshedChunkCount == 2,
+            Require(edited.stats.meshedChunkCount == 2,
                 "A boundary edit did not rebuild exactly its two adjacent chunks");
             auto repeated = Render(renderer, map, camera, width, height);
-            Require(renderer.Stats().meshedChunkCount == 0 && edited.rgba == repeated.rgba,
+            Require(repeated.stats.meshedChunkCount == 0 && edited.rgba == repeated.rgba,
                 "An edited or resized frame did not become stable");
             if (edit == 5) edited.Save(outputDir / "resized.ppm");
         }
         auto restored = Render(renderer, map, camera, 640, 400);
         Require(restored.rgba == baseline.rgba, "Restoring the edited voxel did not restore the baseline image");
+
+        // Both versions are edited before the next completion poll, even if
+        // workers have already finished. The old buffers remain drawable.
+        auto const discardedBeforeEdit = renderer.Stats().discardedChunkTotal;
+        map.SetVoxel(31, 1, 16, 0);
+        auto inFlight = ReadFrame(renderer.Render(map, camera, 640, 400, false), 640, 400);
+        Require(inFlight.rgba == baseline.rgba && renderer.Stats().meshedChunkCount == 0,
+            "A pending edit replaced or removed the previous GPU mesh");
+        map.SetVoxel(31, 1, 16, 1);
+        auto latest = Render(renderer, map, camera, 640, 400);
+        Require(latest.stats.discardedChunkCount == 2 && latest.stats.meshedChunkCount == 2
+            && latest.rgba == baseline.rgba, "Stale edits were uploaded or failed to rebuild the latest revision");
+        Require(latest.stats.discardedChunkTotal == discardedBeforeEdit + 2,
+            "Stale results did not increment the cumulative discarded-result count exactly once");
+        auto afterDiscard = Render(renderer, map, camera, 640, 400);
+        Require(afterDiscard.stats.discardedChunkCount == 0
+            && afterDiscard.stats.discardedChunkTotal == latest.stats.discardedChunkTotal,
+            "A stable frame cleared or incremented the cumulative discarded-result count");
         CheckOverlay(game, renderer, map, camera, outputDir);
         CheckFaceDirections(outputDir, background);
         CheckDepth(outputDir, background);
+        CheckRendererLifetimes(camera, background);
 
         for (int z = 0; z < 64; ++z)
             for (int x = 0; x < 64; ++x)

@@ -15,6 +15,7 @@ int32_t main(int argc, char** argv) {
             else if (arg == "--auto") gg.outputConfig.mode = xx::DX11OutputMode::Auto;
             else if (arg == "--vsync") gg.outputConfig.vsync = true;
             else if (arg == "--wireframe") gg.startWireframe = true;
+            else if (arg == "--auto-edit") gg.startAutoEdit = true;
             else if (arg == "--seconds") {
                 if (++i == argc) throw std::invalid_argument("--seconds requires a positive number");
                 auto value = std::string_view(argv[i]);
@@ -25,10 +26,12 @@ int32_t main(int argc, char** argv) {
                 }
             }
             else if (arg == "--help") {
-                std::println("examples_meshing [--auto|--sdr|--hdr] [--vsync] [--wireframe] [--seconds N]\n"
+                std::println("examples_meshing [--auto|--sdr|--hdr] [--vsync] [--wireframe] [--auto-edit] [--seconds N]\n"
                     "WASD move; Q/E down/up; Shift sprint; right-drag or arrows look.\n"
                     "Wheel changes speed; R resets view; Space toggles wireframe.\n"
-                    "T toggles a tower across chunk seams; Esc returns to menu/exits.\n"
+                    "T toggles the center seam tower; F or the Auto edit button toggles continuous edits.\n"
+                    "Terrain is 256 x 128 x 256; Tasks/Pending chunks/Discarded(total) show meshing progress.\n"
+                    "Esc returns to menu/exits.\n"
                     "--smoke DIRECTORY runs hidden GPU checks and saves readback images.");
                 return 0;
             }

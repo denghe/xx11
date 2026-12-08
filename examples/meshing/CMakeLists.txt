@@ -47,7 +47,7 @@ target_precompile_headers(${name}
 
 # Keep the CPU mesher independent of the window/render headers and usable in tests.
 set_source_files_properties(
-	src/voxel_chunk.cpp src/voxel_map.cpp src/voxel_mesher.cpp
+	src/voxel_chunk.cpp src/voxel_map.cpp src/voxel_mesher.cpp src/voxel_mesh_tasks.cpp
 	PROPERTIES SKIP_PRECOMPILE_HEADERS ON
 )
 

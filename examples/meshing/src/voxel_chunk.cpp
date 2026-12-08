@@ -36,7 +36,7 @@ bool Chunk::SetVoxel(int x, int y, int z, std::uint8_t material) noexcept {
             maximum = static_cast<std::uint8_t>(next < 0 ? 0 : next);
         }
     }
-    dirty = true;
+    InvalidateMesh();
     return true;
 }
 

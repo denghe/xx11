@@ -270,6 +270,12 @@ void Game::Stat() {
 		xx::DX11OutputModeName(info.requested),
 		info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off", info.paperWhiteNits,
 		info.status);
+	if (auto meshingScene = dynamic_cast<SceneMeshing*>(scene.pointer)) {
+		auto const& stats = meshingScene->renderer.Stats();
+		std::println("meshing auto={} tasks={}/{} pendingChunks={} discardedTotal={} chunks={}/{}",
+			meshingScene->autoEditing ? "on" : "off", stats.pendingTaskCount, stats.taskCapacity,
+			stats.pendingChunkCount, stats.discardedChunkTotal, stats.drawnChunkCount, stats.chunkCount);
+	}
 	std::cout.flush();
 }
 
