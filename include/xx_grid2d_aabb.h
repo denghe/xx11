@@ -16,7 +16,7 @@ namespace xx {
 		XY cellSize{}, _1_cellSize{}, worldSize{};
 		int32_t freeHead{ -1 }, freeCount{}, count{}, capacity{};
 		Node* nodes{};
-		List<List<int32_t>> cells{};	// value: nodes index
+		List<List<int32_t>> cells{};	// Values are node indices.
 		List<int32_t> results;
 
 		Grid2dAABB() = default;
@@ -159,7 +159,7 @@ namespace xx {
 			FromTo<XYi> ccrr{ (aabb_.from * _1_cellSize).template As<int32_t>()
 							, (aabb_.to * _1_cellSize).template As<int32_t>() };
 
-			// no change check
+			// Skip the update if the occupied cells have not changed.
 			if (o.ccrr == ccrr) return;
 
 			// unlink
@@ -204,7 +204,7 @@ namespace xx {
 		}
 
 
-		// return true: success.  false: aabb is out of range
+		// Return true if the AABB can be clipped to the valid region; otherwise return false.
 		XX_INLINE bool TryLimitAABB(FromTo<XY>& aabb_, float edge_ = 1.f) {
 			assert(edge_ > 0 && edge_ < cellSize.x * 0.5f && edge_ < cellSize.y * 0.5f);
 			auto ws = worldSize - edge_;
@@ -216,7 +216,7 @@ namespace xx {
 			return true;
 		}
 
-		// fill items to results
+		// Store matching node indices in results.
 		void ForeachPoint(XY const& p_) {
 			assert(p_.x >= 0 && p_.x < worldSize.x);
 			assert(p_.y >= 0 && p_.y < worldSize.y);
@@ -232,7 +232,7 @@ namespace xx {
 			}
 		}
 
-		// fill items to results
+		// Store matching node indices in results.
 		void ForeachAABB(FromTo<XY> const& aabb_, int32_t except_ = -1) {
 			assert(aabb_.from.x < aabb_.to.x && aabb_.from.y < aabb_.to.y);
 			assert(aabb_.from.x >= 0 && aabb_.from.x < worldSize.x);
@@ -246,7 +246,7 @@ namespace xx {
 				, (aabb_.to * _1_cellSize).template As<int32_t>() };
 
 			if (ccrr.from.x == ccrr.to.x || ccrr.from.y == ccrr.to.y) {
-				// 1-2 row, 1-2 col: do full rect check
+				// If the query spans a single row or column, perform full AABB intersection checks.
 				for (auto y = ccrr.from.y; y <= ccrr.to.y; y++) {
 					for (auto x = ccrr.from.x; x <= ccrr.to.x; x++) {
 						auto& c = cells[y * gridSize.x + x];
@@ -263,16 +263,16 @@ namespace xx {
 				return;
 			}
 
-			// except set flag
+			// Mark the excluded node as already visited.
 			if (except_ != -1) {
 				assert(except_ >= 0 && except_ < count && nodes[except_].next == -1);
 				nodes[except_].inResults = 1;
 			}
 
-			// first row: check AB
+			// First row: check the AABB boundaries.
 			auto y = ccrr.from.y;
 
-			// first cell: check top left AB
+			// First cell: check the top-left AABB boundaries.
 			auto x = ccrr.from.x;
 			{
 				auto& c = cells[y * gridSize.x + x];
@@ -286,7 +286,7 @@ namespace xx {
 				}
 			}
 
-			// middle cells: check top AB
+			// Middle cells: check the top AABB boundary.
 			for (++x; x < ccrr.to.x; x++) {
 				auto& c = cells[y * gridSize.x + x];
 				for (int32_t i = 0; i < c.len; ++i) {
@@ -299,7 +299,7 @@ namespace xx {
 				}
 			}
 
-			// last cell: check top right AB
+			// Last cell: check the top-right AABB boundaries.
 			if (x == ccrr.to.x) {
 				auto& c = cells[y * gridSize.x + x];
 				for (int32_t i = 0; i < c.len; ++i) {
@@ -312,10 +312,10 @@ namespace xx {
 				}
 			}
 
-			// middle rows: first & last col check AB
+			// Middle rows: check AABB boundaries only in the first and last columns.
 			for (++y; y < ccrr.to.y; y++) {
 
-				// first cell: check left AB
+				// First cell: check the left AABB boundary.
 				x = ccrr.from.x;
 				auto& c = cells[y * gridSize.x + x];
 				for (int32_t i = 0; i < c.len; ++i) {
@@ -327,7 +327,7 @@ namespace xx {
 					}
 				}
 
-				// middle cols: no check
+				// Middle columns: no boundary checks.
 				for (; x < ccrr.to.x; x++) {
 					auto& c = cells[y * gridSize.x + x];
 					for (int32_t i = 0; i < c.len; ++i) {
@@ -338,7 +338,7 @@ namespace xx {
 					}
 				}
 
-				// last cell: check right AB
+				// Last cell: check the right AABB boundary.
 				if (x == ccrr.to.x) {
 					auto& c = cells[y * gridSize.x + x];
 					for (int32_t i = 0; i < c.len; ++i) {
@@ -352,10 +352,10 @@ namespace xx {
 				}
 			}
 
-			// last row: check AB
+			// Last row: check the AABB boundaries.
 			if (y == ccrr.to.y) {
 
-				// first cell: check left bottom AB
+				// First cell: check the bottom-left AABB boundaries.
 				x = ccrr.from.x;
 				auto& c = cells[y * gridSize.x + x];
 				for (int32_t i = 0; i < c.len; ++i) {
@@ -367,7 +367,7 @@ namespace xx {
 					}
 				}
 
-				// middle cells: check bottom AB
+				// Middle cells: check the bottom AABB boundary.
 				for (++x; x < ccrr.to.x; x++) {
 					auto& c = cells[y * gridSize.x + x];
 					for (int32_t i = 0; i < c.len; ++i) {
@@ -380,7 +380,7 @@ namespace xx {
 					}
 				}
 
-				// last cell: check right bottom AB
+				// Last cell: check the bottom-right AABB boundaries.
 				if (x == ccrr.to.x) {
 					auto& c = cells[y * gridSize.x + x];
 					for (int32_t i = 0; i < c.len; ++i) {

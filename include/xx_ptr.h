@@ -38,13 +38,13 @@ namespace xx {
     using PtrHeader_t = typename PtrHeaderSwitcher<T>::type;
 
     template<typename T, typename U>
-    constexpr bool PtrAlignCheck_v = alignof(U) == alignof(T);		// did u forget alignas(8) on base?
+    constexpr bool PtrAlignCheck_v = alignof(U) == alignof(T);		// Did you forget alignas(8) on the base class?
 
     template<typename T>
     struct Weak;
 
 
-	// std::shared_ptr / weak_ptr likely but thin, no atomic( fast 4 times ), a little unsafe for easy use( does not support multiple VTABLE )
+	// Lightweight alternatives to std::shared_ptr and std::weak_ptr, with non-atomic reference counting (4x faster). Some operations trade safety for convenience; multiple vtables are not supported.
     template<typename T>
     struct Shared {
         using HeaderType = PtrHeader_t<T>;
@@ -228,7 +228,7 @@ namespace xx {
             if (pointer) {
                 auto h = GetHeader();
                 assert(h->sharedCount);
-                // think about field weak point to self
+                // Account for weak references to this object stored in its own members.
                 if (h->sharedCount == 1) {
                     if constexpr (!std::has_virtual_destructor_v<T>) {
                         h->deleter(pointer);
@@ -255,7 +255,7 @@ namespace xx {
             if (pointer == ptr) return;
             Reset();
             if (ptr) {
-                assert((void*)ptr == (void*)(T*)ptr);    // does not support multiple VTABLE
+                assert((void*)ptr == (void*)(T*)ptr);    // Multiple vtables are not supported.
                 pointer = ptr;
                 ++CalcPtrHeader<HeaderType>(ptr)->sharedCount;
             }
@@ -297,7 +297,7 @@ namespace xx {
     }
 
     /***********************************************************************************/
-    // std::weak_ptr like
+    // Similar to std::weak_ptr.
 
     template<typename T>
     struct Weak {
@@ -388,7 +388,7 @@ namespace xx {
             Reset();
             if (s.pointer) {
                 h = (HeaderType*)s.GetHeader();
-                assert((void*)(T*)s.pointer == (void*)&h->data);    // does not support multiple VTABLE
+                assert((void*)(T*)s.pointer == (void*)&h->data);    // Multiple vtables are not supported.
                 ++h->weakCount;
             }
         }
@@ -401,22 +401,22 @@ namespace xx {
             return {};
         }
 
-        // unsafe: need ensure "alive"
+        // Unsafe: the caller must ensure that the object is still alive.
         T *operator->() const {
             return &h->data;
         }
 
-        // unsafe: need ensure "alive"
+        // Unsafe: the caller must ensure that the object is still alive.
         T const &Value() const {
             return h->data;
         }
 
-        // unsafe: need ensure "alive"
+        // Unsafe: the caller must ensure that the object is still alive.
         T &Value() {
             return h->data;
         }
 
-        // unsafe: need ensure "alive"
+        // Unsafe: the caller must ensure that the object is still alive.
         operator T *() const {
             return &h->data;
         }
@@ -590,7 +590,7 @@ namespace xx {
     }
 }
 
-// let Shared Weak support std hash container
+// Enable Shared and Weak as keys in standard hash containers.
 namespace std {
     template<typename T>
     struct hash<xx::Shared<T>> {

@@ -4,7 +4,7 @@
 namespace xx {
 
     /************************************************************************************/
-    // time_point <--> .net DateTime.Now.ToUniversalTime().Ticks converts
+    // Conversions between time_point values and .NET DateTime.Now.ToUniversalTime().Ticks.
 
     typedef std::chrono::duration<long long, std::ratio<1LL, 10000000LL>> duration_10m;
 

@@ -16,7 +16,7 @@ namespace xx {
 		spine::AnimationStateData animationStateData;
 		spine::Skeleton skeleton;
 		spine::AnimationState animationState;
-		SpineListener spineListener;							// can SetCallBack( func )
+		SpineListener spineListener;							// Use SetCallBack(func) to install a callback.
 		float timeScale{ 1 };
 
 		SpinePlayer(spine::SkeletonData* skeletonData);
@@ -31,7 +31,7 @@ namespace xx {
 		SpinePlayer& Update(float delta);
 		GLVertTexture AnimToTexture(spine::Animation* anim, float frameDelay);
 		GLVertTexture AnimToTexture(std::string_view animName, float frameDelay);
-		void Draw(float cameraScale = 1.f);	// careful: blend maybe changed
+		void Draw(float cameraScale = 1.f);	// Warning: drawing may change the blend state.
 		SpinePlayer& SetTimeScale(float t);
 		SpinePlayer& SetUsePremultipliedAlpha(bool b);
 		SpinePlayer& SetPosition(float x, float y);
@@ -66,17 +66,17 @@ namespace xx {
 		char* _readFile(const spine::String& pathStr, int* length) override;
 	};
 
-	// spine's global env
+	// Global Spine environment.
 	struct SpineEnv {
 		SpineEnv();
 		SpineExtension ext;
 		SpineTextureLoader textureLoader;
 
 		// key: file path
-		std::unordered_map<std::string, Shared<GLTexture>, StdStringHash, std::equal_to<>> textures;							// need preload
-		std::unordered_map<std::string, Data, StdStringHash, std::equal_to<>> fileDatas;										// need preload Atlas & SkeletonData files
-		std::unordered_map<std::string, std::unique_ptr<spine::Atlas>, StdStringHash, std::equal_to<>> atlass;					// fill by AddAtlas
-		std::unordered_map<std::string, std::unique_ptr<spine::SkeletonData>, StdStringHash, std::equal_to<>> skeletonDatas;	// fill by AddSkeletonData
+		std::unordered_map<std::string, Shared<GLTexture>, StdStringHash, std::equal_to<>> textures;							// Textures must be preloaded.
+		std::unordered_map<std::string, Data, StdStringHash, std::equal_to<>> fileDatas;										// Atlas and SkeletonData files must be preloaded.
+		std::unordered_map<std::string, std::unique_ptr<spine::Atlas>, StdStringHash, std::equal_to<>> atlass;					// Populated by AddAtlas.
+		std::unordered_map<std::string, std::unique_ptr<spine::SkeletonData>, StdStringHash, std::equal_to<>> skeletonDatas;	// Populated by AddSkeletonData.
 
 		spine::Atlas* AddAtlas(std::string_view atlasFileName);
 
@@ -84,7 +84,7 @@ namespace xx {
 
 		void Load(bool skeletonFileIsJson, std::string const& baseFileNameWithPath, spine::SkeletonData*& sd, xx::Shared<xx::GLTexture>& tex, float scale = 1.f);
 
-		// unsafe. careful SkeletonData* refs
+		// Unsafe: ensure that existing SkeletonData* references are no longer used.
 		void Clear();
 	};
 

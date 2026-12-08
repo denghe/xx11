@@ -147,7 +147,7 @@ namespace xx {
         // T: Task<> or callable
         template<typename T>
         BlockLinkVI Add(T &&t) {
-            if constexpr (std::is_convertible_v<Task<>, T>) {           // ([](...)->xx::Task<>{})(...)         // warning: can't capture in []
+            if constexpr (std::is_convertible_v<Task<>, T>) {           // ([](...)->xx::Task<>{})(...)         // Warning: the lambda must not capture variables.
                 if (t) return {};
                 return (BlockLinkVI)tasks.EmplaceNode(std::forward<T>(t));
             } else {
@@ -310,9 +310,9 @@ namespace xx {
             }
         }
 
-        // match key & handle args & resume coro
+        // Find the matching key, process the arguments, and resume the coroutine.
         // void(*Handler)( void* ) = [???](auto p) { *(T*)p = ???; }
-        // return 0: miss or success
+        // Return 0 if no match is found or processing succeeds.
         template<typename Handler>
         ptrdiff_t operator()(ptrdiff_t v, Handler&& h) {
             for (int i = eventTasks.len - 1; i >= 0; --i) {
@@ -325,7 +325,7 @@ namespace xx {
             return 0;
         }
 
-        // handle eventTasks timeout & resume tasks
+        // Handle timeouts in eventTasks and resume tasks.
         // return 0: success
         ptrdiff_t operator()() {
             if (!eventTasks.Empty()) {
@@ -371,7 +371,7 @@ namespace xx {
                     std::get<1>(tuple) = y.p;
                     std::get<2>(tuple) = NowSteadyEpochSeconds() + timeoutSecs;
                 } else {
-                    if (y.v) return y.v;   // yield error number ( != 0 )
+                    if (y.v) return y.v;   // A nonzero yield value is an error code.
                     tasks.Emplace(std::move(task));      // yield 0
                     eventTasks.SwapRemoveAt(i);
                 }

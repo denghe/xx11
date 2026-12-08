@@ -32,7 +32,7 @@ namespace xx {
         auto r = stbrp_pack_rects(&c, rects.buf, rects.len);
         if (r == 0) return __LINE__;
 
-        // rects to tex
+        // Render the rectangles into a texture.
         Shared<GLTexture> t;
         t.Emplace()->Make(texSize_);
         FrameBuffer{}.Init().DrawTo(t, {}, [&] {

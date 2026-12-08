@@ -117,7 +117,7 @@ inline void Sleep(int const& ms) {
 
 
 /************************************************************************************/
-// stackless simulate
+// Simulate stackless coroutines.
 /* example:
 
     int lineNumber{};   // struct member
@@ -154,7 +154,7 @@ namespace xx {
 
 
     /************************************************************************************/
-    // check T is baseof Template. usage: XX_IsTemplateOf(BT, T)::value
+    // Check whether T matches the template. Usage: XX_IsTemplateOf(BT, T)::value.
 
     struct IsTemplateOf {
         template <template <typename> typename TM, typename T>  static std::true_type  checkfunc(TM<T>);
@@ -166,7 +166,7 @@ namespace xx {
 
 
     /************************************************************************************/
-    // template is same checkers
+    // Check whether types use the same template.
 
     template< template<typename...>typename T> struct Template_t {};
     template<typename T> struct TemplateExt_t {
@@ -213,7 +213,7 @@ namespace xx {
     // ...
 
     /************************************************************************************/
-    // check T is literal "xxxxx" strings
+    // Check whether T is a string literal type, such as the type of "xxxxx".
 
     template<typename T, typename = void> struct IsLiteral : std::false_type {};
     template<size_t L> struct IsLiteral<char[L], void> : std::true_type {
@@ -269,7 +269,7 @@ namespace xx {
     template<typename T> constexpr size_t LiteralWide = IsLiteral<T>::wide;
 
     /************************************************************************************/
-    // check T has member funcs: data() size()
+    // Check whether T has data() and size() member functions.
 
     template<typename, typename = void> struct IsContainer : std::false_type {};
     template<typename T> struct IsContainer<T, std::void_t<decltype(std::declval<T>().data()), decltype(std::declval<T>().size())>> : std::true_type {};
@@ -277,14 +277,14 @@ namespace xx {
     constexpr bool IsContainer_v = IsContainer<T>::value;
 
     /************************************************************************************/
-    // check T has member func: operator()
+    // Check whether T has an operator() member function.
 
     template<typename T, typename = void> struct IsCallable : std::is_function<T> {};
     template<typename T> struct IsCallable<T, typename std::enable_if<std::is_same<decltype(void(&T::operator())), void>::value>::type> : std::true_type {};
     template<typename T> constexpr bool IsCallable_v = IsCallable<T>::value;
 
     /************************************************************************************/
-    // check T is std::function
+    // Check whether T is a specialization of std::function.
 
     template<typename> struct IsFunction : std::false_type {};
     template<typename T> struct IsFunction<std::function<T>> : std::true_type {
@@ -294,7 +294,7 @@ namespace xx {
 
 
     /************************************************************************************/
-    // mapping operator(): return T, container, args, mutable
+    // Extract callable traits: return type, containing class, argument types, and mutability.
 
     template<typename T, typename = void>
     struct FuncTraits;
@@ -348,7 +348,7 @@ namespace xx {
 
 
     /************************************************************************************/
-    // check tuple contains T
+    // Check whether the tuple contains T.
 
     template<typename T, typename Tuple> struct HasType;
     template<typename T> struct HasType<T, std::tuple<>> : std::false_type {};
@@ -358,7 +358,7 @@ namespace xx {
     template<typename T, typename Tuple> constexpr bool TupleContainsType_v = TupleContainsType<T, Tuple>::value;
 
     /************************************************************************************/
-    // return T in tuple's index
+    // Get the index of type T in the tuple.
 
     template<typename T, typename Tuple> struct TupleTypeIndex;
     template<typename T, typename...TS> struct TupleTypeIndex<T, std::tuple<T, TS...>> {
@@ -370,7 +370,7 @@ namespace xx {
     template<typename T, typename Tuple> constexpr size_t TupleTypeIndex_v = TupleTypeIndex<T, Tuple>::value;
 
     /************************************************************************************/
-    // foreach tuple elements
+    // Iterate over the tuple elements.
 
     template <typename Tuple, typename F, std::size_t ...Indices>
     void ForEachCore(Tuple&& tuple, F&& f, std::index_sequence<Indices...>) {
@@ -387,7 +387,7 @@ namespace xx {
     }
 
     /************************************************************************************/
-    // foreach tuple types
+    // Iterate over the tuple element types.
     /*
         xx::ForEachType<Tup>([&]<typename T>() {
             // ...
@@ -406,7 +406,7 @@ namespace xx {
     }
 
     /************************************************************************************/
-    // simple tuple memory like array<T, siz>
+    // Simple tuple with array-like storage.
 
     template<typename ...TS> struct SimpleTuple;
     template<typename T> struct SimpleTuple<T> {
@@ -428,7 +428,7 @@ namespace xx {
     }
 
     /************************************************************************************/
-    // ref args[index]
+    // Access the argument at the specified index.
 
     template <int I, typename...Args>
     decltype(auto) GetAt(Args&&...args) {
@@ -450,7 +450,7 @@ namespace xx {
 
 
     /************************************************************************************/
-    // std::????map<std::string, T>    .find( std::string_view
+    // Support std::string_view lookups in string-keyed unordered maps.
     // example:
     // std::unordered_map<std::string, XXXXXXXX, xx::StdStringHash, std::equal_to<>> m;
 
@@ -468,7 +468,7 @@ namespace xx {
     };
 
     /***********************************************************************************/
-    // find max size in multi types
+    // Find the largest size among the given types.
 
     template<typename T, typename... Args>
     struct MaxSizeof {
@@ -518,7 +518,7 @@ namespace xx {
 
 
     /************************************************************************************/
-    // std::is_pod like, flag container can memcpy or memmove
+    // Trait similar to std::is_pod; marks types that containers may relocate with memcpy or memmove.
 
     template<typename T, typename ENABLED = void>
     struct IsPod : std::false_type {};
@@ -582,7 +582,7 @@ namespace xx {
         return *std::construct_at(&o, std::forward<Args>(args)...);
     }
 
-	// std::byteswap in C++23, for older compilers, use compiler built-in or intrinsics
+	// Use std::byteswap in C++23; use compiler built-ins or intrinsics with older compilers.
     template<typename T>
     XX_INLINE T BSwap(T i) {
         T r;
@@ -598,7 +598,7 @@ namespace xx {
         return r;
     }
 
-    // signed int decode: return (in is singular: negative) ? -(in + 1) / 2 : in / 2
+    // Decode a ZigZag integer: odd inputs map to negative values; return (in & 1) ? -(in + 1) / 2 : in / 2.
     XX_INLINE int16_t ZigZagDecode(uint16_t in) {
         return (int16_t)((int16_t)(in >> 1) ^ (-(int16_t)(in & 1)));
     }
@@ -620,14 +620,14 @@ namespace xx {
         return (in << 1) ^ (in >> 63);
     }
 
-    // flag enum bit check
+    // Test whether any of the specified enum flag bits are set.
     template<typename T, class = std::enable_if_t<std::is_enum_v<T>>>
     XX_INLINE bool FlagContains(T const& a, T const& b) {
         using U = std::underlying_type_t<T>;
         return ((U)a & (U)b) != U{};
     }
 
-    // for some search result
+    // Result of an iteration callback.
     enum class ForeachResult {
         Continue,
         RemoveAndContinue,

@@ -4,7 +4,7 @@
 
 namespace xx {
 	
-    // load binary .fnt & .pngs from file
+    // Load a binary .fnt file and its PNG textures.
     // return 0: success
     int32_t BMFont::Init(std::string_view fn_, bool autoLoadTexture_) {
         auto p = GameBase::instance->GetFullPath(fn_);
@@ -16,13 +16,13 @@ namespace xx {
         return 0;
     }
         
-    // load font & texture from memory
-    // tex: for easy load font texture from memory
+    // Load font data from memory and optionally load its textures.
+    // Set autoLoadTexture_ to false to use textures supplied in texs.
     int32_t BMFont::Init(uint8_t const* buf_, size_t len_, std::string fullPath_, bool autoLoadTexture_) {
         fullPath.clear();
         Data_r d{ buf_, len_ };
 
-        // cleanup for logic safety
+        // Reset the previous font data before loading.
         memset(charArray.data(), 0, sizeof(charArray));
         charMap.clear();
         kernings.clear();
@@ -66,7 +66,7 @@ namespace xx {
                 if (auto r = dr.ReadFixed(paddingRight)) return __LINE__; // throw std::logic_error(ToString("BMFont read paddingRight error. r = ", r, ". fn = ", p));
                 if (auto r = dr.ReadFixed(paddingBottom)) return __LINE__; // throw std::logic_error(ToString("BMFont read paddingBottom error. r = ", r, ". fn = ", p));
                 if (auto r = dr.ReadFixed(paddingLeft)) return __LINE__; // throw std::logic_error(ToString("BMFont read paddingLeft error. r = ", r, ". fn = ", p));
-                fontSize = std::abs(fontSize);  // maybe negative
+                fontSize = std::abs(fontSize);  // The stored font size may be negative.
 
             }
             else if (blockId == 2) {
@@ -100,7 +100,7 @@ namespace xx {
                     if (auto r = dr.ReadCStr(texFN)) return __LINE__; // throw std::logic_error(ToString("BMFont read pageNames[", i, "] error. r = ", r, ". fn = ", p));
                 }
 
-                // attach prefix dir name
+                // Prepend the font file's directory to each texture filename.
                 if (auto i = fullPath_.find_last_of("/"); i != fullPath_.npos) {
                     for (auto& s : texFNs) {
                         s = fullPath_.substr(0, i + 1) + s;
@@ -185,13 +185,13 @@ namespace xx {
             }
         }
 
-        // store display info when success
+        // Store the full path for display after successful initialization.
         fullPath = std::move(fullPath_);
         return 0;
     }
 
 
-    // load font & texture from frames
+    // Initialize the font and its textures from frames.
     void BMFont::Init(Frame const* frames_, int32_t frameCount_, int32_t const* charCodes_) {
         memset(charArray.data(), 0, sizeof(charArray));
         charMap.clear();

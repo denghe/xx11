@@ -40,7 +40,7 @@ namespace xx {
         void Fill(bool loop);
         void FillFields(MovePathPoint& p1, MovePathPoint& p2);
 
-        // pathway curve ( p p p ... )  to 2 control points bezier( p c c p c c p ... )
+        // Convert path points (p p p ...) to cubic Bezier segments with two control points each (p c c p c c p ...).
         template<typename List1, typename List2>
         void CurveToBezier(List1& bs, List2 const& cs) {
             auto n = cs.size();
@@ -60,7 +60,7 @@ namespace xx {
             bs[len - 1] = cs[n - 1];
         }
 
-        // 2 control points bezier( p c c p c c p ... ) to split points
+        // Sample points along cubic Bezier segments (p c c p c c p ...).
         template<typename List1, typename List2>
         void BezierToPoints(List1& ps, List2 const& bs) {
             auto len = (bs.size() - 1) / 3;

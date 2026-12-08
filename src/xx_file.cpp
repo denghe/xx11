@@ -10,11 +10,11 @@ namespace xx {
 		auto&& siz = f.tellg();
 		if ((uint64_t)siz > std::numeric_limits<size_t>::max()) return {};	// too big
 		f.seekg(0, f.beg);
-		auto outBuf = std::make_unique_for_overwrite<uint8_t[]>(siz);		// maybe throw oom
+		auto outBuf = std::make_unique_for_overwrite<uint8_t[]>(siz);		// May throw if memory allocation fails.
         Data d;
         d.Resize(siz);
 		f.read((char*)d.buf, siz);
-		if (!f) return {};													// only f.gcount() could be read
+		if (!f) return {};													// Only f.gcount() bytes were read.
         return d;
 	}
 
@@ -25,7 +25,7 @@ namespace xx {
 
 	int WriteAllBytes(std::filesystem::path const& path, char const* buf, size_t len) {
 		std::ofstream f(path, std::ios::binary | std::ios::trunc);
-		if (!f) return -1;						// no create permission? exists readonly?
+		if (!f) return -1;						// Cannot create the file, or the existing file is read-only?
         auto sg = MakeScopeGuard([&] { f.close(); });
 		f.write(buf, len);
 		if (!f) return -2;						// write error

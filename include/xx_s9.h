@@ -23,7 +23,7 @@ namespace xx {
 		// Rebuild cached draw data after changing any input fields above.
 		void Update();
 		void Draw() const;
-		// cachedQuads.xxxx = xxxx ( do not auto Update )
+		// Update the cached quad colors directly without calling Update().
 		S9& SetColorplus(float colorplus_);
 		S9& SetColor(RGBA8 color_);
 	};

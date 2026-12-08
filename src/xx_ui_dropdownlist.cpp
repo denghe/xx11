@@ -5,7 +5,7 @@
 namespace xx {
 
 	DropDownListItem* DropDownList::ItemsAt(int32_t idx_) const {
-		assert(children.len == 6);	// when poped
+		assert(children.len == 6);	// While the popup list is open.
 		assert(idx_ >= 0 && idx_ < items.len);
 		return (DropDownListItem*)children[4]->children[idx_].pointer;
 	}
@@ -23,7 +23,7 @@ namespace xx {
 	}
 
 	// init step 2/2
-	// need items.Add(...
+	// Populate items with items.Add(...) before calling InitEnd.
 	void DropDownList::InitEnd(int32_t selectedIndex_) {
 		selectedIndex = selectedIndex_;
 		totalSize = { size.x, size.y * items.len };

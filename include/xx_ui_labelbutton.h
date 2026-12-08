@@ -13,7 +13,7 @@ namespace xx {
 		// Keep explicit text offsets when state paddings change.
 		XY textPadding{};
 
-		// Make Label & Scale9
+		// Create the Label and Scale9 children.
 		LabelButton& Init(int32_t z_, XY position_, XY anchor_
 			, float fontSize_ = 0, XY fixedSize_ = {}
 		);
@@ -21,7 +21,7 @@ namespace xx {
 		Label& RefText() { return At<Label>(0); }
 		Scale9& RefBackground() { return At<Scale9>(1); }
 
-		// Label.SetText & Commit( calc trans & apply skin )
+		// Set the label text, then refresh transforms and apply the skin.
 		template<typename S>
 		LabelButton& SetTextFTR(S const& txt_ = {}) {
 			RefText().SetText(txt_);

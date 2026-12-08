@@ -13,8 +13,8 @@ namespace xx {
         operator bool() const;  // return pressed
         void Press();   // pressed = true
         void Release(); // pressed = false
-        bool Once(); // return pressed & release
-        bool operator()(float interval_); // handle lastActivedTime
+        bool Once(); // Return whether the button was pressed, then release it.
+        bool operator()(float interval_); // Repeat activation at the specified interval while pressed.
     };
 
     struct JoyState {

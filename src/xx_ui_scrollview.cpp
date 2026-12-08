@@ -18,7 +18,7 @@ namespace xx {
 		scrollBarEnabled[0] = scrollBarEnabled[1] = false;
 		Node::InitDerived<ScrollView>(z_, position_, anchor_, scale_, size_);
 		children.Clear();
-		auto&& c = Make<Node>();	// children[0] is content node
+		auto&& c = Make<Node>();	// children[0] is the content node.
 		c->scissor = WeakFromThis(this);
 		CalcDragLimit(contentSize_);
 		c->Init(z_, basePos + dragLimit, {}, { 1,1 }, contentSize_);

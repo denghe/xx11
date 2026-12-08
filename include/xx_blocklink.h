@@ -3,7 +3,7 @@
 
 namespace xx {
 
-	template <class T> concept HasMember_version = requires(T) { T::version; };		// todo: more detail check?
+	template <class T> concept HasMember_version = requires(T) { T::version; };
 	template <class T> concept HasMember_index = requires(T) { T::index; };
 
 	template <class T> concept HasMember_typeId = requires(T) { T::typeId; };
@@ -39,7 +39,7 @@ namespace xx {
 	template <class T> concept HasMember_prev = requires(T) { T::prev; };
 	template <class T> concept HasMember_next = requires(T) { T::next; };
 
-	// double link block node
+	// Doubly linked block node.
 	template<typename T>
 	struct BlockLinkVINPT : BlockLinkVI {
 		int32_t next, prev;
@@ -57,7 +57,7 @@ namespace xx {
 	};
 
 
-	// warning: T can't be BaseType. BaseType need offset convert
+	// Warning: T must not be a base type; base-type pointers require an offset adjustment.
 	template<typename T, template<typename...> typename Node>
 	struct BlockLinkWeak {
 		//static_assert(HasMember_version<Node<T>>);
@@ -256,7 +256,7 @@ namespace xx {
 			}
 		}
 
-		// foreach by flags
+		// Iterate over nodes using the allocation flags.
 		// .ForeachFlags( [](T& o)->void {    } );
 		// .ForeachFlags( [](T& o)->xx::ForeachResult {    } );
 		template<bool callByClear = false, typename F, typename R = std::invoke_result_t<F, T&>>
@@ -282,7 +282,7 @@ namespace xx {
 
 					if constexpr (callByClear) {
 						o.value.~T();
-						o.version = -2;		// for weak check
+						o.version = -2;		// Invalidate weak references.
 					} else if constexpr (std::is_void_v<R>) {
 						func(o.value);
 					} else {
@@ -305,7 +305,7 @@ namespace xx {
 			}
 		}
 
-		// foreach by head / tail link
+		// Iterate over nodes by following the head/tail links.
 		// .ForeachLink( [](T& o)->void {    } );
 		// .ForeachLink( [](T& o)->xx::ForeachResult {    } );
 		template<bool fromHead = true, typename F, typename R = std::invoke_result_t<F, T&>>

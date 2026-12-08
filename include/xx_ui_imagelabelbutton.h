@@ -22,10 +22,10 @@ namespace xx {
 		Image& RefIcon() { return At<Image>(1); }
 		Scale9& RefBackground() { return At<Scale9>(2); }
 
-		// step2: set icon( offset_'s pivot: 0.5 )
+		// Step 2: set the icon; offset_ positions its center (anchor = 0.5).
 		ImageLabelButton& SetIcon(Frame frame_, XY fixedSize_, XY offset_, bool keepAspect_ = true);
 
-		// step3: set text
+		// Step 3: Set the text.
 		template<typename S>
 		ImageLabelButton& SetText(S const& txt_) {
 			auto& states = skin->imageLabelButton;

@@ -39,14 +39,14 @@ namespace xx {
 			printf("DropDownList selectedIndex = %d\n", idx);
 		};
 
-		std::function<void()> onAfterPop;	// use ItemsAt ref items to do something
+		std::function<void()> onAfterPop;	// Use ItemsAt to access popup items for customization.
 		std::function<void()> onPopClosed;
 		DropDownListItem* ItemsAt(int32_t idx_) const;
 
 		// init step 1/2
 		DropDownList& InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_);
 		// init step 2/2
-		// need items.Add(...
+		// Populate items with items.Add(...) before calling InitEnd.
 		void InitEnd(int32_t selectedIndex_ = 0);
 
 		Label& RefSelectedText() { return At<Label>(0); }

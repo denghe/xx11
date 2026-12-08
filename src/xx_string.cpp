@@ -94,7 +94,7 @@ namespace xx {
             o[4] = 0b1000'0000 | (c & 0b0011'1111);
             return 4;
         }
-        assert(false);   // out of char32_t handled range
+        assert(false);   // Outside the range supported by this encoder.
         return {};
     }
 
@@ -277,12 +277,12 @@ namespace xx {
 
     void XorContent(uint64_t s, char* buf, size_t len) {
         auto p = (char*)&s;
-        auto left = len % sizeof(s);                                                                        // 余数 ( 这里假定 buf 一定会按 4/8 字节对齐, 小尾 )
+        auto left = len % sizeof(s);                                                                        // Trailing byte count (assumes buf is 4- or 8-byte aligned and the platform is little-endian).
         size_t i = 0;
-        for (; i < len - left; i += sizeof(s)) {                                                            // 把字节对齐的部分肏了
+        for (; i < len - left; i += sizeof(s)) {                                                            // XOR the aligned portion in 64-bit blocks.
             *(uint64_t*)&buf[i] ^= s;
         }
-        for (auto j = i; i < len; ++i) {                                                                    // 余下部分单字节肏
+        for (auto j = i; i < len; ++i) {                                                                    // XOR the remaining bytes one at a time.
             buf[i] ^= p[i - j];
         }
     }

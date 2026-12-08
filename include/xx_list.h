@@ -3,7 +3,7 @@
 
 namespace xx {
 
-    // std::vector similar, resize no fill zero, move only, Shared/Weak faster memcpy
+    // Similar to std::vector, but resizing does not zero-fill trivial elements by default; the container is move-only and uses memcpy for faster relocation of Shared/Weak values.
     template<typename T, typename SizeType = int32_t>
     struct List {
         typedef T ChildType;
@@ -289,7 +289,7 @@ namespace xx {
             return false;
         }
 
-        // simple support "for( auto&& c : list )" syntax
+        // Support range-based for loops, such as for (auto&& c : list).
         struct Iter {
             T* ptr;
             bool operator!=(Iter const& other) { return ptr != other.ptr; }
@@ -302,7 +302,7 @@ namespace xx {
         Iter end() const { return Iter{ buf + len }; }
     };
 
-    // mem moveable tag
+    // Mark this type as relocatable with memcpy or memmove.
     template<typename T, typename SizeType>
     struct IsPod<List<T, SizeType>, void> : std::true_type {};
 

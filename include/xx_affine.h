@@ -17,11 +17,11 @@ namespace xx {
         void PosScale(XY const& pos, XY const& scale);
         void Pos(XY const& pos);
         void Identity();
-        // default apply
+        // Apply the transform to a point.
         XY operator()(XY const& point) const;   // == Apply
         XY Apply(XY const& point) const;
         XY NoRadiansApply(XY const& point) const;
-        // child concat parent
+        // Concatenate this child transform with the parent transform.
         AffineTransform MakeConcat(AffineTransform const& t2);
         AffineTransform MakeInvert();
         static AffineTransform MakePosScaleRadiansAnchorSize(XY const& pos, XY const& scale, float radians, XY const& anchorSize);
@@ -63,7 +63,7 @@ namespace xx {
         XY const& Offset() const;
         XY const& Scale() const;
         XY operator()(XY const& point) const;	// apply
-        SimpleAffineTransform MakeConcat(SimpleAffineTransform const& t2) const;	// child concat parent
+        SimpleAffineTransform MakeConcat(SimpleAffineTransform const& t2) const;	// Concatenate this child transform with the parent transform.
         SimpleAffineTransform MakeInvert() const;
         static SimpleAffineTransform MakeIdentity();
         static SimpleAffineTransform MakePosScaleAnchorSize(XY const& pos, XY const& scale, XY const& anchorSize);

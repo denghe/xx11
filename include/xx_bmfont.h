@@ -5,9 +5,9 @@
 
 namespace xx {
 
-    // reference from cocos2dx 3.x CCFontFNT.cpp  parseBinaryConfigFile
+    // Based on parseBinaryConfigFile in cocos2d-x 3.x CCFontFNT.cpp.
     // detail: http://www.angelcode.com/products/bmfont/doc/file_format.html
-    // todo: kernings support
+    // known issue: miss kerning support
 
     struct BMFontChar {
         uint16_t x, y, width, height;
@@ -17,7 +17,7 @@ namespace xx {
     };
 
     struct BMFont {
-        std::array<BMFontChar, 256> charArray; // charMap ascii cache
+        std::array<BMFontChar, 256> charArray; // ASCII cache for charMap.
         std::unordered_map<uint32_t, BMFontChar> charMap; // key: char id
         std::unordered_map<uint64_t, int> kernings;	// key: char id pair
         List<Shared<GLTexture>> texs;
@@ -27,16 +27,16 @@ namespace xx {
         uint16_t lineHeight{};
         std::string fullPath;	// for display
 
-        // load binary .fnt & .pngs from file
+        // Load a binary .fnt file and its PNG textures.
         // return 0: success
         int32_t Init(std::string_view fn_, bool autoLoadTexture_ = true);
 
-        // load font & texture from memory
-        // tex: for easy load font texture from memory
+        // Load font data from memory and optionally load its textures.
+        // Set autoLoadTexture_ to false to use textures supplied in texs.
         // return 0: success
         int32_t Init(uint8_t const* buf_, size_t len_, std::string fullPath_, bool autoLoadTexture_ = true);
 
-        // load font & texture from frames
+        // Initialize the font and its textures from frames.
         void Init(struct Frame const* frames_, int32_t frameCount_, int32_t const* charCodes_);
 
         // texture index: page

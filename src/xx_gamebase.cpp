@@ -15,7 +15,7 @@ namespace xx {
     void MacSelectASCIIInputSource();
 #endif
 
-    // call at Init / Run
+    // Call from Init or Run.
     void GameBase::DisableIME() {
         imeDisabled = true;
 #ifdef WIN32
@@ -32,7 +32,7 @@ namespace xx {
     	delayUpdates.Clear();
     }
 
-    // for window resize event
+    // Recalculate layout after a window resize.
     void GameBase::ResizeCalc() {
         worldMinXY = -windowSize * 0.5f;
         worldMaxXY = windowSize * 0.5f;
@@ -121,7 +121,7 @@ namespace xx {
             throw dir;
         }
 
-        // replace all \ to /, .\ or ./ to empty
+        // Replace backslashes with forward slashes and remove .\ and ./ sequences.
         for (size_t i = 0, siz = dir.size(); i < siz; i++) {
             if (dir[i] == '.' && (dir[i + 1] == '\\' || dir[i + 1] == '/')) {
                 ++i;
@@ -139,7 +139,7 @@ namespace xx {
             throw dir;
         }
 
-        // make sure / at the end
+        // Ensure the path ends with '/'.
         if (s.back() != '/') {
             s.push_back('/');
         }
@@ -161,7 +161,7 @@ namespace xx {
         }
     }
 
-    // search file by searchPaths + fn. not found return ""
+    // Search for fn in searchPaths; return an empty string if no match is found.
     std::string GameBase::GetFullPath(std::string_view fn, bool fnIsFileName) {
         // prepare
         fn = Trim(fn);
@@ -184,7 +184,7 @@ namespace xx {
 			return {};
 		}
 
-        // foreach search path find
+        // Search each configured path.
         for (size_t i = 0, e = searchPaths.size(); i < e; ++i) {
             tmpPath = (std::u8string&)searchPaths[i];
             tmpPath /= (std::u8string_view&)fn;
@@ -207,7 +207,7 @@ namespace xx {
 		return d;
 	}
 
-	// read all data by short path. return data + full path
+	// Resolve the file path and read all file data.
 	Data GameBase::LoadFileData(std::string_view fn) {
 		auto p = GetFullPath(fn);
 		if (p.empty()) throw fn;
@@ -406,11 +406,11 @@ namespace xx {
 			tmpZNodes.Emplace(o->z, o);
 		}
 
-		// sort order by z
+		// Sort by z in descending order.
 		std::sort(tmpZNodes.buf, tmpZNodes.buf + tmpZNodes.len
 			, ZNode::GreaterThanComparer);
 
-		// convert to weaks
+		// Convert to weak references.
 		for (auto& zn : tmpZNodes) {
 			tmpWNodes.Emplace(WeakFromThis((MouseEventHandlerNode*)zn.n));
 		}
@@ -428,7 +428,7 @@ namespace xx {
 	}
 
 	void GameBase::HandleMouseButtonPressed(int32_t idx) {
-		// known issue: macos maybe duplicate msg ( when click button switch full screen )
+		// Known issue: macOS may send duplicate messages when a button toggles fullscreen.
 		auto keyboardHandler = GetUIKeyboardHandler();
 		auto keyboardFocusVersion = uiKeyboardFocusVersion;
 		if (keyboardHandler && !keyboardHandler->PosInArea(mousePos)) {
@@ -444,11 +444,11 @@ namespace xx {
 			tmpZNodes.Emplace(o->z, o);
 		}
 
-		// sort order by z
+		// Sort by z in descending order.
 		std::sort(tmpZNodes.buf, tmpZNodes.buf + tmpZNodes.len
 			, ZNode::GreaterThanComparer);
 
-		// convert to weaks
+		// Convert to weak references.
 		for (auto& zn : tmpZNodes) {
 			tmpWNodes.Emplace(WeakFromThis((MouseEventHandlerNode*)zn.n));
 		}
@@ -600,13 +600,13 @@ namespace xx {
 	}
 
 	void GameBase::BaseUpdate() {
-		// check sound device issue
+		// Check for sound device problems.
 		if (sound.Update()) {
 			OnSoundDeviceReset();
 		}
 		GetUIKeyboardHandler();
 
-		// call ui auto updates
+		// Run automatic UI updates.
 		uiCursor = uiCursor_arrow;
 		for (int32_t i = uiAutoUpdates.len - 1; i >= 0; --i) {
 			auto& o = uiAutoUpdates[i];
@@ -615,7 +615,7 @@ namespace xx {
 			}
 		}
 
-		// fill all joystick data
+		// Update the state of all joysticks.
         GamepadPoll();
         for (int jid = GLFW_JOYSTICK_1; jid <= GLFW_JOYSTICK_LAST; ++jid) {
             bool present = GamepadPresent(jid);
@@ -676,7 +676,7 @@ namespace xx {
             }
         }
 
-		// combine joys stat to joy
+		// Combine the joystick states into joy.
 		if (joys.len) {
 
 			// ABXY SELECT START ....
@@ -750,7 +750,7 @@ namespace xx {
 
 		uiGrid.Init(64, 128);	// 8k
 
-		Init();	// call user func
+		Init();	// Call the user-provided function.
 
 		WindowCallbacks callbacks;
 		callbacks.focus = [this](bool focused_) {
@@ -829,7 +829,7 @@ namespace xx {
 			if (GamepadPresent(jid)) HandleJoystickConnected(jid);
 		}
 
-		// init embed res
+		// Initialize embedded resources.
 		embed.png_numbers = LoadGLTexture(embeds::png::numbers);
 		RGBA8 white = RGBA8_White;
 		uiTextInputRect = MakeShared<GLTexture>(LoadGLTexture(&white, 1, 1, GL_RGBA));
@@ -849,7 +849,7 @@ namespace xx {
 		shaderTiled.Init();
 
 		DX11Present();
-		GLInit();	// call user func
+		GLInit();	// Call the user-provided function.
 		time = (float)PlatformTime();
 		delta = 0.001f;
 

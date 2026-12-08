@@ -7,7 +7,7 @@
 
 namespace xx {
 
-    // for rich label
+    // For rich text labels.
     enum class VAligns : uint8_t {
         Top,
         Center,
@@ -24,7 +24,7 @@ namespace xx {
     struct alignas(8) Node {
         Node();
 
-        static constexpr uint32_t cTypeId{ 0x00000001 };		    // need set typeId in Init
+        static constexpr uint32_t cTypeId{ 0x00000001 };		    // Set typeId before initialization; Add and Make set it automatically.
         template<typename T, typename = std::enable_if_t<std::is_base_of_v<Node, T>>>
         constexpr bool IsBaseOf() const noexcept {
             static_assert(T::cTypeId != 0, "cTypeId must be nonzero");
@@ -34,8 +34,8 @@ namespace xx {
         }
 
         List<Shared<Node>> children;
-        Weak<Node> parent;											// fill by Make
-        Weak<Node> scissor;											// fill by scroll view MakeContent
+        Weak<Node> parent;											// Set by Make.
+        Weak<Node> scissor;											// Set by the scroll view's MakeContent method.
         Shared<Skin> skin;										    // defaults to defaultSkin; assigned by SetSkin
 
         SimpleAffineTransform& trans() { return (SimpleAffineTransform&)worldScale; }
@@ -43,15 +43,15 @@ namespace xx {
         SimpleAffineTransform const& trans() const { return (SimpleAffineTransform&)worldScale; }
 
         XY position{}, anchor{ 0.5, 0.5 }, scale{ 1, 1 }, size{};
-        XY worldMaxXY{}, worldSize{};								// boundingBox. world coordinate. fill by FillTrans()
+        XY worldMaxXY{}, worldSize{};								// World-space bounding box values, computed by FillTrans().
 
-        uint32_t typeId{};											// fill by Make( need fill it by other makers )
+        uint32_t typeId{};											// Set by Make; other factory functions must set this field.
         int32_t indexAtParentChildren{ -1 };						// children[idx] == this
-        int32_t z{};												// global z for event priority or batch combine
-        float alpha{ 1 };											// for some logic & draw
-        bool inParentArea{ true };									// for child cut check. dropdownlist = false
+        int32_t z{};												// Global z value for event priority and draw batching.
+        float alpha{ 1 };											// Used by logic and rendering.
+        bool inParentArea{ true };									// Controls visibility checks against the parent's bounds; false for dropdown lists.
         bool visible{ true };										// false: do not draw
-        bool enabled{ true };										// false: do not callback & use the dark appearance
+        bool enabled{ true };										// When false, suppress callbacks and use the dark appearance.
         bool selected{ false };										// draw: always highlight
         bool focused{ false };										// true: highlight
         bool escHandler{ false };									// true for FindTopESCHandler
@@ -66,7 +66,7 @@ namespace xx {
         // Call FillTransRecursive to refresh an initialized control's appearance.
         virtual void SetSkin(Shared<Skin> skin_ = {});
 
-        // for draw FillZNodes
+        // Used by FillZNodes when collecting nodes for drawing.
         bool IsVisible() const;
         bool PosInArea(XY pos_) const;
         bool PosInScissor(XY pos_) const;
@@ -99,7 +99,7 @@ namespace xx {
         // for ui root node only
         Node& InitRoot(XY scale_);
 
-        // unsafe: return value will failure when children resize if use "auto& rtv = 
+        // Unsafe: a reference bound to the return value (e.g. auto& rtv = ...) may be invalidated when the children buffer is reallocated.
         template<typename T, typename = std::enable_if_t<std::is_base_of_v<Node, T>>>
         Shared<T>& Add(Shared<T> c) {
             assert(c);
@@ -112,7 +112,7 @@ namespace xx {
             return (Shared<T>&)children.Emplace(std::move(c));
         }
 
-        // unsafe: return value will failure when children resize if use "auto& rtv = 
+        // Unsafe: a reference bound to the return value (e.g. auto& rtv = ...) may be invalidated when the children buffer is reallocated.
         template<typename T, typename = std::enable_if_t<std::is_base_of_v<Node, T>>>
         Shared<T>& Make() {
             return Add(MakeShared<T>());
@@ -129,15 +129,15 @@ namespace xx {
         void Clear();
         void FindTopESCHandler(Node * &out, int32_t & minZ);
 
-        // recursive find TOP ESC handler
+        // Recursively find the ESC handler with the highest z.
         // null: not found
         Node* FindTopESCHandler();
-        virtual void HandleESC();								// maybe need override
+        virtual void HandleESC();								// Override if needed.
         void TryRegisterAutoUpdate();
 
-        virtual int32_t Update() { return 0; };					// return !0 mean unregister auto update
+        virtual int32_t Update() { return 0; };					// Return a nonzero value to unregister automatic updates.
         virtual void TransUpdate() {};
-        virtual void Draw() {};									// draw current node only ( do not contain children )
+        virtual void Draw() {};									// Draw this node only, excluding its children.
         virtual ~Node() {};
 
         void Resize(XY scale_);

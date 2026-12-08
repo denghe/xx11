@@ -3,7 +3,7 @@
 
 namespace xx {
 
-	// for swallow mouse event( outside )
+	// Consume mouse events outside the content area.
 	struct Background : MouseEventHandlerNode {
 		static constexpr uint32_t cTypeId{ 0x00000211 };
 

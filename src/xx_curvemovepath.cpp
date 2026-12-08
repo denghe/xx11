@@ -67,7 +67,7 @@ namespace xx {
         auto len = ps.size();
         assert(len >= 2);
 
-        // 2 point: line
+        // Two points form a line.
         if (len == 2) {
             points.emplace_back(MovePathPoint{ ps[0].pos });
             points.emplace_back(MovePathPoint{ ps[1].pos });
@@ -76,11 +76,11 @@ namespace xx {
         else {
             std::vector<CurvePoint> cs;
 
-            // curve to 2 control points curve
+            // Convert the curve to cubic Bezier segments.
             if (loop) {
                 std::vector<CurvePoint> bs;
                 bs.reserve(len + 6);
-                // insert addons
+                // Add neighboring points at both ends to close the loop.
                 bs.push_back(ps[len - 3]);
                 bs.push_back(ps[len - 2]);
                 bs.push_back(ps[len - 1]);
@@ -89,14 +89,14 @@ namespace xx {
                 bs.push_back(ps[1]);
                 bs.push_back(ps[2]);
                 CurveToBezier(cs, bs);
-                // remove addons
+                // Remove the extra control points.
                 cs.resize(cs.size() - 6);
                 cs.erase(cs.begin(), cs.begin() + 9);
             } else {
                 CurveToBezier(cs, ps);
             }
 
-            // 2 control points curve to split points
+            // Sample the cubic Bezier segments into points.
             BezierToPoints(points, cs);
 
             if (!loop) {
@@ -164,14 +164,14 @@ namespace xx {
         points.reserve((size_t)std::ceil(mp.totalDistance / stepDistance));
 
         MovePathSteper mpr;
-        mpr.mp.pointer = (MovePath*)&mp;	// tmp fill fake ptr instead Init(std::move(mp));
+        mpr.mp.pointer = (MovePath*)&mp;	// Temporarily borrow mp without calling Init(std::move(mp)).
         auto mr = mpr.MoveToBegin();
         points.push_back({ mr.pos, mr.radians });
         for (float d = stepDistance; d < td; d += stepDistance) {
             mr = mpr.MoveForward(stepDistance);
             points.push_back({ mr.pos, mr.radians });
         }
-        mpr.mp.pointer = {};	// clear fake ptr
+        mpr.mp.pointer = {};	// Clear the borrowed pointer before mpr is destroyed.
     }
 
     MovePathCachePoint* MovePathCache::Move(float totalDistance) {

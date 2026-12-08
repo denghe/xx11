@@ -18,17 +18,17 @@ namespace xx {
 
         ~LMDB();
 
-        // return 0 mean success
+        // Return 0 on success.
         int32_t Init(std::filesystem::path const& dir_);
 
         XX_INLINE bool NotFound() const {
             return r == MDB_NOTFOUND;
         }
 
-        // return empty mean error. need check if r == MDB_NOTFOUND
+        // Return an empty view on error; check r == MDB_NOTFOUND to distinguish a missing key.
         std::string_view Load(std::string_view k_);
 
-        // return 0 mean success
+        // Return 0 on success.
         int32_t Save(std::string_view k_, std::string_view v_);
         
         // ...

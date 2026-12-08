@@ -2,7 +2,7 @@
 #include "xx_prims.h"
 #include <box2d/box2d.h>
 #include <box2d/math_functions.h>
-#include <TaskScheduler.h>	// for multi-thread
+#include <TaskScheduler.h>	// For multithreading.
 
 namespace xx {
 
@@ -16,7 +16,7 @@ namespace xx {
 		B2Id(B2Id&& o) noexcept { std::swap(id, o.id); }
 		B2Id& operator=(B2Id&& o) noexcept { std::swap(id, o.id); return *this; }
 
-		B2Id(T id_) : id(id_) {} // unsafe: for easy use
+		B2Id(T id_) : id(id_) {} // Unchecked conversion provided for convenience.
 		operator T const& () const { return id; }
 
 		bool IsNull() const {
@@ -110,7 +110,7 @@ namespace xx {
 				return &t;
 			}
 			else {
-				// This is not fatal but the maxTasks should be increased
+				// This is not fatal, but maxTasks should be increased.
 				assert(false);
 				task_(0, itemCount_, 0, taskContext);
 				return nullptr;

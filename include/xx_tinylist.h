@@ -333,7 +333,7 @@ namespace xx {
 
 	};
 
-	// mem moveable tag
+	// Mark this type as relocatable with memcpy or memmove.
 	template<typename T, typename SizeType>
 	struct IsPod<TinyList<T, SizeType>, void> : std::true_type {};
 

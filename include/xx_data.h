@@ -3,12 +3,12 @@
 
 namespace xx {
 
-    // binary data referrer( buf + len ) / reader( buf + len + offset ) / container( buf + len + cap + offset ) C++20 std::span likely
+    // Binary data view (buf + len), reader (buf + len + offset), and container (buf + len + cap + offset); the view is similar to C++20 std::span.
 
     template<typename T> concept Has_GetBuf = requires(T t) { t.GetBuf(); };
     template<typename T> concept Has_GetLen = requires(T t) { t.GetLen(); };
 
-    // referrer( buf + len )
+    // Non-owning data view (buf + len).
     struct Span {
         uint8_t* buf;
         size_t len;
@@ -47,10 +47,10 @@ namespace xx {
         bool operator!=(Span const& o) const;
         uint8_t& operator[](size_t idx) const;
         operator bool() const;
-        operator std::string_view() const;  // for easy use
+        operator std::string_view() const;  // Convenience conversion.
     };
 
-    // mem moveable tag
+    // Mark this type as relocatable with memcpy or memmove.
     template<>
     struct IsPod<Span, void> : std::true_type {};
 
@@ -103,30 +103,30 @@ namespace xx {
         Data_r LeftData_r(size_t offset_ = 0) const;
 
         /***************************************************************************************************************************/
-        // return !0 mean read fail.
+        // A nonzero return value indicates a read failure.
 
-        // return left buf + len( do not change offset )
+        // Return the remaining buffer pointer and length without changing offset.
         std::pair<uint8_t*, size_t> GetLeftBuf();
 
-        // dr.buf & len = left this.buf + len
+        // Set dr to view the remaining buffer and advance this reader to the end.
         int ReadLeftBuf(Data_r& dr);
 
         // skip siz bytes
         int ReadJump(size_t siz);
 
-        // memcpy fixed siz data( from offset ) to tar
+        // Copy siz bytes from the current offset to tar.
         int ReadBuf(void* tar, size_t siz);
 
-        // memcpy fixed siz data( from specific idx ) to tar
+        // Copy siz bytes from idx to tar.
         int ReadBufAt(size_t idx, void* tar, size_t siz) const;
 
-        // return pointer( fixed len, from offset ) for memcpy
+        // Return a pointer to siz bytes at the current offset for copying.
         void* ReadBuf(size_t siz);
 
-        // return pointer( fixed len, from specific idx ) for read / memcpy
+        // Return a pointer to siz bytes at idx for reading or copying.
         void* ReadBufAt(size_t idx, size_t siz) const;
 
-        // read fixed len little endian number
+        // Read a fixed-size number in little-endian byte order.
         template<typename T, typename = std::enable_if_t<std::is_arithmetic_v<T> || std::is_enum_v<T>>>
         int ReadFixed(T& v) {
             if (offset + sizeof(T) > len) return __LINE__;
@@ -138,7 +138,7 @@ namespace xx {
             return 0;
         }
 
-        // read fixed len little endian number from specific idx ( do not change offset )
+        // Read a fixed-size little-endian number at idx without changing offset.
         template<typename T, typename = std::enable_if_t<std::is_arithmetic_v<T> || std::is_enum_v<T>>>
         int ReadFixedAt(size_t idx, T& v) {
             if (idx + sizeof(T) > len) return __LINE__;
@@ -149,7 +149,7 @@ namespace xx {
             return 0;
         }
 
-        // read fixed len big endian number
+        // Read a fixed-size number in big-endian byte order.
         template<typename T, typename = std::enable_if_t<std::is_arithmetic_v<T> || std::is_enum_v<T>>>
         int ReadFixedBE(T& v) {
             if (offset + sizeof(T) > len) return __LINE__;
@@ -161,7 +161,7 @@ namespace xx {
             return 0;
         }
 
-        // read fixed len big endian number from specific idx ( do not change offset )
+        // Read a fixed-size big-endian number at idx without changing offset.
         template<typename T, typename = std::enable_if_t<std::is_arithmetic_v<T> || std::is_enum_v<T>>>
         int ReadFixedBEAt(size_t idx, T& v) {
             if (idx + sizeof(T) >= len) return __LINE__;
@@ -172,7 +172,7 @@ namespace xx {
             return 0;
         }
 
-        // read fixed len little endian number array
+        // Read an array of fixed-size little-endian numbers.
         template<typename T, typename = std::enable_if_t<std::is_arithmetic_v<T> || std::is_enum_v<T>>>
         int ReadFixedArray(T* tar, size_t siz) {
             assert(tar);
@@ -193,7 +193,7 @@ namespace xx {
         }
 
 
-        // read variable length integer
+        // Read a variable-length integer.
         template<typename T>
         int ReadVarInteger(T& v) {
             using UT = std::make_unsigned_t<T>;
@@ -216,14 +216,14 @@ namespace xx {
             return __LINE__;
         }
 
-        // read buf + len to sv
+        // Read siz bytes into the string view sv.
         int ReadSV(std::string_view& sv, size_t siz);
 
-        // read "c string\0" to sv
+        // Read a null-terminated C string.
         int ReadCStr(std::string_view& sv);
         int ReadCStr(std::string& s);
 
-        // multi read
+        // Read multiple values.
         template<typename ...TS>
         int Read(TS&...vs) {
             return ReadCore(vs...);
@@ -236,7 +236,7 @@ namespace xx {
         int ReadCore(T& v);
     };
 
-    // mem moveable tag
+    // Mark this type as relocatable with memcpy or memmove.
     template<>
     struct IsPod<Data_r, void> : std::true_type {};
 
@@ -247,10 +247,10 @@ namespace xx {
 
         Data();
 
-        // unsafe: override values
+        // Unsafe: overwrite the buffer metadata.
         void Reset(void const* buf_ = nullptr, size_t len_ = 0, size_t offset_ = 0, size_t cap_ = 0);
 
-        // cap: reserve len
+        // cap: initial buffer capacity.
         explicit Data(size_t cap);
 
         // memcpy( offset = 0 )
@@ -265,7 +265,7 @@ namespace xx {
         // memcpy( offset = 0 )
         Data& operator=(Data const& o);
 
-        // memcpy( offset = 0 )( o have field: buf + len )
+        // Copy o.len bytes from o.buf and reset offset to zero. o must have buf and len fields.
         template<typename T, typename = std::enable_if_t<std::is_class_v<T>>>
         Data& operator=(T const& o) {
             if (this == &o) return *this;
@@ -274,30 +274,30 @@ namespace xx {
             return *this;
         }
 
-        // move o's memory to this
+        // Transfer ownership of the buffer from o to this object.
         Data(Data&& o) noexcept;
 
         // swap
         Data& operator=(Data&& o) noexcept;
 
-        // memcmp data( ignore offset, cap )
+        // Compare the data with memcmp, ignoring offset and cap.
         bool operator==(Data const& o) const;
 
         bool operator!=(Data const& o) const;
 
-        // ensure free space is enough( round2n == false usually for big file data, cap == len )
+        // Ensure sufficient buffer capacity. Disable round2n to avoid rounding, typically for large files where cap should equal len.
         void Reserve(size_t newCap, bool round2n = true);
 
-        // buf cap resize to len
+        // Release an empty buffer, or shrink capacity to len when cap exceeds twice len.
         void Shrink();
 
-        // make a copy ( len == cap ) ( do not copy header )
+        // Copy the data into a buffer with cap == len and reset offset to zero.
         Data ShrinkCopy();
 
-        // resize & return old len
+        // Resize the data and return the previous length.
         size_t Resize(size_t newLen);
 
-        // fill data by initializer list. will Clear. example: d.Fill({ 1,2,3. ....})
+        // Clear the data, then fill it from an initializer list. Example: d.Fill({1, 2, 3});
         template<typename T = int32_t, typename = std::enable_if_t<std::is_convertible_v<T, uint8_t>>>
         void Fill(std::initializer_list<T> const& bytes) {
             Clear();
@@ -307,7 +307,7 @@ namespace xx {
             }
         }
 
-        // fill likely. make instance
+        // Create a Data instance and fill it from an initializer list.
         template<typename T = int32_t, typename = std::enable_if_t<std::is_convertible_v<T, uint8_t>>>
         static Data From(std::initializer_list<T> const& bytes) {
             Data d;
@@ -322,15 +322,15 @@ namespace xx {
             return d;
         }
 
-        // erase data from head
+        // Remove data from the beginning of the buffer.
         void RemoveFront(size_t siz);
 
-        // for fill read data
+        // Return the unused buffer range for receiving data.
         Span GetFreeRange() const;
 
         // append data
         void WriteBuf(void const* ptr, size_t siz);
-        // support literal string[_view] for easy use
+        // Convenience overloads for string literals, std::string, and std::string_view.
         void WriteBuf(std::string const& sv);
         void WriteBuf(std::string_view const& sv);
 
@@ -339,10 +339,10 @@ namespace xx {
             WriteBuf(s, n - 1);
         }
 
-        // write data to specific idx
+        // Write data at idx.
         void WriteBufAt(size_t idx, void const* ptr, size_t siz);
 
-        // append write float / double / integer ( fixed size Little Endian )
+        // Append a float, double, or integer in fixed-size little-endian format.
         template<typename T, typename = std::enable_if_t<std::is_arithmetic_v<T> || std::is_enum_v<T>>>
         void WriteFixed(T v) {
             if (len + sizeof(T) > cap) {
@@ -355,7 +355,7 @@ namespace xx {
             len += sizeof(T);
         }
 
-        // write float / double / integer ( fixed size Little Endian ) to specific index
+        // Write a float, double, or integer at idx in fixed-size little-endian format.
         template<typename T, typename = std::enable_if_t<std::is_arithmetic_v<T> || std::is_enum_v<T>>>
         void WriteFixedAt(size_t idx, T v) {
             if (idx + sizeof(T) > len) {
@@ -367,7 +367,7 @@ namespace xx {
             memcpy(buf + idx, &v, sizeof(T));
         }
 
-        // append write float / double / integer ( fixed size Big Endian )
+        // Append a float, double, or integer in fixed-size big-endian format.
         template<typename T, typename = std::enable_if_t<std::is_arithmetic_v<T> || std::is_enum_v<T>>>
         void WriteFixedBE(T v) {
             if (len + sizeof(T) > cap) {
@@ -380,7 +380,7 @@ namespace xx {
             len += sizeof(T);
         }
 
-        // write float / double / integer ( fixed size Big Endian ) to specific index
+        // Write a float, double, or integer at idx in fixed-size big-endian format.
         template<typename T, typename = std::enable_if_t<std::is_arithmetic_v<T> || std::is_enum_v<T>>>
         void WriteFixedBEAt(size_t idx, T v) {
             if (idx + sizeof(T) > len) {
@@ -392,7 +392,7 @@ namespace xx {
             memcpy(buf + idx, &v, sizeof(T));
         }
 
-        // append write float / double / integer ( fixed size Little Endian ) array
+        // Append an array of floats, doubles, or integers in fixed-size little-endian format.
         template<typename T, typename = std::enable_if_t<std::is_arithmetic_v<T> || std::is_enum_v<T>>>
         void WriteFixedArray(T const* ptr, size_t siz) {
             assert(ptr);
@@ -413,7 +413,7 @@ namespace xx {
             len += sizeof(T) * siz;
         }
 
-        // append write variable length integer( 7bit format )
+        // Append a variable-length integer using 7-bit encoding.
         template<typename T, typename = std::enable_if_t<std::is_integral_v<T>>>
         void WriteVarInteger(T const& v) {
             using UT = std::make_unsigned_t<T>;
@@ -432,17 +432,17 @@ namespace xx {
             buf[len++] = uint8_t(u);
         }
 
-        // skip specific size space. backup len and return
+        // Reserve siz bytes and return the previous length.
         size_t WriteJump(size_t siz);
 
-        // skip specific size space. backup pointer and return
+        // Reserve siz bytes and return a pointer to the reserved space.
         uint8_t* WriteSpace(size_t siz);
 
-        // multi write
+        // Write multiple values.
         template<typename ...TS>
         void Write(TS const& ...vs);
 
-        // TS is base of Span. write buf only, do not write length
+        // Each value must expose buf and len, as Span does. Write the buffer contents without length prefixes.
         template<typename ...TS>
         void WriteBufSpans(TS const& ...vs) {
             (WriteBuf(vs.buf, vs.len), ...);
@@ -453,11 +453,11 @@ namespace xx {
 
         ~Data();
 
-        // set len & offset = 0, support free buf( cap = 0 )
+        // Reset len and offset to zero; optionally free the buffer and reset cap to zero.
         void Clear(bool freeBuf = false);
     };
 
-    // mem moveable tag
+    // Mark this type as relocatable with memcpy or memmove.
     template<>
     struct IsPod<Data, void> : std::true_type {};
 
@@ -475,7 +475,7 @@ namespace xx {
             auto tn = typeid(T).name();
             assert(false);
         }
-        // return !0 mean error
+        // A nonzero return value indicates an error.
         static inline int Read(Data_r& dr, T& out) {
             assert(false);
             return 0;
@@ -519,7 +519,7 @@ namespace xx {
         }
     };
 
-    // adapt Span, Data_r ( for buf combine, does not write len )
+    // Adapters for Span and Data_r: concatenate buffer contents without writing lengths.
     template<typename T>
     struct DataFuncs<T, std::enable_if_t<std::is_base_of_v<Span, T> && !IsData_v<T>>> {
         static inline void Write(Data& d, T const& in) {
@@ -528,7 +528,7 @@ namespace xx {
     };
 
 
-    // adapt some number format for memcpy( 1 size or floating )
+    // Adapter for one-byte numeric types and floating-point types, using fixed-size encoding.
     template<typename T>
     struct DataFuncs<T, std::enable_if_t< (std::is_arithmetic_v<T> && sizeof(T) == 1) || std::is_floating_point_v<T> >> {
         static inline void Write(Data& d, T const& in) {
@@ -539,7 +539,7 @@ namespace xx {
         }
     };
 
-    // adapt 2 ~ 8 size integer( variable length )
+    // Adapter for integers of 2 to 8 bytes, using variable-length encoding.
     template<typename T>
     struct DataFuncs<T, std::enable_if_t<std::is_integral_v<T> && sizeof(T) >= 2>> {
         static inline void Write(Data& d, T const& in) {
@@ -550,7 +550,7 @@ namespace xx {
         }
     };
 
-    // adapt enum( forward to 1 ~ 8 size integer )
+    // Adapter for enums: delegate to the underlying integer type (1 to 8 bytes).
     template<typename T>
     struct DataFuncs<T, std::enable_if_t<std::is_enum_v<T>>> {
         typedef std::underlying_type_t<T> U;
@@ -562,7 +562,7 @@ namespace xx {
         }
     };
 
-    // adapt std::string_view. write len + data
+    // Adapter for std::string_view: write the length followed by the data.
     template<typename T>
     struct DataFuncs<T, std::enable_if_t<std::is_same_v<std::string_view, std::decay_t<T>>>> {
         static inline void Write(Data& d, T const& in) {
@@ -580,7 +580,7 @@ namespace xx {
         }
     };
 
-    // adapt literal char[len]. write len(-1) + data( without end \0 )
+    // Adapter for char[len] string literals: write len - 1 followed by the data, excluding the terminating null byte.
     template<typename T>
     struct DataFuncs<T, std::enable_if_t<IsLiteral_v<T>>> {
         static inline void Write(Data& d, T const& in) {
@@ -588,7 +588,7 @@ namespace xx {
         }
     };
 
-    // adapt std::string. write len + data
+    // Adapter for std::string: write the length followed by the data.
     template<typename T>
     struct DataFuncs<T, std::enable_if_t<std::is_same_v<std::string, std::decay_t<T>>>> {
         static inline void Write(Data& d, T const& in) {
@@ -832,7 +832,7 @@ namespace xx {
         }
     };
 
-    // for ref data( std::array<char, ?> buf; int len  likely )
+    // Reference a buffer and its length, such as std::array<char, N> buf and int len.
     // example: xx::BufLenRef blr{ in.buf.data(), &in.len }; d.Read/Write( blr
     template<typename T, typename SizeType>
     struct BufLenRef {
@@ -861,13 +861,13 @@ namespace xx {
         }
     };
 
-    // float with uint16 value( for compress data )
+    // Store a float as a uint16_t to reduce the serialized size.
     // example: d.Read( (xx::RWFloatUInt16&)x )
     struct RWFloatUInt16 {
         float v;
     };
 
-    // adapt float with uint16 value
+    // Adapter for a float stored as a uint16_t.
     template<typename T>
     struct DataFuncs<T, std::enable_if_t< std::is_base_of_v<RWFloatUInt16, T> >> {
         static inline void Write(Data& d, T const& in) {
@@ -881,13 +881,13 @@ namespace xx {
         }
     };
 
-    // float with int16 value( for compress data )
+    // Store a float as an int16_t to reduce the serialized size.
     // example: d.Read( (xx::RWFloatInt16&)x )
     struct RWFloatInt16 {
         float v;
     };
 
-    // adapt float with int16 value
+    // Adapter for a float stored as an int16_t.
     template<typename T>
     struct DataFuncs<T, std::enable_if_t< std::is_base_of_v<RWFloatInt16, T> >> {
         static inline void Write(Data& d, T const& in) {

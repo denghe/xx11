@@ -3,7 +3,7 @@
 #include "xx_list.h"
 
 /*
-* data memory merged container( speed up 5+ ratio when class size big )
+* Container with contiguous data storage (over 5x faster for large classes).
 * example:
 
 struct FooData {
@@ -11,7 +11,7 @@ struct FooData {
 };
 
 struct Foo : xx::DataItemBase<FooData, Foo> {
-	char dummy[2000];	// big data sim
+	char dummy[2000];	// Simulate a large object.
 };
 
 using Foos = xx::DataItems<FooData, Foo>;
@@ -39,7 +39,7 @@ namespace xx {
 	template<typename D, typename T>
 	struct DataItems {
 		xx::List<xx::Shared<T>> items;
-		xx::List<D> datas;				// memory merged for fast visit
+		xx::List<D> datas;				// Contiguous storage for fast traversal.
 
 		// F: [](D& d, int32_t i)->int32_t { return 0; }
 		template <typename F>

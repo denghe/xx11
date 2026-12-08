@@ -32,7 +32,7 @@ namespace xx {
 
 		Label& SetText(void const* txt_, size_t len_, size_t charLen_);
 
-		template<typename S>	// S : literal string u8/32string [view]
+		template<typename S>	// S: a string literal, UTF-8 or UTF-32 string, or string view.
 		Label& SetText(S const& txt_ = {}) {
 			return SetText(StrPtr(txt_), StrLen(txt_), sizeof(txt_[0]));
 		}
@@ -43,15 +43,15 @@ namespace xx {
 
 		virtual void Draw() override;
 
-		// for rich label
+		// For rich text labels.
 		struct CalcResult {
 			float width;
 			int32_t len;
 			bool lineEnd;
 		};
 
-		// for rich label
-		// calc & return pixel width & used len & is line end
+		// For rich text labels.
+		// Return the pixel width, the number of input code units consumed, and whether the line ends.
 		// C: char / char8_t / char32_t
 		template<typename C>
 		static CalcResult Calc(float fontSize_, float maxWidth_

@@ -232,7 +232,7 @@ namespace xx {
             ::memcpy(newBuf, buf, len);
         }
 
-        // check cap for gcc issue
+        // Check cap to work around a GCC issue.
         if (cap) {
             delete[](buf);
         }

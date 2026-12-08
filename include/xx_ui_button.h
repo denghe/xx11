@@ -14,7 +14,7 @@ namespace xx {
 		static constexpr uint32_t cTypeId{ 0x00001111 };
 		// Interaction only; derived controls provide drawing and appearance.
 
-		// need override
+		// Assign a callback.
 		std::function<void()> onClicked = [] {
 			printf("Button onClicked\n");
 		};

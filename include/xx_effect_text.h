@@ -12,7 +12,7 @@ namespace xx {
 		constexpr static float cFadeOutDurationSeconds{ 0.2f };
 		constexpr static float cFadeOutStep = 1.f / (cFadeOutDurationSeconds * 120.f);
 
-		Shader_NumbersData data;	// include pos, scale, color
+		Shader_NumbersData data;	// Includes position, scale, and color.
 		int32_t _1{};
 		XY pos{}, inc{}, scale{};
 		float timeout{};

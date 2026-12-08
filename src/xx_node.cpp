@@ -140,7 +140,7 @@ namespace xx {
 		}
 	}
 
-	// recursive find TOP ESC handler
+	// Recursively find the ESC handler with the highest z.
 	// null: not found
 	Node* Node::FindTopESCHandler() {
 		Node* n{};
@@ -238,7 +238,7 @@ namespace xx {
 	}
 
 	void OrderByZDrawAndClear(List<ZNode>& zns) {
-		std::sort(zns.buf, zns.buf + zns.len, ZNode::LessThanComparer);	// draw small z first
+		std::sort(zns.buf, zns.buf + zns.len, ZNode::LessThanComparer);	// Draw nodes with smaller z values first.
 		for (auto& zn : zns) {
 			zn->Draw();
 		}

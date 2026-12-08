@@ -6,7 +6,7 @@ namespace xx {
     struct Camera {
         float logicScale{ 1 }, baseScale{ 1 };
         float scale{ 1 }, _1_scale{ 1 };
-        XY original{};	// logic center pos
+        XY original{};	// Center position in logical coordinates.
         XY offset{};
 
         void Init(float baseScale_, float logicScale_, XY original_ = {});

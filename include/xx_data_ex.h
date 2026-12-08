@@ -5,7 +5,7 @@
 
 namespace xx {
 
-    /*  for copy
+    /*  Copy this declaration as a starting point.
 struct XXXXXXXXXXX : ParentType {
     static constexpr uint16_t cTypeId{ 111111111 };
 	static constexpr uint16_t cParentTypeId{ ParentType::cTypeId };
@@ -20,7 +20,7 @@ struct XXXXXXXXXXX : ParentType {
         virtual ~SerdeBase() = default;
         virtual void WriteTo(Data& d) const {};
         virtual int32_t ReadFrom(Data_r& dr) { return __LINE__; }
-        uint16_t typeId;  // fill by MakeShared, after constructor
+        uint16_t typeId;  // Set by MakeShared after construction.
 
         // user data area
         uint8_t udByte1{}, udByte2{};  
@@ -30,8 +30,8 @@ struct XXXXXXXXXXX : ParentType {
     struct SerdeInfo;
     struct DataEx_r : Data_r {
         using Data_r::Data_r;
-        SerdeInfo* si{};                            // need fill before use
-        List<Shared<SerdeBase>> ptrs;               // need clear after read finish
+        SerdeInfo* si{};                            // Must be set before use.
+        List<Shared<SerdeBase>> ptrs;               // Clear after reading is complete.
     };
 
     struct UdPtr {
@@ -55,8 +55,8 @@ struct XXXXXXXXXXX : ParentType {
 
     struct DataEx : Data {
         using Data::Data;
-        SerdeInfo* si{};                            // need fill before use
-        List<UdPtr> ptrs;                           // need clear after write finish
+        SerdeInfo* si{};                            // Must be set before use.
+        List<UdPtr> ptrs;                           // Clear after writing is complete.
     };
 
     struct SerdeInfo {
@@ -152,7 +152,7 @@ struct XXXXXXXXXXX : ParentType {
 
         static inline void Write(Data& d, T const& in) {
             if (!in) {
-                d.WriteFixed((uint8_t)0);               // index( nullptr ) same as WriteVar(size_t 0)
+                d.WriteFixed((uint8_t)0);               // A null pointer uses index zero, encoded as a single zero byte.
             } else {
                 auto h = in.GetHeader();
                 if (h->ud == 0) {                       // first time
@@ -209,7 +209,7 @@ struct XXXXXXXXXXX : ParentType {
 
         static inline void Write(Data& d, T const& in) {
             if (!in) {
-                d.WriteFixed((uint8_t)0);              // index( nullptr ) same as WriteVar(size_t 0)
+                d.WriteFixed((uint8_t)0);              // A null pointer uses index zero, encoded as a single zero byte.
             } else {
                 auto p = &in.h->data;
                 d.Write((Shared<U>&)p);

@@ -30,8 +30,6 @@ namespace xx {
 		return *this;
 	}
 
-	// todo: enable disable
-
 	int32_t Button::OnMouseDown(int32_t btnId_) {
 		if (btnId_ != GLFW_MOUSE_BUTTON_LEFT
 			&& btnId_ != GLFW_MOUSE_BUTTON_RIGHT) return 0;
@@ -80,7 +78,7 @@ namespace xx {
 				TryRegisterAutoUpdate();
 			}
 			else if (handlerPointer == this && eb.mouse[GLFW_MOUSE_BUTTON_LEFT]) {
-				// check scroll view & detect move distance & set handler to sv
+				// Transfer the drag to the scroll view once the movement threshold is exceeded.
 				auto d = eb.mousePos - position;
 				if (d.Mag2() > 3 * 3) {
 					LostFocus();

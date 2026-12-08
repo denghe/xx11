@@ -4,7 +4,7 @@
 namespace xx {
 
 	struct Shaker {
-		float radius{}, speed{};	// speed: increase val per frame
+		float radius{}, speed{};	// speed: movement distance per frame.
 		float endtime{};
 		int32_t n{};
 		XY offset{}, tarOffset{};

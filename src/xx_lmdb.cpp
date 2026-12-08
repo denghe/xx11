@@ -8,7 +8,7 @@ namespace xx {
         //if (r != MDB_SUCCESS) xx::CoutN("mdb error: ", mdb_strerror(r));
     }
 
-    // return 0 mean success
+    // Return 0 on success.
     int32_t LMDB::Init(std::filesystem::path const& dir_) {
         auto u8s = dir_.u8string();
         auto path = (const char*)u8s.c_str();
@@ -20,7 +20,7 @@ namespace xx {
         return 0;
     }
 
-    // return empty mean error. need check if r == MDB_NOTFOUND
+    // Return an empty view on error; check r == MDB_NOTFOUND to distinguish a missing key.
     std::string_view LMDB::Load(std::string_view k_) {
         if (r = mdb_txn_begin(env, nullptr, 0, &txn); r != MDB_SUCCESS) return {};
         auto sg_txn = xx::MakeScopeGuard([&] {
@@ -33,7 +33,7 @@ namespace xx {
         return { (char const*)value.mv_data, value.mv_size };
     }
 
-    // return 0 mean success
+    // Return 0 on success.
     int32_t LMDB::Save(std::string_view k_, std::string_view v_) {
         if (r = mdb_txn_begin(env, nullptr, 0, &txn); r != MDB_SUCCESS) return __LINE__;
         auto sg_txn = xx::MakeScopeGuard([&] {

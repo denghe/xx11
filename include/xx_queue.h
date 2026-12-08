@@ -4,7 +4,7 @@
 
 namespace xx {
 
-	// ring buffer FIFO queue, support random index visit, batch pop. performance better than std
+	// A FIFO ring buffer with indexed access and batch removal; faster than standard-library alternatives.
 
 	//...............FR...............					// Head == Tail
 	//......Head+++++++++++Tail.......					// DataLen = Tail - Head
@@ -263,11 +263,11 @@ namespace xx {
 		}
 	};
 
-    // mem moveable tag
+    // Mark this type as relocatable with memcpy or memmove.
     template <typename T, typename SizeType>
     struct IsPod<Queue<T, SizeType>, void> : std::true_type {};
 
-	// is checks
+	// Type traits.
 	template<typename T> constexpr bool IsQueue_v = TemplateIsSame_v<std::remove_cvref_t<T>, Queue<AnyType>>;
 
 	// tostring

@@ -16,7 +16,7 @@ namespace xx {
 		return *this;
 	}
 
-	// step 2: append content......
+	// Step 2: Append content.
 
 	// step 3
 	Layouter& Layouter::InitEnd() {

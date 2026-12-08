@@ -11,7 +11,7 @@ namespace xx {
     };
 
     // Frame part 2
-    // for static constexpr declare & easy copy value to Frame
+    // Supports static constexpr declarations and copying values into Frame.
     struct FrameData {
     union {
         struct {

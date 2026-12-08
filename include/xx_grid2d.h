@@ -3,20 +3,20 @@
 
 namespace xx {
 
-	// require: item size <= cell size
+	// Requires each item to fit within a cell.
 
 	template <typename T>
 	struct Grid2dNode {
-		int32_t next, prev;		// nodes index
-		int32_t bucketsIndex;	// -1 mean not use
+		int32_t next, prev;		// Node indices.
+		int32_t bucketsIndex;	// -1 means unused.
 		T value;				// pointer?
 	};
 
 	template <typename T, typename C>
 	struct Grid2dCacheNode {
-		int32_t next, prev;		// nodes index
-		int32_t bucketsIndex;	// -1 mean not use
-		C cache;				// only support pod value
+		int32_t next, prev;		// Node indices.
+		int32_t bucketsIndex;	// -1 means unused.
+		C cache;				// Only POD values are supported.
 		T value;				// pointer?
 	};
 
@@ -27,7 +27,7 @@ namespace xx {
 		int32_t numRows{}, numCols{}, numCells{};
 		int32_t freeHead{ -1 }, freeCount{}, count{}, capacity{};
 		Node* nodes{};
-		int32_t* buckets{};	// 2d array space. nodes index
+		int32_t* buckets{};	// 2D array of bucket heads, stored as node indices.
 
 		Grid2dBase() = default;
 		Grid2dBase(Grid2dBase const& o) = delete;
@@ -167,7 +167,7 @@ namespace xx {
 			auto newBucketsIndex = ToBucketsIndex(newRowNumber_, newColumnNumber_);
 			auto& o = nodes[nodeIndex_];
 
-			// no change check
+			// Skip the update if the occupied cells have not changed.
 			if (o.bucketsIndex == newBucketsIndex) return;
 
 			// unlink
@@ -220,7 +220,7 @@ namespace xx {
 		/*******************************************************************************************/
 		// derived functions
 
-		// call by other ForeachXxxxxxxx func
+		// Called by the other Foreach functions.
 		// .Foreach??????????([](decltype(grid)::Node& o, float range)->void {  all  });
 		// .Foreach??????????([](decltype(grid)::Node& o, float range)->bool {  return true mean break  });
 		template <typename F, typename R = std::invoke_result_t<F, Node&, float>>
@@ -250,7 +250,7 @@ namespace xx {
 			}
 		}
 
-		// foreach target + neighbors: 9 cells( range always == 0 )
+		// Iterate over the target cell and its eight neighbors; range is always zero.
 		template <typename F, typename R = std::invoke_result_t<F, Node&, float>>
 		void ForeachBy9(int32_t rowNumber_, int32_t columnNumber_, F&& func) {
 			/* 4 */ForeachCore(rowNumber_, columnNumber_ - 1, 0, func);
@@ -264,8 +264,8 @@ namespace xx {
 			/* 9 */ForeachCore(rowNumber_ - 1, columnNumber_ + 1, 0, func);
 		}
 
-		// foreach target + neighbors: 9 cells( range always == 0 )
-		// Func return value must be bool. return true mean break
+		// Iterate over the target cell and its eight neighbors; range is always zero.
+		// Func must return bool; returning true stops iteration.
 		template <typename F, typename R = std::invoke_result_t<F, Node&, float>>
 		bool ForeachBy9Break(int32_t rowNumber_, int32_t columnNumber_, F&& func) {
 			/* 4 */if (ForeachCore(rowNumber_, columnNumber_ - 1, 0, func)) return true;
@@ -280,7 +280,7 @@ namespace xx {
 			return false;
 		}
 
-		// ring diffuse foreach ( usually for update logic or range search )
+		// Visit cells in expanding rings, typically for logic updates or range searches.
 		template <typename F, typename R = std::invoke_result_t<F, Node&, float>>
 		void ForeachByRange(int32_t rowNumber_, int32_t columnNumber_, int32_t searchRange, SpaceGridRingDiffuseData const& rdd, F&& func) {
 			auto scale = float(((Derived*)this)->cellSize) / rdd.cellSize;

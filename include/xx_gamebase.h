@@ -35,7 +35,7 @@ namespace xx {
         }
         virtual ~GameBase();
 
-        // user need override
+        // Override these callbacks as needed.
         virtual void Init() {}
         virtual void GLInit() {}
         virtual void Update() {}
@@ -49,12 +49,12 @@ namespace xx {
 
 
         static constexpr XY minSize{ 384, 216 };			// default minimum client size
-        std::string title{ "game" };						// window title string( user can init )
-        XY designSize{ 1920, 1080 };						// design resolution( user can init )
-        XY windowSize{ designSize };						// physics resolution( user can init )
-        XY worldMinXY{}, worldMaxXY{};						// for node( worldMinXY = -windowSize / 2,  worldMaxXY = windowSize / 2 );
+        std::string title{ "game" };						// Window title; can be initialized by the user.
+        XY designSize{ 1920, 1080 };						// Design resolution; can be initialized by the user.
+        XY windowSize{ designSize };						// Physical resolution; can be initialized by the user.
+        XY worldMinXY{}, worldMaxXY{};						// Node world bounds: worldMinXY = -windowSize / 2, worldMaxXY = windowSize / 2.
         XY size{}, size_2{};								// actual design size
-        float scale{};										// base scale. actual design size * base scale = physics resolution
+        float scale{};										// Base scale: actual design size * base scale = physical resolution.
         float flipY{ 1 };									// view Y multiplier; DX11 uses 1 for both window and render targets
 
         /*
@@ -83,30 +83,30 @@ namespace xx {
 		std::array<uint32_t, 3> blendDefault{ GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_FUNC_ADD };            // premultiplied alpha
         std::array<uint32_t, 3> blend{ blendDefault };
 
-        float time{}, delta{};								// usually for ui logic
+        float time{}, delta{};								// Typically used for UI logic.
         int32_t drawVerts{}, drawCall{}, drawFPS{};			// counters
-        float drawFPSTimePool{};							// for count drawFPS
+        float drawFPSTimePool{};							// Time accumulator for calculating drawFPS.
 
-        float masterVolume{ 1.f };							// readonly. use SetMasterVolume() to change
-        float audioVolume{ 1.f };                           // readonly. use SetAudioVolume() to change
-        float musicVolume{ 0.5f };                          // readonly. use SetMusicVolume() to change
+        float masterVolume{ 1.f };							// Read-only to callers; change via SetMasterVolume().
+        float audioVolume{ 1.f };                           // Read-only to callers; change via SetAudioVolume().
+        float musicVolume{ 0.5f };                          // Read-only to callers; change via SetMusicVolume().
 
         XY mousePos{};
         std::array<BtnState, GLFW_MOUSE_BUTTON_LAST + 1 + 4> mouse{};	// +4 for wheel up, down, left, right
-        std::array<float, 4> wheelTimeouts{};				// store mouse wheel timeout
+        std::array<float, 4> wheelTimeouts{};				// Mouse wheel timeouts.
         std::array<BtnState, GLFW_KEY_LAST + 1> keyboard{};
         List<JoyState> joys;
-        JoyState joy;										// joy = sum(joys) ( easy access for single player )
+        JoyState joy;										// Combined state of all joysticks for convenient access in single-player games.
 
-        bool running{};										// set false: quit app
-        bool imeDisabled{};									// set true by DisableIME()
+        bool running{};										// Set to false to quit the application.
+        bool imeDisabled{};									// Set to true by DisableIME().
 
-        bool focused{};										// user readonly
-        bool isFullScreen{};								// user readonly
-        bool isBorderless{};								// user readonly
-        bool minimized{};									// user readonly
+        bool focused{};										// Read-only to callers.
+        bool isFullScreen{};								// Read-only to callers.
+        bool isBorderless{};								// Read-only to callers.
+        bool minimized{};									// Read-only to callers.
 
-		bool mute{};										// readonly. use SetMute() to change
+		bool mute{};										// Read-only to callers; change via SetMute().
 
         bool isResizing{};
 #if 0
@@ -122,8 +122,8 @@ namespace xx {
         Grid2dBox uiGrid;
         List<Weak<Node>> uiAutoUpdates;
         Frame uiTextInputRect;
-        Frame uiCursor;                                     // reset to arrow before UI updates; if tex not null, hide mouse & draw
-        Frame uiCursor_arrow, uiCursor_hand;                // fill by user
+        Frame uiCursor;                                     // Reset to the arrow before UI updates; when tex is non-null, hide the system cursor and draw this frame.
+        Frame uiCursor_arrow, uiCursor_hand;                // Set by the user.
 
         Shader* shader{};
 
@@ -132,9 +132,9 @@ namespace xx {
         std::string rootPath;
         std::vector<std::string> searchPaths;
         std::filesystem::path tmpPath;
-		List<float> tmpFloats;		                        // for load ogg opus data
+		List<float> tmpFloats;		                        // Temporary storage for loading Ogg Opus data.
 
-        List<std::function<void()>> delayUpdates;		    // call after update, after ShaderEnd()
+        List<std::function<void()>> delayUpdates;		    // Callbacks to run after Update and ShaderEnd().
 
         Window* wnd{};
         bool rendererReady{}, callbacksReady{}, inLoop{};
@@ -145,16 +145,16 @@ namespace xx {
         void* eventForDelay{};
 #endif
 
-        List<ZNode> tmpZNodes;	                            // for node tree sort
-		List<Weak<MouseEventHandlerNode>> tmpWNodes;	    // for node tree foreach event handle
+        List<ZNode> tmpZNodes;	                            // Temporary storage for sorting the node tree.
+		List<Weak<MouseEventHandlerNode>> tmpWNodes;	    // Temporary storage for traversing the node tree during event handling.
 
-        // for easy draw root node only
+        // Convenience function for drawing a subtree from its root node.
         void DrawNode(Node* tar) {
             FillZNodes(tmpZNodes, tar);
             OrderByZDrawAndClear(tmpZNodes);
         }
 
-        // embed res
+        // Embedded resources.
         struct {
             Shared<SoLoud::Wav>
                 ss_ui_focus;
@@ -167,26 +167,26 @@ namespace xx {
         void DisableIME();  // call before Run if needed
 
 
-        // convert dir to search path format
+        // Convert a directory to the search-path format.
         static std::string ToSearchPath(std::string_view dir);
 
-        // add relative base dir to searchPaths
+        // Add a directory to searchPaths, resolving relative paths against rootPath.
         void SearchPathAdd(std::string_view dir, bool insertToFront = false);
 
-        // short file name to full path name( with search path )
+        // Resolve a file name to a full path using the search paths.
         std::string GetFullPath(std::string_view fn, bool fnIsFileName = true);
 
-        // read all data by full path
+        // Read all file data using a full path.
         Data LoadFileDataWithFullPath(std::string_view fp);
 
-        // read all data by short path. return data
+        // Resolve the file name and return the complete file contents.
         Data LoadFileData(std::string_view fn);
 
-        // auto decompress
+        // Decompress automatically when needed.
         Data LoadDataFromData(uint8_t const* buf, size_t len);
         Data LoadDataFromData(Span d);
 
-        // auto decompress
+        // Decompress automatically when needed.
         Shared<GLTexture> LoadTextureFromData(void* buf_, size_t len_, bool pngAutoPremultiplyAlpl_a = true);
         Shared<GLTexture> LoadTextureFromData(Span d, bool pngAutoPremultiplyAlpla_ = true);
 
@@ -195,7 +195,7 @@ namespace xx {
 #if 0
 		void FixAMDGraphicsCardBugs();
 #endif
-        void ResizeCalc();  // for window resize event
+        void ResizeCalc();  // Recalculate layout after a window resize.
         void SetWindowSize(XY siz); // for framebuffer only
         void GLViewport();
         void GLClear(RGBA8 c);
@@ -230,7 +230,7 @@ namespace xx {
         void SleepSecs(double secs);    // example: SleepSecs(cDelta - (xx::PlatformTime() - time));
 
 
-        // ogg / wav is supported
+        // Supports Ogg and WAV files.
         Shared<SoLoud::Wav> LoadSoundSource(std::string_view fn, bool looping = false);
         Shared<SoLoud::Wav> LoadSoundSourceFromData(uint8_t* buf, size_t len, bool looping = false);
         Shared<SoLoud::Wav> LoadSoundSourceFromData(Span data_, bool looping = false);
@@ -238,8 +238,8 @@ namespace xx {
         SoLoud::handle PlayAudio(Shared<SoLoud::Wav> const& ss_, float volume_ = 1.f, float pan_ = 0.f, float speed_ = 1.f);
         SoLoud::handle PlayMusic(Shared<SoLoud::Wav> const& ss_, float volume_ = 1.f, float pan_ = 0.f, float speed_ = 1.f, bool loop_ = true);
         void SetMasterVolume(float v_);  // global volume control, 0~1
-        void SetAudioVolume(float v_);   // relate to sound.Play() / sound.PlayDirect()
-        void SetMusicVolume(float v_);   // relate to sound.PlayBGM()
+        void SetAudioVolume(float v_);   // Volume multiplier used by PlayAudio().
+        void SetMusicVolume(float v_);   // Volume multiplier used by PlayMusic().
         void SetMute(bool m_);
 
 

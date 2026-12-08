@@ -7,9 +7,9 @@
 namespace xx {
 	struct Sound {
 		Shared<SoLoud::Soloud> soloud;
-		// count limit play config ( per file. total MAX_ACTIVE_VOICE_COUNT voices )
+		// Maximum concurrent playbacks per file; the overall voice limit is MAX_ACTIVE_VOICE_COUNT.
 		int32_t playConcurrentCount{ 16 };
-		// maybe need clear when SoLoud::Wav released
+		// May need to be cleared when a SoLoud::Wav is released.
 		std::unordered_map<SoLoud::Wav*, Queue<SoLoud::handle>> playingWavs;
 		struct {
 			SoLoud::handle h{};
@@ -21,12 +21,12 @@ namespace xx {
 		} bgm;
 
 		void Init();
-		// check default device changed & auto reinit
-		// return !0: reinit
+		// Check for changes to the default device and reinitialize automatically.
+		// Return a nonzero value if reinitialization occurred.
 		int32_t Update();
 
 		// for audio
-		// count limit play
+		// Play with a limit on concurrent instances.
 		SoLoud::handle Play(SoLoud::Wav* w, float volume = 1.f, float pan = 0.f, float speed = 1.f);
 		SoLoud::handle PlayDirect(SoLoud::Wav* w, float volume = 1.f, float pan = 0.f, float speed = 1.f);
 		void Stop(SoLoud::handle const& h);
@@ -37,7 +37,7 @@ namespace xx {
 		void StopBGM();
 		void SetBGMVolume(float v);
 
-		// soloud function mappings
+		// Wrappers for SoLoud functions.
 		void SetPauseAll(bool b);
 		unsigned int GetActiveVoiceCount();
 	};

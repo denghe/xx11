@@ -239,7 +239,6 @@ namespace xx {
 		return animationState.addAnimation(trackIndex, anim, loop, delay);
 	}
 
-	// todo: multi anim pack to 1 tex
 	GLVertTexture SpinePlayer::AnimToTexture(std::string_view animName, float frameDelay) {
 		return AnimToTexture(animationStateData.getSkeletonData()->findAnimation(animName), frameDelay);
 	}
@@ -250,18 +249,18 @@ namespace xx {
 		SetPosition(0, 0).SetAnimation(0, anim, true);
 		eg->ShaderEnd();
 		Update(frameDelay);
-		Draw();	// draw once for get vert size
+		Draw();	// Draw once to determine the vertex count.
 		auto&& shader = eg->Spine();
 		auto vc = shader.count;
 
 		auto rowByteSize = vc * 32;			// sizeof(float) * 8
 		auto texWidth = rowByteSize / 16;	// sizeof(RGBA32F)
-		texWidth = (texWidth + 7) & ~7u;	// align 8
+		texWidth = (texWidth + 7) & ~7u;	// Round up to a multiple of 8.
 		rowByteSize = texWidth * 16;
 
 		auto numFrames = int32_t(anim->getDuration() / frameDelay);
 		auto texHeight = numFrames;
-		texHeight = (texHeight + 7) & ~7u;	// align 8
+		texHeight = (texHeight + 7) & ~7u;	// Round up to a multiple of 8.
 
 		auto d = std::make_unique<char[]>(rowByteSize * texHeight);
 		auto vs = shader.data.get();
@@ -319,13 +318,13 @@ namespace xx {
 		page.width = tex->size.x;
 		page.height = tex->size.y;
 
-		// unsafe: ref tex
+		// Unsafe: increment the texture's reference count manually.
 		++tex.GetHeader()->sharedCount;
 		page.setRendererObject(tex.pointer);
 	}
 
 	void SpineTextureLoader::unload(void* texture) {
-		// unsafe: deref tex
+		// Unsafe: release the texture reference through a temporary Shared.
 		xx::Shared<xx::GLTexture> tex;
 		tex.pointer = (xx::GLTexture*)texture;
 	}
@@ -354,10 +353,10 @@ namespace xx {
 	}
 
 	void SpineEnv::Load(bool skeletonFileIsJson, std::string const& baseFileNameWithPath, spine::SkeletonData*& sd, xx::Shared<xx::GLTexture>& tex, float scale) {
-		assert(spine::SpineExtension::getInstance());	// forget gSpineEnv.Init() ?
+		assert(spine::SpineExtension::getInstance());	// The Spine extension must be initialized.
 		auto fnTex = baseFileNameWithPath + ".png";
 		auto fnAtlas = baseFileNameWithPath + ".atlas";
-		// todo: error check?
+		// known issue: no error checks here
 		auto eg = GameBase::instance;
 		textures.emplace(fnTex, eg->LoadTexture(fnTex));
 		fileDatas.emplace(fnAtlas, eg->LoadFileData(fnAtlas));
@@ -379,7 +378,7 @@ namespace xx {
 	spine::Atlas* SpineEnv::AddAtlas(std::string_view atlasFileName) {
 		auto r = atlass.emplace(atlasFileName, std::make_unique<spine::Atlas>(atlasFileName, &gSpineEnv.textureLoader));
 		if (!r.second) {
-			assert(false);	// duplicate load ?
+			assert(false);	// Already loaded?
 			return nullptr;
 		}
 		return r.first->second.get();
@@ -400,7 +399,7 @@ namespace xx {
 		assert(sd);
 		auto r = skeletonDatas.emplace(skeletonFileName, sd);
 		if (!r.second) {
-			assert(false);	// duplicate load ?
+			assert(false);	// Already loaded?
 			return nullptr;
 		}
 		return r.first->second.get();

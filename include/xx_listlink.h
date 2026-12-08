@@ -3,8 +3,8 @@
 
 namespace xx {
 
-	// fast add/remove container. can visit members by Add order ( faster than map 10+ times )
-	// Example at the xx_listdoublelink.h
+	// Container with fast insertion and removal, supporting traversal in insertion order (over 10x faster than map).
+	// See the example in xx_listdoublelink.h.
 
 	template<typename T, typename SizeType = ptrdiff_t, SizeType initCap = 64>
 	struct ListLink {

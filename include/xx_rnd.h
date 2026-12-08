@@ -3,7 +3,7 @@
 
 namespace xx {
 	
-    // reference from https://github.com/Reputeless/Xoshiro-cpp
+    // Based on https://github.com/Reputeless/Xoshiro-cpp
     struct Rnd {
         std::array<uint32_t, 4> state;
 

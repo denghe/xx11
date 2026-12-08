@@ -331,7 +331,7 @@ namespace xx {
 
     bool BounceCircleIfIntersectsBox(FromTo<XY> const& xy, float radius, float speed, XY& inc, XY& newPos)
     {
-        // find rect nearest point
+        // Find the nearest point on the rectangle.
         XY np{ std::max(xy.from.x, std::min(newPos.x, xy.to.x)),
               std::max(xy.from.y, std::min(newPos.y, xy.to.y)) };
 

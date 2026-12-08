@@ -6,7 +6,7 @@
 
 namespace xx {
 
-	// content align: left-top
+	// Align content to the top-left corner.
 	struct ScrollView : MouseEventHandlerNode, Scissor {
 		static constexpr uint32_t cTypeId{ 0x00000411 };
 

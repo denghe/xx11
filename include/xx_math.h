@@ -31,8 +31,8 @@ namespace xx {
 
     float AngleGap(float tar, float cur);
 
-    // calc cur to tar by rate
-    // return cur's new value
+    // Interpolate from cur toward tar at the given rate.
+    // Return the new value of cur.
     // todo: verify
     float AngleLerpByRate(float tar, float cur, float rate);
 
@@ -52,19 +52,19 @@ namespace xx {
         }
         auto radiansStep = rd / n;
     */
-    // calc cur to tar by fixed raidians
-    // return cur's new value
+    // Move cur toward tar by a fixed angular step, in radians.
+    // Return the new value of cur.
     float AngleLerpByFixed(float tar, float cur, float a);
 
-    // change cur to tar by a( max value )
+    // Move cur toward tar by at most a radians.
     // return true: cur == tar
     bool AngleStep(float& cur, float tar, float a);
 
-    // limit a by from ~ to
-    // no change: return false
+    // Constrain angle a to the angular interval defined by from and to.
+    // Return false if a is unchanged.
     bool AngleLimit(float& a, float from, float to);
 
-    // xy.from: min xy . to: max xy.
+    // xy.from is the minimum corner; xy.to is the maximum corner.
     bool BounceCircleIfIntersectsBox(FromTo<XY> const& xy, float radius, float speed, XY& inc, XY& newPos);
 
     // for slider

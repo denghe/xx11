@@ -3,7 +3,7 @@
 
 namespace xx {
 
-	// Frame.userData map to Events.index
+	// Frame.spineEventIndex indexes outEventDatas.
 	void SpineToFrames(
 		List<Frame>& outFrames
 		, List<SpineEventData>& outEventDatas
@@ -16,7 +16,7 @@ namespace xx {
 		, float timeBegin_
 		, float timeEnd_
 	) {
-		// bad logic occur check
+		// Check that frameDelta_ is within the expected range.
 		assert(frameDelta_ <= 1.f / 30.f);
 		assert(frameDelta_ >= 1.f / 360.f);
 
@@ -46,7 +46,7 @@ namespace xx {
 		sp.animationState.setListener(&sl);
 
 
-		// spine frames -> tex
+		// Render Spine animation frames into a texture.
 		int32_t numFrames{};
 		if (timeEnd_ == 0.f) {
 			timeEnd_ = a_->getDuration();
@@ -58,7 +58,7 @@ namespace xx {
 		numFrames = (int32_t)((timeEnd_ - timeBegin_) / frameDelta_);
 		assert(numFrames > 0);
 
-		// calculate tex max size
+		// Determine a texture size large enough for all frames.
 		int32_t texSize{ 256 };
 	LabRetry:
 		auto numCols = texSize / (int32_t)size.x;
@@ -74,7 +74,7 @@ namespace xx {
 		sp.SetPosition(0);
 		sp.Update(timeBegin_);
 
-		// fill tex & outFrames
+		// Render into tex and populate outFrames.
 		auto tex = FrameBuffer{}.Init().Draw(texSize, true, {}, [&] {
 			int32_t i{};
 			for (int32_t y = 0; y < numRows; ++y) {
@@ -111,7 +111,7 @@ namespace xx {
 		});
 		tex->TryGenerateMipmap();
 
-		// fill outFrames's tex
+		// Assign the texture to the newly appended frames.
 		for (int32_t i = fsLen; i < outFrames.len; ++i) {
 			outFrames[i].tex = tex;
 		}

@@ -3,8 +3,8 @@
 
 namespace xx {
 
-	// double link + version's xx::ListLink but performance slowly 1/2
-	// Example at the bottom of the code
+	// A doubly linked, versioned variant of xx::ListLink, roughly half as fast.
+	// See the example at the end of this file.
 
     template<typename IndexType = ptrdiff_t, typename VersionType = size_t>
     struct ListDoubleLinkIndexAndVersion {

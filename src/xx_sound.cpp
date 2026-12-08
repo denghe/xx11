@@ -4,7 +4,7 @@ namespace xx {
 
 	void Sound::Init() {
 		playingWavs.clear();
-		// small buffer for low latency. default is 0 ( auto: 4096 )
+		// Use a small buffer for low latency; 0 selects the default size automatically (4096).
 		// soloud.Emplace()->init(SoLoud::Soloud::CLIP_ROUNDOFF, 0, 0, 1024);
 		soloud.Emplace()->init(0, 0, 0, 1024);
 		bgm.h = {};

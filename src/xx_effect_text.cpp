@@ -3,7 +3,7 @@
 namespace xx {
 
 	void EffectText::Init(Rnd& rnd_, XY pos_, XY vec_, RGBA8 color_, XY scale_, int32_t value_, bool includeSignal_) {
-		// calculate move frame inc with random speed
+		// Calculate the movement per frame using a random speed.
 		auto _1_mag = 1.f / std::sqrtf(vec_.x * vec_.x + vec_.y * vec_.y);
 		inc = vec_ * _1_mag * rnd_.Next<float>(cMoveSpeedMin, cMoveSpeedMax);
 		data.color = color_;

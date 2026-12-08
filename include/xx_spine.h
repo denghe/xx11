@@ -12,7 +12,7 @@ namespace xx {
 		float floatValue{};
 	};
 
-	// Frame.userData map to Events.index ( only support .skel now)
+	// Frame.spineEventIndex indexes outEventDatas; currently only .skel files are supported.
 	void SpineToFrames(
 		List<Frame>& outFrames
 		, List<SpineEventData>& outEventDatas

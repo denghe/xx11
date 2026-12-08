@@ -12,7 +12,7 @@ namespace xx {
 
 		float width{};										// total
 
-		float lineHeight{};									// last line / current
+		float lineHeight{};									// Current line height.
 		int32_t lineItemsCount{};							//
 		HAligns halign{ HAligns::Left };					//
 
@@ -21,7 +21,7 @@ namespace xx {
 
 		// step 1
 		Layouter& InitBegin(Shared<Node> target_, int32_t z_, XY position_, XY anchor_, float width_);
-		// step 2: append content......
+		// Step 2: Append content.
 		// step 3
 		Layouter& InitEnd();
 
@@ -56,8 +56,8 @@ namespace xx {
 			return o;
 		}
 
-		// append Labels ( text word wrap )
-		// char mode: children.len == begin index
+		// Append labels with automatic text wrapping.
+		// Character mode: children.len is the starting index.
 		template<typename T = Label, bool charMode = false, typename S>
 		Layouter& Text(S const& txt_
 			, float fontSize_

@@ -17,7 +17,7 @@ namespace xx {
         XY cellSize{}, _1_cellSize{}, worldSize{};
         int32_t freeHead{ -1 }, freeCount{}, count{}, capacity{};
         Node* nodes{};
-        List<List<int32_t>> cells{};	// value: nodes index
+        List<List<int32_t>> cells{};	// Values are node indices.
         List<int32_t> results;
 
         Grid2dBox() = default;
@@ -34,13 +34,13 @@ namespace xx {
         int32_t Count() const;
         bool Empty() const;
 
-        // return true: non-empty clipped aabb. false: empty or out of range
+        // Return true if the clipped AABB is nonempty; return false if it is empty or out of range.
         bool TryLimitAABB(FromTo<XY>& aabb_, float edge_ = 1.f);
 
-        // search by point. fill items to results
+        // Search by point and store matching node indices in results.
         void ForeachPoint(XY const& p_);
 
-        // search by AABB. fill items to results
+        // Search by AABB and store matching node indices in results.
         void ForeachAABB(FromTo<XY> const& aabb_, int32_t except_ = -1);
     };
 

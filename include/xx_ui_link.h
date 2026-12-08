@@ -19,7 +19,7 @@ namespace xx {
 		int32_t Update() override;
 		void Draw() override;
 
-		// Label.SetText & Commit( calc trans & apply skin )
+		// Set the label text, then refresh transforms and apply the skin.
 		template<typename S>
 		Link& SetTextFTR(S const& txt_ = {}) {
 			RefText().SetText(txt_);

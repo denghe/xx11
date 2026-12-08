@@ -5,7 +5,7 @@ namespace xx {
     // helpers
 
     /************************************************************************************/
-    // StringFuncs base template for easy to append value to std::string
+    // StringFuncs base template for appending values to std::string.
     /************************************************************************************/
 
     template<typename T, typename ENABLED = void>
@@ -39,7 +39,7 @@ namespace xx {
         (((i == Idxs) ? (Append(s, vs), 0) : 0), ...);
     }
 
-    // append format, {0} {1}... ref to arguments
+    // Append formatted text; {0}, {1}, etc. refer to the corresponding arguments.
     template<typename...TS>
     size_t AppendFormat(std::string& s, char const* format, TS const&...vs) {
         std::array<std::pair<size_t, size_t>, sizeof...(vs)> cache{};
@@ -103,7 +103,7 @@ namespace xx {
     // double to 1.234k  5M 7.8T  1e123 ...
     int ToStringEN(double d, char* o);
 
-    // ucs4 to utf8. write to out. return len
+    // Convert a UCS-4 code point to UTF-8, write it to out, and return the byte count.
     size_t Char32ToUtf8(char32_t c32, char* out);
     void StringU8ToU32(std::u32string& out, std::string_view const& sv);
     std::u32string StringU8ToU32(std::string_view const& sv);
@@ -147,7 +147,7 @@ namespace xx {
         }
     };
 
-    // adapt literal char[len] string
+    // Adapter for char[len] string literals.
     template<typename T>
     struct StringFuncs<T, std::enable_if_t<IsLiteral_v<T>>> {
         static void Append(std::string& s, T const& in) {
@@ -204,7 +204,7 @@ namespace xx {
         }
     };
 
-	// for easy insert repeated char
+	// Helper for appending a repeated character.
     struct CharRepeater {
         char item;
         size_t len;
@@ -294,7 +294,7 @@ namespace xx {
         }
     };
 
-    // adapt std::????set list std::vector std::array
+    // Adapter for sets, lists, std::vector, and std::array.
     template<typename T>
     struct StringFuncs<T, std::enable_if_t<IsStdSetLike_v<T> || IsStdArray_v<T> || IsStdList_v<T> || IsStdVector_v<T>>> {
         static void Append(std::string& s, T const& in) {
@@ -312,7 +312,7 @@ namespace xx {
         }
     };
 
-    // adapt std::????map
+    // Adapter for map types.
     template<typename T>
     struct StringFuncs<T, std::enable_if_t<IsStdMapLike_v<T>>> {
         static void Append(std::string& s, T const& in) {
@@ -369,7 +369,7 @@ namespace xx {
         }
     };
 
-    // adapt Span, Data_r, Data_rw
+    // Adapter for Span and derived data types, including Data_r and Data.
     template<typename T>
     struct StringFuncs<T, std::enable_if_t<std::is_base_of_v<Span, T>>> {
         static void Append(std::string& s, T const& in) {
@@ -420,7 +420,7 @@ namespace xx {
 
     constexpr std::string_view intToStringChars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"sv;
 
-    // can't support negative interger now
+    // Negative integers are not supported yet.
     template<bool sClear = true, size_t fixedSize = 0, char fixedFill = '0', int toBase = 10, typename N, typename T>
     size_t IntToStringTo(T& s, N i) {
         constexpr int bufSiz{ sizeof(N) * 4 };
@@ -610,7 +610,7 @@ namespace xx {
         return ToStringView<T>(v, buf, len);
     }
 
-    // convert s to T fill to dst
+    // Convert s to type T and store the result in dst.
     template<typename T>
     void Convert(char const* s, T& dst) {
         if (!s) {
@@ -649,20 +649,20 @@ namespace xx {
     void ToHex(uint8_t c, uint8_t& h1, uint8_t& h2);
     void ToHex(std::string& s);
 
-	// use s xor buf content. len align to 8 bytes
+	// XOR the contents of buf with s; len must be a multiple of 8.
     void XorContent(uint64_t s, char* buf, size_t len);
 
-    // use s xor b content
+    // XOR the contents of b with s.
     void XorContent(char const* s, size_t slen, char* b, size_t blen);
 
 
-    // remove full path's dir. remain file name
+    // Remove the directory portion of the path, leaving only the file name.
     int RemovePath(std::string& s);
 	
-	// scan level 1, 2 file extensions from file name
+	// Extract the last two file extensions from the file name.
     std::pair<std::string_view, std::string_view> GetFileNameExts(std::string const& fn);
 
-    // convert string all NUMBER CONTENT to fixed length & return ( for sort )
+    // Return a string with all numeric substrings padded to a fixed width for sorting.
     std::string InnerNumberToFixed(std::string_view const& s, int n = 16);
 
 
