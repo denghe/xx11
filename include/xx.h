@@ -41,6 +41,7 @@
 #include "xx_ui_button.h"
 #include "xx_ui_imagebutton.h"
 #include "xx_ui_labelbutton.h"
+#include "xx_ui_link.h"
 #include "xx_ui_imagelabelbutton.h"
 #include "xx_ui_checkbox.h"
 #include "xx_ui_slider.h"

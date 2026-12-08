@@ -7,6 +7,7 @@ namespace xx {
 	struct Node;
 	struct InteractionNode;
 	struct LabelButton;
+	struct Link;
 	struct ImageButton;
 	struct ImageLabelButton;
 	struct CheckBox;
@@ -28,6 +29,16 @@ namespace xx {
 		Paddings paddings{};
 		Shared<BMFont> font{};
 		float colorplus{ 1.f };
+	};
+
+	struct LinkSkin {
+		Shared<BMFont> font{};
+		RGBA8 textColor{ RGBA8_White };
+		float colorplus{ 1.f };
+		// Local units; zero thickness disables the underline for this state.
+		float underlineThickness{};
+		// Gap from the bottom of the glyphs to the top of the underline.
+		float underlineOffset{ 2.f };
 	};
 
 	struct ImageButtonSkin {
@@ -117,6 +128,7 @@ namespace xx {
 	struct Skin {
 		Shared<BMFont> font{};
 		InteractionSkin<LabelButtonSkin> labelButton{};
+		InteractionSkin<LinkSkin> link{};
 		InteractionSkin<ImageButtonSkin> imageButton{};
 		InteractionSkin<ImageLabelButtonSkin> imageLabelButton{};
 		InteractionSkin<CheckBoxSkin> checkBox{};
@@ -134,6 +146,7 @@ namespace xx {
 		// Apply appearance and layout without refreshing the control itself.
 		virtual void SkinUpdate(Node* node);
 		virtual void SkinUpdate(LabelButton* node);
+		virtual void SkinUpdate(Link* node);
 		virtual void SkinUpdate(ImageButton* node);
 		virtual void SkinUpdate(ImageLabelButton* node);
 		virtual void SkinUpdate(CheckBox* node);

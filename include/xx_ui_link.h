@@ -1,0 +1,31 @@
+#pragma once
+#include "xx_ui_label.h"
+#include "xx_ui_button.h"
+
+namespace xx {
+
+	struct Link : Button {
+		static constexpr uint32_t cTypeId{ 0x00061111 };
+
+		float fontSize{ 32 };
+		Weak<Node> hoverRoot;
+
+		// Make Label; interaction states affect the text only.
+		Link& Init(int32_t z_, XY position_, XY anchor_, float fontSize_ = 32);
+
+		Label& RefLabel() { return At<Label>(0); }
+
+		int32_t OnMouseMove() override;
+		int32_t Update() override;
+		void Draw() override;
+
+		// Label.SetText & Commit( calc trans & apply skin )
+		template<typename S>
+		Link& SetTextFTR(S const& txt_ = {}) {
+			RefLabel().SetText(txt_);
+			FillTransRecursive();
+			return *this;
+		}
+	};
+
+}

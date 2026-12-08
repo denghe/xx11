@@ -7,6 +7,8 @@ xx::Shared<xx::GLTexture> Tp_base::Load(std::filesystem::path const& rootPath_, 
 
 	this->ui_button_h.Fill(t, _data_ui_button_h);
 	this->ui_button_n.Fill(t, _data_ui_button_n);
+	this->ui_cursor_arrow.Fill(t, _data_ui_cursor_arrow);
+	this->ui_cursor_hand.Fill(t, _data_ui_cursor_hand);
 	this->ui_dot.Fill(t, _data_ui_dot);
 	this->ui_dropdownlist_head.Fill(t, _data_ui_dropdownlist_head);
 	this->ui_dropdownlist_icon.Fill(t, _data_ui_dropdownlist_icon);

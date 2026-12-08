@@ -2660,6 +2660,283 @@ namespace ui_input_smoke {
             }
             game.uiAutoUpdates.Clear();
         }
+        {
+            auto previousSkin = game.defaultSkin;
+            auto previousMousePos = game.mousePos;
+            auto makeLinkFont = [](int16_t size) {
+                auto font = xx::MakeShared<xx::BMFont>();
+                font->charArray.fill({});
+                font->fontSize = font->lineHeight = size;
+                font->charArray['A'].width = 8;
+                font->charArray['A'].height = 16;
+                font->charArray['A'].xadvance = 10;
+                return font;
+            };
+            auto ambientSkin = xx::MakeShared<RecordingSkin>();
+            ambientSkin->font = makeLinkFont(40);
+            game.defaultSkin = ambientSkin;
+            auto linkSkin = xx::MakeShared<RecordingSkin>();
+            linkSkin->font = makeLinkFont(20);
+            auto& states = linkSkin->link;
+            states.normal.textColor = xx::RGBA8_Blue;
+            states.normal.colorplus = 0.75f;
+            states.highlight = states.normal;
+            states.highlight.textColor = xx::RGBA8_Yellow;
+            states.highlight.colorplus = 1.25f;
+            states.dark = states.normal;
+            states.dark.textColor = { 80, 80, 80, 255 };
+            states.dark.colorplus = 0.25f;
+            auto linkRoot = xx::MakeShared<xx::Node>();
+            linkRoot->InitRoot(1);
+            auto link = linkRoot->Make<xx::Link>();
+            link->SetSkin(linkSkin);
+            link->Init(50, { -1200, -1000 }, 0, 20).SetTextFTR("AA");
+            auto& label = link->RefLabel();
+            auto appearanceIs = [&](xx::LinkSkin const& cfg) {
+                return label.color == cfg.textColor && label.colorplus == cfg.colorplus;
+            };
+            check(link->children.len == 1 && link->children[0]->typeId == xx::Label::cTypeId
+                && link->IsBaseOf<xx::Button>() && link->size == xx::XY{ 20, 20 }
+                && label.position == xx::XY{} && label.anchor == xx::XY{} && appearanceIs(states.normal),
+                "Link creates only a Label and its clickable bounds match the text");
+            check(!states.normal.font && label.bmf == linkSkin->font && label.bmf != ambientSkin->font,
+                "Link without a state font uses its explicit skin's default font");
+            link->SetTextFTR("AAAA");
+            check(link->size == xx::XY{ 40, 20 }
+                && link->PosInArea(link->trans()({ 39, 12 })),
+                "Link SetTextFTR expands both layout and clickable bounds for longer text");
+            link->selected = true;
+            link->FillTransRecursive();
+            check(appearanceIs(states.highlight), "selected Link highlights its text color and brightness");
+            link->selected = false;
+            link->FillTransRecursive();
+            game.uiHandler.Reset();
+            for (auto& button : game.mouse) button.Release();
+            game.mousePos = link->trans()(link->size * 0.5f);
+            check(link->OnMouseMove() == 1 && link->focused && owns(link.pointer)
+                && linkSkin->focusCalls == 1 && appearanceIs(states.highlight),
+                "hover focuses Link and applies the highlighted text appearance");
+            int clicks{};
+            link->onClicked = [&] { ++clicks; };
+            link->selected = true;
+            link->enabled = false;
+            link->FillTransRecursive();
+            check(appearanceIs(states.dark) && link->OnMouseMove() == 0
+                && link->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT) == 0 && clicks == 0,
+                "disabled Link uses dark text despite selection and focus and rejects interaction");
+            link->enabled = true;
+            link->selected = false;
+            link->FillTransRecursive();
+            check(link->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT) == 1 && clicks == 1
+                && !link->focused && !game.uiHandler && appearanceIs(states.normal),
+                "enabled Link invokes its click callback and restores normal text after losing focus");
+            {
+                auto previousCursor = game.uiCursor;
+                auto previousArrow = game.uiCursor_arrow;
+                auto previousHand = game.uiCursor_hand;
+                auto previousHandler = game.uiHandler;
+                auto arrowTexture = xx::MakeShared<xx::GLTexture>();
+                auto handTexture = xx::MakeShared<xx::GLTexture>();
+                game.uiCursor_arrow = xx::Frame(arrowTexture, 0, 0, 1, 1);
+                game.uiCursor_hand = xx::Frame(handTexture, 0, 0, 1, 1);
+                link->selected = true;
+                game.BaseUpdate();
+                check(game.uiCursor.tex == arrowTexture,
+                    "selected Link does not change the cursor without a pointer hover");
+                link->selected = false;
+                auto hoverPoint = link->trans()(link->size * 0.5f);
+                game.HandleMouseMove(hoverPoint);
+                game.BaseUpdate();
+                check(game.uiCursor.tex == handTexture && link->focused,
+                    "hovering Link registers its update and switches the cursor to the configured hand");
+                game.BaseUpdate();
+                check(game.uiCursor.tex == handTexture,
+                    "a hovered Link reapplies the hand after each frame restores the arrow");
+                game.HandleMouseMove({ -1100, -1000 });
+                game.BaseUpdate();
+                check(game.uiCursor.tex == arrowTexture && !link->focused,
+                    "leaving Link restores the arrow cursor on the next update");
+                game.HandleMouseMove(hoverPoint);
+                game.BaseUpdate();
+                game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+                game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+                game.BaseUpdate();
+                check(clicks == 2 && !link->focused && game.uiCursor.tex == arrowTexture,
+                    "clicking Link keeps Button's existing focus cleanup and unregisters its update");
+                game.HandleMouseMove(hoverPoint);
+                link->enabled = false;
+                game.BaseUpdate();
+                auto disabledArrow = game.uiCursor.tex == arrowTexture;
+                link->enabled = true;
+                link->visible = false;
+                game.BaseUpdate();
+                auto hiddenArrow = game.uiCursor.tex == arrowTexture;
+                link->visible = true;
+                linkRoot->enabled = false;
+                game.BaseUpdate();
+                auto disabledParentArrow = game.uiCursor.tex == arrowTexture;
+                linkRoot->enabled = true;
+                linkRoot->visible = false;
+                game.BaseUpdate();
+                check(disabledArrow && hiddenArrow && disabledParentArrow && game.uiCursor.tex == arrowTexture,
+                    "disabled or hidden Link and unavailable ancestors leave the default arrow without moving the pointer");
+                linkRoot->visible = true;
+                game.BaseUpdate();
+                check(game.uiCursor.tex == handTexture,
+                    "restoring a hovered Link's availability reapplies the hand without moving the pointer");
+                auto otherParent = linkRoot->Make<xx::Node>();
+                otherParent->Init(0, 0, 0);
+                auto other = otherParent->Make<xx::Link>();
+                other->SetSkin(linkSkin);
+                other->Init(50, { -1200, -1080 }, 0, 20).SetTextFTR("AA");
+                game.HandleMouseMove(other->trans()(other->size * 0.5f));
+                game.BaseUpdate();
+                check(game.uiCursor.tex == handTexture && owns(other.pointer),
+                    "moving between Links transfers the hand cursor to the new hover target");
+                otherParent->SwapRemove();
+                game.BaseUpdate();
+                check(game.uiCursor.tex == arrowTexture && other->parent.TryGetPointer() == otherParent.pointer,
+                    "detaching a hovered Link's ancestor restores arrow even while shared references retain the subtree");
+                linkRoot->Add(otherParent);
+                otherParent->FillTransRecursive();
+                game.HandleMouseMove(other->trans()(other->size * 0.5f));
+                other->SwapRemove();
+                game.BaseUpdate();
+                auto detachedArrow = game.uiCursor.tex == arrowTexture;
+                other.Reset();
+                game.BaseUpdate();
+                check(detachedArrow && !game.uiHandler && game.uiCursor.tex == arrowTexture,
+                    "detaching or destroying a hovered Link restores the arrow cursor");
+                game.HandleMouseMove(hoverPoint);
+                auto captured = linkRoot->Make<xx::Button>();
+                captured->Init(60, { -1200, -1160 }, 0, { 40, 20 });
+                captured->SetToUIHandler(true);
+                game.mouse[GLFW_MOUSE_BUTTON_LEFT].Press();
+                game.BaseUpdate();
+                check(game.uiCursor.tex == arrowTexture,
+                    "another control's mouse capture prevents Link from taking the hand cursor");
+                game.mouse[GLFW_MOUSE_BUTTON_LEFT].Release();
+                captured->SetToUIHandler(false);
+                game.HandleMouseMove(hoverPoint);
+                game.BaseUpdate();
+                check(game.uiCursor.tex == handTexture,
+                    "Link resumes the hand cursor when hovering after another control releases capture");
+                game.uiCursor_hand.Clear();
+                game.BaseUpdate();
+                auto missingHandArrow = game.uiCursor.tex == arrowTexture;
+                auto customTexture = xx::MakeShared<xx::GLTexture>();
+                game.uiCursor = xx::Frame(customTexture, 0, 0, 1, 1);
+                game.uiCursor_arrow.Clear();
+                game.BaseUpdate();
+                check(missingHandArrow && !game.uiCursor.tex,
+                    "missing hand falls back to arrow and missing cursor resources clear the frame override");
+                game.uiCursor_hand = xx::Frame(handTexture, 0, 0, 1, 1);
+                game.BaseUpdate();
+                check(game.uiCursor.tex == handTexture,
+                    "a hovered Link can apply the configured hand without a custom arrow resource");
+                link->LostFocus();
+                game.uiCursor_arrow = xx::Frame(arrowTexture, 0, 0, 1, 1);
+                {
+                    auto clippedParent = linkRoot->Make<xx::Node>();
+                    clippedParent->Init(0, { -1200, -1240 }, 0, 1, { 80, 40 });
+                    clippedParent->SetScissorRecursive(xx::WeakFromThis(clippedParent.pointer));
+                    auto selfRemovingLink = clippedParent->Make<xx::Link>();
+                    selfRemovingLink->SetSkin(linkSkin);
+                    selfRemovingLink->Init(70, 0, 0, 20).SetTextFTR("AA");
+                    auto weakLink = xx::WeakFromThis(selfRemovingLink.pointer);
+                    bool aliveAfterRemoval{};
+                    selfRemovingLink->onClicked = [&] {
+                        weakLink->SwapRemove();
+                        aliveAfterRemoval = !!weakLink;
+                    };
+                    auto selfRemovingPoint = selfRemovingLink->trans()(selfRemovingLink->size * 0.5f);
+                    selfRemovingLink.Reset();
+                    game.HandleMouseMove(selfRemovingPoint);
+                    game.BaseUpdate();
+                    auto hoveredHand = game.uiCursor.tex == handTexture;
+                    game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+                    game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+                    game.BaseUpdate();
+                    check(hoveredHand && aliveAfterRemoval && !weakLink && game.uiCursor.tex == arrowTexture,
+                        "a clipped Link removed by its click callback survives through Update and leaves the default arrow");
+                }
+                game.uiCursor = std::move(previousCursor);
+                game.uiCursor_arrow = std::move(previousArrow);
+                game.uiCursor_hand = std::move(previousHand);
+                game.uiHandler = std::move(previousHandler);
+            }
+            // Inspect only underline submissions: no window or GPU batch commit.
+            auto previousRect = game.uiTextInputRect;
+            auto& quad = game.shaderQuad;
+            auto previousShader = game.shader;
+            auto previousCount = quad.count;
+            auto previousTexture = quad.lastTexture;
+            auto texture = xx::MakeShared<xx::GLTexture>();
+            game.uiTextInputRect = xx::Frame(texture, 80, 90, 2, 4);
+            game.shader = &quad;
+            auto captureUnderline = [&] {
+                quad.count = 0;
+                quad.lastTexture = nullptr;
+                link->Draw();
+                return std::vector<xx::Shader_QuadData>(quad.data.get(), quad.data.get() + quad.count);
+            };
+            states.highlight.underlineThickness = 1.5f;
+            states.highlight.underlineOffset = 2.5f;
+            states.highlight.textColor = { 20, 100, 240, 160 };
+            check(captureUnderline().empty(), "normal Link leaves the text without an underline");
+
+            linkSkin->font->charArray['A'].yoffset = 3;
+            auto& secondGlyph = linkSkin->font->charArray['B'];
+            secondGlyph.width = 9;
+            secondGlyph.height = 10;
+            secondGlyph.xadvance = 12;
+            secondGlyph.yoffset = 7;
+            link->selected = true;
+            link->scale = { 2, 3 };
+            label.scale = { 1.5f, 0.5f };
+            link->SetAlphaRecursive(0.5f);
+            link->SetTextFTR("AB");
+            auto underline = captureUnderline();
+            check(underline.size() == 1 && underline[0].texRect.data == game.uiTextInputRect.uvRect.data
+                && underline[0].pos == label.worldMinXY + xx::XY{ 0, -16.5f }
+                && underline[0].anchor == xx::XY{} && underline[0].scale == xx::XY{ 33, 0.5625f }
+                && underline[0].color == xx::RGBA8{ 20, 100, 240, 80 }
+                && underline[0].colorplus == 1.25f && link->size == xx::XY{ 33, 10 },
+                "highlight underline follows the lowest glyph, offset, thickness, text scale and alpha exactly once");
+            link->enabled = false;
+            link->focused = true;
+            link->FillTransRecursive();
+            check(captureUnderline().empty(),
+                "disabled Link suppresses the highlight underline despite selection and focus");
+            link->enabled = true;
+            link->focused = false;
+            link->FillTransRecursive();
+            states.highlight.underlineThickness = 0;
+            check(captureUnderline().empty(), "highlight underline can be disabled by setting its thickness to zero");
+            states.highlight.underlineThickness = 1.5f;
+            link->SetTextFTR("AAAA");
+            underline = captureUnderline();
+            check(underline.size() == 1 && underline[0].scale.x == 60
+                && underline[0].pos == label.worldMinXY + xx::XY{ 0, -10.5f },
+                "Link text replacement refreshes underline width and glyph bottom");
+            label.visible = false;
+            check(captureUnderline().empty(), "hidden Link text does not leave an underline behind");
+            label.visible = true;
+            link->SetTextFTR("");
+            check(link->size == xx::XY{} && captureUnderline().empty(),
+                "clearing Link text clears both its clickable bounds and underline");
+            link->SetTextFTR("A");
+            game.uiTextInputRect.Clear();
+            check(captureUnderline().empty(), "Link skips underline drawing when the solid frame is unavailable");
+            link->selected = false;
+            game.uiTextInputRect = std::move(previousRect);
+            quad.count = previousCount;
+            quad.lastTexture = previousTexture;
+            game.shader = previousShader;
+            game.uiAutoUpdates.Clear();
+            game.mousePos = previousMousePos;
+            game.defaultSkin = std::move(previousSkin);
+        }
         textinput_smoke::Run(game, check);
         game.defaultSkin = std::move(originalSkin);
         std::println(std::cout, "UI input smoke: {} checks, {} failures", checks, failures);

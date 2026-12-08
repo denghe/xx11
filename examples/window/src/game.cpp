@@ -36,8 +36,11 @@ void Game::GLInit() {
 	rp.AddFramePointsToFS(tp_res);
 	rp.AutoPack();
 
-	// replace cursor frame for combine tex
+	// replace "system" frame for combine tex
 	uiTextInputRect = tp_base.ui_dot;
+	uiCursor_arrow = tp_base.ui_cursor_arrow;
+	uiCursor_hand = tp_base.ui_cursor_hand;
+	uiCursor = uiCursor_arrow;
 
 	// init bmfont by tp_base.fonts
 	constexpr auto charCount = std::size(tp_base_font0_chars);
@@ -67,6 +70,18 @@ void Game::GLInit() {
 		o.highlight = o.normal;
 		o.highlight.background.frame = p.ui_button_h;
 		o.highlight.background.center = p._scale9_ui_button_h;
+	}
+
+	// link
+	{
+		auto& o = s.link;
+		o.normal.font = font0;
+		o.normal.textColor = { 100, 180, 255, 255 };
+		o.dark = o.normal;
+		o.dark.colorplus = 0.5f;
+		o.highlight = o.normal;
+		o.highlight.textColor = xx::RGBA8_White;
+		o.highlight.underlineThickness = 1.f;
 	}
 
 	// textInput

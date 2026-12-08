@@ -607,6 +607,7 @@ namespace xx {
 		GetUIKeyboardHandler();
 
 		// call ui auto updates
+		uiCursor = uiCursor_arrow;
 		for (int32_t i = uiAutoUpdates.len - 1; i >= 0; --i) {
 			auto& o = uiAutoUpdates[i];
 			if (!o || o->Update()) {
@@ -898,6 +899,10 @@ namespace xx {
         BaseUpdate();
         DX11RefreshOutput();
         Update();
+        SetMousePointerVisible(!uiCursor.tex);
+        if (uiCursor.tex) {
+            Quad().DrawFrame(uiCursor, mousePos, scale);
+        }
         ShaderEnd();
         if (traceLoop) {
             XX_LOG_ERROR_TRACE(std::format("TRACE Loop after ShaderEnd drawCall={} drawVerts={} shader={}",

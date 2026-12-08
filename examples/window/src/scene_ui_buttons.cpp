@@ -134,6 +134,69 @@ void SceneUI::InitLabelButton(xx::Node& page) {
 	});
 }
 
+void SceneUI::InitLink(xx::Node& page) {
+	using namespace scene_ui;
+	auto make = [](xx::Node& parent, xx::XY pos, std::string_view caption,
+		std::function<void()> onClick, float fontSize = 22.f) {
+		auto link = parent.Make<xx::Link>();
+		link->Init(20, pos, gg.a7, fontSize).SetTextFTR(caption).onClicked = std::move(onClick);
+		return link;
+	};
+
+	auto states = Card(page, 0, "Text states", "Normal, highlighted and disabled text.");
+	constexpr std::array<char const*, 3> captions{ "Normal", "Highlighted", "Disabled" };
+	for (int32_t i = 0; i < 3; ++i) {
+		auto link = make(*states, { 20.f + i * 145.f, -104 }, captions[i], [this, i] {
+			SetStatus(std::format("Link: {} sample clicked", i == 1 ? "highlighted" : "normal"));
+		});
+		State(*link, i != 2, i == 1);
+	}
+	Text(*states, { 20, -174 }, "Hover adds a highlight and an underline.", 16);
+	Text(*states, { 20, -202 }, "Disabled links ignore clicks.", 16);
+
+	auto actions = Card(page, 1, "Hover and click", "Hover to underline; click to show an action.");
+	auto feedback = Text(*actions, { 20, -194 }, "Click either link to begin.", 17, colors[2]);
+	auto feedbackWeak = xx::WeakFromThis(feedback.pointer);
+	make(*actions, { 20, -90 }, "Show details", [this, feedbackWeak] {
+		feedbackWeak->SetText("Details: a link changes its text appearance.");
+		SetStatus("Link: details shown in the card");
+	});
+	make(*actions, { 20, -142 }, "Say hello", [this, feedbackWeak] {
+		feedbackWeak->SetText("Hello from Link!");
+		SetStatus("Link: greeting shown in the card");
+	});
+
+	auto counter = Card(page, 2, "Click counter", "Click to update the caption and its width.");
+	auto sample = make(*counter, { 20, -100 }, "Clicks: 0", {}, 28);
+	auto sampleWeak = xx::WeakFromThis(sample.pointer);
+	sample->onClicked = [this, sampleWeak, count = 0]() mutable {
+		sampleWeak->SetTextFTR(std::format("Clicks: {}", ++count));
+		SetStatus(std::format("Link: counter clicked {} times", count));
+	};
+	Text(*counter, { 20, -174 }, "The caption shows the click count.", 16);
+	Text(*counter, { 20, -202 }, "The last event also appears below.", 16);
+
+	auto interactive = Card(page, 3, "Change state", "Toggle availability and persistent highlight.");
+	auto target = make(*interactive, { 20, -90 }, "Try this link", [this] {
+		SetStatus("Link: enabled target clicked");
+	}, 24);
+	auto targetWeak = xx::WeakFromThis(target.pointer);
+	auto stateText = Text(*interactive, { 20, -140 }, "Enabled / normal", 17, colors[2]);
+	auto stateWeak = xx::WeakFromThis(stateText.pointer);
+	make(*interactive, { 20, -190 }, "Enable / disable", [this, targetWeak, stateWeak] {
+		State(*targetWeak, !targetWeak->enabled, targetWeak->selected);
+		stateWeak->SetText(std::format("{} / {}", targetWeak->enabled ? "Enabled" : "Disabled",
+			targetWeak->selected ? "highlighted" : "normal"));
+		SetStatus(std::format("Link: enabled = {}", targetWeak->enabled));
+	}, 20);
+	make(*interactive, { 242, -190 }, "Highlight / clear", [this, targetWeak, stateWeak] {
+		State(*targetWeak, targetWeak->enabled, !targetWeak->selected);
+		stateWeak->SetText(std::format("{} / {}", targetWeak->enabled ? "Enabled" : "Disabled",
+			targetWeak->selected ? "highlighted" : "normal"));
+		SetStatus(std::format("Link: highlighted = {}", targetWeak->selected));
+	}, 20);
+}
+
 void SceneUI::InitImageButton(xx::Node& page) {
 	using namespace scene_ui;
 	auto sizes = Card(page, 0, "Icon dimensions", "32, 56 and 80 px with the same border.");

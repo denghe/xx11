@@ -5,12 +5,13 @@
 
 namespace {
 	constexpr std::array<char const*, SceneUI::pageCount> names{
-		"Button", "LabelButton", "ImageButton", "ImageLabelButton", "CheckBox",
+		"Button", "LabelButton", "Link", "ImageButton", "ImageLabelButton", "CheckBox",
 		"DropDownList", "Slider", "TextInput", "Label", "Image", "Scale9", "ScrollView", "Layouter", "Background"
 	};
 	constexpr std::array<char const*, SceneUI::pageCount> descriptions{
 		"Basic buttons: dimensions, selection, disabled input and overlapping layers.",
 		"Text buttons: automatic sizing, fixed bounds, text updates and interaction states.",
+		"Text links: normal, highlighted and disabled states, hover feedback and click actions.",
 		"Icon buttons: image dimensions, borders, aspect ratio and interaction states.",
 		"Icon and text: spacing, content updates, fixed bounds and interaction states.",
 		"Checkboxes: checked, unchecked, selected, disabled and linked values.",
@@ -67,12 +68,12 @@ void SceneUI::Init() {
 
 	auto navSkin = CompactSkin();
 	navSkin->labelButton.normal.paddings = navSkin->labelButton.highlight.paddings
-		= navSkin->labelButton.dark.paddings = { 9, 14, 9, 14 };
+		= navSkin->labelButton.dark.paddings = { 8, 14, 8, 14 };
 	for (int32_t i = 0; i < pageCount; ++i) {
 		auto tab = ui->Make<xx::LabelButton>();
 		tabs[i] = tab;
 		tab->SetSkin(navSkin);
-		tab->Init(100, { -608, 280.f - i * 37.f }, gg.a7, 0, { 216, 34 })
+		tab->Init(100, { -608, 280.f - i * 34.f }, gg.a7, 0, { 216, 32 })
 			.SetTextFTR(std::format("{:02}  {}", i + 1, names[i])).onClicked = [this, i] { SetPage(i); };
 		pages[i] = ui->Make<xx::Node>();
 		pages[i]->Init();
@@ -87,7 +88,7 @@ void SceneUI::Init() {
 
 	using Builder = void (SceneUI::*)(xx::Node&);
 	constexpr std::array<Builder, pageCount> builders{
-		&SceneUI::InitButton, &SceneUI::InitLabelButton, &SceneUI::InitImageButton, &SceneUI::InitImageLabelButton,
+		&SceneUI::InitButton, &SceneUI::InitLabelButton, &SceneUI::InitLink, &SceneUI::InitImageButton, &SceneUI::InitImageLabelButton,
 		&SceneUI::InitCheckBox, &SceneUI::InitDropDownList, &SceneUI::InitSlider, &SceneUI::InitTextInput, &SceneUI::InitLabel,
 		&SceneUI::InitImage, &SceneUI::InitScale9, &SceneUI::InitScrollView, &SceneUI::InitLayouter, &SceneUI::InitBackground
 	};

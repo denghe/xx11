@@ -1,6 +1,7 @@
 #include "xx_ui_skin.h"
 #include "xx_gamebase.h"
 #include "xx_ui_labelbutton.h"
+#include "xx_ui_link.h"
 #include "xx_ui_imagebutton.h"
 #include "xx_ui_imagelabelbutton.h"
 #include "xx_ui_checkbox.h"
@@ -33,6 +34,9 @@ namespace xx {
 		// Concrete overloads skip controls whose children are not initialized yet.
 		if (node->IsBaseOf<LabelButton>()) {
 			SkinUpdate(static_cast<LabelButton*>(node));
+		}
+		else if (node->IsBaseOf<Link>()) {
+			SkinUpdate(static_cast<Link*>(node));
 		}
 		else if (node->IsBaseOf<Slider>()) {
 			SkinUpdate(static_cast<Slider*>(node));
@@ -70,6 +74,15 @@ namespace xx {
 		if (node->fixedSize.x > 0) node->size = node->fixedSize;
 		else node->size = label.scale * label.size + cfg.paddings.Total();
 		node->RefScale9().Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
+	}
+
+	void Skin::SkinUpdate(Link* node) {
+		if (node->children.Empty()) return;
+		assert(node->children.len == 1);
+		auto& cfg = link.Get(node);
+		auto& label = node->RefLabel();
+		label.Init(node->z + 1, 0, 0, node->fontSize, cfg.textColor, cfg.colorplus, cfg.font ? cfg.font : font);
+		node->size = label.GetScaledSize();
 	}
 
 	void Skin::SkinUpdate(ImageButton* node) {

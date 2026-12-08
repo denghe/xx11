@@ -63,6 +63,7 @@
 #include "xx_ui_imagelabelbutton.cpp"
 #include "xx_ui_label.cpp"
 #include "xx_ui_labelbutton.cpp"
+#include "xx_ui_link.cpp"
 #include "xx_ui_layouter.cpp"
 #include "xx_ui_scale9.cpp"
 #include "xx_ui_scrollview.cpp"

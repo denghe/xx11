@@ -122,6 +122,8 @@ namespace xx {
         Grid2dBox uiGrid;
         List<Weak<Node>> uiAutoUpdates;
         Frame uiTextInputRect;
+        Frame uiCursor;                                     // reset to arrow before UI updates; if tex not null, hide mouse & draw
+        Frame uiCursor_arrow, uiCursor_hand;                // fill by user
 
         Shader* shader{};
 
