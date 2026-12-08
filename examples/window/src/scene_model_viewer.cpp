@@ -32,9 +32,9 @@ void SceneModelViewer::Init() {
 	RenderCurrentFrame();
 
 	ui.Emplace()->InitRoot(gg.scale);
-	ui->Make<xx::Label>()->Init(1, { 0, 355 }, gg.a5, 30)("Mage / GPU FBX model stand");
-	ui->Make<xx::Label>()->Init(1, { 0, -315 }, gg.a5, 18)("Drag / WASD: orbit | Wheel / Q,E: zoom | Space: pause | [ ]: step | R: reset | Esc: back");
-	ui->Make<xx::Label>()->Init(1, { 0, -350 }, gg.a5, 16)("Mage preview | textured FBX material + GPU lighting, depth and MSAA");
+	ui->Make<xx::Label>()->Init(1, { 0, 355 }, gg.a5, 30).SetText("Mage / GPU FBX model stand");
+	ui->Make<xx::Label>()->Init(1, { 0, -315 }, gg.a5, 18).SetText("Drag / WASD: orbit | Wheel / Q,E: zoom | Space: pause | [ ]: step | R: reset | Esc: back");
+	ui->Make<xx::Label>()->Init(1, { 0, -350 }, gg.a5, 16).SetText("Mage preview | textured FBX material + GPU lighting, depth and MSAA");
 }
 
 void SceneModelViewer::RenderCurrentFrame() {

@@ -33,29 +33,20 @@ namespace xx {
 		return *this;
 	}
 
-	Label& Label::operator()(Shared<BMFont> bmf_) {
-		return SetFont(std::move(bmf_));
-	}
-
-	void Label::Draw() {
-		if (chars.Empty()) return;
-		auto& q = GameBase::instance->Quad();
-		RGBA8 c = { color.r, color.g, color.b, (uint8_t)(color.a * alpha) };
-		auto s = worldScale * baseScale;
-		for (auto& f : chars) {
-			q.Draw(f.texId, f.uvRect, worldMinXY + f.offset * worldScale, 0, s, 0, colorplus, c);
-		}
-	}
-
 	void Label::Clear() {
 		text.clear();
 		chars.Clear();
 	}
 
-	template<typename C>
-	Label& Label::SetText(C const* txt_, size_t len_) {
-		if (len_) text.assign(txt_, txt_ + len_);
-		else text.clear();
+	Label& Label::SetText(void const* txt_, size_t len_, size_t charLen_) {
+		if (!len_) text.clear();
+		else if (charLen_ == 1) {	// char, char8_t
+			text.assign((char*)txt_, (char*)txt_ + len_);
+		} else if (charLen_ == 4) {	// char32_t
+			text.assign((char32_t*)txt_, (char32_t*)txt_ + len_);
+		} else {
+			assert(false);
+		}
 		Refresh();
 		return *this;
 	}
@@ -92,14 +83,21 @@ namespace xx {
 		FillTrans();
 	}
 
-	template Label& Label::SetText<char>(char const*, size_t);
-	template Label& Label::SetText<char8_t>(char8_t const*, size_t);
-	template Label& Label::SetText<char32_t>(char32_t const*, size_t);
+	void Label::Draw() {
+		if (chars.Empty()) return;
+		auto& q = GameBase::instance->Quad();
+		RGBA8 c = { color.r, color.g, color.b, (uint8_t)(color.a * alpha) };
+		auto s = worldScale * baseScale;
+		for (auto& f : chars) {
+			q.Draw(f.texId, f.uvRect, worldMinXY + f.offset * worldScale, 0, s, 0, colorplus, c);
+		}
+	}
+
 
 
 	template<typename C>
 	Label::CalcResult Label::Calc(float fontSize_, float maxWidth_
-		, Shared<BMFont> const& bmf_, C const* txt_, int32_t txtLen_) {
+		, C const* txt_, int32_t txtLen_, Shared<BMFont> const& bmf_) {
 		assert(txtLen_ > 0);
 		auto baseScale = fontSize_ / bmf_->fontSize;
 		float px{};
@@ -122,7 +120,7 @@ namespace xx {
 		return { px, i, false };
 	}
 
-	template Label::CalcResult Label::Calc<char>(float, float, Shared<BMFont> const&, char const*, int32_t);
-	template Label::CalcResult Label::Calc<char8_t>(float, float, Shared<BMFont> const&, char8_t const*, int32_t);
-	template Label::CalcResult Label::Calc<char32_t>(float, float, Shared<BMFont> const&, char32_t const*, int32_t);
+	template Label::CalcResult Label::Calc<char>(float, float, char const*, int32_t, Shared<BMFont> const&);
+	template Label::CalcResult Label::Calc<char8_t>(float, float, char8_t const*, int32_t, Shared<BMFont> const&);
+	template Label::CalcResult Label::Calc<char32_t>(float, float, char32_t const*, int32_t, Shared<BMFont> const&);
 }

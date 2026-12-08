@@ -34,7 +34,7 @@ namespace xx {
 		auto& cfg = states.Get(this);
 		auto fontSize = size.y - cfg.paddings.TopBottom();
 		label = Make<Label>();
-		label->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.colorplus, cfg.font)(items[selectedIndex]);
+		label->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.colorplus, cfg.font).SetText(items[selectedIndex]);
 			
 		XY imgSize{ size.y - cfg.paddings.TopBottom() };
 		XY imgPos{ size.x - cfg.paddings.right, cfg.paddings.bottom };
@@ -111,7 +111,7 @@ namespace xx {
 		Make<Image>();
 		Make<Label>();
 		FillTransRecursive();
-		At<Label>(1)(owner->items[idx_]);
+		At<Label>(1).SetText(owner->items[idx_]);
 	}
 
 	void DropDownListItem::SetHighLight(bool b) {

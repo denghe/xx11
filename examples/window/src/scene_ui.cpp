@@ -73,7 +73,7 @@ void SceneUI::Init() {
 		tabs[i] = tab;
 		tab->SetSkin(navSkin);
 		tab->Init(100, { -608, 280.f - i * 37.f }, gg.a7, 0, { 216, 34 })
-			(std::format("{:02}  {}", i + 1, names[i])).onClicked = [this, i] { SetPage(i); };
+			.SetTextFTR(std::format("{:02}  {}", i + 1, names[i])).onClicked = [this, i] { SetPage(i); };
 		pages[i] = ui->Make<xx::Node>();
 		pages[i]->Init();
 	}
@@ -153,13 +153,13 @@ void SceneUI::OpenModal(bool dismissOutside, bool dim) {
 		}
 		else SetStatus("Background: outside input blocked. Use Close dialog to dismiss.");
 	};
-	panel->Make<xx::Label>()->Init(4003, { 310, 258 }, gg.a5, 28, scene_ui::accent)("Background / modal");
-	panel->Make<xx::Label>()->Init(4003, { 310, 201 }, gg.a5, 19)("Inside clicks keep this dialog open.");
+	panel->Make<xx::Label>()->Init(4003, { 310, 258 }, gg.a5, 28, scene_ui::accent).SetText("Background / modal");
+	panel->Make<xx::Label>()->Init(4003, { 310, 201 }, gg.a5, 19).SetText("Inside clicks keep this dialog open.");
 	panel->Make<xx::Label>()->Init(4003, { 310, 158 }, gg.a5, 17)
-		(dismissOutside ? "Outside click or Esc closes the dialog." : "Outside clicks and Esc are blocked in this configuration.");
+		.SetText(dismissOutside ? "Outside click or Esc closes the dialog." : "Outside clicks and Esc are blocked in this configuration.");
 	auto close = panel->Make<xx::LabelButton>();
 	close->SetSkin(scene_ui::CompactSkin());
-	close->Init(4003, { 310, 78 }, gg.a5, 20)("Close dialog").onClicked = [this] {
+	close->Init(4003, { 310, 78 }, gg.a5, 20).SetTextFTR("Close dialog").onClicked = [this] {
 		CloseModal();
 		SetStatus("Background: dialog closed; previous control states restored.");
 	};

@@ -26,7 +26,7 @@ namespace xx {
 
 		template<typename S>
 		Slider& operator()(S const& txtLeft_) {
-			At<Label>(0)(txtLeft_);
+			At<Label>(0).SetText(txtLeft_);
 			return *this;
 		}
 

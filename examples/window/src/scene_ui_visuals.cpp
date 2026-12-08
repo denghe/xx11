@@ -13,11 +13,11 @@ void SceneUI::InitLabel(xx::Node& page) {
 
 	auto fonts = Card(page, 1, "Fonts / text encoding", "Each font at native size; UTF-8 and UTF-32.");
 	fonts->Make<xx::Label>()->Init(10, { 20, -86 }, gg.a7, nativeSize)
-		(std::u8string_view{ u8"Font 0 / UTF-8 text" });
+		.SetText(std::u8string_view{ u8"Font 0 / UTF-8 text" });
 	fonts->Make<xx::Label>()->Init(10, { 20, -130 }, gg.a7, float(gg.font2->fontSize), colors[1], 1, gg.font2)
-		("Font 2 / alternate face");
+		.SetText("Font 2 / alternate face");
 	fonts->Make<xx::Label>()->Init(10, { 20, -176 }, gg.a7, 24, accent)
-		(std::u32string_view{ U"UTF-32 / \u4e2d\u6587" });
+		.SetText(std::u32string_view{ U"UTF-32 / \u4e2d\u6587" });
 
 	auto states = Card(page, 2, "Color / disabled state", "Color and enabled state belong to each label.");
 	Text(*states, { 20, -86 }, "Normal text", 24, xx::RGBA8_White);

@@ -79,9 +79,9 @@ namespace xx {
 				lineHeight = lineHeight_;
 			}
 			auto widthLimit = width - xy.x;
-			auto r = T::Calc(fontSize_, widthLimit, bmf_, txt, charMode ? 1 : len);
+			auto r = T::Calc(fontSize_, widthLimit, txt, charMode ? 1 : len, bmf_);
 			if (r.width > 0) {
-				auto& L = target->Make<T>()->Init(target->z, xy, { 0, 1 }, fontSize_, color_, colorplus_, bmf_).SetText(txt, r.len);
+				auto& L = target->Make<T>()->Init(target->z, xy, { 0, 1 }, fontSize_, color_, colorplus_, bmf_).SetText(txt, r.len, sizeof(txt[0]));
 				assert(L.size.x == r.width);
 				xy.x += r.width;
 				++lineItemsCount;

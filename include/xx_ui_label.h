@@ -20,7 +20,7 @@ namespace xx {
 		// Resolve the default font on first Init; explicit fonts stay local.
 		Shared<BMFont> bmf;
 		float fontSize{ 32 };
-		float baseScale{};
+		float baseScale{};	// = fontSize / bmf->fontSize;
 		float colorplus{ 1.f };
 		RGBA8 color{};
 
@@ -29,28 +29,17 @@ namespace xx {
 		Label& SetColor(RGBA8 color_);
 
 		Label& SetFont(Shared<BMFont> bmf_);
-		void Refresh();
 
-		// S : literal string u8/32string [view]
-		template<typename S>
+		Label& SetText(void const* txt_, size_t len_, size_t charLen_);
+
+		template<typename S>	// S : literal string u8/32string [view]
 		Label& SetText(S const& txt_ = {}) {
-			return SetText(StrPtr(txt_), StrLen(txt_));
+			return SetText(StrPtr(txt_), StrLen(txt_), sizeof(txt_[0]));
 		}
 
-		// C: char / char8_t / char32_t
-		template<typename C>
-		Label& SetText(C const* txt_, size_t len_);
+		void Clear();	// text = ""
 
-		// text = ""
-		void Clear();
-
-		// for easy use
-		template<typename S>
-		Label& operator()(S const& txt_) {
-			return SetText(txt_);
-		}
-
-		Label& operator()(Shared<BMFont> bmf_);
+		void Refresh();
 
 		virtual void Draw() override;
 
@@ -66,13 +55,13 @@ namespace xx {
 		// C: char / char8_t / char32_t
 		template<typename C>
 		static CalcResult Calc(float fontSize_, float maxWidth_
-			, Shared<BMFont> const& bmf_, C const* txt_, int32_t txtLen_);
+			, C const* txt_, int32_t txtLen_, Shared<BMFont> const& bmf_ = GameBase::instance->defaultSkin->font);
 
 		template<typename S>
 		static CalcResult Calc(float fontSize_, float maxWidth_, S&& txt_
 			, Shared<BMFont> const& bmf_ = GameBase::instance->defaultSkin->font
 		) {
-			return Calc(fontSize_, maxWidth_, bmf_, StrPtr(txt_), StrLen(txt_));
+			return Calc(fontSize_, maxWidth_, StrPtr(txt_), StrLen(txt_), bmf_);
 		}
 	};
 

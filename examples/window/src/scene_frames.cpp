@@ -11,12 +11,12 @@ void SceneFrames::Init() {
 	clips[1].frames = FbxFrameBaker::Bake("res/fbx/cube_scale.fbx", "Take 001", 12, 144, 144);
 
 	ui.Emplace()->InitRoot(gg.scale);
-	ui->Make<xx::Label>()->Init(1, { 0, 340 }, gg.a5, 38)("FBX animation snapshots");
-	ui->Make<xx::Label>()->Init(1, { -300, 245 }, gg.a5, 22)(clips[0].title);
-	ui->Make<xx::Label>()->Init(1, { 300, 245 }, gg.a5, 22)(clips[1].title);
-	ui->Make<xx::Label>()->Init(1, { -300, -195 }, gg.a5, 18)(std::format("{} frames @ 12 fps", clips[0].frames.size()));
-	ui->Make<xx::Label>()->Init(1, { 300, -195 }, gg.a5, 18)(std::format("{} frames @ 12 fps", clips[1].frames.size()));
-	ui->Make<xx::Label>()->Init(1, { 0, -330 }, gg.a5, 18)("Esc: back to menu");
+	ui->Make<xx::Label>()->Init(1, { 0, 340 }, gg.a5, 38).SetText("FBX animation snapshots");
+	ui->Make<xx::Label>()->Init(1, { -300, 245 }, gg.a5, 22).SetText(clips[0].title);
+	ui->Make<xx::Label>()->Init(1, { 300, 245 }, gg.a5, 22).SetText(clips[1].title);
+	ui->Make<xx::Label>()->Init(1, { -300, -195 }, gg.a5, 18).SetText(std::format("{} frames @ 12 fps", clips[0].frames.size()));
+	ui->Make<xx::Label>()->Init(1, { 300, -195 }, gg.a5, 18).SetText(std::format("{} frames @ 12 fps", clips[1].frames.size()));
+	ui->Make<xx::Label>()->Init(1, { 0, -330 }, gg.a5, 18).SetText("Esc: back to menu");
 }
 
 void SceneFrames::Update() {

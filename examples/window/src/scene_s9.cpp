@@ -33,13 +33,13 @@ namespace {
 
 void SceneS9::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
-	ui->Make<xx::Label>()->Init(1, { 0, 350 }, gg.a5, 36)("S9 scale-nine test");
-	ui->Make<xx::Label>()->Init(1, { 0, 315 }, gg.a5, 18)("Frame: ui_s9 (6x6), center: (2,2) to (4,4)");
+	ui->Make<xx::Label>()->Init(1, { 0, 350 }, gg.a5, 36).SetText("S9 scale-nine test");
+	ui->Make<xx::Label>()->Init(1, { 0, 315 }, gg.a5, 18).SetText("Frame: ui_s9 (6x6), center: (2,2) to (4,4)");
 	for (auto const& sample : samples) {
 		float labelY = sample.pos.y > 0 ? 35.f : -270.f;
-		ui->Make<xx::Label>()->Init(1, { sample.pos.x, labelY }, gg.a8, 17)(sample.label);
+		ui->Make<xx::Label>()->Init(1, { sample.pos.x, labelY }, gg.a8, 17).SetText(sample.label);
 	}
-	ui->Make<xx::Label>()->Init(1, { 0, -365 }, gg.a5, 18)("Esc: back to menu");
+	ui->Make<xx::Label>()->Init(1, { 0, -365 }, gg.a5, 18).SetText("Esc: back to menu");
 	UpdateS9();
 }
 

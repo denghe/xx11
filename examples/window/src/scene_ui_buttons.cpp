@@ -14,8 +14,8 @@ namespace {
 		skin->labelButton.normal.paddings = skin->labelButton.highlight.paddings
 			= skin->labelButton.dark.paddings = { paddingY, 12, paddingY, 12 };
 		button->SetSkin(skin);
-		button->Init(z, pos, gg.a7, 0, size)(caption).onClicked = std::move(onClick);
-		auto& label = button->At<xx::Label>(0);
+		button->Init(z, pos, gg.a7, 0, size).SetTextFTR(caption).onClicked = std::move(onClick);
+		auto& label = button->RefLabel();
 		label.position.x = (size.x - label.GetScaledSize().x) * 0.5f;
 		button->FillTransRecursive();
 		return button;
@@ -93,7 +93,7 @@ void SceneUI::InitLabelButton(xx::Node& page) {
 	auto fontSkin = CompactSkin();
 	fontSkin->labelButton.normal.font = fontSkin->labelButton.highlight.font = fontSkin->labelButton.dark.font = gg.font2;
 	alternate->SetSkin(fontSkin);
-	alternate->Init(20, { 20, -158 }, gg.a7, gg.font2->fontSize)("Second font").onClicked = [this] {
+	alternate->Init(20, { 20, -158 }, gg.a7, gg.font2->fontSize).SetTextFTR("Second font").onClicked = [this] {
 		SetStatus("LabelButton: alternate font");
 	};
 
@@ -102,7 +102,7 @@ void SceneUI::InitLabelButton(xx::Node& page) {
 		auto button = fixed->Make<xx::LabelButton>();
 		button->SetSkin(CompactSkin());
 		button->Init(20, { 20, -88.f - i * 70.f }, gg.a7, 0, i ? xx::XY{ 400, 58 } : xx::XY{ 220, 48 })
-			(i ? "Wide fixed size" : "220 x 48").onClicked = [this, i] {
+			.SetTextFTR(i ? "Wide fixed size" : "220 x 48").onClicked = [this, i] {
 			SetStatus(std::format("LabelButton: fixed {} x {}", i ? 400 : 220, i ? 58 : 48));
 		};
 	}
@@ -121,15 +121,15 @@ void SceneUI::InitLabelButton(xx::Node& page) {
 	auto sample = Action(*dynamic, { 20, -88 }, "Click: 0", {});
 	auto weak = xx::WeakFromThis(sample.pointer);
 	sample->onClicked = [this, weak, count = 0]() mutable {
-		weak->operator()(std::format("Click: {}", ++count));
+		weak->SetTextFTR(std::format("Click: {}", ++count));
 		SetStatus("LabelButton: text and automatic width updated");
 	};
 	Action(*dynamic, { 20, -162 }, "Long label", [this, weak] {
-		weak->operator()("A much longer label");
+		weak->SetTextFTR("A much longer label");
 		SetStatus("LabelButton: expanded to fit its new text");
 	});
 	Action(*dynamic, { 214, -162 }, "Short label", [this, weak] {
-		weak->operator()("Short");
+		weak->SetTextFTR("Short");
 		SetStatus("LabelButton: reduced to fit its new text");
 	});
 }

@@ -62,14 +62,14 @@ namespace xx {
 		assert(node->children.len == 2);
 		auto& cfg = labelButton.Get(node);
 		auto& background = cfg.background;
-		auto& label = node->At<Label>(0);
+		auto& label = node->RefLabel();
 		auto textSize = node->fontSize > 0 ? node->fontSize : node->fixedSize.y - cfg.paddings.TopBottom();
 		auto textPosition = label.position - node->textPadding + cfg.paddings.LeftBottom();
 		node->textPadding = cfg.paddings.LeftBottom();
 		label.Init(node->z + 1, textPosition, label.anchor, textSize, label.color, cfg.colorplus, cfg.font);
 		if (node->fixedSize.x > 0) node->size = node->fixedSize;
 		else node->size = label.scale * label.size + cfg.paddings.Total();
-		node->At<Scale9>(1).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
+		node->RefScale9().Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
 	}
 
 	void Skin::SkinUpdate(ImageButton* node) {
@@ -159,7 +159,7 @@ namespace xx {
 		node->At<Scale9>(2).Init(node->z + 2, blockPos, 0, blockSize, cfgBlock.frame, cfgBlock.center, cfgBlock.textureScale, cfgBlock.color, cfg.colorplus);
 
 		auto txtRight = node->valueToString(node->value);
-		node->At<Label>(3)(txtRight);
+		node->At<Label>(3).SetText(txtRight);
 
 		auto& background = cfg.background;
 		node->At<Scale9>(4).Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);

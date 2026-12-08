@@ -1649,7 +1649,7 @@ namespace ui_input_smoke {
                     presetButton->Clear();
                     presetSlider->Clear();
                     presetDropdown->Clear();
-                    presetLabel->Init(1, 0, 0, 20)("A");
+                    presetLabel->Init(1, 0, 0, 20).SetText("A");
                     presetScale9->Init(1, 0, 0, { 100, 80 }, presetAppearance.frame, presetAppearance.center,
                         presetAppearance.textureScale, presetAppearance.color);
                     presetButton->Init(1, 0, 0, { 100, 80 });
@@ -1672,7 +1672,7 @@ namespace ui_input_smoke {
             }
 
             auto labelButton = configRoot->Make<xx::LabelButton>();
-            labelButton->Init(1, 0, 0, 20)("AA");
+            labelButton->Init(1, 0, 0, 20).SetTextFTR("AA");
             auto imageButton = configRoot->Make<xx::ImageButton>();
             auto icon = firstSkin->dropDownList.normal.icon;
             imageButton->Init(1, 0, 0, 3, icon, { 16, 16 });
@@ -1693,19 +1693,19 @@ namespace ui_input_smoke {
                 && styledSlider->skin == firstSkin && dropdown->skin == firstSkin,
                 "each control retains the default Shared Skin captured during construction");
             check(!firstSkin->font
-                && labelButton->At<xx::Label>(0).bmf == firstSkin->labelButton.normal.font
+                && labelButton->RefLabel().bmf == firstSkin->labelButton.normal.font
                 && imageLabelButton->At<xx::Label>(0).bmf == firstSkin->imageLabelButton.normal.font
                 && checkbox->At<xx::Label>(0).bmf == firstSkin->checkBox.normal.font
                 && dropdown->At<xx::Label>(0).bmf == firstSkin->dropDownList.normal.font
                 && styledSlider->At<xx::Label>(0).bmf == firstSkin->slider.normal.font
                 && styledSlider->At<xx::Label>(3).bmf == firstSkin->slider.normal.font,
                 "composed controls use their own fonts without requiring the Skin default font");
-            check(labelButton->At<xx::Label>(0).position == xx::XY{ 8, 6 }
+            check(labelButton->RefLabel().position == xx::XY{ 8, 6 }
                 && imageLabelButton->At<xx::Label>(0).position.y == 10
                 && checkbox->At<xx::Label>(0).position == xx::XY{ 9, 7 }
                 && dropdown->At<xx::Label>(0).position == xx::XY{ 10, 8 }
                 && styledSlider->At<xx::Label>(0).position == xx::XY{ 40, 20 }
-                && labelButton->At<xx::Scale9>(1).s9.color == xx::RGBA8_Yellow
+                && labelButton->RefScale9().s9.color == xx::RGBA8_Yellow
                 && imageButton->At<xx::Scale9>(1).s9.color == xx::RGBA8_Blue
                 && imageLabelButton->At<xx::Scale9>(2).s9.color == xx::RGBA8_White
                 && checkbox->At<xx::Scale9>(2).s9.color == xx::RGBA8_Green
@@ -1713,10 +1713,10 @@ namespace ui_input_smoke {
                 && styledSlider->At<xx::Scale9>(4).s9.color == xx::RGBA8_Red,
                 "each control applies independent paddings and backgrounds");
             auto fixedLabelButton = configRoot->Make<xx::LabelButton>();
-            fixedLabelButton->Init(1, 0, 0, 0, { 200, 80 })("A");
+            fixedLabelButton->Init(1, 0, 0, 0, { 200, 80 }).SetTextFTR("A");
             auto fixedImageLabelButton = configRoot->Make<xx::ImageLabelButton>();
             fixedImageLabelButton->Init(1, 0, 0, 0, 0, { 200, 80 })(icon, { 16, 16 }, { 12, 12 })("A");
-            check(fixedLabelButton->At<xx::Label>(0).fontSize == 72
+            check(fixedLabelButton->RefLabel().fontSize == 72
                 && fixedImageLabelButton->At<xx::Label>(0).fontSize == 64
                 && fixedLabelButton->size == xx::XY{ 200, 80 }
                 && fixedImageLabelButton->size == xx::XY{ 200, 80 },
@@ -1761,9 +1761,9 @@ namespace ui_input_smoke {
                 stateRoot->Init(1, { 300, -300 }, 0, { 2, 3 });
                 auto control = stateRoot->Make<xx::LabelButton>();
                 control->SetSkin(deferredSkin);
-                control->Init(1, { 30, 40 }, 0.5f, 20)("AA");
-                auto& label = control->At<xx::Label>(0);
-                auto& background = control->At<xx::Scale9>(1);
+                control->Init(1, { 30, 40 }, 0.5f, 20).SetTextFTR("AA");
+                auto& label = control->RefLabel();
+                auto& background = control->RefScale9();
                 auto normalSize = control->size;
                 auto normalMin = control->worldMinXY;
                 auto normalLabelMin = label.worldMinXY;
@@ -1836,7 +1836,7 @@ namespace ui_input_smoke {
             auto normalLabelSize = labelButton->size;
             labelButton->focused = true;
             labelButton->FillTransRecursive();
-            auto& stateLabel = labelButton->At<xx::Label>(0);
+            auto& stateLabel = labelButton->RefLabel();
             check(stateLabel.bmf == stateFont && stateLabel.chars.len == 2
                 && stateLabel.chars[0].uvRect.x == 23
                 && stateLabel.position == xx::XY{ 17, 13 }
@@ -1852,12 +1852,12 @@ namespace ui_input_smoke {
                 "leaving highlight restores the normal font glyphs paddings and auto size");
             fixedLabelButton->focused = true;
             fixedLabelButton->FillTransRecursive();
-            check(fixedLabelButton->At<xx::Label>(0).fontSize == 60
+            check(fixedLabelButton->RefLabel().fontSize == 60
                 && fixedLabelButton->size == xx::XY{ 200, 80 },
                 "fixed-height button derives its highlighted font size from highlighted paddings");
             fixedLabelButton->focused = false;
             fixedLabelButton->FillTransRecursive();
-            check(fixedLabelButton->At<xx::Label>(0).fontSize == 72,
+            check(fixedLabelButton->RefLabel().fontSize == 72,
                 "fixed-height button restores its normal font size after highlight");
 
             firstSkin->imageLabelButton.highlight.font = stateFont;
@@ -1961,9 +1961,9 @@ namespace ui_input_smoke {
             auto standaloneFont = makeFont(16);
             firstSkin->font = standaloneFont;
             auto standaloneLabel = configRoot->Make<xx::Label>();
-            standaloneLabel->Init(1, 0, 0, 20)("AA");
+            standaloneLabel->Init(1, 0, 0, 20).SetText("AA");
             auto explicitLabel = configRoot->Make<xx::Label>();
-            explicitLabel->Init(1, 0, 0, 20, xx::RGBA8_White, 1, firstSkin->checkBox.normal.font)("AA");
+            explicitLabel->Init(1, 0, 0, 20, xx::RGBA8_White, 1, firstSkin->checkBox.normal.font).SetText("AA");
             auto overrideTarget = configRoot->Make<xx::Node>();
             overrideTarget->SetSkin(secondSkin);
             game.defaultSkin = secondSkin;
@@ -1979,7 +1979,7 @@ namespace ui_input_smoke {
                 && overrideTarget->At<xx::Label>(0).bmf == standaloneFont
                 && overrideTarget->At<xx::Label>(1).bmf == layoutFont
                 && layout.bmf == layoutFont
-                && labelButton->At<xx::Label>(0).bmf == firstSkin->labelButton.normal.font,
+                && labelButton->RefLabel().bmf == firstSkin->labelButton.normal.font,
                 "Layouter keeps its local font across Skin changes and accepts a per-text font override");
             firstSkin->font.Reset();
 
@@ -2245,9 +2245,9 @@ namespace ui_input_smoke {
             delayedImageLabelButton->operator()("A");
             check(delayedImageLabelButton->At<xx::Label>(0).bmf == secondSkin->imageLabelButton.normal.font,
                 "ImageLabelButton delayed text follows its explicitly assigned skin");
-            labelButton->operator()("AA");
+            labelButton->SetTextFTR("AA");
             check(labelButton->skin == firstSkin
-                && labelButton->At<xx::Label>(0).bmf == firstSkin->labelButton.normal.font
+                && labelButton->RefLabel().bmf == firstSkin->labelButton.normal.font
                 && labelButton->size == normalLabelSize,
                 "LabelButton text updates retain the captured skin's font paddings and auto size");
             styledSlider->FillTransRecursive();
@@ -2416,9 +2416,9 @@ namespace ui_input_smoke {
             dropdown->SetEnabledRecursive(true);
             dropdown->FillTransRecursive();
 
-            labelButton->At<xx::Label>(0).SetEnabledRecursive(false);
-            labelButton->At<xx::Scale9>(1).SetEnabledRecursive(false);
-            labelButton->At<xx::Scale9>(1).FillTrans();
+            labelButton->RefLabel().SetEnabledRecursive(false);
+            labelButton->RefScale9().SetEnabledRecursive(false);
+            labelButton->RefScale9().FillTrans();
             auto ownerBrightness = childBrightnessIs(labelButton.pointer, firstSkin->labelButton.normal.colorplus);
             labelButton->selected = true;
             labelButton->FillTransRecursive();
@@ -2468,7 +2468,7 @@ namespace ui_input_smoke {
                 drawingSkin->font = font;
                 auto drawingLabel = configRoot->Make<xx::Label>();
                 drawingLabel->SetSkin(drawingSkin);
-                drawingLabel->Init(1, 0, 0, 20, xx::RGBA8_White, 0.6f)("A");
+                drawingLabel->Init(1, 0, 0, 20, xx::RGBA8_White, 0.6f).SetText("A");
                 auto drawingImage = configRoot->Make<xx::Image>();
                 drawingImage->SetSkin(drawingSkin);
                 xx::Frame drawingFrame{ texture, 0, 0, 16, 16 };

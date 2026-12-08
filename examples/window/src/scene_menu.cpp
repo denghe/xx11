@@ -12,32 +12,32 @@
 
 void SceneMenu::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
-	ui->Make<xx::Label>()->Init(1, { 0, 290 }, gg.a5, 48)("Main Menu");
-	ui->Make<xx::LabelButton>()->Init(2, { -290, 140 }, gg.a5, 30)("HDR").onClicked = [] {
+	ui->Make<xx::Label>()->Init(1, { 0, 290 }, gg.a5, 48).SetText("Main Menu");
+	ui->Make<xx::LabelButton>()->Init(2, { -290, 140 }, gg.a5, 30).SetTextFTR("HDR").onClicked = [] {
 		gg.SwitchScene<SceneHDR>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { -290, 30 }, gg.a5, 30)("Other Content").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { -290, 30 }, gg.a5, 30).SetTextFTR("Other Content").onClicked = [] {
 		gg.SwitchScene<SceneContent>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { -290, -80 }, gg.a5, 30)("S9 Scale9 Test").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { -290, -80 }, gg.a5, 30).SetTextFTR("S9 Scale9 Test").onClicked = [] {
 		gg.SwitchScene<SceneS9>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { -290, -190 }, gg.a5, 30)("UI Controls").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { -290, -190 }, gg.a5, 30).SetTextFTR("UI Controls").onClicked = [] {
 		gg.SwitchScene<SceneUI>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { 290, 140 }, gg.a5, 30)("FBX Animation (CPU)").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { 290, 140 }, gg.a5, 30).SetTextFTR("FBX Animation (CPU)").onClicked = [] {
 		gg.SwitchScene<SceneFrames>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { 290, 30 }, gg.a5, 30)("FBX Animation (GPU)").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { 290, 30 }, gg.a5, 30).SetTextFTR("FBX Animation (GPU)").onClicked = [] {
 		gg.SwitchScene<SceneFramesGpu>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { 290, -80 }, gg.a5, 30)("Mage Model Stand").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { 290, -80 }, gg.a5, 30).SetTextFTR("Mage Model Stand").onClicked = [] {
 		gg.SwitchScene<SceneModelViewer>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { 290, -190 }, gg.a5, 30)("Excel Spreadsheet").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { 290, -190 }, gg.a5, 30).SetTextFTR("Excel Spreadsheet").onClicked = [] {
 		gg.SwitchScene<SceneSpreadsheet>();
 	};
-	ui->Make<xx::Label>()->Init(1, { 0, -310 }, gg.a5, 17)("Esc: Back to main menu / Exit from main menu");
+	ui->Make<xx::Label>()->Init(1, { 0, -310 }, gg.a5, 17).SetText("Esc: Back to main menu / Exit from main menu");
 }
 
 void SceneMenu::Draw() {

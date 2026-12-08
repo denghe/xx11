@@ -12,7 +12,7 @@ namespace {
 			auto button = view.MakeContent<xx::LabelButton>();
 			button->SetSkin(scene_ui::CompactSkin());
 			button->Init(31, { 12, y }, gg.a7, float(gg.font0->fontSize))
-				(std::format("Item {:02} - click or drag", i + 1));
+				.SetTextFTR(std::format("Item {:02} - click or drag", i + 1));
 			button->onClicked = [&scene, i] { scene.SetStatus(std::format("ScrollView: item {} clicked without dragging.", i + 1)); };
 			view.MakeContent<xx::Image>()->Init(31, { contentSize.x - 54, y - 6 }, gg.a7,
 				gg.tp_base.ui_heart, { 28, 28 });
@@ -132,7 +132,7 @@ void SceneUI::InitLayouter(xx::Node& page) {
 		.Text("  Icons and labels", 20).EndLine().LineSpace(10);
 	auto button = layout.target->Make<xx::LabelButton>();
 	button->SetSkin(CompactSkin());
-	button->Init(21, 0, gg.a7, 18)("Inline action").onClicked = [this] {
+	button->Init(21, 0, gg.a7, 18).SetTextFTR("Inline action").onClicked = [this] {
 		SetStatus("Layouter: an inline button receives input at its arranged position.");
 	};
 	layout.Append(*button);

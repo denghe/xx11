@@ -13,7 +13,7 @@ namespace xx {
 
 		template<typename S>
 		CheckBox& operator()(S const& txt_) {
-			At<Label>(0)(txt_);
+			At<Label>(0).SetText(txt_);
 			return *this;
 		}
 

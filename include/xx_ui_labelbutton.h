@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "xx_ui_label.h"
 #include "xx_ui_button.h"
+#include "xx_ui_scale9.h"
 
 namespace xx {
 
@@ -12,15 +13,18 @@ namespace xx {
 		// Keep explicit text offsets when state paddings change.
 		XY textPadding{};
 
-		// step1
+		// Make Label & Scale9
 		LabelButton& Init(int32_t z_, XY position_, XY anchor_
 			, float fontSize_ = 0, XY fixedSize_ = {}
 		);
 
-		// step2
+		Label& RefLabel() { return At<Label>(0); }
+		Scale9& RefScale9() { return At<Scale9>(1); }
+
+		// Label.SetText & Commit( calc trans & apply skin )
 		template<typename S>
-		LabelButton& operator()(S const& txt_ = {}) {
-			At<Label>(0)(txt_);
+		LabelButton& SetTextFTR(S const& txt_ = {}) {
+			RefLabel().SetText(txt_);
 			FillTransRecursive();
 			return *this;
 		}

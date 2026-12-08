@@ -9,7 +9,7 @@ namespace {
 	}
 
 	void CenterButtonText(xx::LabelButton& button) {
-		auto& label = button.At<xx::Label>(0);
+		auto& label = button.RefLabel();
 		auto const& paddings = button.skin->labelButton.normal.paddings;
 		bool hasGlyph{};
 		xx::XY glyphMin{}, glyphMax{};
@@ -49,12 +49,12 @@ void SceneHDR::Init() {
 	panelCenter = gg.tp_base._scale9_ui_panel;
 	background->Init(100, 0, gg.a7, { hdrPanelWidth, 700 },
 		gg.tp_base.ui_panel, panelCenter, { 3, 3 }, xx::RGBA8_White);
-	hdrPanel->Make<xx::Label>()->Init(101, { 16, -16 }, gg.a7, 26)("HDR / output");
+	hdrPanel->Make<xx::Label>()->Init(101, { 16, -16 }, gg.a7, 26).SetText("HDR / output");
 
 	auto makeButton = [&](XY position, XY fixedSize, char const* text) -> xx::Weak<xx::LabelButton> {
 		auto& button = hdrPanel->Make<xx::LabelButton>();
 		// Init with an auto-sized font first: fixedSize + fontSize asserts.
-		button->Init(102, position, gg.a7, 20)(text);
+		button->Init(102, position, gg.a7, 20).SetTextFTR(text);
 		button->fixedSize = fixedSize;
 		button->FillTransRecursive();
 		CenterButtonText(*button);
@@ -78,7 +78,7 @@ void SceneHDR::Init() {
 		std::println("HDR test: {}", hdrPattern ? "shown (steady patches)" : "hidden");
 		UpdateHDRControls(true);
 	};
-	hdrPanel->Make<xx::Label>()->Init(101, { 16, -174 }, gg.a7, 18)("Paper white (nits)");
+	hdrPanel->Make<xx::Label>()->Init(101, { 16, -174 }, gg.a7, 18).SetText("Paper white (nits)");
 	for (size_t i = 0; i < paperWhiteButtons.size(); ++i) {
 		auto text = std::format("{}", static_cast<int>(paperWhitePresets[i]));
 		paperWhiteButtons[i] = makeButton({ 16.f + 94.f * i, -202 }, { 86, 40 }, text.c_str());
@@ -94,10 +94,10 @@ void SceneHDR::Init() {
 		hdrStatusLabels[i]->Init(101, { 16, -264.f - 24.f * i }, gg.a7, 17);
 	}
 	fpsLabel = hdrPanel->Make<xx::Label>();
-	fpsLabel->Init(101, { 16, -492 }, gg.a7, 22)("fps = ");
-	hdrPanel->Make<xx::Label>()->Init(101, { 16, -534 }, gg.a7, 16)("Patches use relative linear light.");
-	hdrPanel->Make<xx::Label>()->Init(101, { 16, -558 }, gg.a7, 16)("HDR >1x needs an active HDR display.");
-	hdrPanel->Make<xx::Label>()->Init(101, { 16, -582 }, gg.a7, 16)("Back to menu: button below or Esc.");
+	fpsLabel->Init(101, { 16, -492 }, gg.a7, 22).SetText("fps = ");
+	hdrPanel->Make<xx::Label>()->Init(101, { 16, -534 }, gg.a7, 16).SetText("Patches use relative linear light.");
+	hdrPanel->Make<xx::Label>()->Init(101, { 16, -558 }, gg.a7, 16).SetText("HDR >1x needs an active HDR display.");
+	hdrPanel->Make<xx::Label>()->Init(101, { 16, -582 }, gg.a7, 16).SetText("Back to menu: button below or Esc.");
 
 	auto backButton = makeButton({ 16, -628 }, { 364, 44 }, "Back to menu");
 	backButton->onClicked = [] { gg.SwitchScene<SceneMenu>(); };
@@ -108,7 +108,7 @@ void SceneHDR::Init() {
 	patternUI->Init(10, gg.p7);
 	auto patchLabel = [&](XY position, float fontSize, std::string const& text, XY anchor) -> xx::Weak<xx::Label> {
 		auto& label = patternUI->Make<xx::Label>();
-		label->Init(11, position, anchor, fontSize)(text);
+		label->Init(11, position, anchor, fontSize).SetText(text);
 		return label;
 	};
 	patchLabel({ HDRPattern::left, -24 }, 28, "STEADY HDR / LINEAR-LIGHT TEST", gg.a7);
@@ -165,10 +165,10 @@ void SceneHDR::UpdateHDRControls(bool force) {
 		outputModeButtons[i]->FillTransRecursive();
 	}
 	vsyncButton->selected = gg.outputConfig.vsync;
-	(*vsyncButton)(gg.outputConfig.vsync ? "VSync: On" : "VSync: Off");
+	vsyncButton->SetTextFTR(gg.outputConfig.vsync ? "VSync: On" : "VSync: Off");
 	CenterButtonText(vsyncButton.Value());
 	patternButton->selected = hdrPattern;
-	(*patternButton)(hdrPattern ? "Hide test" : "Show test");
+	patternButton->SetTextFTR(hdrPattern ? "Hide test" : "Show test");
 	CenterButtonText(patternButton.Value());
 	for (size_t i = 0; i < paperWhiteButtons.size(); ++i) {
 		paperWhiteButtons[i]->selected = gg.outputConfig.paperWhiteNits == paperWhitePresets[i];

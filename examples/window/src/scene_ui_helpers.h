@@ -49,7 +49,7 @@ namespace scene_ui {
 		std::string_view text, std::function<void()> onClick) {
 		auto button = parent.Make<xx::LabelButton>();
 		button->SetSkin(CompactSkin());
-		button->Init(20, pos, gg.a7, 18)(text).onClicked = std::move(onClick);
+		button->Init(20, pos, gg.a7, 18).SetTextFTR(text).onClicked = std::move(onClick);
 		return button;
 	}
 	template<typename T>
