@@ -15,6 +15,7 @@ namespace xx {
 		SetToUIHandler(false);
 		RetireChrome();
 		dragging = false;
+		hovered = false;
 		children.Clear();
 		maxLogs = std::max(1, maxLogs_);
 		viewportHeight = size_.y;
@@ -499,14 +500,20 @@ namespace xx {
 
 	int32_t LogView::Update() {
 		auto self = WeakFromThis(this).Lock();
-		if (!IsActive() || IsActive() != wasActive) Invalidate();
+		auto active = IsActive();
+		auto isHovered = active && MousePosInArea();
+		if (hovered != isHovered) {
+			hovered = isHovered;
+			if (children.len >= 3) UpdateAppearance();
+		}
+		if (!active || active != wasActive) Invalidate();
 		Refresh();
 		if (dirty || children.len < 3) return 0;
 		auto& g = *GameBase::instance;
 		auto heldBar = children[2].As<ScrollBar>();
 		auto& bar = *heldBar;
 		auto leftDown = bool(g.mouse[GLFW_MOUSE_BUTTON_LEFT]);
-		if (!IsActive()) {
+		if (!active) {
 			dragging = bar.dragging = false;
 			SetToUIHandler(false);
 			bar.SetToUIHandler(false);

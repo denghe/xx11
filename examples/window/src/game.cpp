@@ -227,6 +227,7 @@ void Game::GLInit() {
 		o.scrollBarThumb.color = xx::RGBA8_White;
 		o.scrollBarColorplus = 0.35f;
 		s.scrollView.highlight = o;
+		s.scrollView.highlight.background.color = { 215, 230, 255, 255 };
 		s.scrollView.highlight.scrollBarColorplus = 1.f;
 		s.scrollView.dark = o;
 		s.scrollView.dark.scrollBarColorplus = 0.175f;

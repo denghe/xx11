@@ -27,7 +27,7 @@ namespace xx {
 			auto view = node->parent.TryGetPointer();
 			return { node->enabled && (!view || view->enabled), node->focused };
 		}
-		return { node->enabled, node->selected || node->focused };
+		return { node->enabled, node->selected || node->focused || node->hovered };
 	}
 
 	void Skin::OnFocus(InteractionNode* node) {

@@ -54,6 +54,7 @@ namespace xx {
         bool enabled{ true };										// When false, suppress callbacks and use the dark appearance.
         bool selected{ false };										// draw: always highlight
         bool focused{ false };										// true: highlight
+        bool hovered{ false };										// true: mouse is inside the control; skin may highlight
         bool escHandler{ false };									// true for FindTopESCHandler
         VAligns valign{ VAligns::Center };							// only for ui_layouter
         // ...

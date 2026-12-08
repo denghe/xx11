@@ -11,6 +11,7 @@ namespace xx {
 		SetToUIHandler(false);
 		StopInertia();
 		draggingContent = false;
+		hovered = false;
 		for (auto& bar : scrollBars) {
 			if (bar) bar->SetToUIHandler(false);
 			bar.Reset();
@@ -388,6 +389,11 @@ namespace xx {
 				active = false;
 				break;
 			}
+		}
+		auto isHovered = active && MousePosInArea();
+		if (hovered != isHovered) {
+			hovered = isHovered;
+			UpdateBackground();
 		}
 		if (!active || children.Empty()) {
 			StopInertia();
