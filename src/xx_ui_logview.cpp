@@ -1,10 +1,16 @@
 #include "xx_ui_logview.h"
+#include "xx_ui_scrollview.h"
 #include "xx_ui_background.h"
 #include "xx_ui_button.h"
 #include "xx_gamebase.h"
 #include "xx_glfw.h"
 
 namespace xx {
+
+	static bool IsScrollKeyboardHandlerForLogView(MouseEventHandlerNode const* handler) {
+		return handler && (handler->IsBaseOf<ScrollView>() || handler->IsBaseOf<ScrollView::ScrollBar>()
+			|| handler->IsBaseOf<LogView>() || handler->IsBaseOf<LogView::ScrollBar>());
+	}
 
 	LogView& LogView::Init(int32_t z_, XY position_, XY anchor_, XY scale_, XY size_, int32_t maxLogs_) {
 		assert(maxLogs_ > 0 && size_.x >= 0 && size_.y >= 0);
@@ -15,6 +21,11 @@ namespace xx {
 		SetToUIHandler(false);
 		RetireChrome();
 		dragging = false;
+		StopInertia();
+		if (GameBase::instance->uiKeyboardHandler.TryGetPointer() == this) {
+			GameBase::instance->SetUIKeyboardHandler({});
+		}
+		focused = false;
 		hovered = false;
 		children.Clear();
 		maxLogs = std::max(1, maxLogs_);
@@ -57,6 +68,31 @@ namespace xx {
 			}
 		}
 		if (children.len >= 3) RefScrollBar().dragging = false;
+	}
+
+	void LogView::StopInertia() {
+		inertiaVelocity = 0.f;
+		dragSamples.clear();
+		dragSampleDuration = 0.0;
+	}
+
+	void LogView::RecordDragSample(double movement, float duration) {
+		constexpr double window = 0.3;
+		dragSamples.push_back({ movement, duration });
+		dragSampleDuration += duration;
+		while (dragSampleDuration > window && !dragSamples.empty()) {
+			auto excess = dragSampleDuration - window;
+			auto& oldest = dragSamples.front();
+			if (oldest.duration <= excess) {
+				dragSampleDuration -= oldest.duration;
+				dragSamples.pop_front();
+			}
+			else {
+				oldest.movement *= (oldest.duration - excess) / oldest.duration;
+				oldest.duration -= excess;
+				dragSampleDuration = window;
+			}
+		}
 	}
 
 	double LogView::GetContentHeight() const {
@@ -192,6 +228,7 @@ namespace xx {
 
 	void LogView::ClearLogs() {
 		auto self = WeakFromThis(this).Lock();
+		StopInertia();
 		Invalidate();
 		if (!DetachVisible()) return;
 		logs.Clear();
@@ -239,6 +276,12 @@ namespace xx {
 		return *this;
 	}
 
+	LogView& LogView::SetInertiaEnabled(bool enabled_) {
+		inertiaEnabled = enabled_;
+		if (!enabled_) StopInertia();
+		return *this;
+	}
+
 	LogView& LogView::SetVerticalScrollBarEnabled(bool enabled_, float width_) {
 		scrollBarEnabled = enabled_;
 		if (width_ >= 0.f) scrollBarWidth = width_;
@@ -256,6 +299,7 @@ namespace xx {
 
 	LogView& LogView::ScrollTo(double offset_) {
 		if (!std::isfinite(offset_)) return *this;
+		StopInertia();
 		auto next = std::clamp(offset_, 0.0, GetMaxScrollOffset());
 		if (next != scrollOffset) {
 			scrollOffset = next;
@@ -375,6 +419,7 @@ namespace xx {
 
 	void LogView::UpdateAppearance() {
 		auto const& cfg = skin->scrollView.Get(this);
+		appearanceSkin = &cfg;
 		auto& background = RefBackground();
 		auto backgroundSize = size + cfg.backgroundPaddings.Total();
 		background.visible = visible;
@@ -493,34 +538,79 @@ namespace xx {
 			if (g.uiHandler) return 1;
 		}
 		dragging = true;
+		StopInertia();
 		mouseLastPos = g.mousePos;
 		SetToUIHandler(true);
+		auto keyboardHandler = g.GetUIKeyboardHandler();
+		if (!keyboardHandler || IsScrollKeyboardHandlerForLogView(keyboardHandler.pointer)) {
+			g.SetUIKeyboardHandler(WeakFromThis((MouseEventHandlerNode*)this));
+		}
+		focused = g.uiKeyboardHandler.TryGetPointer() == this;
+		Invalidate();
+		Refresh();
 		return 1;
+	}
+
+	int32_t LogView::OnKey(int32_t key_, int32_t action_, int32_t) {
+		if (action_ == GLFW_RELEASE
+			|| GameBase::instance->uiKeyboardHandler.TryGetPointer() != this || !MousePosInArea()) return 0;
+		if (key_ == GLFW_KEY_PAGE_UP) ScrollBy(-size.y);
+		else if (key_ == GLFW_KEY_PAGE_DOWN) ScrollBy(size.y);
+		else if (key_ == GLFW_KEY_HOME) ScrollToTop();
+		else if (key_ == GLFW_KEY_END) ScrollToEnd();
+		else return 0;
+		return 1;
+	}
+
+	void LogView::OnKeyboardFocusLost() {
+		if (!focused) return;
+		focused = false;
+		Invalidate();
+		Refresh();
 	}
 
 	int32_t LogView::Update() {
 		auto self = WeakFromThis(this).Lock();
 		auto active = IsActive();
 		auto isHovered = active && MousePosInArea();
+		auto& g = *GameBase::instance;
+		auto keyboardHandler = g.GetUIKeyboardHandler();
+		if (isHovered && (!keyboardHandler || IsScrollKeyboardHandlerForLogView(keyboardHandler.pointer))) {
+			if (keyboardHandler.pointer != this) {
+				g.SetUIKeyboardHandler(WeakFromThis((MouseEventHandlerNode*)this));
+			}
+		}
+		else if (!isHovered && keyboardHandler.pointer == this) {
+			g.SetUIKeyboardHandler({});
+		}
+		auto stateChanged = appearanceSkin != &skin->scrollView.Get(this);
 		if (hovered != isHovered) {
 			hovered = isHovered;
-			if (children.len >= 3) UpdateAppearance();
+			stateChanged = true;
 		}
+		if (stateChanged) Invalidate();
 		if (!active || active != wasActive) Invalidate();
 		Refresh();
 		if (dirty || children.len < 3) return 0;
-		auto& g = *GameBase::instance;
 		auto heldBar = children[2].As<ScrollBar>();
 		auto& bar = *heldBar;
 		auto leftDown = bool(g.mouse[GLFW_MOUSE_BUTTON_LEFT]);
 		if (!active) {
 			dragging = bar.dragging = false;
+			StopInertia();
 			SetToUIHandler(false);
 			bar.SetToUIHandler(false);
 			bar.UpdateAppearance();
 			return 0;
 		}
 		auto handler = g.uiHandler.TryGetPointer();
+		auto dt = g.delta;
+		auto validDelta = std::isfinite(dt) && dt > 0.f && dt <= 0.1f;
+		if (!validDelta || !inertiaEnabled) StopInertia();
+		if (dragging && handler != this) {
+			StopInertia();
+			dragging = false;
+		}
 		if (bar.dragging && handler == &bar) {
 			if (leftDown) bar.MousePos2Value();
 			else {
@@ -530,17 +620,50 @@ namespace xx {
 		}
 		else bar.dragging = false;
 		if (dragging && handler == this) {
-			if (worldScale.y != 0 && g.mousePos != mouseLastPos) ScrollBy((g.mousePos.y - mouseLastPos.y) / worldScale.y);
+			auto before = scrollOffset;
+			if (worldScale.y != 0 && g.mousePos != mouseLastPos) {
+				auto movement = (g.mousePos.y - mouseLastPos.y) / worldScale.y;
+				auto next = std::clamp(scrollOffset + movement, 0.0, GetMaxScrollOffset());
+				if (next != scrollOffset) {
+					scrollOffset = next;
+					Invalidate();
+					Refresh();
+				}
+			}
 			mouseLastPos = g.mousePos;
+			if (inertiaEnabled && validDelta) RecordDragSample(scrollOffset - before, dt);
 			if (!leftDown) {
 				dragging = false;
 				SetToUIHandler(false);
+				inertiaVelocity = 0.f;
+				if (inertiaEnabled && validDelta && dragSampleDuration > 0.0) {
+					double movement{};
+					for (auto const& sample : dragSamples) movement += sample.movement;
+					inertiaVelocity = std::clamp(float(movement / dragSampleDuration), -3000.f, 3000.f);
+				}
+				dragSamples.clear();
+				dragSampleDuration = 0.0;
 			}
 		}
 		else dragging = false;
 		if (!leftDown && MousePosInArea() && AcceptsWheel()) {
 			if (g.mouse[GLFW_MOUSE_BUTTON_WHEEL_UP]) ScrollBy(-mouseWheelSpeed);
 			else if (g.mouse[GLFW_MOUSE_BUTTON_WHEEL_DOWN]) ScrollBy(mouseWheelSpeed);
+		}
+		if (inertiaEnabled && validDelta) {
+			if (std::abs(inertiaVelocity) < 5.f) inertiaVelocity = 0.f;
+			if (inertiaVelocity != 0.f) {
+				auto decay = std::exp(-8.f * dt);
+				auto next = std::clamp(scrollOffset + inertiaVelocity * ((1.f - decay) / 8.f), 0.0, GetMaxScrollOffset());
+				if (next != scrollOffset) {
+					scrollOffset = next;
+					Invalidate();
+					Refresh();
+				}
+				inertiaVelocity *= decay;
+				if ((inertiaVelocity < 0.f && scrollOffset <= 0.0)
+					|| (inertiaVelocity > 0.f && scrollOffset >= GetMaxScrollOffset())) inertiaVelocity = 0.f;
+			}
 		}
 		bar.UpdateAppearance();
 		return 0;

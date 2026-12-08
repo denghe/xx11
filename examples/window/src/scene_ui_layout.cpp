@@ -22,7 +22,7 @@ namespace {
 
 void SceneUI::InitScrollView(xx::Node& page) {
 	using namespace scene_ui;
-	auto verticalCard = Card(page, 0, "Vertical / clipped content", "Drag, use the wheel, or click a row.");
+	auto verticalCard = Card(page, 0, "Vertical / clipped content", "Hover to use PgUp/PgDn, Home/End; wheel or drag.");
 	auto bothCard = Card(page, 1, "Two axes / overflow", "Drag horizontally; bars overlay the viewport.");
 	auto barsCard = Card(page, 2, "Scrollbars / appearance", "Configure the two-axis view above.");
 	auto motionCard = Card(page, 3, "Motion / content", "Shared motion settings; test fitting content.");

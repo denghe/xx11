@@ -455,6 +455,47 @@ namespace ui_input_smoke {
         scroll->Update();
         check(!game.uiHandler, "scroll release cleanup still runs");
 
+        {
+            auto keyboardRoot = xx::MakeShared<xx::Node>();
+            keyboardRoot->InitRoot(1);
+            auto first = keyboardRoot->Make<xx::ScrollView>();
+            first->Init(10, {}, {}, 1, { 100, 100 }, { 100, 400 });
+            auto second = keyboardRoot->Make<xx::ScrollView>();
+            second->Init(11, { 200, 0 }, {}, 1, { 100, 100 }, { 100, 400 });
+            game.uiHandler.Reset();
+            game.HandleMouseMove(first->trans()({ 50, 50 }));
+            first->Update();
+            game.HandleKey(GLFW_KEY_PAGE_DOWN, GLFW_PRESS, 0);
+            auto firstPaged = std::abs(first->children[0]->position.y - (first->basePos.y + first->dragLimit.y + 100.f)) < 0.001f;
+            game.HandleKey(GLFW_KEY_PAGE_UP, GLFW_PRESS, 0);
+            auto firstReturned = std::abs(first->children[0]->position.y - (first->basePos.y + first->dragLimit.y)) < 0.001f;
+            game.HandleKey(GLFW_KEY_END, GLFW_PRESS, 0);
+            auto firstAtEnd = std::abs(first->children[0]->position.y - first->basePos.y) < 0.001f;
+            game.HandleKey(GLFW_KEY_HOME, GLFW_PRESS, 0);
+            auto firstAtHome = std::abs(first->children[0]->position.y - (first->basePos.y + first->dragLimit.y)) < 0.001f;
+            game.HandleMouseMove(second->trans()({ 50, 50 }));
+            second->Update();
+            game.HandleKey(GLFW_KEY_END, GLFW_PRESS, 0);
+            check(firstPaged && firstReturned && firstAtEnd && firstAtHome
+                && std::abs(first->children[0]->position.y - (first->basePos.y + first->dragLimit.y)) < 0.001f
+                && std::abs(second->children[0]->position.y - second->basePos.y) < 0.001f,
+                "ScrollView shortcuts follow the hovered view without a click");
+
+            auto textInput = keyboardRoot->Make<xx::TextInput>();
+            textInput->Init(20, { 400, 0 }, {}, { 120, 40 }, 18);
+            textInput->SetFocus();
+            game.HandleMouseMove(first->trans()({ 50, 50 }));
+            first->Update();
+            auto textInputKeepsFocus = game.GetUIKeyboardHandler().pointer == textInput.pointer && textInput->focused;
+            game.HandleKey(GLFW_KEY_PAGE_DOWN, GLFW_PRESS, 0);
+            check(textInputKeepsFocus
+                && std::abs(first->children[0]->position.y - (first->basePos.y + first->dragLimit.y)) < 0.001f,
+                "ScrollView hover shortcuts preserve TextInput keyboard focus");
+            game.SetUIKeyboardHandler({});
+            game.uiHandler.Reset();
+            keyboardRoot->Clear();
+        }
+
         reset();
         int lowClicks{}, middleClicks{}, highClicks{};
         low->onClicked = [&] { ++lowClicks; };
@@ -775,6 +816,45 @@ namespace ui_input_smoke {
                 tick();
                 check(stateBrightness && brightnessIs(*horizontal, 1.5f),
                     "scrollbar normal highlight and dark colorplus independently control state brightness");
+
+
+                defaults.scrollBarWidth = 22.f;
+                defaults.scrollBarHeight = 16.f;
+                defaults.scrollBarHorizontalAlpha = 0.55f;
+                defaults.scrollBarVerticalAlpha = 0.65f;
+                highlightDefaults.scrollBarWidth = 28.f;
+                highlightDefaults.scrollBarHeight = 20.f;
+                highlightDefaults.scrollBarHorizontalAlpha = 0.85f;
+                highlightDefaults.scrollBarVerticalAlpha = 0.95f;
+                highlightDefaults.background.color = xx::RGBA8_Green;
+                darkDefaults.scrollBarWidth = 18.f;
+                darkDefaults.scrollBarHeight = 12.f;
+                darkDefaults.scrollBarHorizontalAlpha = 0.3f;
+                darkDefaults.scrollBarVerticalAlpha = 0.4f;
+                darkDefaults.background.color = xx::RGBA8_Blue;
+                view->scrollBarWidth = view->scrollBarHeight = -1.f;
+                view->scrollBarAlpha[0] = view->scrollBarAlpha[1] = -1.f;
+                leaveBars();
+                view->SetEnabledRecursive(false);
+                tick();
+                auto disabledAppearanceApplied = almostEqual(horizontal->size.y, 12.f)
+                    && almostEqual(vertical->size.x, 18.f) && alphaIs(*horizontal, 0.3f)
+                    && alphaIs(*vertical, 0.4f) && view->RefBackground().s9.color == xx::RGBA8_Blue;
+                view->SetEnabledRecursive(true);
+                tick();
+                auto normalAppearanceRestored = almostEqual(horizontal->size.y, 16.f)
+                    && almostEqual(vertical->size.x, 22.f) && alphaIs(*horizontal, 0.55f)
+                    && alphaIs(*vertical, 0.65f);
+                game.HandleMouseMove(view->trans()(view->size * 0.5f));
+                tick();
+                auto highlightAppearanceApplied = almostEqual(horizontal->size.y, 20.f)
+                    && almostEqual(vertical->size.x, 28.f) && alphaIs(*horizontal, 0.85f)
+                    && alphaIs(*vertical, 0.95f) && view->RefBackground().s9.color == xx::RGBA8_Green;
+                leaveBars();
+                check(disabledAppearanceApplied && normalAppearanceRestored && highlightAppearanceApplied
+                    && almostEqual(horizontal->size.y, 16.f) && almostEqual(vertical->size.x, 22.f),
+                    "ScrollView refreshes background and scrollbar state appearance during hover and disable transitions");
+
                 defaults = normalConfig;
                 highlightDefaults = highlightedConfig;
                 darkDefaults = darkConfig;
@@ -2169,6 +2249,7 @@ namespace ui_input_smoke {
                 completeViewStates = completeViewStates
                     && viewStateIs(xx::RGBA8_Yellow, { 116, 96 }, 0.19f, 12.f, 0.3f, 0.2f);
                 backgroundView->SetEnabledRecursive(true);
+                backgroundView->focused = true;
                 backgroundView->selected = false;
                 refreshViewState();
                 completeViewStates = completeViewStates

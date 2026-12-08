@@ -4,7 +4,7 @@
 
 void SceneUI::InitLogView(xx::Node& page) {
 	using namespace scene_ui;
-	auto streamCard = Card(page, 0, "Append / clear / browse", "Wheel, drag the content, or use the right bar.");
+	auto streamCard = Card(page, 0, "Append / clear / browse", "Hover for PgUp/PgDn, Home/End; wheel, drag, or bar.");
 	auto mixedCard = Card(page, 1, "Mixed content / Layouter", "Each entry can contain text, images and controls.");
 	auto capacityCard = Card(page, 2, "100,000 entries / FIFO", "Colored rows with different heights; oldest expires.");
 	auto historyCard = Card(page, 3, "History / follow the end", "Scroll up, then append: history keeps its position.");

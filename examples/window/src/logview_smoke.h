@@ -365,6 +365,137 @@ namespace logview_smoke {
 
         {
             auto view = makeView({ 180, 100 });
+            auto other = makeView({ 180, 100 });
+            other->position.x += 220;
+            other->FillTransRecursive();
+            for (int32_t i = 0; i < 50; ++i) {
+                view->Append(entry(20, i));
+                other->Append(entry(20, i));
+            }
+            view->Refresh();
+            other->Refresh();
+
+            game.uiHandler.Reset();
+            view->ScrollToTop();
+            game.HandleMouseMove(view->trans()({ 40, 50 }));
+            view->Update();
+            game.HandleKey(GLFW_KEY_PAGE_DOWN, GLFW_PRESS, 0);
+            auto hoverPage = closeTo(view->GetScrollOffset(), view->size.y);
+            game.HandleKey(GLFW_KEY_PAGE_UP, GLFW_PRESS, 0);
+            auto hoverPageBack = closeTo(view->GetScrollOffset(), 0);
+            game.HandleMouseMove(other->trans()({ 40, 50 }));
+            other->Update();
+            game.HandleKey(GLFW_KEY_END, GLFW_PRESS, 0);
+            auto hoverSwitch = closeTo(view->GetScrollOffset(), 0) && other->AtEnd();
+            game.HandleMouseMove(view->trans()({ 40, 50 }));
+            view->Update();
+            view->ScrollToTop();
+            auto textInput = root->Make<xx::TextInput>();
+            textInput->Init(50002, { 500, -120 }, 0, { 120, 40 }, 18);
+            textInput->SetFocus();
+            view->Update();
+            auto textInputKeepsFocus = game.GetUIKeyboardHandler().pointer == textInput.pointer && textInput->focused;
+            game.HandleKey(GLFW_KEY_PAGE_DOWN, GLFW_PRESS, 0);
+            auto textInputProtected = textInputKeepsFocus && closeTo(view->GetScrollOffset(), 0);
+            game.SetUIKeyboardHandler({});
+            textInput->SwapRemove();
+            view->Update();
+            view->ScrollToTop();
+
+            view->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
+            game.mouse[GLFW_MOUSE_BUTTON_LEFT].Press();
+            game.delta = 0.05f;
+            game.mousePos += xx::XY{ 0, 10 };
+            view->Update();
+            game.mousePos += xx::XY{ 0, 10 };
+            view->Update();
+            auto afterDrag = view->GetScrollOffset();
+            game.mouse[GLFW_MOUSE_BUTTON_LEFT].Release();
+            view->Update();
+            auto afterRelease = view->GetScrollOffset();
+            game.delta = 0.05f;
+            view->Update();
+            auto afterCoast = view->GetScrollOffset();
+            auto coastWorks = afterDrag > 0 && afterRelease >= afterDrag && afterCoast > afterRelease;
+
+            view->ScrollToTop();
+            game.HandleKey(GLFW_KEY_PAGE_DOWN, GLFW_PRESS, 0);
+            auto pageDown = closeTo(view->GetScrollOffset(), view->size.y);
+            game.HandleKey(GLFW_KEY_PAGE_UP, GLFW_PRESS, 0);
+            auto pageUp = closeTo(view->GetScrollOffset(), 0);
+            game.HandleKey(GLFW_KEY_END, GLFW_PRESS, 0);
+            auto atEnd = view->AtEnd();
+            game.HandleKey(GLFW_KEY_HOME, GLFW_PRESS, 0);
+            auto atHome = closeTo(view->GetScrollOffset(), 0);
+
+            game.uiHandler.Reset();
+            game.HandleMouseMove(other->trans()({ 40, 50 }));
+            other->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
+            game.HandleKey(GLFW_KEY_END, GLFW_PRESS, 0);
+            auto exclusive = closeTo(view->GetScrollOffset(), 0) && other->AtEnd();
+            check(coastWorks && pageDown && pageUp && atEnd && atHome && exclusive,
+                "LogView drag inertia and page/edge keys work only on the hovered view");
+
+            game.SetUIKeyboardHandler({});
+            game.uiHandler.Reset();
+            view->SwapRemove();
+            other->SwapRemove();
+            check(hoverPage && hoverPageBack && hoverSwitch && textInputProtected,
+                "LogView shortcuts follow hover without a click and preserve TextInput keyboard focus");
+        }
+
+        {
+            auto originalStates = skin->scrollView;
+            auto& normal = skin->scrollView.normal;
+            auto& highlight = skin->scrollView.highlight;
+            auto& dark = skin->scrollView.dark;
+            normal.scrollBarWidth = 12.f;
+            normal.scrollBarColorplus = 0.8f;
+            highlight = normal;
+            highlight.scrollBarWidth = 24.f;
+            highlight.background.color = xx::RGBA8_Green;
+            highlight.colorplus = 1.4f;
+            dark = normal;
+            dark.scrollBarWidth = 8.f;
+            dark.background.color = xx::RGBA8_Blue;
+            dark.colorplus = 0.25f;
+            dark.scrollBarColorplus = 0.3f;
+
+            auto view = makeView({ 180, 100 });
+            for (int32_t i = 0; i < 20; ++i) view->Append(entry(20, i));
+            view->Refresh();
+            auto& bar = view->RefScrollBar();
+            auto normalApplied = closeTo(view->RefContent().size.x, 168)
+                && closeTo(bar.size.x, 12) && closeTo(view->RefBackground().s9.colorplus, 1.0);
+
+            game.HandleMouseMove(view->trans()({ 40, 50 }));
+            view->Update();
+            auto highlightApplied = view->hovered && closeTo(view->RefContent().size.x, 156)
+                && closeTo(bar.size.x, 24) && view->RefBackground().s9.color == xx::RGBA8_Green
+                && closeTo(view->RefBackground().s9.colorplus, 1.4);
+
+            game.HandleMouseMove(view->trans()({ 300, 300 }));
+            view->Update();
+            view->SetEnabledRecursive(false);
+            view->Update();
+            auto disabledApplied = !view->enabled && closeTo(view->RefContent().size.x, 172)
+                && closeTo(bar.size.x, 8) && view->RefBackground().s9.color == xx::RGBA8_Blue
+                && closeTo(view->RefBackground().s9.colorplus, 0.25)
+                && closeTo(bar.RefTrack().s9.colorplus, 0.3);
+            view->SetEnabledRecursive(true);
+            view->Update();
+            auto normalRestored = view->enabled && closeTo(view->RefContent().size.x, 168)
+                && closeTo(bar.size.x, 12) && view->RefBackground().s9.color == normal.background.color;
+            check(normalApplied && highlightApplied && disabledApplied && normalRestored,
+                "LogView refreshes background, viewport width and scrollbar appearance across hover and disable states");
+
+            skin->scrollView = originalStates;
+            view->SetSkin(skin);
+            view->SwapRemove();
+        }
+
+        {
+            auto view = makeView({ 180, 100 });
             auto makeReentrant = [&] {
                 auto node = xx::MakeShared<Reentrant>();
                 node->typeId = Reentrant::cTypeId;

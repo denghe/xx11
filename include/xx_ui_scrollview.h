@@ -75,6 +75,8 @@ namespace xx {
 
 		XY mouseDownPos{}, mouseLastPos{};
 		virtual int32_t OnMouseDown(int32_t btnId_) override;
+		virtual int32_t OnKey(int32_t key_, int32_t action_, int32_t mods_) override;
+		virtual void OnKeyboardFocusLost() override;
 		virtual int32_t Update() override;
 
 	private:
@@ -87,6 +89,7 @@ namespace xx {
 		double dragSampleDuration{};
 		bool draggingContent{};
 		Weak<Scale9> background;
+		ScrollViewSkin const* backgroundSkin{};
 		void StopInertia();
 		void RecordDragSample(XY movement, float duration);
 		bool MoveContent(XY pos);

@@ -55,6 +55,8 @@ view->SetVerticalScrollBarEnabled(true, 12);
 view->SetVerticalScrollBarAlpha(0.8f);
 ```
 
+鼠标悬停在视图上即可用 `PageUp` / `PageDown` 按一页滚动，`Home` / `End` 跳到首尾；移动到另一个滚动视图后，快捷键随悬停目标切换，无需点击。已有 `TextInput` 键盘焦点时，滚动视图不会抢占。内容拖动松开后默认继续惯性滚动，可用 `SetInertiaEnabled(false)` 关闭。
+
 追加会批量延迟到 `Update` / `Draw` 更新可见窗口。需要立即读取内容节点时调用一次 `Refresh()`，无需每条追加后刷新。
 
 ```cpp

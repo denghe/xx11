@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "xx_ui_scrollview.h"
+#include "xx_ui_logview.h"
 #include "xx_gamebase.h"
 #include "xx_ui_button.h"
 #include "xx_ui_background.h"
@@ -7,10 +8,19 @@
 
 namespace xx {
 
+	static bool IsScrollKeyboardHandlerForScrollView(MouseEventHandlerNode const* handler) {
+		return handler && (handler->IsBaseOf<ScrollView>() || handler->IsBaseOf<ScrollView::ScrollBar>()
+			|| handler->IsBaseOf<LogView>() || handler->IsBaseOf<LogView::ScrollBar>());
+	}
+
 	void ScrollView::Init(int32_t z_, XY const& position_, XY const& anchor_, XY const& scale_, XY const& size_, XY const& contentSize_) {
 		SetToUIHandler(false);
 		StopInertia();
 		draggingContent = false;
+		if (GameBase::instance->uiKeyboardHandler.TryGetPointer() == this) {
+			GameBase::instance->SetUIKeyboardHandler({});
+		}
+		focused = false;
 		hovered = false;
 		for (auto& bar : scrollBars) {
 			if (bar) bar->SetToUIHandler(false);
@@ -49,6 +59,7 @@ namespace xx {
 	void ScrollView::UpdateBackground() {
 		if (!background) return;
 		auto const& cfg = skin->scrollView.Get(this);
+		backgroundSkin = &cfg;
 		auto const& paddings = cfg.backgroundPaddings;
 		auto backgroundSize = size + paddings.Total();
 		auto backgroundPosition = anchor * backgroundSize - paddings.LeftBottom();
@@ -374,11 +385,48 @@ namespace xx {
 		StopInertia();
 		draggingContent = true;
 		eb.uiHandler = WeakFromThis(this);
+		auto keyboardHandler = eb.GetUIKeyboardHandler();
+		if (!keyboardHandler || IsScrollKeyboardHandlerForScrollView(keyboardHandler.pointer)) {
+			eb.SetUIKeyboardHandler(WeakFromThis((MouseEventHandlerNode*)this));
+		}
+		focused = eb.uiKeyboardHandler.TryGetPointer() == this;
+		UpdateBackground();
+		scrollBarsDirty = true;
+		UpdateScrollBars();
 		mouseLastPos = mouseDownPos = eb.mousePos;
 		return 1;
 	}
 
+	int32_t ScrollView::OnKey(int32_t key_, int32_t action_, int32_t) {
+		if (action_ == GLFW_RELEASE
+			|| GameBase::instance->uiKeyboardHandler.TryGetPointer() != this || !MousePosInArea()) return 0;
+		auto& content = children[0];
+		if (key_ == GLFW_KEY_PAGE_UP) {
+			UpdateContentPosition(content->position - XY{ 0.f, size.y });
+		}
+		else if (key_ == GLFW_KEY_PAGE_DOWN) {
+			UpdateContentPosition(content->position + XY{ 0.f, size.y });
+		}
+		else if (key_ == GLFW_KEY_HOME) {
+			UpdateContentPosition({ content->position.x, basePos.y + dragLimit.y });
+		}
+		else if (key_ == GLFW_KEY_END) {
+			UpdateContentPosition({ content->position.x, basePos.y });
+		}
+		else return 0;
+		return 1;
+	}
+
+	void ScrollView::OnKeyboardFocusLost() {
+		if (!focused) return;
+		focused = false;
+		UpdateBackground();
+		scrollBarsDirty = true;
+		UpdateScrollBars();
+	}
+
 	int32_t ScrollView::Update() {
+		auto self = WeakFromThis(this).Lock();
 		if (scrollBarsDirty) UpdateScrollBars();
 		auto& eb = *GameBase::instance;
 		auto handler = eb.uiHandler.TryGetPointer();
@@ -391,9 +439,26 @@ namespace xx {
 			}
 		}
 		auto isHovered = active && MousePosInArea();
+		auto keyboardHandler = eb.GetUIKeyboardHandler();
+		if (isHovered && (!keyboardHandler || IsScrollKeyboardHandlerForScrollView(keyboardHandler.pointer))) {
+			if (keyboardHandler.pointer != this) {
+				eb.SetUIKeyboardHandler(WeakFromThis((MouseEventHandlerNode*)this));
+			}
+		}
+		else if (!isHovered && keyboardHandler.pointer == this) {
+			eb.SetUIKeyboardHandler({});
+		}
+		auto stateChanged = backgroundSkin != &skin->scrollView.Get(this);
 		if (hovered != isHovered) {
 			hovered = isHovered;
+			stateChanged = true;
+		}
+		if (stateChanged) {
 			UpdateBackground();
+			// State configs can also alter bar dimensions and opacity. SetEnabledRecursive
+			// only changes flags, so refresh those derived properties here as well.
+			scrollBarsDirty = true;
+			UpdateScrollBars();
 		}
 		if (!active || children.Empty()) {
 			StopInertia();

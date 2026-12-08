@@ -75,6 +75,7 @@ namespace xx {
 		LogView& SetAutoScroll(bool enabled_ = true);
 		LogView& SetOverscan(float distance_);
 		LogView& SetMouseWheelSpeed(float multiplier_);
+		LogView& SetInertiaEnabled(bool enabled_ = true);
 		LogView& SetVerticalScrollBarEnabled(bool enabled_ = true, float width_ = -1.f);
 		LogView& SetVerticalScrollBarAlpha(float alpha_);
 		void ClearLogs();
@@ -99,6 +100,8 @@ namespace xx {
 		void TransUpdate() override;
 		void Draw() override;
 		int32_t OnMouseDown(int32_t btnId_) override;
+		int32_t OnKey(int32_t key_, int32_t action_, int32_t mods_) override;
+		void OnKeyboardFocusLost() override;
 		int32_t Update() override;
 		~LogView() override;
 
@@ -110,9 +113,15 @@ namespace xx {
 		uint64_t firstLogId{}, firstAttachedId{}, revision{};
 		double scrollOffset{};
 		float overscan{ 64.f }, mouseWheelSpeed{ cMouseWheelBaseSpeed }, viewportHeight{};
-		float scrollBarWidth{ -1.f }, scrollBarAlpha{ -1.f };
-		bool autoScroll{ true }, scrollBarEnabled{ true }, dirty{ true }, refreshing{}, dragging{}, wasActive{ true };
+		float scrollBarWidth{ -1.f }, scrollBarAlpha{ -1.f }, inertiaVelocity{};
+		bool autoScroll{ true }, scrollBarEnabled{ true }, inertiaEnabled{ true }, dirty{ true }, refreshing{}, dragging{}, wasActive{ true };
 		XY mouseLastPos{};
+		struct DragSample {
+			double movement{}, duration{};
+		};
+		std::deque<DragSample> dragSamples;
+		double dragSampleDuration{};
+		ScrollViewSkin const* appearanceSkin{};
 
 		LogView& AppendNode(Shared<Node> node_, float height_);
 		void Invalidate() { ++revision; dirty = true; }
@@ -125,5 +134,7 @@ namespace xx {
 		float GetScrollBarWidth() const;
 		bool IsActive() const;
 		bool AcceptsWheel() const;
+		void StopInertia();
+		void RecordDragSample(double movement, float duration);
 	};
 }
