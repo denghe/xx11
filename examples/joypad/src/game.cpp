@@ -14,7 +14,17 @@ void Game::Init() {
 void Game::GLInit() {
 	SetMinimumWindowSize({640, 400});
 
-	tp_base.Load(std::filesystem::current_path() / "res");
+	// load texture packer s
+	auto&& resRootPath = std::filesystem::current_path() / u8"res";
+	tp_base.Load(resRootPath);
+	tp_joykb.Load(resRootPath);
+	// ... load more tps here
+
+	// combine tex cross tp_xxxx
+	xx::RectPacker rp;
+	rp.AddFramePointsToFS(tp_base);
+	rp.AddFramePointsToFS(tp_joykb);
+	rp.AutoPack();
 
 	// Set the UI frames from the atlas.
 	uiTextInputRect = tp_base.ui_dot;

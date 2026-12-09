@@ -1,12 +1,15 @@
 ﻿#pragma once
 #include "pch.h"
 #include <tp_base.h>
+#include <tp_joykb.h>
 
 struct Game : xx::GameBaseEx {
 	double runSeconds{};
 
 	xx::Shared<xx::BMFont> font0;
+	xx::Shared<xx::BMFont> font2;	// stroke
 	Tp_base tp_base{};
+	Tp_joykb tp_joykb{};
 
 	void Init() override;
 	void GLInit() override;
