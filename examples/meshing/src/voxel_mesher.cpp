@@ -110,19 +110,41 @@ void GenerateMesh(Chunk const& chunk, std::vector<VoxelVertex>& out, Visibility&
 MeshSnapshot MeshSnapshot::Capture(Map const& map, Chunk const& chunk) {
     MeshSnapshot snapshot;
     snapshot.chunk = chunk;
+    auto const counts = map.ChunkCounts();
+    std::array<int, 3> const dimensions{counts.x, counts.y, counts.z};
     for (int axis = 0; axis < 3; ++axis) {
         int const uAxis = (axis + 1) % 3, vAxis = (axis + 2) % 3;
         for (int sign : {-1, 1}) {
             auto& slab = snapshot.neighbors[axis * 2 + (sign > 0)];
+            // Resolve the face policy and locate the adjacent chunk once,
+            // rather than repeating a world-coordinate lookup per cell.
+            if (map.MeshBetweenChunks()) {
+                slab.fill(0);
+                continue;
+            }
+            std::array<int, 3> neighborPosition{chunk.position.x, chunk.position.y, chunk.position.z};
+            neighborPosition[axis] += sign;
+            bool const outside = neighborPosition[0] < 0 || neighborPosition[0] >= dimensions[0]
+                || neighborPosition[1] < 0 || neighborPosition[1] >= dimensions[1]
+                || neighborPosition[2] < 0 || neighborPosition[2] >= dimensions[2];
+            if (outside) {
+                slab.fill(map.MeshExterior() ? 0 : 1);
+                continue;
+            }
+            auto const neighbor = map.GetChunk(neighborPosition[0], neighborPosition[1], neighborPosition[2]);
+            if (!neighbor) {
+                slab.fill(0);
+                continue;
+            }
             for (int v = 0; v < Chunk::Size; ++v) {
                 for (int u = 0; u < Chunk::Size; ++u) {
                     std::array<int, 3> coordinate{};
-                    coordinate[axis] = sign < 0 ? 0 : Chunk::Size - 1;
+                    coordinate[axis] = sign < 0 ? Chunk::Size - 1 : 0;
                     coordinate[uAxis] = u;
                     coordinate[vAxis] = v;
                     // Only occupancy affects visibility. Encoding the already
                     // resolved policy keeps snapshots independent of the map.
-                    slab[u + v * Chunk::Size] = FaceVisible(map, chunk, coordinate, axis, sign) ? 0 : 1;
+                    slab[u + v * Chunk::Size] = neighbor->GetVoxel(coordinate[0], coordinate[1], coordinate[2]) != 0;
                 }
             }
         }

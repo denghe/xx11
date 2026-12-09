@@ -38,9 +38,11 @@ struct MeshTaskQueue::Impl {
     std::vector<std::unique_ptr<Job>> jobs;
     std::vector<std::vector<VoxelVertex>> cachedVertices;
     std::thread::id owner = std::this_thread::get_id();
+    std::uint32_t workerCount{};
+    std::size_t nextPoll{};
     bool stopped{};
 
-    Impl(std::uint32_t workers, BuildFunction function) : build(std::move(function)) {
+    Impl(std::uint32_t workers, BuildFunction function, std::uint32_t jobsPerWorker) : build(std::move(function)) {
         if (!build) build = [](MeshSnapshot const& snapshot, std::vector<VoxelVertex>& out) {
             Mesher::Generate(snapshot, out);
         };
@@ -49,16 +51,18 @@ struct MeshTaskQueue::Impl {
             workers = hardware > 1 ? hardware - 1 : 1;
         }
         workers = std::clamp(workers, 1u, 4u);
-        jobs.resize(workers);
-        cachedVertices.resize(workers);
+        workerCount = workers;
+        auto const slots = workers * std::clamp(jobsPerWorker, 1u, 16u);
+        jobs.resize(slots);
+        cachedVertices.resize(slots);
         scheduler.Initialize(workers + 1); // enki includes the initializing thread.
     }
 
     void CheckThread() const { assert(owner == std::this_thread::get_id()); }
 };
 
-MeshTaskQueue::MeshTaskQueue(std::uint32_t workers, BuildFunction build)
-    : impl(std::make_unique<Impl>(workers, std::move(build))) {}
+MeshTaskQueue::MeshTaskQueue(std::uint32_t workers, BuildFunction build, std::uint32_t jobsPerWorker)
+    : impl(std::make_unique<Impl>(workers, std::move(build), jobsPerWorker)) {}
 MeshTaskQueue::~MeshTaskQueue() { Shutdown(); }
 
 bool MeshTaskQueue::Submit(Map const& map, std::size_t chunkIndex) {
@@ -72,7 +76,8 @@ bool MeshTaskQueue::Submit(Map const& map, std::size_t chunkIndex) {
             && job->result.mapId == map.Id() && job->result.chunkIndex == chunkIndex) return false;
     }
     if (freeSlot == impl->jobs.size()) return false;
-    auto job = std::make_unique<Impl::Job>(static_cast<std::uint32_t>(freeSlot + 1), map, chunkIndex, impl->build);
+    auto const worker = static_cast<std::uint32_t>(freeSlot % impl->workerCount + 1);
+    auto job = std::make_unique<Impl::Job>(worker, map, chunkIndex, impl->build);
     job->result.vertices.swap(impl->cachedVertices[freeSlot]);
     auto task = job.get();
     impl->jobs[freeSlot] = std::move(job);
@@ -83,10 +88,12 @@ bool MeshTaskQueue::Submit(Map const& map, std::size_t chunkIndex) {
 }
 
 MeshTaskQueue::PollStats MeshTaskQueue::Poll(Map const& map,
-    std::function<void(MeshResult const&)> const& accept) {
+    std::function<void(MeshResult const&)> const& accept, std::size_t maxResults) {
     impl->CheckThread();
     PollStats stats;
-    for (std::size_t i = 0; i < impl->jobs.size(); ++i) {
+    for (std::size_t scanned = 0; scanned < impl->jobs.size() && stats.completed < maxResults; ++scanned) {
+        auto const i = impl->nextPoll;
+        impl->nextPoll = (impl->nextPoll + 1) % impl->jobs.size();
         auto& slot = impl->jobs[i];
         // enki's acquire check also ensures it no longer accesses this task.
         // A flag set inside Execute would allow deletion before TaskComplete.
@@ -103,10 +110,11 @@ MeshTaskQueue::PollStats MeshTaskQueue::Poll(Map const& map,
             if (result.error) ++stats.failed;
             accept(result);
         }
-        // Reuse ordinary terrain outputs per worker. Large pathological meshes
-        // are released after consumption rather than retained for the scene.
-        constexpr std::size_t cacheBytesPerWorker = 2 * 1024 * 1024;
-        if (job->result.vertices.capacity() <= cacheBytesPerWorker / sizeof(VoxelVertex)) {
+        // Bound retained outputs across all slots, even with a batch queued
+        // per worker. Oversized outputs are released after consumption.
+        constexpr std::size_t totalCacheBytes = 8 * 1024 * 1024;
+        auto const cacheBytesPerSlot = std::min<std::size_t>(2 * 1024 * 1024, totalCacheBytes / impl->jobs.size());
+        if (job->result.vertices.capacity() <= cacheBytesPerSlot / sizeof(VoxelVertex)) {
             job->result.vertices.clear();
             job->result.vertices.swap(impl->cachedVertices[i]);
         }

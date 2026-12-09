@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace meshing {
 
@@ -38,6 +39,11 @@ public:
     std::array<std::uint8_t, ColumnCount> maxAltitude{};
 
 private:
+    friend class Map;
+    // Only used before a newly allocated chunk is published by Map.
+    void InitializeHeightmap(std::span<int const> heights, std::size_t rowStride,
+        int baseY, std::uint8_t material) noexcept;
+
     static constexpr std::size_t Index(int x, int y, int z) noexcept {
         return static_cast<std::size_t>(y + x * Size + z * Size * Size);
     }

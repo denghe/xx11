@@ -315,8 +315,77 @@ void RandomizedOracle() {
     }
 }
 
+void HeightmapInitialization() {
+    constexpr int width = 64, height = 96, depth = 32;
+    std::vector<int> heights(width * depth);
+    constexpr std::array<int, 10> levels{0, 1, 31, 32, 33, 63, 64, 65, 95, 96};
+    for (int z = 0; z < depth; ++z) for (int x = 32; x < width; ++x)
+        heights[x + z * width] = levels[(x / 4 + z / 4) % levels.size()];
+    Map initialized(width, height, depth), reference(width, height, depth);
+    initialized.InitializeHeightmap(heights, 255);
+    for (int z = 0; z < depth; ++z) for (int x = 0; x < width; ++x)
+        for (int y = 0; y < heights[x + z * width]; ++y) reference.SetVoxel(x, y, z, 255);
+    for (int z = 0; z < depth; ++z) for (int x = 0; x < width; ++x)
+        for (int y = 0; y < height; ++y)
+            Check(initialized.GetVoxel(x, y, z) == reference.GetVoxel(x, y, z),
+                "Bulk heightmap differs from voxel-by-voxel initialization");
+    for (std::size_t i = 0; i < initialized.Chunks().size(); ++i) {
+        auto const a = initialized.Chunks()[i].get(), b = reference.Chunks()[i].get();
+        Check(bool(a) == bool(b), "Bulk heightmap allocated an empty chunk");
+        if (a) Check(a->minAltitude == b->minAltitude && a->maxAltitude == b->maxAltitude,
+            "Bulk heightmap column bounds differ from edited bounds");
+    }
+    Check(initialized.ResidentChunkIndices() == std::vector<std::size_t>{3, 4, 5},
+        "Bulk heightmap resident chunk indices are incomplete or duplicated");
+    Verify(initialized, "bulk heightmap surfaces");
+
+    // An invalid height at the end must not leave earlier columns allocated.
+    for (int invalidHeight : {-1, height + 1}) {
+        Map invalid(width, height, depth);
+        auto invalidHeights = heights;
+        invalidHeights.back() = invalidHeight;
+        bool rejected = false;
+        try { invalid.InitializeHeightmap(invalidHeights); }
+        catch (std::invalid_argument const&) { rejected = true; }
+        Check(rejected && invalid.ResidentChunkIndices().empty(), "Invalid heightmap wrote partial terrain");
+    }
+    Map empty(width, height, depth);
+    bool rejected = false;
+    try { empty.InitializeHeightmap(std::span<int const>(heights).first(heights.size() - 1)); }
+    catch (std::invalid_argument const&) { rejected = true; }
+    Check(rejected && empty.ResidentChunkIndices().empty(), "Heightmap with wrong size was accepted");
+    empty.InitializeHeightmap(heights, 0);
+    Check(empty.ResidentChunkIndices().empty(), "Air heightmap allocated chunks");
+    empty.InitializeHeightmap(std::vector<int>(heights.size()));
+    Check(empty.ResidentChunkIndices().empty(), "Zero-height map allocated chunks");
+    rejected = false;
+    try { initialized.InitializeHeightmap(heights); }
+    catch (std::logic_error const&) { rejected = true; }
+    Check(rejected && initialized.GetVoxel(40, 0, 20) == reference.GetVoxel(40, 0, 20),
+        "Bulk initialization overwrote an allocated map");
+
+    auto const identity = initialized.Id();
+    Map moved(std::move(initialized));
+    Check(moved.Id() == identity && moved.ResidentChunkIndices() == std::vector<std::size_t>{3, 4, 5},
+        "Map move construction lost resident chunk indices");
+    Map assigned(32, 32, 32);
+    assigned.SetVoxel(0, 0, 0, 1);
+    assigned = std::move(moved);
+    Check(assigned.Id() == identity && assigned.ResidentChunkIndices() == std::vector<std::size_t>{3, 4, 5},
+        "Map move assignment lost or retained old resident chunk indices");
+    assigned.SetVoxel(1, 2, 3, 7);
+    assigned.SetVoxel(1, 3, 3, 7);
+    assigned.SetVoxel(1, 2, 3, 0);
+    Check(assigned.ResidentChunkIndices() == std::vector<std::size_t>{3, 4, 5, 0},
+        "New voxel edits failed to append exactly one resident chunk");
+    // Direct initialization must leave normal dynamic edits and snapshots valid.
+    assigned.SetVoxel(32, 31, 15, 0);
+    assigned.SetVoxel(31, 32, 15, 2);
+    Verify(assigned, "bulk heightmap after moves and boundary edits");
+}
+
 void DimensionsAndLifetime() {
-    for (int invalid : {-32, 0, 1, 31, 33, 1056}) {
+    for (int invalid : {-32, 0, 1, 31, 33, 4128}) {
         for (int axis = 0; axis < 3; ++axis) {
             Point dimensions{32, 32, 32}; dimensions[axis] = invalid;
             bool threw = false;
@@ -337,17 +406,47 @@ void DimensionsAndLifetime() {
             "Rectangular chunk indexing aliases another slot");
     }
     Verify(rectangular, "rectangular compact map");
-    Map maximum(1024, 1024, 1024);
-    Check(maximum.ChunkCounts() == Int3{32, 32, 32} && maximum.Chunks().size() == 32768,
+    Map maximum(4096, 4096, 4096);
+    Check(maximum.ChunkCounts() == Int3{128, 128, 128} && maximum.Chunks().size() == 2097152,
         "Maximum map dimensions rejected");
-    maximum.SetVoxel(1023, 1023, 1023, 255);
-    Check(maximum.GetVoxel(1023, 1023, 1023) == 255 && maximum.GetChunk(31, 31, 31),
+    maximum.SetVoxel(4095, 4095, 4095, 255);
+    Check(maximum.GetVoxel(4095, 4095, 4095) == 255 && maximum.GetChunk(127, 127, 127),
         "Maximum map coordinate incorrect");
     maximum.SetVoxel(-1, 0, 0, 1);
-    maximum.SetVoxel(1024, 0, 0, 1);
-    Check(maximum.GetVoxel(-1, 0, 0) == 0 && maximum.GetVoxel(1024, 0, 0) == 0
-        && !maximum.GetChunk(-1, 0, 0) && !maximum.GetChunk(32, 0, 0), "Out-of-bounds access incorrect");
+    maximum.SetVoxel(4096, 0, 0, 1);
+    Check(maximum.GetVoxel(-1, 0, 0) == 0 && maximum.GetVoxel(4096, 0, 0) == 0
+        && !maximum.GetChunk(-1, 0, 0) && !maximum.GetChunk(128, 0, 0), "Out-of-bounds access incorrect");
     Verify(maximum, "maximum dimensions");
+
+    Map terrain(4096, 512, 4096);
+    Check(terrain.VoxelCounts() == Int3{4096, 512, 4096}
+        && terrain.ChunkCounts() == Int3{128, 16, 128} && terrain.Chunks().size() == 262144,
+        "Large terrain must retain its rectangular dimensions and compact slots");
+    for (int x : {0, 4095}) for (int y : {0, 511}) for (int z : {0, 4095}) {
+        auto const material = static_cast<std::uint8_t>(1 + (x != 0) + 2 * (y != 0) + 4 * (z != 0));
+        terrain.SetVoxel(x, y, z, material);
+    }
+    for (int x : {0, 4095}) for (int y : {0, 511}) for (int z : {0, 4095}) {
+        auto const material = static_cast<std::uint8_t>(1 + (x != 0) + 2 * (y != 0) + 4 * (z != 0));
+        auto const chunk = terrain.GetChunk(x / 32, y / 32, z / 32);
+        Check(terrain.GetVoxel(x, y, z) == material && chunk
+            && chunk->position == Int3{x / 32, y / 32, z / 32},
+            "Large terrain corner coordinates alias another chunk");
+    }
+    // Eight neighboring chunks meet here, well beyond the old 1024 limit.
+    // Shared unit faces must disappear in both live-map and snapshot meshes.
+    for (int x : {4031, 4032}) for (int y : {479, 480}) for (int z : {4031, 4032})
+        terrain.SetVoxel(x, y, z, 9);
+    for (Point outside : {Point{-1, 0, 0}, Point{4096, 0, 0}, Point{0, -1, 0},
+        Point{0, 512, 0}, Point{0, 0, -1}, Point{0, 0, 4096}}) {
+        terrain.SetVoxel(outside[0], outside[1], outside[2], 255);
+        Check(terrain.GetVoxel(outside[0], outside[1], outside[2]) == 0,
+            "Large rectangular terrain accepted an out-of-bounds voxel");
+    }
+    Check(std::count_if(terrain.Chunks().begin(), terrain.Chunks().end(),
+        [](auto const& chunk) { return static_cast<bool>(chunk); }) == 16,
+        "Large terrain allocated chunks outside its sparse edits");
+    Verify(terrain, "large terrain corners and high-coordinate seams");
     for (int i = 0; i < 30; ++i) {
         Map map(64, 32, 32);
         map.SetVoxel(31, 7, 7, 1); map.SetVoxel(32, 7, 7, 2);
@@ -363,6 +462,7 @@ int main() {
         BoundaryRegressions();
         HeightmapsAndDirty();
         RandomizedOracle();
+        HeightmapInitialization();
         DimensionsAndLifetime();
         std::cout << "All meshing CPU tests passed (" << checks << " checks).\n";
         return 0;

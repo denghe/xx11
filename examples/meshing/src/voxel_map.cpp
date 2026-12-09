@@ -1,4 +1,5 @@
 #include "voxel_map.h"
+#include <algorithm>
 #include <atomic>
 #include <stdexcept>
 #include <utility>
@@ -9,9 +10,9 @@ std::atomic<std::uint64_t> nextMapId{1};
 }
 
 Map::Map(int sx, int sy, int sz) : voxelCounts_{sx, sy, sz}, id_(nextMapId.fetch_add(1, std::memory_order_relaxed)) {
-    auto valid = [](int size) { return size > 0 && size <= 1024 && size % Chunk::Size == 0; };
+    auto valid = [](int size) { return size > 0 && size <= 4096 && size % Chunk::Size == 0; };
     if (!valid(sx) || !valid(sy) || !valid(sz)) {
-        throw std::invalid_argument("Voxel map dimensions must be multiples of 32 in [32, 1024]");
+        throw std::invalid_argument("Voxel map dimensions must be multiples of 32 in [32, 4096]");
     }
     chunkCounts_ = {sx / Chunk::Size, sy / Chunk::Size, sz / Chunk::Size};
     chunks_.resize(static_cast<std::size_t>(chunkCounts_.x * chunkCounts_.y * chunkCounts_.z));
@@ -20,6 +21,7 @@ Map::Map(int sx, int sy, int sz) : voxelCounts_{sx, sy, sz}, id_(nextMapId.fetch
 Map::Map(Map&& other) noexcept
     : voxelCounts_(std::exchange(other.voxelCounts_, {})),
       chunkCounts_(std::exchange(other.chunkCounts_, {})), chunks_(std::move(other.chunks_)),
+      residentChunkIndices_(std::move(other.residentChunkIndices_)),
       meshExterior_(other.meshExterior_), meshBetweenChunks_(other.meshBetweenChunks_),
       id_(std::exchange(other.id_, 0)) {}
 
@@ -28,10 +30,45 @@ Map& Map::operator=(Map&& other) noexcept {
     voxelCounts_ = std::exchange(other.voxelCounts_, {});
     chunkCounts_ = std::exchange(other.chunkCounts_, {});
     chunks_ = std::move(other.chunks_);
+    residentChunkIndices_ = std::move(other.residentChunkIndices_);
     meshExterior_ = other.meshExterior_;
     meshBetweenChunks_ = other.meshBetweenChunks_;
     id_ = std::exchange(other.id_, 0);
     return *this;
+}
+
+void Map::InitializeHeightmap(std::span<int const> heights, std::uint8_t material) {
+    if (!residentChunkIndices_.empty()) {
+        throw std::logic_error("Heightmap initialization requires an unallocated voxel map");
+    }
+    auto const width = static_cast<std::size_t>(voxelCounts_.x);
+    if (heights.size() != width * voxelCounts_.z
+        || std::any_of(heights.begin(), heights.end(), [&](int height) {
+            return height < 0 || height > voxelCounts_.y;
+        })) {
+        throw std::invalid_argument("Heightmap dimensions or column heights are invalid");
+    }
+    if (!material) return;
+
+    // Build privately so allocation failures leave this map completely empty.
+    std::vector<std::unique_ptr<Chunk>> chunks(chunks_.size());
+    std::vector<std::size_t> resident;
+    for (int cz = 0; cz < chunkCounts_.z; ++cz) for (int cx = 0; cx < chunkCounts_.x; ++cx) {
+        auto const columns = heights.subspan(cx * Chunk::Size + cz * Chunk::Size * width);
+        int maximum = 0;
+        for (int z = 0; z < Chunk::Size; ++z) for (int x = 0; x < Chunk::Size; ++x)
+            maximum = std::max(maximum, columns[x + z * width]);
+        auto const countY = (maximum + Chunk::Size - 1) / Chunk::Size;
+        for (int cy = 0; cy < countY; ++cy) {
+            auto chunk = std::make_unique<Chunk>(Int3{cx, cy, cz});
+            chunk->InitializeHeightmap(columns, width, cy * Chunk::Size, material);
+            auto const index = ChunkIndex(cx, cy, cz);
+            resident.push_back(index);
+            chunks[index] = std::move(chunk);
+        }
+    }
+    chunks_.swap(chunks);
+    residentChunkIndices_.swap(resident);
 }
 
 bool Map::InBounds(int x, int y, int z) const noexcept {
@@ -68,10 +105,13 @@ void Map::MarkNeighborDirty(int cx, int cy, int cz) noexcept {
 void Map::SetVoxel(int x, int y, int z, std::uint8_t material) {
     if (!InBounds(x, y, z)) return;
     auto const cx = x / Chunk::Size, cy = y / Chunk::Size, cz = z / Chunk::Size;
-    auto& chunk = chunks_[ChunkIndex(cx, cy, cz)];
+    auto const index = ChunkIndex(cx, cy, cz);
+    auto& chunk = chunks_[index];
     if (!chunk) {
         if (material == 0) return;
-        chunk = std::make_unique<Chunk>(Int3{cx, cy, cz});
+        auto fresh = std::make_unique<Chunk>(Int3{cx, cy, cz});
+        residentChunkIndices_.push_back(index);
+        chunk = std::move(fresh);
         // Neighbors may already have meshes when this chunk becomes resident.
         MarkNeighborDirty(cx - 1, cy, cz);
         MarkNeighborDirty(cx + 1, cy, cz);
@@ -91,7 +131,7 @@ void Map::SetVoxel(int x, int y, int z, std::uint8_t material) {
 }
 
 void Map::MarkAllDirty() noexcept {
-    for (auto const& chunk : chunks_) if (chunk) chunk->InvalidateMesh();
+    for (auto index : residentChunkIndices_) chunks_[index]->InvalidateMesh();
 }
 
 void Map::SetMeshExterior(bool value) noexcept {

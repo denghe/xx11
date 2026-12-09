@@ -140,6 +140,103 @@ void BackgroundAndBackpressure() {
     Check(accepted == 3, "Backpressured chunk could not be retried");
 }
 
+void BatchedWorkersAndLimitedPolling() {
+    Map map(224, 32, 32);
+    for (int x = 1; x < 224; x += 32) map.SetVoxel(x, 1, 1, 1);
+    BuildGate gate;
+    std::size_t finished{};
+    MeshTaskQueue queue(2, [&](auto const& snapshot, auto& out) {
+        gate.Generate(snapshot, out);
+        std::lock_guard lock(gate.mutex);
+        ++finished;
+        gate.condition.notify_all();
+    }, 3);
+    ReleaseGate release{gate};
+    Check(queue.Capacity() == 6, "Batched queue did not separate slots from worker count");
+    for (std::size_t i = 0; i < 6; ++i)
+        Check(queue.Submit(map, i), "A batch could not queue multiple jobs per worker");
+    gate.WaitEntered(2);
+    Check(queue.Pending() == 6 && !queue.Submit(map, 6), "Batched queue exceeded its capacity");
+    gate.Release();
+    {
+        std::unique_lock lock(gate.mutex);
+        Check(gate.condition.wait_for(lock, 5s, [&] { return finished == 6; }),
+            "Workers did not process their queued batch without owner polling");
+        Check(gate.threads[0] != gate.threads[1], "Batched jobs did not start on distinct workers");
+        for (auto id : gate.threads)
+            Check(id != std::this_thread::get_id()
+                && (id == gate.threads[0] || id == gate.threads[1]),
+                "A batch used the caller or spawned an extra worker");
+    }
+    Check(queue.Pending() == 6 && !queue.Submit(map, 6),
+        "Completed unclaimed results did not retain bounded slots");
+    std::size_t accepted{};
+    std::size_t firstClaimed = 6;
+    auto const accept = [&](MeshResult const& result) {
+        Check(!result.error && result.vertices.size() == 36, "A batched mesh was incomplete");
+        if (!accepted) firstClaimed = result.chunkIndex;
+        ++accepted;
+    };
+    auto stats = queue.Poll(map, accept, 0);
+    Check(stats.completed == 0 && queue.Pending() == 6 && accepted == 0,
+        "Zero polling budget claimed work");
+    auto const deadline = Clock::now() + 5s;
+    do {
+        stats = queue.Poll(map, accept, 1);
+        Check(Clock::now() < deadline, "Completed batch did not become claimable");
+        if (!stats.completed) std::this_thread::yield();
+    } while (!stats.completed);
+    Check(stats.completed == 1 && accepted == 1 && queue.Pending() == 5,
+        "Limited polling consumed more than one result");
+    auto const staleIndex = firstClaimed == 5 ? 4 : 5;
+    map.SetVoxel(static_cast<int>(staleIndex * 32 + 1), 1, 1, 2);
+    auto remaining = Drain(queue, map, accept);
+    Check(remaining.completed == 5 && remaining.discarded == 1 && accepted == 5,
+        "Limited polling lost results or accepted a stale batched snapshot");
+    Check(queue.Submit(map, 6), "Claiming a batch did not release its slots");
+    Drain(queue, map, accept);
+    Check(accepted == 6, "A new job could not use released batch capacity");
+}
+
+void BatchedCancellationAndCacheLimit() {
+    Map map(128, 32, 32);
+    for (int x = 1; x < 128; x += 32) map.SetVoxel(x, 1, 1, 1);
+    BuildGate gate;
+    std::atomic<int> built{};
+    MeshTaskQueue queue(1, [&](auto const& snapshot, auto& out) {
+        gate.Generate(snapshot, out);
+        ++built;
+    }, 4);
+    ReleaseGate release{gate};
+    for (std::size_t i = 0; i < 4; ++i)
+        Check(queue.Submit(map, i), "Could not submit cancellation batch");
+    gate.WaitEntered();
+    queue.CancelAll();
+    gate.Release();
+    auto stats = Drain(queue, map, [](auto const&) {
+        Check(false, "A canceled batched result reached the consumer");
+    });
+    Check(stats.completed == 4 && stats.discarded == 4 && built == 1,
+        "Canceling a batch did not skip its queued work");
+
+    std::atomic<int> attempts{};
+    std::atomic<bool> oversizedReused{};
+    MeshTaskQueue cached(1, [&](auto const& snapshot, auto& out) {
+        if (attempts.fetch_add(1) > 0) oversizedReused = out.capacity() != 0;
+        // 720 KiB exceeds this 16-slot queue's 512 KiB per-slot cache budget,
+        // while remaining below the old 2 MiB per-worker cache allowance.
+        out.reserve(20000);
+        Mesher::Generate(snapshot, out);
+    }, 16);
+    for (int i = 0; i < 2; ++i) {
+        Check(cached.Submit(map, 0), "Could not submit output-cache check");
+        Drain(cached, map, [](auto const& result) {
+            Check(!result.error && result.vertices.size() == 36, "Cache check mesh failed");
+        });
+    }
+    Check(!oversizedReused.load(), "Batch slots retained outputs beyond the total cache budget");
+}
+
 template<class Edit>
 void ExpectStale(Map& map, std::size_t index, Edit edit) {
     BuildGate gate;
@@ -382,6 +479,8 @@ void CancelAndShutdown() {
 int main() {
     try {
         BackgroundAndBackpressure();
+        BatchedWorkersAndLimitedPolling();
+        BatchedCancellationAndCacheLimit();
         EditInvalidation();
         NoOpAndUnrelatedEdits();
         WorldLifetimeAndSnapshotOwnership();

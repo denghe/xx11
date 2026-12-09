@@ -15,13 +15,18 @@ namespace {
 }
 
 void SceneMeshing::Init() {
+    std::array<int, WorldWidth> heightsX, heightsZ;
+    for (int x = 0; x < WorldWidth; ++x)
+        heightsX[x] = static_cast<int>((std::sin(x / 14.f) + 1.f) * 11.f);
+    for (int z = 0; z < WorldWidth; ++z)
+        heightsZ[z] = 8 + static_cast<int>((std::sin(z / 18.f) + 1.f) * 11.f);
+    std::vector<int> heights(static_cast<std::size_t>(WorldWidth) * WorldWidth);
     for (int z = 0; z < WorldWidth; ++z) {
         for (int x = 0; x < WorldWidth; ++x) {
-            for (int y = 0, height = HeightAt(x, z); y < height; ++y) {
-                world.SetVoxel(x, y, z, 1);
-            }
+            heights[x + static_cast<std::size_t>(z) * WorldWidth] = heightsX[x] + heightsZ[z];
         }
     }
+    world.InitializeHeightmap(heights);
     wireframe = gg.startWireframe;
     ResetCamera();
     ui.Emplace()->InitRoot(gg.scale);
@@ -33,7 +38,8 @@ void SceneMeshing::Init() {
     title = label(28.f);
     title->SetText("VOXEL TERRAIN");
     subtitle = label(17.f, {181, 199, 215, 255});
-    subtitle->SetText("256 x 128 x 256  /  32-cube chunks  /  enkiTS meshing");
+    subtitle->SetText(std::format("{} x {} x {}  /  {}-cube chunks  /  enkiTS meshing",
+        WorldWidth, WorldHeight, WorldWidth, meshing::Chunk::Size));
     counts = label(17.f);
     workStats = label(17.f, {255, 207, 117, 255});
     timings = label(16.f, {181, 199, 215, 255});
@@ -51,10 +57,13 @@ void SceneMeshing::Init() {
 }
 
 void SceneMeshing::ResetCamera() {
-    camera.position = {368.f, 250.f, 368.f};
+    float const scale = WorldWidth / 256.f;
+    camera.position = {368.f * scale, 250.f * scale, 368.f * scale};
+    camera.nearPlane = 0.1f * scale;
+    camera.farPlane = 2000.f * scale;
     yaw = -2.35619449f;
     pitch = -0.58f;
-    moveSpeed = 96.f;
+    moveSpeed = 96.f * scale;
     looking = false;
     nextStatsTime = 0.f;
 }
@@ -213,5 +222,5 @@ void SceneMeshing::OnFocus(bool) {
 }
 
 void SceneMeshing::OnMouseWheel(double, double yoffset) {
-    moveSpeed = std::clamp(moveSpeed * std::pow(1.2f, static_cast<float>(yoffset)), 2.f, 512.f);
+    moveSpeed = std::clamp(moveSpeed * std::pow(1.2f, static_cast<float>(yoffset)), 2.f, WorldWidth * 2.f);
 }

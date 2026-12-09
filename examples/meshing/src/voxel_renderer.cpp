@@ -197,7 +197,7 @@ struct VoxelRenderer::Impl {
     uint64_t mapId{};
     uint64_t discardedChunkTotal{};
     size_t nextChunk{};
-    MeshTaskQueue tasks;
+    MeshTaskQueue tasks{0, {}, 16};
 
     ~Impl() { tasks.Shutdown(); } // Join CPU work before releasing any renderer resources.
 
@@ -259,7 +259,7 @@ struct VoxelRenderer::Impl {
             nextChunk = 0;
         }
         gpuChunks.resize(chunks.size());
-        auto completed = tasks.Poll(map, [&](MeshResult const& result) {
+        auto accept = [&](MeshResult const& result) {
             if (result.error) return; // Still dirty; a later frame can retry.
             auto& chunk = *chunks[result.chunkIndex];
             auto& gpu = gpuChunks[result.chunkIndex];
@@ -288,29 +288,40 @@ struct VoxelRenderer::Impl {
                 ++stats.failedChunkCount;
             }
             stats.uploadMilliseconds += Milliseconds(start);
-        });
-        stats.discardedChunkCount = completed.discarded;
-        discardedChunkTotal += completed.discarded;
+        };
+        // Claim a batch each frame instead of leaving workers idle until the
+        // next Present. Bound render-thread uploads so loading remains usable.
+        auto const uploadStart = Clock::now();
+        for (size_t claimed = 0; claimed < tasks.Capacity(); ++claimed) {
+            auto const completed = tasks.Poll(map, accept, 1);
+            stats.discardedChunkCount += completed.discarded;
+            stats.failedChunkCount += completed.failed;
+            stats.meshMilliseconds += completed.meshMilliseconds;
+            if (!completed.completed || Milliseconds(uploadStart) >= 4.0) break;
+        }
+        discardedChunkTotal += stats.discardedChunkCount;
         stats.discardedChunkTotal = discardedChunkTotal;
-        stats.failedChunkCount += completed.failed;
-        stats.meshMilliseconds = completed.meshMilliseconds;
-        for (size_t i = 0; i < chunks.size(); ++i) {
+        auto const& resident = map.ResidentChunkIndices();
+        stats.chunkCount = resident.size();
+        for (auto i : resident) {
             auto& gpu = gpuChunks[i];
-            if (!chunks[i]) { gpu = {}; continue; }
             auto& chunk = *chunks[i];
-            ++stats.chunkCount;
             if (chunk.dirty || gpu.owner != &chunk || gpu.revision != chunk.MeshRevision()) ++stats.pendingChunkCount;
             stats.vertexCount += gpu.vertexCount;
         }
         // Round-robin admission prevents continuous edits of early slots from
-        // starving later chunks. At most one snapshot/result per worker exists.
-        for (size_t scanned = 0; scanned < chunks.size() && tasks.Pending() < tasks.Capacity(); ++scanned) {
-            auto const i = nextChunk;
-            nextChunk = (nextChunk + 1) % chunks.size();
+        // starving later chunks. Only resident chunks need inspection, and a
+        // small snapshot budget prevents a large batch from blocking input.
+        auto const submitStart = Clock::now();
+        auto available = tasks.Capacity() - tasks.Pending();
+        for (size_t scanned = 0; scanned < resident.size() && available; ++scanned) {
+            nextChunk %= resident.size();
+            auto const i = resident[nextChunk++];
             auto const& chunk = chunks[i];
             auto const& gpu = gpuChunks[i];
-            if (chunk && (chunk->dirty || gpu.owner != chunk.get() || gpu.revision != chunk->MeshRevision()))
-                tasks.Submit(map, i);
+            if ((chunk->dirty || gpu.owner != chunk.get() || gpu.revision != chunk->MeshRevision())
+                && tasks.Submit(map, i)) --available;
+            if (Milliseconds(submitStart) >= 2.0) break;
         }
         stats.pendingTaskCount = tasks.Pending();
         stats.taskCapacity = tasks.Capacity();
@@ -352,7 +363,7 @@ xx::Frame const& VoxelRenderer::Render(Map& map, Camera const& camera, int width
         impl->pipeline.SetConstants(0, &scene, sizeof(scene));
         UINT stride = sizeof(VoxelVertex), offset{};
         auto const& chunks = map.Chunks();
-        for (size_t i = 0; i < chunks.size(); ++i) {
+        for (auto i : map.ResidentChunkIndices()) {
             auto const& gpu = impl->gpuChunks[i];
             if (!gpu.vertexCount) continue;
             auto position = chunks[i]->position;

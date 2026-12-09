@@ -68,7 +68,7 @@ Image Render(meshing::VoxelRenderer& renderer, meshing::Map& map, meshing::Camer
     for (;;) {
         auto const& frame = renderer.Render(map, camera, width, height, wireframe, frustumCulling);
         auto const& stats = renderer.Stats();
-        Require(stats.taskCapacity >= 1 && stats.taskCapacity <= 4
+        Require(stats.taskCapacity >= 1 && stats.taskCapacity <= 64
             && stats.pendingTaskCount <= stats.taskCapacity, "Task statistics exceeded scheduler capacity");
         total.meshedChunkCount += stats.meshedChunkCount;
         total.discardedChunkCount += stats.discardedChunkCount;
@@ -577,5 +577,85 @@ int RunMeshingSmoke(xx::GameBase& game, std::filesystem::path const& outputDir) 
     catch (std::string const& e) { std::println(std::cerr, "meshing smoke failed: {}", e); }
     catch (char const* e) { std::println(std::cerr, "meshing smoke failed: {}", e); }
     catch (...) { std::println(std::cerr, "meshing smoke failed: unknown exception"); }
+    return 1;
+}
+
+int RunMeshingLoadBenchmark(xx::GameBase& game, std::filesystem::path const& outputDir) {
+    try {
+        using Clock = std::chrono::steady_clock;
+        auto const milliseconds = [](auto start) {
+            return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        };
+        std::filesystem::create_directories(outputDir);
+        xx::Window window;
+        xx::WindowDesc desc;
+        desc.width = 640; desc.height = 400;
+        desc.title = "meshing load benchmark";
+        desc.visible = false; desc.disableIME = true;
+        Require(window.Create(desc), "Cannot create the hidden benchmark window");
+        Require(xx::DX11Init(window.NativeHandle(), desc.width, desc.height), "Cannot initialize D3D11 for benchmark");
+        DeviceCleanup cleanup{game};
+        game.designSize = {640, 400};
+        game.SetWindowSize(game.designSize);
+        game.GLBlendFunc();
+        game.shaderQuad.Init();
+
+        auto const started = Clock::now();
+        meshing::Map map(4096, 512, 4096);
+        {
+            std::array<int, 4096> heightX, heightZ;
+            for (int x = 0; x < 4096; ++x)
+                heightX[x] = static_cast<int>((std::sin(x / 14.f) + 1.f) * 11.f);
+            for (int z = 0; z < 4096; ++z)
+                heightZ[z] = 8 + static_cast<int>((std::sin(z / 18.f) + 1.f) * 11.f);
+            std::vector<int> heights(4096u * 4096u);
+            for (int z = 0; z < 4096; ++z) for (int x = 0; x < 4096; ++x)
+                heights[x + z * 4096u] = heightX[x] + heightZ[z];
+            map.InitializeHeightmap(heights);
+        }
+        auto const initializeMs = milliseconds(started);
+        meshing::VoxelRenderer renderer;
+        meshing::Camera camera;
+        camera.position = {5888, 4000, 5888};
+        camera.target = {2048, 0, 2048};
+        camera.nearPlane = 1.6f; camera.farPlane = 32000;
+        auto const meshStarted = Clock::now();
+        auto const deadline = meshStarted + std::chrono::minutes(3);
+        std::size_t frames{}, meshed{};
+        double meshMs{}, uploadMs{}, maxRenderMs{};
+        for (;;) {
+            auto const renderStarted = Clock::now();
+            auto const& frame = renderer.Render(map, camera, 640, 400, false);
+            maxRenderMs = std::max(maxRenderMs, milliseconds(renderStarted));
+            auto const& stats = renderer.Stats();
+            ++frames;
+            meshed += stats.meshedChunkCount;
+            meshMs += stats.meshMilliseconds;
+            uploadMs += stats.uploadMilliseconds;
+            Require(!stats.failedChunkCount, "Full-map construction or GPU upload failed");
+            Require(Clock::now() < deadline, "Full-map construction exceeded three minutes");
+            if (stats.pendingChunkCount || stats.pendingTaskCount) continue;
+            auto const settledMs = milliseconds(meshStarted);
+            Require(meshed == map.ResidentChunkIndices().size(), "Some terrain chunks were skipped or rebuilt");
+            auto image = ReadFrame(frame, 640, 400);
+            Require(image.Colored(image.At(0, 0)) > 1000, "Full-map image contains no visible terrain");
+            image.Save(outputDir / "terrain.ppm");
+            auto const report = std::format(
+                "world=4096x512x4096\nresolution=640x400\npresent=false\n"
+                "initialize_ms={:.3f}\nmesh_and_upload_ms={:.3f}\ntotal_ms={:.3f}\n"
+                "frames={}\nchunks={}\nvertices={}\nworker_mesh_ms={:.3f}\n"
+                "upload_ms={:.3f}\nmax_render_ms={:.3f}\n",
+                initializeMs, settledMs, initializeMs + settledMs, frames, stats.chunkCount,
+                stats.vertexCount, meshMs, uploadMs, maxRenderMs);
+            std::ofstream out(outputDir / "load-benchmark.txt");
+            out << report;
+            out.close();
+            Require(static_cast<bool>(out), "Cannot write load benchmark report");
+            std::print("{}", report);
+            return 0;
+        }
+    } catch (std::exception const& error) {
+        std::println(std::cerr, "meshing load benchmark failed: {}", error.what());
+    }
     return 1;
 }

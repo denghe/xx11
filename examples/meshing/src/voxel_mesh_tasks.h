@@ -3,6 +3,7 @@
 #include "voxel_mesher.h"
 #include <exception>
 #include <functional>
+#include <limits>
 #include <memory>
 
 namespace meshing {
@@ -22,7 +23,9 @@ class MeshTaskQueue {
 public:
     using BuildFunction = std::function<void(MeshSnapshot const&, std::vector<VoxelVertex>&)>;
     // Zero chooses hardware concurrency minus the caller, clamped to [1, 4].
-    explicit MeshTaskQueue(std::uint32_t workers = 0, BuildFunction build = {});
+    // Each worker may queue [1, 16] jobs, including completed unclaimed results.
+    explicit MeshTaskQueue(std::uint32_t workers = 0, BuildFunction build = {},
+        std::uint32_t jobsPerWorker = 1);
     ~MeshTaskQueue();
     MeshTaskQueue(MeshTaskQueue const&) = delete;
     MeshTaskQueue& operator=(MeshTaskQueue const&) = delete;
@@ -33,8 +36,10 @@ public:
         double meshMilliseconds{};
     };
     // Nonblocking. Only matching map/chunk revisions reach accept, including
-    // errors. The slot is freed even if accept throws; dirty is caller-owned.
-    PollStats Poll(Map const& map, std::function<void(MeshResult const&)> const& accept);
+    // errors. At most maxResults completed jobs are claimed. The slot is freed
+    // even if accept throws; dirty is caller-owned.
+    PollStats Poll(Map const& map, std::function<void(MeshResult const&)> const& accept,
+        std::size_t maxResults = std::numeric_limits<std::size_t>::max());
     [[nodiscard]] std::size_t Pending() const;
     [[nodiscard]] std::size_t Capacity() const;
     void CancelAll() noexcept;

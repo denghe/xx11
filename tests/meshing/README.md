@@ -69,7 +69,7 @@ cmake --build build/meshing --config Release --target examples_meshing --paralle
 
 The same run saves fixed-camera PPM captures, `benchmark-info.txt` with GPU and
 build metadata, and `culling-benchmark.csv` with raw timing samples. The scene
-is the current 256×128×256 terrain, viewed from a wide, local interior, and
+is a fixed 256×128×256 regression terrain, viewed from a wide, local interior, and
 away-facing camera. Each culling mode has seven batches of 20 frames, with
 alternating sample order and warmup before each batch. Static rendering timings
 exclude chunk meshing, vertex-buffer uploads, warmup, readback, and query waits;

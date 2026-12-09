@@ -3,7 +3,7 @@
 #include "voxel_renderer.h"
 
 struct SceneMeshing : xx::SceneBase {
-    static constexpr int WorldWidth = 256, WorldHeight = 128, AutoRows = WorldWidth / meshing::Chunk::Size - 1;
+    static constexpr int WorldWidth = 4096, WorldHeight = 512, AutoRows = WorldWidth / meshing::Chunk::Size - 1;
     meshing::Map world{WorldWidth, WorldHeight, WorldWidth};
     meshing::VoxelRenderer renderer;
     meshing::Camera camera;
@@ -11,7 +11,7 @@ struct SceneMeshing : xx::SceneBase {
     xx::Shared<xx::Label> title, subtitle, counts, workStats, timings;
     xx::Shared<xx::LabelButton> autoEditButton;
     xx::Shared<xx::Label> movementHelp, cameraHelp, actionsHelp;
-    float yaw{}, pitch{}, moveSpeed{96.f}, nextStatsTime{};
+    float yaw{}, pitch{}, moveSpeed{}, nextStatsTime{};
     double lastMeshMilliseconds{}, lastUploadMilliseconds{};
     double autoEditElapsed{};
     std::array<bool, AutoRows> autoRowRaised{};

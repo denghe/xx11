@@ -10,6 +10,10 @@ int32_t main(int argc, char** argv) {
                 if (++i == argc) throw std::invalid_argument("--smoke requires an output directory");
                 return RunMeshingSmoke(gg, std::filesystem::absolute(argv[i]));
             }
+            if (arg == "--load-benchmark") {
+                if (++i == argc) throw std::invalid_argument("--load-benchmark requires an output directory");
+                return RunMeshingLoadBenchmark(gg, std::filesystem::absolute(argv[i]));
+            }
             if (arg == "--sdr") gg.outputConfig.mode = xx::DX11OutputMode::SDR;
             else if (arg == "--hdr") gg.outputConfig.mode = xx::DX11OutputMode::HDR;
             else if (arg == "--auto") gg.outputConfig.mode = xx::DX11OutputMode::Auto;
@@ -30,9 +34,10 @@ int32_t main(int argc, char** argv) {
                     "WASD move; Q/E down/up; Shift sprint; right-drag or arrows look.\n"
                     "Wheel changes speed; R resets view; Space toggles wireframe.\n"
                     "T toggles the center seam tower; F or the Auto edit button toggles continuous edits.\n"
-                    "Terrain is 256 x 128 x 256; Tasks/Pending chunks/Discarded(total) show meshing progress.\n"
+                    "Terrain is 4096 x 512 x 4096; Tasks/Pending chunks/Discarded(total) show meshing progress.\n"
                     "Esc returns to menu/exits.\n"
-                    "--smoke DIRECTORY runs hidden GPU checks and saves readback images.");
+                    "--smoke DIRECTORY runs hidden GPU checks and saves readback images.\n"
+                    "--load-benchmark DIRECTORY measures full-map initialization and meshing in a hidden window.");
                 return 0;
             }
             else throw std::invalid_argument(std::format("Unknown option: {} (use --help)", arg));

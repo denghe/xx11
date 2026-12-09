@@ -1,9 +1,22 @@
 #include "voxel_chunk.h"
+#include <algorithm>
 
 namespace meshing {
 
 Chunk::Chunk(Int3 position) : position(position) {
     minAltitude.fill(Size);
+}
+
+void Chunk::InitializeHeightmap(std::span<int const> heights, std::size_t rowStride,
+    int baseY, std::uint8_t material) noexcept {
+    for (int z = 0; z < Size; ++z) for (int x = 0; x < Size; ++x) {
+        auto const height = std::clamp(heights[x + z * rowStride] - baseY, 0, Size);
+        if (!height) continue;
+        std::fill_n(voxels_.data() + Index(x, 0, z), height, material);
+        auto const column = x + z * Size;
+        minAltitude[column] = 0;
+        maxAltitude[column] = static_cast<std::uint8_t>(height - 1);
+    }
 }
 
 std::uint8_t Chunk::GetVoxel(int x, int y, int z) const noexcept {
