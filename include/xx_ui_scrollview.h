@@ -9,14 +9,24 @@ namespace xx {
 	// Align content to the top-left corner.
 	struct ScrollView : MouseEventHandlerNode, Scissor {
 		static constexpr uint32_t cTypeId{ 0x00000411 };
+		// Recent drag history used to estimate release velocity, in seconds.
+		static constexpr double cDragSampleWindow{ 0.3 };
+		// Frames longer than this (seconds) cancel inertia.
+		static constexpr float cMaxInertiaFrameDelta{ 0.1f };
+		// Maximum release speed per axis, in local units per second.
+		static constexpr float cMaxInertiaSpeed{ 6000.f };
+		// Stop below this speed per axis, in local units per second.
+		static constexpr float cMinInertiaSpeed{ 5.f };
+		// Exponential decay rate, in inverse seconds; larger values stop sooner.
+		static constexpr float cInertiaDecay{ 4.f };
 
 		XY basePos{}, dragLimit{};
 		// Local displacement per update at 1x.
-		static constexpr float cMouseWheelBaseSpeed{ 0.108f };
+		static constexpr float cMouseWheelBaseSpeed{ 0.5f };
 		float mouseWheelY{ cMouseWheelBaseSpeed };
 		// Non-negative multiplier of the base speed; 1 is baseline, 0 stops scrolling.
 		ScrollView& SetMouseWheelSpeed(float multiplier_);
-		// Release velocity is the average drag velocity over the last 0.3 seconds.
+		// Release velocity is averaged over cDragSampleWindow seconds.
 		bool inertiaEnabled{ true };
 		ScrollView& SetInertiaEnabled(bool enabled_ = true);
 

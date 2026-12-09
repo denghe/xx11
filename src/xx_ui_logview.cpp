@@ -77,11 +77,10 @@ namespace xx {
 	}
 
 	void LogView::RecordDragSample(double movement, float duration) {
-		constexpr double window = 0.3;
 		dragSamples.push_back({ movement, duration });
 		dragSampleDuration += duration;
-		while (dragSampleDuration > window && !dragSamples.empty()) {
-			auto excess = dragSampleDuration - window;
+		while (dragSampleDuration > cDragSampleWindow && !dragSamples.empty()) {
+			auto excess = dragSampleDuration - cDragSampleWindow;
 			auto& oldest = dragSamples.front();
 			if (oldest.duration <= excess) {
 				dragSampleDuration -= oldest.duration;
@@ -90,7 +89,7 @@ namespace xx {
 			else {
 				oldest.movement *= (oldest.duration - excess) / oldest.duration;
 				oldest.duration -= excess;
-				dragSampleDuration = window;
+				dragSampleDuration = cDragSampleWindow;
 			}
 		}
 	}
@@ -605,7 +604,7 @@ namespace xx {
 		}
 		auto handler = g.uiHandler.TryGetPointer();
 		auto dt = g.delta;
-		auto validDelta = std::isfinite(dt) && dt > 0.f && dt <= 0.1f;
+		auto validDelta = std::isfinite(dt) && dt > 0.f && dt <= cMaxInertiaFrameDelta;
 		if (!validDelta || !inertiaEnabled) StopInertia();
 		if (dragging && handler != this) {
 			StopInertia();
@@ -639,7 +638,7 @@ namespace xx {
 				if (inertiaEnabled && validDelta && dragSampleDuration > 0.0) {
 					double movement{};
 					for (auto const& sample : dragSamples) movement += sample.movement;
-					inertiaVelocity = std::clamp(float(movement / dragSampleDuration), -3000.f, 3000.f);
+					inertiaVelocity = std::clamp(float(movement / dragSampleDuration), -cMaxInertiaSpeed, cMaxInertiaSpeed);
 				}
 				dragSamples.clear();
 				dragSampleDuration = 0.0;
@@ -651,10 +650,10 @@ namespace xx {
 			else if (g.mouse[GLFW_MOUSE_BUTTON_WHEEL_DOWN]) ScrollBy(mouseWheelSpeed);
 		}
 		if (inertiaEnabled && validDelta) {
-			if (std::abs(inertiaVelocity) < 5.f) inertiaVelocity = 0.f;
+			if (std::abs(inertiaVelocity) < cMinInertiaSpeed) inertiaVelocity = 0.f;
 			if (inertiaVelocity != 0.f) {
-				auto decay = std::exp(-8.f * dt);
-				auto next = std::clamp(scrollOffset + inertiaVelocity * ((1.f - decay) / 8.f), 0.0, GetMaxScrollOffset());
+				auto decay = std::exp(-cInertiaDecay * dt);
+				auto next = std::clamp(scrollOffset + inertiaVelocity * ((1.f - decay) / cInertiaDecay), 0.0, GetMaxScrollOffset());
 				if (next != scrollOffset) {
 					scrollOffset = next;
 					Invalidate();

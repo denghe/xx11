@@ -11,7 +11,17 @@ namespace xx {
 	struct LogView : MouseEventHandlerNode, Scissor {
 		static constexpr uint32_t cTypeId{ 0x00000611 };
 		static constexpr int32_t cDefaultMaxLogs{ 100000 };
-		static constexpr float cMouseWheelBaseSpeed{ 0.108f };
+		static constexpr float cMouseWheelBaseSpeed{ 0.5f };
+		// Recent drag history used to estimate release velocity, in seconds.
+		static constexpr double cDragSampleWindow{ 0.3 };
+		// Frames longer than this (seconds) cancel inertia.
+		static constexpr float cMaxInertiaFrameDelta{ 0.1f };
+		// Maximum release speed, in local units per second.
+		static constexpr float cMaxInertiaSpeed{ 6000.f };
+		// Stop below this speed, in local units per second.
+		static constexpr float cMinInertiaSpeed{ 5.f };
+		// Exponential decay rate, in inverse seconds; larger values stop sooner.
+		static constexpr float cInertiaDecay{ 4.f };
 
 		struct Entry {
 			Shared<Node> node;

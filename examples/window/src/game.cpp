@@ -7,6 +7,7 @@
 #include "scene_frames_gpu.h"
 #include "scene_model_viewer.h"
 #include "scene_spreadsheet.h"
+#include "scene_chat.h"
 #include <tp_base_font0_chars.h>
 
 Game gg;
@@ -237,7 +238,8 @@ void Game::GLInit() {
 	}
 
 	// init entry scene
-	if (startWithSpreadsheet) SwitchScene<SceneSpreadsheet>();
+	if (startWithChat) SwitchScene<SceneChat>();
+	else if (startWithSpreadsheet) SwitchScene<SceneSpreadsheet>();
 	else if (startWithModelViewer) SwitchScene<SceneModelViewer>();
 	else if (startWithGpuFrames) SwitchScene<SceneFramesGpu>();
 	else if (startWithFrames) SwitchScene<SceneFrames>();

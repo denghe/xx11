@@ -89,11 +89,10 @@ namespace xx {
 	}
 
 	void ScrollView::RecordDragSample(XY movement, float duration) {
-		constexpr double window = 0.3;
 		dragSamples.push_back({ movement, duration });
 		dragSampleDuration += duration;
-		while (dragSampleDuration > window && !dragSamples.empty()) {
-			auto excess = dragSampleDuration - window;
+		while (dragSampleDuration > cDragSampleWindow && !dragSamples.empty()) {
+			auto excess = dragSampleDuration - cDragSampleWindow;
 			auto& oldest = dragSamples.front();
 			if (oldest.duration <= excess) {
 				dragSampleDuration -= oldest.duration;
@@ -103,7 +102,7 @@ namespace xx {
 				// Preserve only the portion of this sample inside the trailing window.
 				oldest.movement *= float((oldest.duration - excess) / oldest.duration);
 				oldest.duration -= excess;
-				dragSampleDuration = window;
+				dragSampleDuration = cDragSampleWindow;
 			}
 		}
 	}
@@ -469,7 +468,7 @@ namespace xx {
 
 		// Ignore stalled frames rather than launching or advancing an old fling.
 		auto dt = eb.delta;
-		auto validDelta = std::isfinite(dt) && dt > 0.f && dt <= 0.1f;
+		auto validDelta = std::isfinite(dt) && dt > 0.f && dt <= cMaxInertiaFrameDelta;
 		if (!validDelta || !inertiaEnabled) StopInertia();
 		if (draggingContent && handler != this) {
 			StopInertia();
@@ -516,19 +515,19 @@ namespace xx {
 				XY movement{};
 				for (auto const& sample : dragSamples) movement += sample.movement;
 				auto average = movement / float(dragSampleDuration);
-				inertiaVelocity = { std::clamp(average.x, -3000.f, 3000.f),
-					std::clamp(average.y, -3000.f, 3000.f) };
+				inertiaVelocity = { std::clamp(average.x, -cMaxInertiaSpeed, cMaxInertiaSpeed),
+					std::clamp(average.y, -cMaxInertiaSpeed, cMaxInertiaSpeed) };
 			}
 			dragSamples.clear();
 			dragSampleDuration = 0.0;
 		}
 
 		if (!inertiaEnabled || !validDelta) return 0;
-		if (std::abs(inertiaVelocity.x) < 5.f) inertiaVelocity.x = 0.f;
-		if (std::abs(inertiaVelocity.y) < 5.f) inertiaVelocity.y = 0.f;
+		if (std::abs(inertiaVelocity.x) < cMinInertiaSpeed) inertiaVelocity.x = 0.f;
+		if (std::abs(inertiaVelocity.y) < cMinInertiaSpeed) inertiaVelocity.y = 0.f;
 		if (!inertiaVelocity.IsZeroSimple()) {
-			auto decay = std::exp(-8.f * dt);
-			MoveContent(children[0]->position + inertiaVelocity * ((1.f - decay) / 8.f));
+			auto decay = std::exp(-cInertiaDecay * dt);
+			MoveContent(children[0]->position + inertiaVelocity * ((1.f - decay) / cInertiaDecay));
 			inertiaVelocity *= decay;
 			auto pos = children[0]->position;
 			if ((inertiaVelocity.x < 0.f && pos.x <= dragLimit.x)
