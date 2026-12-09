@@ -1,5 +1,13 @@
 ﻿cmake_minimum_required(VERSION 4.0)
 
+project(xx11 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
+option(XX_BUILD_EXAMPLES "Build all example applications" ${PROJECT_IS_TOP_LEVEL})
 SET(BUILD_TESTING OFF CACHE BOOL "BUILD_TESTING" FORCE)
 SET(USE_MSVC_RUNTIME_LIBRARY_DLL OFF CACHE BOOL "USE_MSVC_RUNTIME_LIBRARY_DLL" FORCE)
 SET(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "ZSTD_BUILD_PROGRAMS" FORCE)
@@ -33,7 +41,7 @@ SET(OP_DISABLE_EXAMPLES ON CACHE BOOL "OP_DISABLE_EXAMPLES" FORCE)
 SET(OP_DISABLE_HTTP ON CACHE BOOL "OP_DISABLE_HTTP" FORCE)
 add_subdirectory(opusfile opusfile)
 
-file(GLOB xx_sources
+file(GLOB xx_sources CONFIGURE_DEPENDS
 	include/*.h
 	include/*.natvis
 	src/xx.cpp
@@ -44,41 +52,39 @@ file(GLOB xx_sources
 add_library(xx
     ${xx_sources}
 )
+target_compile_features(xx PRIVATE cxx_std_23)
+set_target_properties(xx PROPERTIES
+	CXX_EXTENSIONS OFF
+	CXX_SCAN_FOR_MODULES OFF
+)
 
 if (WIN32)
-	target_link_libraries(xx winmm d3d11 dxgi d3dcompiler user32 gdi32 imm32)
+	target_link_libraries(xx PRIVATE winmm d3d11 dxgi d3dcompiler user32 gdi32 imm32)
 endif()
 
 source_group("" FILES ${xx_sources})
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${xx_sources})
 
 target_include_directories(xx PUBLIC
-	include
-	deps
-	stb
+	"${CMAKE_CURRENT_SOURCE_DIR}/include"
+	"${CMAKE_CURRENT_SOURCE_DIR}/deps"
+	"${CMAKE_CURRENT_SOURCE_DIR}/stb"
 )
-target_link_libraries(xx libzstd_static)
-target_link_libraries(xx lmdb)
-target_link_libraries(xx spine)
-target_link_libraries(xx box2d)
-target_link_libraries(xx enkiTS)
-target_link_libraries(xx soloud)
-target_link_libraries(xx ogg)
-target_link_libraries(xx opus)
-target_link_libraries(xx opusfile)
-
+target_link_libraries(xx PUBLIC
+	libzstd_static lmdb spine box2d enkiTS soloud ogg opus opusfile
+)
 if (APPLE)
 	#target_sources(xx PRIVATE src/xx_ime_mac.cpp)
 	find_library(AUDIOTOOLBOX_FRAMEWORK AudioToolbox)
 	find_library(CARBON_FRAMEWORK Carbon)
-	target_link_libraries(xx ${AUDIOTOOLBOX_FRAMEWORK} ${CARBON_FRAMEWORK})
+	target_link_libraries(xx PRIVATE ${AUDIOTOOLBOX_FRAMEWORK} ${CARBON_FRAMEWORK})
 endif()
 
 
 if(MSVC)
 
-	add_compile_definitions(UNICODE _UNICODE)
-	add_compile_options("/utf-8")
+	target_compile_definitions(xx PUBLIC UNICODE _UNICODE)
+	target_compile_options(xx PUBLIC /utf-8)
 
 	target_link_options(xx PRIVATE
 		$<$<CONFIG:MinSizeRel>:/LTCG>
@@ -137,4 +143,11 @@ else()
 	
 	target_compile_options(xx PRIVATE -Wno-invalid-offsetof)
 
+endif()
+
+if(XX_BUILD_EXAMPLES AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+	add_subdirectory(DirectXMath DirectXMath)
+	include(cmake/xx11-example-options.cmake)
+	add_subdirectory(examples/window)
+	add_subdirectory(examples/meshing)
 endif()

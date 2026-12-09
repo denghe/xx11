@@ -14,6 +14,7 @@ Game gg;
 void Game::Init() {
 	title = "examples_window";
 	windowSize = designSize = { 1280, 800 };
+	xx::CoutN(std::filesystem::current_path());
 }
 
 void Game::GLInit() {
