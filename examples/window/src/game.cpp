@@ -8,7 +8,7 @@
 #include "scene_model_viewer.h"
 #include "scene_spreadsheet.h"
 #include "scene_chat.h"
-#include <tp_base_font0_chars.h>
+#include <../tp_base/tp_base_font0_chars.h>
 
 Game gg;
 

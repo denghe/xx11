@@ -315,8 +315,8 @@ namespace xx {
 			(page.uWrap == spine::TextureWrap_Repeat && page.vWrap == spine::TextureWrap_Repeat) ? GL_REPEAT : GL_CLAMP_TO_EDGE
 		);
 
-		page.width = tex->size.x;
-		page.height = tex->size.y;
+		page.width = (int32_t)tex->size.x;
+		page.height = (int32_t)tex->size.y;
 
 		// Unsafe: increment the texture's reference count manually.
 		++tex.GetHeader()->sharedCount;

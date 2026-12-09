@@ -15,22 +15,20 @@ void Game::Init() {
 void Game::GLInit() {
 	SetMinimumWindowSize({640, 400});
 
-	// load single files
-	pics.tiled9 = LoadTexture("res/tiled9.png");
-	wavs.heart_jump = LoadSoundSource("res/heart_jump.opus");
-	wavs.bgm1 = LoadSoundSource("res/bgm1.opus");
-
 	// load texture packer s
 	auto&& resRootPath = std::filesystem::current_path() / u8"res";
 	tp_base.Load(resRootPath);
-	tp_res.Load(resRootPath);
+	/*
+	//tp_res.Load(resRootPath);
 	// ... load more tps here
 
 	// combine tex cross tp_xxxx
 	xx::RectPacker rp;
 	rp.AddFramePointsToFS(tp_base);
 	rp.AddFramePointsToFS(tp_res);
+	// ...
 	rp.AutoPack();
+	*/
 
 	// replace "system" frame for combine tex
 	uiTextInputRect = tp_base.ui_dot;

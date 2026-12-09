@@ -321,7 +321,7 @@ namespace xx {
 	void GameBase::SleepSecs(double secs) {
 #ifdef WIN32
 		if (secs > 0) {
-			WaitForSingleObjectEx((HANDLE)eventForDelay, uint64_t(secs * 1000.0 + 0.5), FALSE);
+			WaitForSingleObjectEx((HANDLE)eventForDelay, DWORD(secs * 1000.0 + 0.5), FALSE);
 		}
 #else
 		for (; secs > 0.003; secs -= 0.003) Sleep(3);

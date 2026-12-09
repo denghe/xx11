@@ -1,1 +1,0 @@
-xcopy "*.png" "../res" /y

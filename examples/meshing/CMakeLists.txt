@@ -16,8 +16,6 @@ file(GLOB sources CONFIGURE_DEPENDS
 	src/*.inc
 	tp_base/*.h
 	tp_base/*.cpp
-	tp_res/*.h
-	tp_res/*.cpp
 	#... more tp_xxx/*.h *.cpp here
 )
 
@@ -25,7 +23,6 @@ add_executable(${name} ${sources})
 target_include_directories(${name} PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/src"
 	"${CMAKE_CURRENT_SOURCE_DIR}/tp_base"
-	"${CMAKE_CURRENT_SOURCE_DIR}/tp_res"
 	"${CMAKE_CURRENT_SOURCE_DIR}/../.."
 )
 

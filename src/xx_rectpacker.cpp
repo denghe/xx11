@@ -39,8 +39,8 @@ namespace xx {
             XY basePos{ -texSize_.x / 2, -texSize_.y / 2 };
             for (auto& o : rects) {
                 auto& f = *fs[o.id];
-                o.x += padding_.x;
-                o.y += padding_.y;
+                o.x += (uint32_t)padding_.x;
+                o.y += (uint32_t)padding_.y;
                 auto pos = basePos + XY{ o.x, o.y };
                 auto uv = f.uvRect;
                 uv.x -= f.extrude;

@@ -1,0 +1,1 @@
+copy from examples/window

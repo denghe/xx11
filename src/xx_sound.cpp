@@ -81,7 +81,7 @@ namespace xx {
 	}
 
 	void Sound::StopAll(bool _includeBGM) {
-		float t{};
+		double t{};
 		if (!_includeBGM) {
 			t = soloud->getStreamPosition(bgm.h);
 		}
@@ -89,7 +89,7 @@ namespace xx {
 		playingWavs.clear();
 		if (!_includeBGM && bgm.w) {
 			auto h = PlayBGM(bgm.w, bgm.volume, bgm.pan, bgm.speed, bgm.loop);
-			if (t > 0.f) {
+			if (t > 0.) {
 				soloud->seek(h, t);
 			}
 		}

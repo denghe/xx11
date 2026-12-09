@@ -103,13 +103,13 @@ namespace xx {
 
         if (fDelta > 0) {
             if (fCMax == fR) {
-                fH = 60 * (fmod(((fG - fB) / fDelta), 6));
+                fH = 60.f * (std::fmodf(((fG - fB) / fDelta), 6.f));
             }
             else if (fCMax == fG) {
-                fH = 60 * (((fB - fR) / fDelta) + 2);
+                fH = 60.f * (((fB - fR) / fDelta) + 2.f);
             }
             else if (fCMax == fB) {
-                fH = 60 * (((fR - fG) / fDelta) + 4);
+                fH = 60.f * (((fR - fG) / fDelta) + 4.f);
             }
 
             if (fCMax > 0) {
@@ -128,7 +128,7 @@ namespace xx {
         }
 
         if (fH < 0) {
-            fH = 360 + fH;
+            fH = 360.f + fH;
         }
     }
 
@@ -151,8 +151,8 @@ namespace xx {
     */
     void HSVtoRGB(float& fR, float& fG, float& fB, float& fH, float& fS, float& fV) {
         float fC = fV * fS; // Chroma
-        float fHPrime = fmod(fH / 60.0, 6);
-        float fX = fC * (1 - fabs(fmod(fHPrime, 2) - 1));
+        float fHPrime = std::fmodf(fH / 60.f, 6);
+        float fX = fC * (1.f - std::fabs(std::fmodf(fHPrime, 2) - 1));
         float fM = fV - fC;
 
         if (0 <= fHPrime && fHPrime < 1) {
@@ -372,7 +372,7 @@ namespace xx {
 
     int32_t Double01ToInt(double num_, int32_t min_, int32_t max_) {
         int32_t d = max_ - min_;
-        int32_t r = std::round(num_ * d);
+        int32_t r = (int32_t)std::round(num_ * d);
         return std::clamp(r, 0, d) + min_;
     }
 

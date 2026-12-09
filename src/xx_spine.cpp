@@ -92,8 +92,8 @@ namespace xx {
 					auto& r = f.uvRect;
 					r.x = stepX * x;
 					r.y = stepY * y;
-					r.w = size.x;
-					r.h = size.y;
+					r.w = (uint16_t)size.x;
+					r.h = (uint16_t)size.y;
 
 					if (hasEventData) {
 						hasEventData = {};

@@ -29,7 +29,9 @@ namespace xx {
         if (autoLoadTexture_) {
             texs.Clear();
         }
-        paddingLeft = paddingTop = paddingRight = paddingBottom = fontSize = lineHeight = 0;
+        paddingLeft = paddingTop = paddingRight = paddingBottom = 0;
+        fontSize = 0;
+        lineHeight = 0;
 
         texFNs.Clear();
         uint16_t pages{};
@@ -198,7 +200,7 @@ namespace xx {
         kernings.clear();
         texs.Clear();
         texFNs.Clear();
-        paddingLeft = paddingTop = paddingRight = paddingBottom = fontSize = lineHeight = 0;
+        paddingLeft = paddingTop = paddingRight = paddingBottom = 0;
         fontSize = 0;
         lineHeight = 0;
         fullPath.clear();
