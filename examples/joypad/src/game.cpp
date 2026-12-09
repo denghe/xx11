@@ -1,6 +1,6 @@
 ﻿#include "pch.h"
 #include "game.h"
-#include "scene_menu.h"
+#include "scene_keymap.h"
 #include <tp_base_font0_chars.h>
 
 Game gg;
@@ -222,7 +222,7 @@ void Game::GLInit() {
 	}
 
 	// init entry scene
-	SwitchScene<SceneMenu>();
+	SwitchScene<SceneKeymap>();
 }
 
 void Game::Update() {
