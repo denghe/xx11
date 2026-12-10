@@ -12,6 +12,14 @@ struct KeymapEntry {
     bool hasLine{};
     // Controller attachment, one bend, and text attachment: two segments.
     std::array<XY, 3> points{};
+
+    bool HasText() const {
+        return text.find_first_not_of(U" \t\r\n\f\v") != std::u32string::npos;
+    }
+
+    bool HasVisibleLine() const {
+        return hasLine && HasText();
+    }
 };
 
 struct KeymapLayout {

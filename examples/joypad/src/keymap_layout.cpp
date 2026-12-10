@@ -99,47 +99,47 @@ namespace {
 KeymapLayout MakeDefaultKeymapLayout() {
     KeymapLayout layout;
     auto& out = layout.entries;
-    Add(out, "title", U"设置", { -590, 317 }, { 0, .5f }, 32);
-    Add(out, "subtitle", U"手柄 / 键位说明", { -590, 273 }, { 0, .5f }, 22, muted);
+    Add(out, "title", U"SETTINGS", { -590, 317 }, { 0, .5f }, 32);
+    Add(out, "subtitle", U"KEYMAP", { -590, 273 }, { 0, .5f }, 22, muted);
     Add(out, "device", U"XBOX CONTROLLER", { 590, 316 }, { 1, .5f }, 22, muted);
 
-    AddLine(out, "lt", U"LT  回正视角 / 锁定", { -590, 226 }, { 0, .5f },
-        { XY{ -149, 115 }, XY{ -300, 226 } });
-    AddLine(out, "lb", U"LB  符文能力", { -590, 186 }, { 0, .5f },
-        { XY{ -143, 89 }, XY{ -300, 186 } });
-    AddLine(out, "rt", U"RT  弓箭 / 射击", { 590, 226 }, { 1, .5f },
-        { XY{ 149, 115 }, XY{ 300, 226 } });
-    AddLine(out, "rb", U"RB  投掷", { 590, 186 }, { 1, .5f },
-        { XY{ 143, 89 }, XY{ 300, 186 } });
+    AddLine(out, "lt", U"LT", { -280.189575f, 185.622665f }, { 0, .5f },
+        { XY{ -142.5849f, 126.320755f }, XY{ -200.377365f, 153.924545f } });
+    AddLine(out, "lb", U"LB", { -338.679565f, 122.981323f }, { 0, .5f },
+        { XY{ -156.584915f, 84.4716949f }, XY{ -239.622757f, 101.849052f } });
+    AddLine(out, "rt", U"RT", { 258.302246f, 195.056625f }, { 1, .5f },
+        { XY{ 144.094345f, 125.188683f }, XY{ 186.415207f, 155.433975f } });
+    AddLine(out, "rb", U"RB", { 303.584961f, 126.754799f }, { 1, .5f },
+        { XY{ 162.622635f, 85.603775f }, XY{ 225.283051f, 104.113235f } });
 
-    AddLine(out, "left_stick", U"左摇杆:移动", { -590, 64 }, { 0, .5f },
-        { XY{ -157, -26 }, XY{ -300, 64 } });
-    AddLine(out, "right_stick", U"右摇杆:调整视角", { 590, -110 }, { 1, .5f },
-        { XY{ 72, -97 }, XY{ 300, -110 } });
+    AddLine(out, "left_stick", U"LS", { -335.661041f, 37.2075882f }, { 0, .5f },
+        { XY{ -164.92453f, -22.2264156f }, XY{ -243.396255f, 6.26415634f } });
+    AddLine(out, "right_stick", U"RS", { 142.077515f, -229.62262f }, { 1, .5f },
+        { XY{ 81.8113251f, -110.584915f }, XY{ 102.641533f, -161.698074f } });
 
-    AddLine(out, "back", U"- 键:打开地图", { -40, -190 }, { 1, .5f },
-        { XY{ -57, -11 }, XY{ -30, -170 } });
-    AddLine(out, "start", U"+ 键:打开菜单", { 40, -190 }, { 0, .5f },
-        { XY{ 57, -11 }, XY{ 30, -170 } });
+    AddLine(out, "back", U"BACK", { -62.8679352f, 196.188858f }, { 1, .5f },
+        { XY{ -55, -1.88679242f }, XY{ -77.8490524f, 71.5660248f } });
+    AddLine(out, "start", U"START", { 49.2075577f, 196.943466f }, { 0, .5f },
+        { XY{ 57, -2.75471687f }, XY{ 77.6415176f, 68.6981125f } });
 
-    AddLine(out, "y", U"Y 键:攻击", { 590, 146 }, { 1, .5f },
-        { XY{ 155, 26 }, XY{ 310, 146 } });
-    AddLine(out, "x", U"X 键:跳跃", { 590, 106 }, { 1, .5f },
-        { XY{ 116, -7 }, XY{ 310, 106 } });
-    AddLine(out, "b", U"B 键:取消 / 移动中技", { 590, 66 }, { 1, .5f },
-        { XY{ 197, -7 }, XY{ 310, 66 } });
-    AddLine(out, "a", U"A 键:确定", { 590, 26 }, { 1, .5f },
-        { XY{ 155, -42 }, XY{ 310, 26 } });
+    AddLine(out, "y", U"Y", { 303.585297f, 54.3021507f }, { 1, .5f },
+        { XY{ 171.981125f, 31.2830162f }, XY{ 227.73584f, 42.9811363f } });
+    AddLine(out, "x", U"X", { 243.208145f, -201.92453f }, { 1, .5f },
+        { XY{ 113.35849f, -18.6981125f }, XY{ 154.90564f, -111.358498f } });
+    AddLine(out, "b", U"B", { 326.981812f, -46.452755f }, { 1, .5f },
+        { XY{ 205.679245f, -13.4150934f }, XY{ 249.999954f, -26.8301754f } });
+    AddLine(out, "a", U"A", { 297.547729f, -138.15094f }, { 1, .5f },
+        { XY{ 164.811325f, -49.5471687f }, XY{ 221.69812f, -89.4717026f } });
 
-    AddLine(out, "dpad_up", U"方向键上:选择符文", { -590, -236 }, { 0, .5f },
-        { XY{ -78, -85 }, XY{ -300, -214 } });
-    AddLine(out, "dpad_left", U"方向键左:选择盾牌", { -590, -112 }, { 0, .5f },
-        { XY{ -103, -95 }, XY{ -202, -99 } }, muted);
-    AddLine(out, "dpad_right", U"方向键右:选择武器", { -590, -154 }, { 0, .5f },
-        { XY{ -51, -95 }, XY{ -235, -141 } }, muted);
-    AddLine(out, "dpad_down", U"方向键下:吹口哨 / 召唤坐骑", { -590, -312 }, { 0, .5f },
-        { XY{ -78, -85 }, XY{ -245, -312 } }, muted);
-    Add(out, "footer", U"ESC  退出", { 590, -322 }, { 1, .5f }, 22, muted);
+    AddLine(out, "dpad_up", U"DPAD UP", { -372.26474f, -65.8113251f }, { 0, .5f },
+        { XY{ -77.2452774f, -65 }, XY{ -193.96225f, -67.9622574f } });
+    AddLine(out, "dpad_left", U"DPAD LEFT", { -393.925232f, -165.698395f }, { 0, .5f },
+        { XY{ -103.000008f, -90.8490601f }, XY{ -205.6604f, -125.207512f } }, muted);
+    AddLine(out, "dpad_right", U"DPAD RIGHT", { -111.661186f, -231.094589f }, { 0, .5f },
+        { XY{ -52.1320763f, -90.8490601f }, XY{ -54.622654f, -150.981155f } }, muted);
+    AddLine(out, "dpad_down", U"DPAD DOWN", { -296.036133f, -232.754807f }, { 0, .5f },
+        { XY{ -76.8679276f, -112.924522f }, XY{ -154.433945f, -168.98114f } }, muted);
+    Add(out, "footer", U"ESC", { 590, -322 }, { 1, .5f }, 22, muted);
     for (auto& entry : out) AttachKeymapConnector(entry);
     return layout;
 }
@@ -318,7 +318,7 @@ void DrawKeymapDecorations(bool showNodes) {
     auto const& layout = GetKeymapLayout();
     auto lineColor = xx::Premultiply(layout.lineColor, 1.f);
     for (auto const& entry : layout.entries) {
-        if (!entry.hasLine) continue;
+        if (!entry.HasVisibleLine()) continue;
         for (size_t i = 0; i + 1 < entry.points.size(); ++i) {
             DrawSegment(entry.points[i], entry.points[i + 1], layout.lineWidth, lineColor);
         }

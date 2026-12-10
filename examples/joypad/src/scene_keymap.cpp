@@ -29,6 +29,7 @@ namespace {
     }
 
     bool TextHit(KeymapEntry const& entry, XY mouse) {
+        if (!entry.HasText()) return false;
         auto min = TextMin(entry) - XY{ 6, 4 };
         auto max = min + GetKeymapTextSize(entry) + XY{ 12, 8 };
         return mouse.x >= min.x && mouse.x <= max.x && mouse.y >= min.y && mouse.y <= max.y;
@@ -335,7 +336,7 @@ void SceneKeymap::Update() {
         float bestDistance = 11.f * 11.f;
         for (int32_t i = 0; i < static_cast<int32_t>(entries.size()); ++i) {
             auto& entry = entries[i];
-            if (!entry.hasLine) continue;
+            if (!entry.HasVisibleLine()) continue;
             for (int32_t j = 0; j < 3; ++j) {
                 auto distance = (entry.points[j] - mouse).Mag2();
                 if (distance <= bestDistance) {
@@ -345,7 +346,7 @@ void SceneKeymap::Update() {
         }
         // Several descriptions can share one controller button. Selecting the
         // text first makes that description's handles win at shared positions.
-        if (selectedEntry >= 0 && entries[selectedEntry].hasLine) {
+        if (selectedEntry >= 0 && entries[selectedEntry].HasVisibleLine()) {
             auto const& entry = entries[selectedEntry];
             float distance = 11.f * 11.f;
             for (int32_t j = 0; j < 3; ++j) {
@@ -405,7 +406,7 @@ void SceneKeymap::Draw() {
     //logDrawCall();
     if (editor && !textMode && !colorDialogOpen && selectedEntry >= 0) {
         auto const& entry = GetKeymapLayout().entries[selectedEntry];
-        if (entry.hasLine) {
+        if (entry.HasVisibleLine()) {
             for (auto p : entry.points) {
                 Rect(p, { 14, 14 }, { 248, 204, 109, 255 });
                 //logDrawCall();

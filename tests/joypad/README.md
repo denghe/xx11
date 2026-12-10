@@ -21,3 +21,14 @@ foreground window afterward. Layout files and captures go under
 `cmake-build-debug/keymap-editor-smoke`; the user's layout is never opened.
 
 Use `--exe` or `--artifacts` to override the executable or output directory.
+
+To check the compiled default coordinates and empty callouts, run:
+
+```powershell
+python tests/joypad/keymap_visibility_smoke.py
+```
+
+This checks that clearing an input (including spaces) hides its connector and
+controls, prevents hidden dragging, and survives a restart. Refilling the input
+must restore the connector with its saved geometry. It uses a separate layout
+fixture and captures under `cmake-build-debug/keymap-visibility-smoke`.

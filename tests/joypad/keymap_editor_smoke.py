@@ -332,7 +332,7 @@ def run(args):
         old_position = entry["position"][:]
         old_endpoint = entry["points"][2][:]
         text_delta = (-12, 12)
-        inside = (old_position[0] + (20 if entry["anchor"][0] < 0.5 else -20),
+        inside = (old_position[0] + (5 if entry["anchor"][0] < 0.5 else -5),
                   old_position[1])
         window.drag(inside, text_delta)
         saved = read_layout(layout_path)
