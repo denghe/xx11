@@ -9,6 +9,18 @@ int32_t main(int argc, char** argv) {
             else if (arg == "--hdr") gg.outputConfig.mode = xx::DX11OutputMode::HDR;
             else if (arg == "--auto") gg.outputConfig.mode = xx::DX11OutputMode::Auto;
             else if (arg == "--vsync") gg.outputConfig.vsync = true;
+            else if (arg == "--scene") {
+                if (++i == argc) throw std::invalid_argument("--scene requires keymap or keymap_editor");
+                auto name = std::string_view(argv[i]);
+                if (name != "keymap" && name != "keymap_editor") throw std::invalid_argument("Unknown scene");
+                gg.startInKeymapEditor = name == "keymap_editor";
+            }
+            else if (arg == "--keymap-layout") {
+                if (++i == argc) throw std::invalid_argument("--keymap-layout requires a path");
+                auto path = std::string_view(argv[i]);
+                gg.keymapLayoutFile = std::filesystem::absolute(std::filesystem::path(
+                    std::u8string_view(reinterpret_cast<char8_t const*>(path.data()), path.size())));
+            }
             else if (arg == "--seconds") {
                 if (++i == argc) throw std::invalid_argument("--seconds requires a positive number");
                 auto value = std::string_view(argv[i]);
@@ -20,7 +32,9 @@ int32_t main(int argc, char** argv) {
             }
             else if (arg == "--help") {
                 std::println("examples_joypad [--auto|--sdr|--hdr] [--vsync] [--seconds N]\n"
-                    "Esc exits.");
+                    "  [--scene keymap|keymap_editor] [--keymap-layout FILE]\n"
+                    "Editor: drag labels/connector points, edit text, Ctrl+S saves, Esc returns.\n"
+                    "Changes save automatically. Esc exits keymap.");
                 return 0;
             }
             else throw std::invalid_argument(std::format("Unknown option: {} (use --help)", arg));

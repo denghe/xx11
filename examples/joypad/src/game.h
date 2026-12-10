@@ -5,6 +5,9 @@
 
 struct Game : xx::GameBaseEx {
 	double runSeconds{};
+	bool startInKeymapEditor{};
+	bool escapeWasDown{};
+	std::filesystem::path keymapLayoutFile;
 
 	xx::Shared<xx::BMFont> font0;
 	xx::Shared<xx::BMFont> font2;	// stroke

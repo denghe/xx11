@@ -1,99 +1,298 @@
 #include "pch.h"
 #include "game.h"
+#include "keymap_font.h"
+#include "keymap_layout.h"
 #include "scene_keymap.h"
+#include "scene_keymap_editor.h"
 
 namespace {
-    constexpr xx::RGBA8 ink{ 235, 242, 246, 255 };
-    constexpr xx::RGBA8 muted{ 157, 174, 184, 255 };
-    constexpr xx::RGBA8 accent{ 104, 212, 183, 255 };
-    constexpr xx::RGBA8 accentSoft{ 77, 152, 141, 255 };
-    constexpr xx::RGBA8 panel{ 25, 39, 53, 255 };
+    constexpr xx::RGBA8 muted{ 170, 191, 204, 255 };
 
-    void Label(xx::Node& root, int32_t z, XY pos, XY anchor, float size,
-        xx::RGBA8 color, char32_t const* text) {
-        root.Make<xx::Label>()->Init(z, pos, anchor, size, color).SetText(text);
+    void Rect(XY center, XY size, xx::RGBA8 color) {
+        auto& dot = gg.tp_base.ui_dot;
+        gg.Quad().Draw(dot.tex.pointer, dot.uvRect, center * gg.scale,
+            { .5f, .5f }, size * gg.scale, 0, 1, color);
+    }
+
+    XY TextMin(KeymapEntry const& entry) {
+        return entry.textPos - GetKeymapTextSize(entry) * entry.anchor;
+    }
+
+    bool TextHit(KeymapEntry const& entry, XY mouse) {
+        auto min = TextMin(entry) - XY{ 6, 4 };
+        auto max = min + GetKeymapTextSize(entry) + XY{ 12, 8 };
+        return mouse.x >= min.x && mouse.x <= max.x && mouse.y >= min.y && mouse.y <= max.y;
+    }
+
+    // Keep text reachable without allowing it to cover the toolbar.
+    void MoveText(KeymapEntry& entry, XY delta) {
+        auto size = GetKeymapTextSize(entry);
+        auto min = TextMin(entry);
+        delta.x = std::clamp(delta.x, -606.f - min.x, std::max(-606.f - min.x, 606.f - min.x - size.x));
+        delta.y = std::clamp(delta.y, -338.f - min.y, std::max(-338.f - min.y, 338.f - min.y - size.y));
+        MoveKeymapText(entry, delta);
     }
 }
 
-void SceneKeymap::Init() {
+void SceneKeymap::Init() { InitCanvas(false); }
+
+void SceneKeymap::InitCanvas(bool editor_) {
+    editor = editor_;
+    gg.SetUIKeyboardHandler({});
     ui.Emplace()->InitRoot(gg.scale);
-    Label(*ui, 2, { -585, 350 }, { 0, 0.5f }, 34, ink, U"设置");
-    Label(*ui, 2, { -585, 314 }, { 0, 0.5f }, 18, muted, U"手柄 / 键位说明");
-    Label(*ui, 2, { 585, 350 }, { 1, 0.5f }, 16, muted, U"XBOX CONTROLLER");
+    canvas = ui->Make<xx::Node>();
+    canvas->Init();
+    toolbar = ui->Make<xx::Node>();
+    toolbar->Init();
+    editorSkin = xx::MakeShared<xx::Skin>(*gg.defaultSkin);
+    for (auto* cfg : { &editorSkin->labelButton.normal, &editorSkin->labelButton.highlight,
+        &editorSkin->labelButton.dark }) {
+        cfg->paddings = { 7, 16, 7, 16 };
+        cfg->background.textureScale = { 1, 1 };
+    }
+    for (auto* cfg : { &editorSkin->textInput.normal, &editorSkin->textInput.highlight,
+        &editorSkin->textInput.dark }) {
+        cfg->paddings = { 4, 6, 4, 6 };
+        cfg->background.textureScale = { 1, 1 };
+    }
+    EnsureKeymapFontText(gg.font0,
+        U"节点拖拽 修改文字 保存 返回 keymap 编辑布局 已保存 自动保存 保存失败，请重试 未保存"
+        U"拖动文字或连线控制点，松开自动保存 点击输入框修改文字，自动保存 Keymap Editor");
+    auto button = [&](XY position, char32_t const* text, auto callback) {
+        auto node = toolbar->Make<xx::LabelButton>();
+        node->SetSkin(editorSkin);
+        node->Init(20, position, { 0, .5f }, 22).SetTextFTR(text);
+        node->onClicked = callback;
+        return node;
+    };
+    if (editor) {
+        dragButton = button({ -614, 374 }, U"节点拖拽", [this] {
+            pendingModeChange = true; requestedTextMode = false;
+        });
+        textButton = button({ -460, 374 }, U"修改文字", [this] {
+            pendingModeChange = true; requestedTextMode = true;
+        });
+        button({ 330, 374 }, U"保存", [this] { Save(); });
+        button({ 430, 374 }, U"返回 keymap", [this] { pendingReturn = true; });
+        status = toolbar->Make<xx::Label>();
+        status->Init(20, { -614, -373 }, { 0, .5f }, 22, muted);
+    }
+    else {
+        button({ 448, 374 }, U"编辑布局", [] { gg.SwitchScene<SceneKeymapEditor>(); });
+    }
+    SetTextMode(false);
+    mouseWasDown = gg.mouse[GLFW_MOUSE_BUTTON_LEFT];
+    escapeWasDown = gg.keyboard[GLFW_KEY_ESCAPE];
+}
 
-    Label(*ui, 2, { -384, 300 }, { 1, 0.5f }, 18, ink, U"LT  回正视角 / 锁定");
-    Label(*ui, 2, { -384, 262 }, { 1, 0.5f }, 18, ink, U"LB  符文能力");
-    Label(*ui, 2, { 384, 300 }, { 0, 0.5f }, 18, ink, U"RT  弓箭 / 射击");
-    Label(*ui, 2, { 384, 262 }, { 0, 0.5f }, 18, ink, U"RB  投掷");
+void SceneKeymap::RefreshTextNode(size_t index) {
+    auto& entry = GetKeymapLayout().entries[index];
+    EnsureKeymapFontText(gg.font0, entry.text);
+    AttachKeymapConnector(entry);
+    auto& node = textNodes[index];
+    node->Clear();
+    node->Init(2, entry.textPos, entry.anchor, 1, GetKeymapTextSize(entry));
+    auto lines = GetKeymapTextLines(entry);
+    auto lineHeight = GetKeymapTextLineHeight(entry);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        node->Make<xx::Label>()->Init(2, { 0, node->size.y - i * lineHeight },
+            { 0, 1 }, entry.fontSize, entry.color).SetText(lines[i]);
+    }
+    node->FillTransRecursive();
+}
 
-    Label(*ui, 2, { -570, 110 }, { 0, 0.5f }, 17, ink, U"左摇杆：移动");
-    Label(*ui, 2, { -570, 80 }, { 0, 0.5f }, 15, muted, U"按下左摇杆：蹲下");
-    Label(*ui, 2, { 570, 110 }, { 1, 0.5f }, 17, ink, U"右摇杆：调整视角");
-    Label(*ui, 2, { 570, 80 }, { 1, 0.5f }, 15, muted, U"按下右摇杆：望远镜模式");
+void SceneKeymap::BuildTextNodes() {
+    gg.SetUIKeyboardHandler({});
+    textNodes.clear();
+    inputs.clear();
+    canvas->Clear();
+    auto& entries = GetKeymapLayout().entries;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        auto& entry = entries[i];
+        auto node = canvas->Make<xx::Node>();
+        textNodes.push_back(node);
+        RefreshTextNode(i);
+        if (!textMode) continue;
+        node->SetVisibleRecursive(false);
+        auto input = canvas->Make<xx::TextInput>();
+        inputs.push_back(input);
+        input->SetSkin(editorSkin);
+        auto size = GetKeymapTextSize(entry);
+        // Longer values scroll horizontally inside the input at a legible size.
+        size = { std::min(1188.f, std::max(110.f, size.x + 12)),
+            gg.font0->lineHeight * entry.fontSize / gg.font0->fontSize + 8 };
+        auto pos = entry.textPos;
+        auto min = pos - size * entry.anchor;
+        pos.x += std::max(0.f, -606.f - min.x) - std::max(0.f, min.x + size.x - 606.f);
+        input->Init(6, pos, entry.anchor, size, entry.fontSize).SetText(entry.text);
+        input->color = entry.color;
+        input->onChanged = [this, i](std::string const& value) {
+            auto& entry = GetKeymapLayout().entries[i];
+            entry.text = xx::StringU8ToU32(value);
+            EnsureKeymapFontText(gg.font0, entry.text);
+            // Refresh advances after adding a previously unseen Chinese glyph.
+            inputs[i]->SetFont(gg.font0);
+            MoveText(entry, {});
+            AttachKeymapConnector(entry);
+            RefreshTextNode(i);
+            textNodes[i]->SetVisibleRecursive(false);
+            MarkChanged();
+        };
+        input->onSubmit = [this](std::string const&) { Save(); };
+    }
+}
 
-    Label(*ui, 2, { -92, 153 }, { 1, 0.5f }, 15, ink, U"− 键：打开地图");
-    Label(*ui, 2, { 92, 153 }, { 0, 0.5f }, 15, ink, U"＋ 键：打开菜单");
+void SceneKeymap::SetTextMode(bool value) {
+    FinishDrag();
+    if (dirty) Save();
+    textMode = value;
+    if (dragButton) {
+        dragButton->selected = !value;
+        textButton->selected = value;
+        dragButton->FillTransRecursive();
+        textButton->FillTransRecursive();
+    }
+    BuildTextNodes();
+    if (status) status->SetText(value ? U"点击输入框修改文字，自动保存" : U"拖动文字或连线控制点，松开自动保存");
+}
 
-    Label(*ui, 2, { 520, 178 }, { 0, 0.5f }, 17, ink, U"Y 键：攻击");
-    Label(*ui, 2, { 520, 138 }, { 0, 0.5f }, 17, ink, U"X 键：跳跃");
-    Label(*ui, 2, { 520, 98 }, { 0, 0.5f }, 17, ink, U"B 键：取消 / 移动中技");
-    Label(*ui, 2, { 520, 58 }, { 0, 0.5f }, 17, ink, U"A 键：确定");
+void SceneKeymap::MarkChanged() {
+    dirty = true;
+    saveAt = gg.time + .45f;
+    if (status) status->SetText(U"未保存");
+}
 
-    Label(*ui, 2, { -220, -276 }, { 0.5f, 0.5f }, 16, ink, U"方向键上：选择符文");
-    Label(*ui, 2, { -220, -307 }, { 0.5f, 0.5f }, 15, muted, U"方向键左 / 右：选择盾牌与武器");
-    Label(*ui, 2, { -220, -337 }, { 0.5f, 0.5f }, 15, muted, U"方向键下：吹口哨 / 召唤坐骑");
-    Label(*ui, 2, { 220, -276 }, { 0.5f, 0.5f }, 16, ink, U"摇杆灵敏度：默认");
-    Label(*ui, 2, { 220, -307 }, { 0.5f, 0.5f }, 15, muted, U"按键布局可在设置中调整");
-    Label(*ui, 2, { 0, -366 }, { 0.5f, 0.5f }, 15, muted,
-        U"按键布局可在设置中调整                              ESC  退出");
+bool SceneKeymap::Save() {
+    auto ok = SaveKeymapLayout();
+    dirty = !ok;
+    if (status) status->SetText(ok ? U"已保存" : U"保存失败，请重试");
+    return ok;
+}
+
+void SceneKeymap::FinishDrag() {
+    if (dragEntry < 0) return;
+    dragEntry = dragPoint = -1;
+    if (dirty) Save();
+}
+
+void SceneKeymap::Update() {
+    if (!editor) return;
+    if (pendingModeChange) {
+        pendingModeChange = false;
+        SetTextMode(requestedTextMode);
+    }
+    auto escape = static_cast<bool>(gg.keyboard[GLFW_KEY_ESCAPE]);
+    if (escape && !escapeWasDown) {
+        if (gg.GetUIKeyboardHandler()) gg.SetUIKeyboardHandler({});
+        else pendingReturn = true;
+    }
+    escapeWasDown = escape;
+    auto saveKey = static_cast<bool>(gg.keyboard[GLFW_KEY_S]);
+    if (saveKey && !saveWasDown && (gg.keyboard[GLFW_KEY_LEFT_CONTROL] || gg.keyboard[GLFW_KEY_RIGHT_CONTROL])) Save();
+    saveWasDown = saveKey;
+    if (pendingReturn) {
+        pendingReturn = false;
+        FinishDrag();
+        if (!dirty || Save()) gg.SwitchScene<SceneKeymap>();
+        return;
+    }
+    if (dirty && dragEntry < 0 && gg.time >= saveAt) {
+        Save();
+        saveAt = std::numeric_limits<float>::max();
+    }
+    auto down = static_cast<bool>(gg.mouse[GLFW_MOUSE_BUTTON_LEFT]);
+    auto mouse = gg.mousePos / gg.scale;
+    hoverEntry = -1;
+    if (!textMode) {
+        auto& entries = GetKeymapLayout().entries;
+        int32_t point = -1;
+        float bestDistance = 11.f * 11.f;
+        for (int32_t i = 0; i < static_cast<int32_t>(entries.size()); ++i) {
+            auto& entry = entries[i];
+            if (!entry.hasLine) continue;
+            for (int32_t j = 0; j < 4; ++j) {
+                auto distance = (entry.points[j] - mouse).Mag2();
+                if (distance <= bestDistance) {
+                    hoverEntry = i; point = j; bestDistance = distance;
+                }
+            }
+        }
+        // Several descriptions can share one controller button. Selecting the
+        // text first makes that description's handles win at shared positions.
+        if (selectedEntry >= 0 && entries[selectedEntry].hasLine) {
+            auto const& entry = entries[selectedEntry];
+            float distance = 11.f * 11.f;
+            for (int32_t j = 0; j < 4; ++j) {
+                auto d = (entry.points[j] - mouse).Mag2();
+                if (d <= distance) {
+                    hoverEntry = selectedEntry; point = j; distance = d;
+                }
+            }
+        }
+        if (hoverEntry < 0) {
+            for (int32_t i = static_cast<int32_t>(entries.size()) - 1; i >= 0; --i) {
+                if (TextHit(entries[i], mouse)) { hoverEntry = i; break; }
+            }
+        }
+        if (down && !mouseWasDown && hoverEntry >= 0 && mouse.y < 345 && mouse.y > -345) {
+            dragEntry = hoverEntry; dragPoint = point; lastMouse = mouse;
+            selectedEntry = hoverEntry;
+            gg.SetUIKeyboardHandler({});
+        }
+        if (dragEntry >= 0 && down) {
+            auto delta = mouse - lastMouse;
+            lastMouse = mouse;
+            if (delta.Mag2() > 0) {
+                auto& entry = entries[dragEntry];
+                if (dragPoint < 0 || dragPoint == 3) {
+                    MoveText(entry, delta);
+                    RefreshTextNode(dragEntry);
+                }
+                else {
+                    auto& p = entry.points[dragPoint];
+                    p += delta;
+                    p.x = std::clamp(p.x, -606.f, 606.f);
+                    p.y = std::clamp(p.y, -338.f, 338.f);
+                    AttachKeymapConnector(entry);
+                }
+                MarkChanged();
+            }
+        }
+        if (!down) FinishDrag();
+        if (dragEntry >= 0 || hoverEntry >= 0) gg.uiCursor = gg.uiCursor_hand;
+    }
+    mouseWasDown = down;
 }
 
 void SceneKeymap::Draw() {
-    // The panel uses the packed 1x1 dot frame as a flat background. Draw it
-    // first so the controller and its callouts remain crisp above it.
-    gg.Quad().Draw(gg.tp_base.ui_dot.tex.pointer, gg.tp_base.ui_dot.uvRect,
-        {}, { 0.5f, 0.5f }, { 1240.f * gg.scale, 730.f * gg.scale },
-        0, 1, panel);
-    gg.Quad().Draw(gg.tp_base.ui_dot.tex.pointer, gg.tp_base.ui_dot.uvRect,
-        XY{ 0, 338 } * gg.scale, { 0.5f, 0.5f }, { 1240.f * gg.scale, 2.f * gg.scale },
-        0, 1, accentSoft);
-
-    // Draw the packed controller frame after the panel and before the callouts.
-    gg.Quad().DrawFrame(gg.tp_joykb.pics_xbox, XY{ 0, -10 } * gg.scale, { 0.34f * gg.scale });
-
-    auto& line = gg.Line();
-    auto callout = [&](std::initializer_list<XY> points) {
-        auto* out = line.Alloc(static_cast<int32_t>(points.size()));
-        size_t i = 0;
-        for (auto p : points) {
-            out[i].x = p.x * gg.scale;
-            out[i].y = p.y * gg.scale;
-            reinterpret_cast<xx::RGBA8&>(out[i].r) = accent;
-            ++i;
+    DrawKeymapDecorations(editor && !textMode);
+    if (editor && !textMode && selectedEntry >= 0) {
+        auto const& entry = GetKeymapLayout().entries[selectedEntry];
+        if (entry.hasLine) {
+            for (auto p : entry.points) {
+                Rect(p, { 14, 14 }, { 248, 204, 109, 255 });
+                Rect(p, { 6, 6 }, { 25, 39, 53, 255 });
+            }
         }
-        auto end = *std::prev(points.end());
-        line.DrawCircle(end * gg.scale, 3.5f * gg.scale, {}, 12, accent);
-    };
-
-    callout({ { -230, 184 }, { -300, 234 }, { -384, 300 } });
-    callout({ { -220, 143 }, { -300, 205 }, { -384, 262 } });
-    callout({ { 230, 184 }, { 300, 234 }, { 384, 300 } });
-    callout({ { 220, 143 }, { 300, 205 }, { 384, 262 } });
-    callout({ { -228, -42 }, { -380, -4 }, { -570, 110 } });
-    callout({ { 228, -42 }, { 380, -4 }, { 570, 110 } });
-    callout({ { -58, 21 }, { -92, 75 }, { -92, 153 } });
-    callout({ { 58, 21 }, { 92, 75 }, { 92, 153 } });
-    callout({ { 207, 66 }, { 350, 118 }, { 520, 178 } });
-    callout({ { 168, 16 }, { 360, 96 }, { 520, 138 } });
-    callout({ { 268, 3 }, { 380, 57 }, { 520, 98 } });
-    callout({ { 218, -45 }, { 382, 20 }, { 520, 58 } });
-    callout({ { -110, -94 }, { -180, -188 }, { -220, -276 } });
-    callout({ { 108, -94 }, { 180, -188 }, { 220, -276 } });
-
-    // Labels are drawn last so the text stays readable where a leader line ends.
+    }
+    if (editor && !textMode && hoverEntry >= 0) {
+        auto& entry = GetKeymapLayout().entries[hoverEntry];
+        auto size = GetKeymapTextSize(entry) + XY{ 8, 6 };
+        Rect(TextMin(entry) + GetKeymapTextSize(entry) * .5f, size, { 49, 76, 90, 255 });
+    }
     gg.DrawNode(ui);
 }
 
 void SceneKeymap::OnResize(bool) {
+    FinishDrag();
     if (ui) ui->Resize(gg.scale);
+    mouseWasDown = gg.mouse[GLFW_MOUSE_BUTTON_LEFT];
+}
+
+void SceneKeymap::OnFocus(bool focused_) {
+    if (!focused_) {
+        FinishDrag();
+        if (dirty) Save();
+        mouseWasDown = false;
+    }
 }

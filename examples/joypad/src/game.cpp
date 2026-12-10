@@ -1,7 +1,9 @@
 ﻿#include "pch.h"
 #include "game.h"
 #include "scene_keymap.h"
-#include <tp_base_font0_chars.h>
+#include "scene_keymap_editor.h"
+#include "keymap_layout.h"
+#include "keymap_font.h"
 
 Game gg;
 
@@ -12,7 +14,7 @@ void Game::Init() {
 }
 
 void Game::GLInit() {
-	SetMinimumWindowSize({640, 400});
+	SetMinimumWindowSize({1024, 640});
 
 	// load texture packer s
 	auto&& resRootPath = std::filesystem::current_path() / u8"res";
@@ -32,10 +34,8 @@ void Game::GLInit() {
 	uiCursor_hand = tp_base.ui_cursor_hand;
 	uiCursor = uiCursor_arrow;
 
-	// init bmfont by tp_base.fonts
-	constexpr auto charCount = std::size(tp_base_font0_chars);
-	static_assert(std::tuple_size_v<decltype(Tp_base::font0_)> == charCount);
-	font0.Emplace()->Init(tp_base.font0_.data(), charCount, tp_base_font0_chars);
+	// A smooth Chinese font retains strokes when the UI is scaled down.
+	font0 = MakeKeymapFont();
 
 	// fill default skin data
 	auto& s = *defaultSkin;
@@ -222,7 +222,13 @@ void Game::GLInit() {
 	}
 
 	// init entry scene
-	SwitchScene<SceneKeymap>();
+	LoadKeymapLayout();
+	for (auto& entry : GetKeymapLayout().entries) {
+		EnsureKeymapFontText(font0, entry.text);
+		AttachKeymapConnector(entry);
+	}
+	if (startInKeymapEditor) SwitchScene<SceneKeymapEditor>();
+	else SwitchScene<SceneKeymap>();
 }
 
 void Game::Update() {
@@ -230,7 +236,10 @@ void Game::Update() {
 		running = false;
 		return;
 	}
-	if (keyboard[GLFW_KEY_ESCAPE]) {
+	auto escape = static_cast<bool>(keyboard[GLFW_KEY_ESCAPE]);
+	auto escapePressed = escape && !escapeWasDown;
+	escapeWasDown = escape;
+	if (escapePressed && !dynamic_cast<SceneKeymapEditor*>(scene.pointer)) {
 		running = false;
 		return;
 	}
@@ -265,6 +274,7 @@ void Game::OnMouseWheel(double xoffset, double yoffset) {
 }
 
 void Game::OnExit() {
+	if (auto editor = dynamic_cast<SceneKeymapEditor*>(scene.pointer); editor && editor->dirty) editor->Save();
 	delayUpdates.Clear();
 	ShaderEnd();
 	uiHandler.Reset();
