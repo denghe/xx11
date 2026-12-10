@@ -70,5 +70,6 @@
 #include "xx_ui_scale9.cpp"
 #include "xx_ui_scrollview.cpp"
 #include "xx_ui_slider.cpp"
+#include "xx_ui_colorpicker.cpp"
 #include "xx_ui_textinput.cpp"
 

@@ -192,17 +192,17 @@ def read_layout(path):
         lines = path.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
         return None
-    if not lines or lines[0] != "KEYMAP_LAYOUT_V2":
-        raise AssertionError("Expected a version 2 keymap layout")
+    if not lines or lines[0] != "KEYMAP_LAYOUT_V3":
+        raise AssertionError("Expected a version 3 keymap layout")
     result = {}
     for line in lines[1:]:
         if not line:
             continue
         fields = line.split("\t")
-        if len(fields) != 16:
+        if len(fields) != 14:
             raise AssertionError(f"Invalid saved entry: {line!r}")
-        numbers = [float(value) for value in fields[1:15]]
-        escaped = fields[15]
+        numbers = [float(value) for value in fields[1:13]]
+        escaped = fields[13]
         text = ""
         i = 0
         while i < len(escaped):
@@ -216,7 +216,7 @@ def read_layout(path):
         result[fields[0]] = {
             "position": numbers[:2], "anchor": numbers[2:4],
             "font_size": numbers[4], "has_line": bool(numbers[5]),
-            "points": [numbers[index:index + 2] for index in (6, 8, 10, 12)],
+            "points": [numbers[index:index + 2] for index in (6, 8, 10)],
             "text": text,
         }
     return result
@@ -291,8 +291,8 @@ def run(args):
         # a deterministic starting point for the first drag/autosave operation.
         layout_path = args.artifacts / "edited-layout.txt"
         fixture = ["title", "-565", "308", "0", "0.5", "32", "0"]
-        fixture += ["0"] * 8 + ["设置"]
-        layout_path.write_text("KEYMAP_LAYOUT_V2\n" + "\t".join(fixture) + "\n", encoding="utf-8")
+        fixture += ["0"] * 6 + ["设置"]
+        layout_path.write_text("KEYMAP_LAYOUT_V3\n" + "\t".join(fixture) + "\n", encoding="utf-8")
         process, window = launch("keymap_editor", layout_path, "editor")
         window.move((-610, -390))
         capture(process.pid, args.artifacts / "keymap-editor-initial.png")
@@ -304,13 +304,13 @@ def run(args):
                      and len(state) > 1 else None), "first autosaved drag")
         near(saved["title"]["position"], (-540, 298), "title drag")
         assert all(entry["font_size"] >= 22 for entry in saved.values())
-        assert all(len(entry["points"]) == 4 for entry in saved.values())
+        assert all(len(entry["points"]) == 3 for entry in saved.values())
         print("PASS: title drag autosaves all nodes and minimum font sizes", flush=True)
 
         # A face-button callout has a distinct controller attachment point.
         entry = saved["y"]
         old_position = entry["position"][:]
-        old_endpoint = entry["points"][3][:]
+        old_endpoint = entry["points"][2][:]
         text_delta = (-12, 12)
         inside = (old_position[0] + (20 if entry["anchor"][0] < 0.5 else -20),
                   old_position[1])
@@ -318,26 +318,26 @@ def run(args):
         saved = read_layout(layout_path)
         near(saved["y"]["position"], [a + b for a, b in zip(old_position, text_delta)],
              "callout text drag")
-        endpoint = saved["y"]["points"][3]
+        endpoint = saved["y"]["points"][2]
         near((endpoint[0],), (old_endpoint[0] + text_delta[0],), "endpoint follows text edge")
         assert abs(endpoint[1] - saved["y"]["position"][1]) < 25, "Endpoint must meet the text row"
         print("PASS: text drag keeps the connector attached", flush=True)
 
-        for index in range(4):
+        for index in range(3):
             before = read_layout(layout_path)
             point = before["y"]["points"][index][:]
             delta = (9, -9)
             window.drag(point, delta)
             after = read_layout(layout_path)
-            if index < 3:
+            if index < 2:
                 near(after["y"]["points"][index], [a + b for a, b in zip(point, delta)],
                      f"connector control {index}")
                 near(after["y"]["position"], before["y"]["position"], "control keeps text fixed")
             else:
                 near(after["y"]["position"], [a + b for a, b in zip(before["y"]["position"], delta)],
                      "endpoint control moves attached text")
-                assert abs(after["y"]["points"][3][1] - after["y"]["position"][1]) < 25
-        print("PASS: all four connector controls drag, including the start", flush=True)
+                assert abs(after["y"]["points"][2][1] - after["y"]["position"][1]) < 25
+        print("PASS: all three connector controls drag, including the start and endpoint", flush=True)
 
         window.click(args.edit_button)
         title = read_layout(layout_path)["title"]

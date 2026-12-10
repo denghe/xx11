@@ -19,6 +19,17 @@ int32_t main(int argc, char** argv) {
 			gg.startWithSpreadsheet = false;
 			gg.startWithHDR = true;
 			gg.startWithUI = false;
+			gg.startWithColorPicker = false;
+			gg.startWithFrames = false;
+			gg.startWithGpuFrames = false;
+			gg.startWithModelViewer = false;
+		}
+		else if (arg == "--colorpicker") {
+			gg.startWithChat = false;
+			gg.startWithSpreadsheet = false;
+			gg.startWithColorPicker = true;
+			gg.startWithUI = false;
+			gg.startWithHDR = false;
 			gg.startWithFrames = false;
 			gg.startWithGpuFrames = false;
 			gg.startWithModelViewer = false;
@@ -99,13 +110,13 @@ int32_t main(int argc, char** argv) {
 			}
 		}
 		else if (arg == "--help") {
-			std::println("examples_window [--auto|--sdr|--hdr] [--vsync] [--test|--ui|--frames|--gpu-frames|--model-viewer|--spreadsheet|--chat] [--seconds N]\n"
+			std::println("examples_window [--auto|--sdr|--hdr] [--vsync] [--test|--ui|--colorpicker|--frames|--gpu-frames|--model-viewer|--spreadsheet|--chat] [--seconds N]\n"
 				"Defaults: Auto, VSync off, paper white 203 nits, main menu.\n"
 				"--test opens the HDR scene with steady sample-only patches.\n"
-				"--ui opens UI controls; --frames opens the CPU FBX demo; --gpu-frames opens the D3D11 FBX demo; --model-viewer opens the mage model stand.\n"
+				"--ui opens UI controls; --colorpicker opens the ColorPicker test scene; --frames opens the CPU FBX demo; --gpu-frames opens the D3D11 FBX demo; --model-viewer opens the mage model stand.\n"
 				"--spreadsheet opens an Excel-style dense spreadsheet.\n"
 				"--chat opens a chat demo with timestamped messages and automatic text wrapping.\n"
-				"The last --test/--ui/--frames/--gpu-frames/--model-viewer/--spreadsheet/--chat option wins.\n"
+				"The last --test/--ui/--colorpicker/--frames/--gpu-frames/--model-viewer/--spreadsheet/--chat option wins.\n"
 				"Esc closes an open UI popup or cancels cell editing, otherwise returns to the main menu; Esc in the menu exits.\n"
 				"--triangle forwards all arguments to RunRenderSmoke.\n"
 				"--ui-input-smoke checks UI hover priority and capture without creating a window.");
@@ -118,6 +129,6 @@ int32_t main(int argc, char** argv) {
 	}
 	std::println("Output request={} vsync={} white={:.0f} nits start={} seconds={:.2f}",
 		xx::DX11OutputModeName(gg.outputConfig.mode), gg.outputConfig.vsync ? "on" : "off",
-		gg.outputConfig.paperWhiteNits, gg.startWithChat ? "chat" : gg.startWithSpreadsheet ? "spreadsheet" : gg.startWithModelViewer ? "model viewer" : gg.startWithGpuFrames ? "GPU FBX frames" : gg.startWithFrames ? "FBX frames" : gg.startWithUI ? "UI" : gg.startWithHDR ? "HDR" : "menu", gg.runSeconds);
+		gg.outputConfig.paperWhiteNits, gg.startWithChat ? "chat" : gg.startWithSpreadsheet ? "spreadsheet" : gg.startWithModelViewer ? "model viewer" : gg.startWithGpuFrames ? "GPU FBX frames" : gg.startWithFrames ? "FBX frames" : gg.startWithUI ? "UI" : gg.startWithColorPicker ? "colorpicker" : gg.startWithHDR ? "HDR" : "menu", gg.runSeconds);
 	return gg.Run();
 }

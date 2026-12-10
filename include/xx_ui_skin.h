@@ -17,6 +17,7 @@ namespace xx {
 	struct DropDownList2Item;
 	struct Slider;
 	struct TextInput;
+	struct ColorPicker;
 
 	// Drawing inputs only. Each control owns its layout and appearance values.
 	struct S9Cfg {
@@ -87,6 +88,17 @@ namespace xx {
 		float colorplus{ 1.f };
 	};
 
+	struct ColorPickerSkin {
+		S9Cfg background{};
+		Paddings paddings{ 12, 12, 12, 12 };
+		Shared<BMFont> font{};
+		RGBA8 textColor{ RGBA8_White };
+		RGBA8 borderColor{ RGBA8_Black };
+		RGBA8 markerColor{ RGBA8_White }, markerOutlineColor{ RGBA8_Black };
+		RGBA8 checkerColor0{ 255, 255, 255, 255 }, checkerColor1{ 204, 204, 204, 255 };
+		float colorplus{ 1.f };
+	};
+
 	struct TextInputSkin {
 		S9Cfg background{};
 		Paddings paddings{};
@@ -137,6 +149,7 @@ namespace xx {
 		InteractionSkin<DropDownListSkin> dropDownList{};
 		InteractionSkin<DropDownListItemSkin> dropDownListItem{};
 		InteractionSkin<SliderSkin> slider{};
+		InteractionSkin<ColorPickerSkin> colorPicker{};
 		InteractionSkin<TextInputSkin> textInput{};
 		InteractionSkin<ScrollViewSkin> scrollView{};
 
@@ -158,6 +171,7 @@ namespace xx {
 		virtual void SkinUpdate(DropDownList2* node);
 		virtual void SkinUpdate(DropDownList2Item* node);
 		virtual void SkinUpdate(Slider* node);
+		virtual void SkinUpdate(ColorPicker* node);
 		virtual void SkinUpdate(TextInput* node);
 	};
 

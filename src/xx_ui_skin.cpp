@@ -8,6 +8,7 @@
 #include "xx_ui_dropdownlist.h"
 #include "xx_ui_dropdownlist2.h"
 #include "xx_ui_slider.h"
+#include "xx_ui_colorpicker.h"
 #include "xx_ui_textinput.h"
 #include "xx_ui_scrollview.h"
 #include "xx_ui_image.h"
@@ -48,6 +49,9 @@ namespace xx {
 		}
 		else if (node->IsBaseOf<TextInput>()) {
 			SkinUpdate(static_cast<TextInput*>(node));
+		}
+		else if (node->IsBaseOf<ColorPicker>()) {
+			SkinUpdate(static_cast<ColorPicker*>(node));
 		}
 		else if (node->IsBaseOf<CheckBox>()) {
 			SkinUpdate(static_cast<CheckBox*>(node));
@@ -198,6 +202,15 @@ namespace xx {
 
 		auto& background = cfg.background;
 		node->RefBackground().Init(node->z, 0, 0, node->size, background.frame, background.center, background.textureScale, background.color, cfg.colorplus);
+	}
+
+	void Skin::SkinUpdate(ColorPicker* node) {
+		if (node->children.len < 1) return;
+		auto& cfg = colorPicker.Get(node);
+		// The control positions the label itself; the skin only supplies its appearance.
+		auto& label = node->RefHexText();
+		label.Init(node->z + 1, label.position, label.anchor, node->fontSize, cfg.textColor, cfg.colorplus
+			, cfg.font ? cfg.font : font);
 	}
 
 	void Skin::SkinUpdate(TextInput* node) {

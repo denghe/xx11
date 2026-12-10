@@ -10,8 +10,8 @@ struct KeymapEntry {
     float fontSize{ 22 };
     xx::RGBA8 color{ 235, 242, 246, 255 };
     bool hasLine{};
-    // Controller attachment, two bends, and text attachment: three segments.
-    std::array<XY, 4> points{};
+    // Controller attachment, one bend, and text attachment: two segments.
+    std::array<XY, 3> points{};
 };
 
 struct KeymapLayout {
@@ -32,6 +32,6 @@ XY GetKeymapTextSize(KeymapEntry const& entry);
 void AttachKeymapConnector(KeymapEntry& entry);
 void MoveKeymapText(KeymapEntry& entry, XY delta);
 
-// Draws the shared controller, panel and all three-segment connectors.
+// Draws the shared controller, panel and all two-segment connectors.
 // The editor calls this before drawing its labels and drag handles.
 void DrawKeymapDecorations(bool showNodes = false);

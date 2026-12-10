@@ -10,6 +10,7 @@
 #include "scene_model_viewer.h"
 #include "scene_spreadsheet.h"
 #include "scene_chat.h"
+#include "scene_ui_colorpicker.h"
 
 void SceneMenu::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
@@ -40,6 +41,9 @@ void SceneMenu::Init() {
 	};
 	ui->Make<xx::LabelButton>()->Init(2, { 290, -95 }, gg.a5, 30).SetTextFTR("Excel Spreadsheet").onClicked = [] {
 		gg.SwitchScene<SceneSpreadsheet>();
+	};
+	ui->Make<xx::LabelButton>()->Init(2, { 290, -190 }, gg.a5, 30).SetTextFTR("ColorPicker").onClicked = [] {
+		gg.SwitchScene<SceneColorPicker>();
 	};
 	ui->Make<xx::Label>()->Init(1, { 0, -310 }, gg.a5, 17).SetText("Esc: Back to main menu / Exit from main menu");
 }

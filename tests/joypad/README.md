@@ -4,8 +4,8 @@ Run after building the `examples_joypad` target, on an unlocked Windows desktop:
 python tests/joypad/keymap_editor_smoke.py --minimum 1024 640
 ```
 
-The script checks scene navigation, text dragging, all four controls of a
-three-segment connector, Chinese text editing, automatic saving, and identical
+The script checks scene navigation, text dragging, all three controls of a
+two-segment connector, Chinese text editing, automatic saving, and identical
 display after restarting the app. It also captures the default layout at
 1280×800 and 1024×640, both editor modes, and the saved display.
 

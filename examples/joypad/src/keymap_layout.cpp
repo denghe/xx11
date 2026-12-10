@@ -18,9 +18,9 @@ namespace {
     }
 
     void AddLine(std::vector<KeymapEntry>& out, std::string id, char32_t const* text,
-        XY pos, XY anchor, std::array<XY, 3> route, xx::RGBA8 color = ink) {
+        XY pos, XY anchor, std::array<XY, 2> route, xx::RGBA8 color = ink) {
         out.push_back({ std::move(id), text, pos, anchor, 22, color, true,
-            { route[0], route[1], route[2], pos } });
+            { route[0], route[1], pos } });
     }
 
     float GlyphWidth(char32_t c, float fontSize) {
@@ -137,47 +137,47 @@ KeymapLayout MakeDefaultKeymapLayout() {
     Add(out, "device", U"XBOX CONTROLLER", { 590, 316 }, { 1, .5f }, 22, muted);
 
     AddLine(out, "lt", U"LT  回正视角 / 锁定", { -590, 226 }, { 0, .5f },
-        { XY{ -149, 115 }, XY{ -190, 164 }, XY{ -300, 226 } });
+        { XY{ -149, 115 }, XY{ -300, 226 } });
     AddLine(out, "lb", U"LB  符文能力", { -590, 186 }, { 0, .5f },
-        { XY{ -143, 89 }, XY{ -205, 146 }, XY{ -300, 186 } });
+        { XY{ -143, 89 }, XY{ -300, 186 } });
     AddLine(out, "rt", U"RT  弓箭 / 射击", { 590, 226 }, { 1, .5f },
-        { XY{ 149, 115 }, XY{ 190, 164 }, XY{ 300, 226 } });
+        { XY{ 149, 115 }, XY{ 300, 226 } });
     AddLine(out, "rb", U"RB  投掷", { 590, 186 }, { 1, .5f },
-        { XY{ 143, 89 }, XY{ 205, 146 }, XY{ 300, 186 } });
+        { XY{ 143, 89 }, XY{ 300, 186 } });
 
     AddLine(out, "left_stick", U"左摇杆：移动", { -590, 64 }, { 0, .5f },
-        { XY{ -157, -26 }, XY{ -240, -26 }, XY{ -300, 64 } });
+        { XY{ -157, -26 }, XY{ -300, 64 } });
     AddLine(out, "left_stick_sub", U"按下左摇杆：蹲下", { -590, 24 }, { 0, .5f },
-        { XY{ -157, -26 }, XY{ -250, -52 }, XY{ -310, 24 } }, muted);
+        { XY{ -157, -26 }, XY{ -310, 24 } }, muted);
     AddLine(out, "right_stick", U"右摇杆：调整视角", { 590, -110 }, { 1, .5f },
-        { XY{ 72, -97 }, XY{ 225, -130 }, XY{ 300, -110 } });
+        { XY{ 72, -97 }, XY{ 300, -110 } });
     AddLine(out, "right_stick_sub", U"按下右摇杆：望远镜模式", { 590, -150 }, { 1, .5f },
-        { XY{ 72, -97 }, XY{ 225, -164 }, XY{ 300, -150 } }, muted);
+        { XY{ 72, -97 }, XY{ 300, -150 } }, muted);
 
     AddLine(out, "back", U"− 键：打开地图", { -40, -190 }, { 1, .5f },
-        { XY{ -57, -11 }, XY{ -20, -80 }, XY{ -30, -170 } });
+        { XY{ -57, -11 }, XY{ -30, -170 } });
     AddLine(out, "start", U"＋ 键：打开菜单", { 40, -190 }, { 0, .5f },
-        { XY{ 57, -11 }, XY{ 20, -80 }, XY{ 30, -170 } });
+        { XY{ 57, -11 }, XY{ 30, -170 } });
 
     AddLine(out, "y", U"Y 键：攻击", { 590, 146 }, { 1, .5f },
-        { XY{ 155, 26 }, XY{ 250, 70 }, XY{ 310, 146 } });
+        { XY{ 155, 26 }, XY{ 310, 146 } });
     AddLine(out, "x", U"X 键：跳跃", { 590, 106 }, { 1, .5f },
-        { XY{ 116, -7 }, XY{ 242, 22 }, XY{ 310, 106 } });
+        { XY{ 116, -7 }, XY{ 310, 106 } });
     AddLine(out, "b", U"B 键：取消 / 移动中技", { 590, 66 }, { 1, .5f },
-        { XY{ 197, -7 }, XY{ 260, 0 }, XY{ 310, 66 } });
+        { XY{ 197, -7 }, XY{ 310, 66 } });
     AddLine(out, "a", U"A 键：确定", { 590, 26 }, { 1, .5f },
-        { XY{ 155, -42 }, XY{ 245, -30 }, XY{ 310, 26 } });
+        { XY{ 155, -42 }, XY{ 310, 26 } });
 
     AddLine(out, "dpad_up", U"方向键上：选择符文", { -590, -236 }, { 0, .5f },
-        { XY{ -78, -85 }, XY{ -220, -160 }, XY{ -300, -214 } });
+        { XY{ -78, -85 }, XY{ -300, -214 } });
     AddLine(out, "dpad_lr", U"方向键左 / 右：选择盾牌与武器", { -590, -274 }, { 0, .5f },
-        { XY{ -78, -85 }, XY{ -250, -180 }, XY{ -280, -252 } }, muted);
+        { XY{ -78, -85 }, XY{ -280, -252 } }, muted);
     AddLine(out, "dpad_down", U"方向键下：吹口哨 / 召唤坐骑", { -590, -312 }, { 0, .5f },
-        { XY{ -78, -85 }, XY{ -245, -150 }, XY{ -245, -312 } }, muted);
+        { XY{ -78, -85 }, XY{ -245, -312 } }, muted);
     AddLine(out, "sensitivity", U"摇杆灵敏度：默认", { 590, -236 }, { 1, .5f },
-        { XY{ 72, -97 }, XY{ 250, -165 }, XY{ 300, -214 } });
+        { XY{ 72, -97 }, XY{ 300, -214 } });
     AddLine(out, "layout", U"按键布局可在设置中调整", { 590, -274 }, { 1, .5f },
-        { XY{ 72, -97 }, XY{ 275, -165 }, XY{ 300, -252 } }, muted);
+        { XY{ 72, -97 }, XY{ 300, -252 } }, muted);
     Add(out, "footer", U"ESC  退出", { 590, -322 }, { 1, .5f }, 22, muted);
     for (auto& entry : out) AttachKeymapConnector(entry);
     return layout;
@@ -233,15 +233,15 @@ void AttachKeymapConnector(KeymapEntry& entry) {
     auto size = GetKeymapTextSize(entry);
     auto min = entry.textPos - size * entry.anchor;
     auto max = min + size;
-    auto from = entry.points[2];
+    auto from = entry.points[1];
     auto center = (min + max) * .5f;
     auto d = from - center;
     // Meet the box boundary facing the incoming route, with a gap from glyphs.
     auto sx = std::abs(d.x) / (size.x * .5f + 8.f);
     auto sy = std::abs(d.y) / (size.y * .5f + 8.f);
     auto s = std::max(sx, sy);
-    if (s > .001f) entry.points[3] = center + d / s;
-    else entry.points[3] = { max.x + 8.f, center.y };
+    if (s > .001f) entry.points[2] = center + d / s;
+    else entry.points[2] = { max.x + 8.f, center.y };
 }
 
 void MoveKeymapText(KeymapEntry& entry, XY delta) {
@@ -256,19 +256,20 @@ bool LoadKeymapLayout() {
     if (!std::getline(input, line)) return false;
     if (!line.empty() && line.back() == '\r') line.pop_back();
     bool legacy = line == "KEYMAP_LAYOUT_V1";
-    if (!legacy && line != "KEYMAP_LAYOUT_V2") return false;
+    bool twoBends = line == "KEYMAP_LAYOUT_V2";
+    if (!legacy && !twoBends && line != "KEYMAP_LAYOUT_V3") return false;
     auto candidate = MakeDefaultKeymapLayout();
     while (std::getline(input, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty()) continue;
         auto fields = SplitTabs(line);
-        if (fields.size() != (legacy ? 14 : 16)) return false;
+        if (fields.size() != (twoBends ? 16 : 14)) return false;
         auto it = std::find_if(candidate.entries.begin(), candidate.entries.end(),
             [&](auto const& entry) { return entry.id == fields[0]; });
         if (it == candidate.entries.end()) continue;
         auto& entry = *it;
         std::array<float, 14> values{};
-        auto numberCount = legacy ? 12 : 14;
+        auto numberCount = twoBends ? 14 : 12;
         for (int i = 0; i < numberCount; ++i) {
             if (!Number(fields[i + 1], values[i]) || std::abs(values[i]) > 100000) return false;
         }
@@ -276,20 +277,15 @@ bool LoadKeymapLayout() {
         entry.anchor = { std::clamp(values[2], 0.f, 1.f), std::clamp(values[3], 0.f, 1.f) };
         entry.fontSize = std::clamp(values[4], KeymapMinimumFontSize, 72.f);
         // IDs define connectors, so a corrupt file cannot silently remove one.
-        for (size_t i = 0; i < 3; ++i) entry.points[i] = { values[6 + i * 2], values[7 + i * 2] };
-        if (legacy) {
-            auto oldEnd = entry.points[2];
-            entry.points[2] = (entry.points[1] + oldEnd) * .5f;
-            entry.text.clear();
-            if (!DecodeText(fields[13], entry.text)) return false;
-        }
-        else {
-            entry.points[3] = { values[12], values[13] };
-            std::string text;
-            if (!Unescape(fields[15], text)) return false;
-            entry.text.clear();
-            if (!DecodeText(text, entry.text)) return false;
-        }
+        entry.points[0] = { values[6], values[7] };
+        // V1 and V2 stored further points; the bend beside the text survives
+        // and the text attachment is recomputed below.
+        entry.points[1] = twoBends ? XY{ values[10], values[11] } : XY{ values[8], values[9] };
+        std::string text;
+        if (legacy) text = fields[13];
+        else if (!Unescape(fields[twoBends ? 15 : 13], text)) return false;
+        entry.text.clear();
+        if (!DecodeText(text, entry.text)) return false;
         AttachKeymapConnector(entry);
     }
     if (input.bad()) return false;
@@ -303,7 +299,7 @@ bool SaveKeymapLayout() {
     temporary += ".tmp";
     std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
     if (!output) return false;
-    output << std::setprecision(std::numeric_limits<float>::max_digits10) << "KEYMAP_LAYOUT_V2\n";
+    output << std::setprecision(std::numeric_limits<float>::max_digits10) << "KEYMAP_LAYOUT_V3\n";
     for (auto const& entry : GetKeymapLayout().entries) {
         output << entry.id << '\t' << entry.textPos.x << '\t' << entry.textPos.y << '\t'
             << entry.anchor.x << '\t' << entry.anchor.y << '\t' << entry.fontSize << '\t'
@@ -334,7 +330,7 @@ void DrawKeymapDecorations(bool showNodes) {
     gg.Quad().DrawFrame(gg.tp_joykb.pics_xbox, XY{ 0, -10 } * gg.scale, { .22f * gg.scale });
     for (auto const& entry : GetKeymapLayout().entries) {
         if (!entry.hasLine) continue;
-        for (size_t i = 0; i < 3; ++i) DrawSegment(entry.points[i], entry.points[i + 1]);
+        for (size_t i = 0; i + 1 < entry.points.size(); ++i) DrawSegment(entry.points[i], entry.points[i + 1]);
         // Cover joints so acute bends do not leave a gap between thick segments.
         for (auto const& p : entry.points) {
             gg.Quad().Draw(dot.tex.pointer, dot.uvRect, p * gg.scale,

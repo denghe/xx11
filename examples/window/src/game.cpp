@@ -3,6 +3,7 @@
 #include "scene_menu.h"
 #include "scene_hdr.h"
 #include "scene_ui.h"
+#include "scene_ui_colorpicker.h"
 #include "scene_frames.h"
 #include "scene_frames_gpu.h"
 #include "scene_model_viewer.h"
@@ -207,6 +208,20 @@ void Game::GLInit() {
 		o.highlight.background.center = p._scale9_ui_button_h;
 	}
 
+	// colorPicker
+	{
+		auto& o = s.colorPicker;
+		o.normal.background.frame = p.ui_panel;
+		o.normal.background.textureScale = { 3, 3 };
+		o.normal.background.center = p._scale9_ui_panel;
+		o.normal.background.color = xx::RGBA8_White;
+		o.normal.paddings = { 14, 14, 14, 14 };
+		o.normal.font = font0;
+		o.dark = o.normal;
+		o.dark.colorplus = 0.5f;
+		o.highlight = o.normal;
+	}
+
 	// scrollView
 	{
 		auto& o = s.scrollView.normal;
@@ -244,6 +259,7 @@ void Game::GLInit() {
 	else if (startWithGpuFrames) SwitchScene<SceneFramesGpu>();
 	else if (startWithFrames) SwitchScene<SceneFrames>();
 	else if (startWithUI) SwitchScene<SceneUI>();
+	else if (startWithColorPicker) SwitchScene<SceneColorPicker>();
 	else if (startWithHDR) SwitchScene<SceneHDR>();
 	else SwitchScene<SceneMenu>();
 }

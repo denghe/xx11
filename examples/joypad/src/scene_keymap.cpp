@@ -210,7 +210,7 @@ void SceneKeymap::Update() {
         for (int32_t i = 0; i < static_cast<int32_t>(entries.size()); ++i) {
             auto& entry = entries[i];
             if (!entry.hasLine) continue;
-            for (int32_t j = 0; j < 4; ++j) {
+            for (int32_t j = 0; j < 3; ++j) {
                 auto distance = (entry.points[j] - mouse).Mag2();
                 if (distance <= bestDistance) {
                     hoverEntry = i; point = j; bestDistance = distance;
@@ -222,7 +222,7 @@ void SceneKeymap::Update() {
         if (selectedEntry >= 0 && entries[selectedEntry].hasLine) {
             auto const& entry = entries[selectedEntry];
             float distance = 11.f * 11.f;
-            for (int32_t j = 0; j < 4; ++j) {
+            for (int32_t j = 0; j < 3; ++j) {
                 auto d = (entry.points[j] - mouse).Mag2();
                 if (d <= distance) {
                     hoverEntry = selectedEntry; point = j; distance = d;
@@ -244,7 +244,7 @@ void SceneKeymap::Update() {
             lastMouse = mouse;
             if (delta.Mag2() > 0) {
                 auto& entry = entries[dragEntry];
-                if (dragPoint < 0 || dragPoint == 3) {
+                if (dragPoint < 0 || dragPoint == 2) {
                     MoveText(entry, delta);
                     RefreshTextNode(dragEntry);
                 }
