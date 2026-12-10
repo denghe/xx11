@@ -7,3 +7,4 @@ build2
 *.exe
 *.plist
 *.mdb
+__pycache__
