@@ -25,6 +25,9 @@ namespace xx {
 		XY textureScale{};
 		UVRect center{};
 		RGBA8 color{};
+		// Optional outer border; an empty frame disables it for this skin state.
+		Frame borderFrame{};
+		RGBA8 borderColor{ RGBA8_White };
 	};
 
 	struct LabelButtonSkin {

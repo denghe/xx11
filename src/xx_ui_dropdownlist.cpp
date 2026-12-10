@@ -57,7 +57,7 @@ namespace xx {
 		auto& popup = cfg.popup;
 		auto itemsBorder = Make<Scale9>();
 		itemsBorder->enabled = enabled;
-		itemsBorder->Init(z + 1000, 0, { 0, 1 }, totalSize, popup.frame, popup.center, popup.textureScale, popup.color, cfg.colorplus);
+		itemsBorder->Init(z + 1000, 0, { 0, 1 }, totalSize, popup, cfg.colorplus);
 		itemsBorder->inParentArea = false;
 
 		auto itemsContent = Make<Node>();

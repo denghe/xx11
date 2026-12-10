@@ -154,8 +154,7 @@ namespace xx {
 	void ColorPicker::TransUpdate() {
 		MouseEventHandlerNode::TransUpdate();
 		auto const& cfg = skin->colorPicker.Get(this);
-		background.Set(cfg.background.frame, cfg.background.center, cfg.background.textureScale
-			, cfg.background.color, cfg.colorplus);
+		background.Set(cfg.background, cfg.colorplus);
 		background.worldMinXY = worldMinXY;
 		background.size = size;
 		background.worldScale = worldScale;

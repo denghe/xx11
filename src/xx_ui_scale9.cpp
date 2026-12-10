@@ -9,12 +9,25 @@ namespace xx {
 		return Node::InitDerived<Scale9>(z_, position_, anchor_, 1, size_);
 	}
 
+	Scale9& Scale9::Init(int32_t z_, XY position_, XY anchor_, XY size_, S9Cfg const& cfg_, float colorplus_) {
+		assert(typeId == cTypeId);
+		Set(cfg_, colorplus_);
+		return Node::InitDerived<Scale9>(z_, position_, anchor_, 1, size_);
+	}
+
 	Scale9& Scale9::Set(Frame const& frame_, UVRect center_, XY textureScale_, RGBA8 color_, float colorplus_) {
 		s9.frame = frame_;
 		s9.center = center_;
 		s9.texScale = textureScale_;
 		s9.color = color_;
 		s9.colorplus = colorplus_;
+		return *this;
+	}
+
+	Scale9& Scale9::Set(S9Cfg const& cfg_, float colorplus_) {
+		Set(cfg_.frame, cfg_.center, cfg_.textureScale, cfg_.color, colorplus_);
+		s9.borderFrame = cfg_.borderFrame;
+		s9.borderColor = cfg_.borderColor;
 		return *this;
 	}
 

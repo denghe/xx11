@@ -68,7 +68,7 @@ namespace xx {
 		background->alpha = alpha;
 		background->Init(z == std::numeric_limits<int32_t>::min() ? z : z - 1,
 			backgroundPosition, anchor, backgroundSize,
-			cfg.background.frame, cfg.background.center, cfg.background.textureScale, cfg.background.color, cfg.colorplus);
+			cfg.background, cfg.colorplus);
 	}
 
 	ScrollView& ScrollView::SetMouseWheelSpeed(float multiplier_) {
@@ -204,11 +204,11 @@ namespace xx {
 				: children[0]->position.x / dragLimit.x;
 			bar->thumbOffset = (length - bar->thumbLength) * std::clamp(value, 0.f, 1.f);
 			bar->RefTrack().Init(barZ, {}, {}, bar->size,
-				cfg.scrollBarTrack.frame, cfg.scrollBarTrack.center, cfg.scrollBarTrack.textureScale, cfg.scrollBarTrack.color);
+				cfg.scrollBarTrack);
 			bar->RefThumb().Init(thumbZ,
 				vertical ? XY{ 0.f, bar->thumbOffset } : XY{ bar->thumbOffset, 0.f }, {},
 				vertical ? XY{ width, bar->thumbLength } : XY{ bar->thumbLength, height },
-				cfg.scrollBarThumb.frame, cfg.scrollBarThumb.center, cfg.scrollBarThumb.textureScale, cfg.scrollBarThumb.color);
+				cfg.scrollBarThumb);
 			bar->UpdateAppearance(true);
 		}
 		scrollBarsDirty = false;
@@ -234,10 +234,8 @@ namespace xx {
 		auto& track = RefTrack();
 		auto& thumb = RefThumb();
 		auto colorplus = std::max(0.f, cfg.scrollBarColorplus);
-		track.Set(cfg.scrollBarTrack.frame, cfg.scrollBarTrack.center,
-			cfg.scrollBarTrack.textureScale, cfg.scrollBarTrack.color, colorplus);
-		thumb.Set(cfg.scrollBarThumb.frame, cfg.scrollBarThumb.center,
-			cfg.scrollBarThumb.textureScale, cfg.scrollBarThumb.color, colorplus);
+		track.Set(cfg.scrollBarTrack, colorplus);
+		thumb.Set(cfg.scrollBarThumb, colorplus);
 		track.FillTrans();
 		thumb.FillTrans();
 	}

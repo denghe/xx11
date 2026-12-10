@@ -426,7 +426,7 @@ namespace xx {
 		background.alpha = alpha;
 		background.Init(z == std::numeric_limits<int32_t>::min() ? z : z - 1,
 			anchor * backgroundSize - cfg.backgroundPaddings.LeftBottom(), anchor, backgroundSize,
-			cfg.background.frame, cfg.background.center, cfg.background.textureScale, cfg.background.color, cfg.colorplus);
+			cfg.background, cfg.colorplus);
 
 		auto& bar = RefScrollBar();
 		auto width = GetScrollBarWidth();
@@ -456,10 +456,10 @@ namespace xx {
 			std::min(width * 2.f, size.y * 0.5f), size.y) : 0.f;
 		bar.thumbOffset = shown ? float((size.y - bar.thumbLength) * (1.0 - scrollOffset / GetMaxScrollOffset())) : 0.f;
 		bar.RefTrack().Init(barZ, {}, {}, bar.size,
-			cfg.scrollBarTrack.frame, cfg.scrollBarTrack.center, cfg.scrollBarTrack.textureScale, cfg.scrollBarTrack.color);
+			cfg.scrollBarTrack);
 		bar.RefThumb().Init(barZ < std::numeric_limits<int32_t>::max() ? barZ + 1 : barZ,
 			{ 0, bar.thumbOffset }, {}, { width, bar.thumbLength },
-			cfg.scrollBarThumb.frame, cfg.scrollBarThumb.center, cfg.scrollBarThumb.textureScale, cfg.scrollBarThumb.color);
+			cfg.scrollBarThumb);
 		bar.UpdateAppearance();
 	}
 
@@ -469,8 +469,8 @@ namespace xx {
 		focused = enabled && visible && view->IsActive() && (MousePosInArea() || dragging);
 		auto const& cfg = view->skin->scrollView.Get(this);
 		auto colorplus = std::max(0.f, cfg.scrollBarColorplus);
-		RefTrack().Set(cfg.scrollBarTrack.frame, cfg.scrollBarTrack.center, cfg.scrollBarTrack.textureScale, cfg.scrollBarTrack.color, colorplus).FillTrans();
-		RefThumb().Set(cfg.scrollBarThumb.frame, cfg.scrollBarThumb.center, cfg.scrollBarThumb.textureScale, cfg.scrollBarThumb.color, colorplus).FillTrans();
+		RefTrack().Set(cfg.scrollBarTrack, colorplus).FillTrans();
+		RefThumb().Set(cfg.scrollBarThumb, colorplus).FillTrans();
 	}
 
 	void LogView::ScrollBar::MousePos2Value() {

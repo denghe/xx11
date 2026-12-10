@@ -715,6 +715,38 @@ namespace ui_input_smoke {
                 tick();
             };
             {
+                auto originalStates = scrollbarSkin->scrollView;
+                leaveBars();
+                for (auto* state : { &scrollbarSkin->scrollView.normal, &scrollbarSkin->scrollView.highlight,
+                    &scrollbarSkin->scrollView.dark }) {
+                    for (auto* appearance : { &state->background, &state->scrollBarTrack, &state->scrollBarThumb }) {
+                        appearance->borderFrame.uvRect = { 41, 43, 48, 48 };
+                        appearance->borderColor = { 80, 120, 160, 100 };
+                    }
+                }
+                scrollbarSkin->scrollView.highlight.scrollBarThumb.borderColor = xx::RGBA8_Green;
+                view->FillTransRecursive();
+                auto borderApplied = view->RefBackground().s9.borderFrame.uvRect.x == 41
+                    && view->RefBackground().s9.borderColor == xx::RGBA8{ 80, 120, 160, 100 };
+                for (auto* bar : { horizontal.pointer, vertical.pointer }) {
+                    borderApplied = borderApplied && bar->RefTrack().s9.borderFrame.uvRect.x == 41
+                        && bar->RefThumb().s9.borderFrame.uvRect.x == 41
+                        && bar->RefTrack().s9.borderColor == xx::RGBA8{ 80, 120, 160, 100 };
+                }
+                moveOnBar(*horizontal, horizontal->size * 0.5f);
+                borderApplied = borderApplied && horizontal->RefThumb().s9.borderColor == xx::RGBA8_Green
+                    && vertical->RefThumb().s9.borderColor == xx::RGBA8{ 80, 120, 160, 100 };
+                scrollbarSkin->scrollView = originalStates;
+                leaveBars();
+                view->FillTransRecursive();
+                check(borderApplied && view->RefBackground().s9.borderFrame.uvRect.data == 0
+                    && horizontal->RefTrack().s9.borderFrame.uvRect.data == 0
+                    && horizontal->RefThumb().s9.borderFrame.uvRect.data == 0
+                    && vertical->RefTrack().s9.borderFrame.uvRect.data == 0
+                    && vertical->RefThumb().s9.borderFrame.uvRect.data == 0,
+                    "scroll view background tracks and thumbs apply skin borders and hover colors and clear removed borders");
+            }
+            {
                 auto originalViewConfig = scrollbarSkin->scrollView.normal;
                 auto originalBackground = scrollbarSkin->scrollView.normal.background.color;
                 leaveBars();
@@ -2402,11 +2434,15 @@ namespace ui_input_smoke {
                 && styledSlider->RefFill().s9.color == xx::RGBA8_Green
                 && styledSlider->RefThumb().s9.color == xx::RGBA8_Blue,
                 "assigning a slider skin changes subsequent geometry and bar and block styles");
+            firstSkin->dropDownList.normal.popup.borderFrame.uvRect = { 73, 0, 48, 48 };
+            firstSkin->dropDownList.normal.popup.borderColor = xx::RGBA8_Red;
             dropdown->PopList();
             auto capturedItem = dropdown->ItemsAt(0);
             check(dropdown->skin == firstSkin
                 && dropdown->RefPopupBackground().s9.color == firstSkin->dropDownList.normal.popup.color
                 && dropdown->RefPopupBackground().s9.texScale.x == 1
+                && dropdown->RefPopupBackground().s9.borderFrame.uvRect.x == 73
+                && dropdown->RefPopupBackground().s9.borderColor == xx::RGBA8_Red
                 && capturedItem->skin == firstSkin
                 && capturedItem->RefText().bmf == firstSkin->dropDownListItem.normal.font,
                 "delayed dropdown popup and items use the owner's captured skin");
@@ -2414,7 +2450,8 @@ namespace ui_input_smoke {
             dropdown->SetSkin(secondSkin);
             dropdown->PopList();
             check(dropdown->RefPopupBackground().s9.color == xx::RGBA8_Yellow
-                && dropdown->RefPopupBackground().s9.texScale.x == 3,
+                && dropdown->RefPopupBackground().s9.texScale.x == 3
+                && dropdown->RefPopupBackground().s9.borderFrame.uvRect.data == 0,
                 "dropdown popup follows the owner's assigned skin independently from Scale9 defaults");
             auto item = dropdown->ItemsAt(0);
             check(item->skin == secondSkin && item->RefText().bmf == secondSkin->dropDownListItem.normal.font
@@ -2470,22 +2507,32 @@ namespace ui_input_smoke {
             auto checkControlStates = [&](auto* control, auto& states, xx::Scale9& background, std::string_view name) {
                 states.normal.colorplus = 0.8f;
                 states.highlight.colorplus = 1.25f;
+                states.normal.background.borderFrame.uvRect = { 71, 0, 48, 48 };
+                states.normal.background.borderColor = xx::RGBA8_Red;
+                states.highlight.background.borderFrame.uvRect = { 72, 0, 48, 48 };
+                states.highlight.background.borderColor = xx::RGBA8_Green;
                 states.dark = states.normal;
                 states.dark.colorplus = 0.3f;
                 states.dark.background.frame.uvRect.x = 61;
+                states.dark.background.borderFrame.uvRect.x = 73;
+                states.dark.background.borderColor = xx::RGBA8_Blue;
+                auto borderIs = [&](xx::S9Cfg const& cfg) {
+                    return background.s9.borderFrame.uvRect.data == cfg.borderFrame.uvRect.data
+                        && background.s9.borderColor == cfg.borderColor;
+                };
                 if constexpr (requires { states.dark.font; }) states.dark.font = stateFont;
                 control->SetSkin(firstSkin);
                 control->selected = control->focused = false;
                 control->SetEnabledRecursive(true);
                 control->FillTransRecursive();
-                auto passes = childBrightnessIs(control, 0.8f);
+                auto passes = childBrightnessIs(control, 0.8f) && borderIs(states.normal.background);
                 control->selected = control->focused = true;
                 control->FillTransRecursive();
-                passes = passes && childBrightnessIs(control, 1.25f);
+                passes = passes && childBrightnessIs(control, 1.25f) && borderIs(states.highlight.background);
                 control->SetEnabledRecursive(false);
                 control->FillTransRecursive();
                 passes = passes && childBrightnessIs(control, 0.3f)
-                    && background.s9.frame.uvRect.x == 61;
+                    && background.s9.frame.uvRect.x == 61 && borderIs(states.dark.background);
                 if constexpr (requires { states.dark.font; }) {
                     for (auto& child : control->children) {
                         if (child->template IsBaseOf<xx::Label>())
@@ -2494,11 +2541,16 @@ namespace ui_input_smoke {
                 }
                 control->SetEnabledRecursive(true);
                 control->FillTransRecursive();
-                passes = passes && childBrightnessIs(control, 1.25f);
+                passes = passes && childBrightnessIs(control, 1.25f) && borderIs(states.highlight.background);
                 control->selected = control->focused = false;
                 control->FillTransRecursive();
-                check(passes && childBrightnessIs(control, 0.8f),
-                    std::format("{} applies each state brightness and disabled overrides selected and focused", name));
+                passes = passes && childBrightnessIs(control, 0.8f) && borderIs(states.normal.background);
+                states.normal.background.borderFrame.Clear();
+                states.normal.background.borderColor = xx::RGBA8_White;
+                control->FillTransRecursive();
+                check(passes && !background.s9.borderFrame && !background.s9.borderCacheValid
+                    && borderIs(states.normal.background),
+                    std::format("{} applies each state brightness and border and clears removed borders; disabled overrides selected and focused", name));
             };
             checkControlStates(labelButton.pointer, firstSkin->labelButton, labelButton->RefBackground(), "LabelButton");
             checkControlStates(imageButton.pointer, firstSkin->imageButton, imageButton->RefBackground(), "ImageButton");
@@ -2795,6 +2847,33 @@ namespace ui_input_smoke {
                         }
                         return true;
                     };
+                    auto backgroundMatchesS9B = [&](xx::Node* node, xx::S9Cfg const& appearance,
+                        float brightness, int expectedCount) {
+                        if (!appearance.borderFrame) return backgroundMatchesS9(node, appearance, brightness, expectedCount);
+                        xx::S9B reference;
+                        reference.frame = appearance.frame;
+                        reference.center = appearance.center;
+                        reference.texScale = appearance.textureScale;
+                        reference.color = appearance.color;
+                        reference.borderFrame = appearance.borderFrame;
+                        reference.borderColor = appearance.borderColor;
+                        reference.colorplus = brightness;
+                        reference.pos = node->worldMinXY;
+                        reference.size = node->size;
+                        reference.scale = node->worldScale;
+                        reference.anchor = 0;
+                        reference.Update();
+                        captureNode(node);
+                        if (!reference.borderCacheValid || quad.count != expectedCount) return false;
+                        for (int i = 0; i < 9; ++i) {
+                            auto border = reference.cachedBorderQuads[i];
+                            auto body = reference.cachedQuads[i];
+                            border.color.a = (uint8_t)(appearance.borderColor.a * node->alpha);
+                            body.color.a = (uint8_t)(appearance.color.a * node->alpha);
+                            if (!sameQuad(quad.data[i], border) || !sameQuad(quad.data[i + 9], body)) return false;
+                        }
+                        return true;
+                    };
 
                     auto appearance = drawingAppearance;
                     appearance.color = { 11, 22, 33, 160 };
@@ -2843,6 +2922,16 @@ namespace ui_input_smoke {
                     check(borderRemoved && layerAlphaIs(.5f),
                         "clearing and restoring a Scale9 border preserves its body and restores both layer opacities");
 
+                    auto borderAppearance = appearance;
+                    borderAppearance.borderFrame = borderFrame;
+                    borderAppearance.borderColor = borderColor;
+                    borderedPanel->Init(1, { 10, 20 }, 0, { 100, 80 }, borderAppearance, .7f);
+                    auto configApplied = layerAlphaIs(.5f);
+                    borderedPanel->Set(appearance, .7f).FillTrans();
+                    check(configApplied && !borderedPanel->s9.borderFrame && !borderedPanel->s9.borderCacheValid
+                        && backgroundMatchesS9(borderedPanel.pointer, appearance, .7f, 9),
+                        "Scale9 configuration Init copies both layers and configuration Set clears an omitted border");
+
                     for (auto* cfg : { &drawingSkin->textInput.normal, &drawingSkin->textInput.highlight,
                         &drawingSkin->textInput.dark }) {
                         cfg->background = appearance;
@@ -2890,6 +2979,44 @@ namespace ui_input_smoke {
                     }
                     check(pickerUnchanged,
                         "ColorPicker with a default empty border retains the original S9 background opacity and draw order");
+                    auto setBorderStates = [&](auto& states) {
+                        states.normal.background = borderAppearance;
+                        states.highlight.background = borderAppearance;
+                        states.highlight.background.borderFrame.uvRect.x += 8;
+                        states.highlight.background.borderColor = { 50, 150, 200, 120 };
+                        states.dark.background = appearance;
+                    };
+                    setBorderStates(drawingSkin->textInput);
+                    setBorderStates(drawingSkin->colorPicker);
+                    auto checkEmbeddedBorder = [&](auto* control, auto& states, int contentQuads, std::string_view name) {
+                        auto passed = true;
+                        for (int state : { 0, 1, 2, 0 }) {
+                            control->selected = state != 0;
+                            control->enabled = state != 2;
+                            auto const& cfg = states.Get(control);
+                            for (float opacity : { .5f, 0.f, 1.f }) {
+                                control->alpha = opacity;
+                                for (int pass = 0; pass < 3; ++pass) {
+                                    control->FillTrans();
+                                    passed = passed && backgroundMatchesS9B(control, cfg.background, cfg.colorplus,
+                                        (cfg.background.borderFrame ? 18 : 9) + contentQuads);
+                                }
+                            }
+                        }
+                        check(passed, std::format("{} skin borders preserve layer order geometry and opacity across state changes and repeated refreshes", name));
+                    };
+                    checkEmbeddedBorder(drawingInput.pointer, drawingSkin->textInput, 0, "TextInput");
+                    checkEmbeddedBorder(drawingPicker.pointer, drawingSkin->colorPicker, 14, "ColorPicker");
+                    auto plainSkin = xx::MakeShared<xx::Skin>(*drawingSkin);
+                    plainSkin->textInput.normal.background = appearance;
+                    plainSkin->colorPicker.normal.background = appearance;
+                    drawingInput->SetSkin(plainSkin);
+                    drawingPicker->SetSkin(plainSkin);
+                    drawingInput->FillTrans();
+                    drawingPicker->FillTrans();
+                    check(backgroundMatchesS9(drawingInput.pointer, appearance, .7f, 9)
+                        && backgroundMatchesS9(drawingPicker.pointer, appearance, 1.f, 23),
+                        "assigning a borderless skin removes embedded TextInput and ColorPicker borders without leaving cached border quads");
                     game.uiColorPickerFrames = std::move(previousPickerFrames);
                 }
 
