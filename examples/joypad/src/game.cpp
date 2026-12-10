@@ -4,6 +4,7 @@
 #include "scene_keymap.h"
 #include "scene_keymap_editor.h"
 #include "scene_joyanim.h"
+#include "scene_border_s9_test.h"
 #include "keymap_layout.h"
 #include <tp_base_font0_chars.h>
 
@@ -230,7 +231,8 @@ void Game::GLInit() {
 	for (auto& entry : GetKeymapLayout().entries) {
 		AttachKeymapConnector(entry);
 	}
-	if (startInJoyAnim) SwitchScene<SceneJoyAnim>();
+	if (startInBorderS9Test) SwitchScene<SceneBorderS9Test>();
+	else if (startInJoyAnim) SwitchScene<SceneJoyAnim>();
 	else if (startInKeymapEditor) SwitchScene<SceneKeymapEditor>();
 	else if (startInKeymap) SwitchScene<SceneKeymap>();
 	else SwitchScene<SceneMenu>();

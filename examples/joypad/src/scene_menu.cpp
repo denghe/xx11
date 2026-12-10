@@ -3,6 +3,7 @@
 #include "scene_menu.h"
 #include "scene_keymap.h"
 #include "scene_joyanim.h"
+#include "scene_border_s9_test.h"
 
 void SceneMenu::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
@@ -12,6 +13,9 @@ void SceneMenu::Init() {
 	};
 	ui->Make<xx::LabelButton>()->Init(2, { 0, 0 }, gg.a5, 30).SetTextFTR("JoyAnim").onClicked = [] {
 		gg.SwitchScene<SceneJoyAnim>();
+	};
+	ui->Make<xx::LabelButton>()->Init(2, { 0, -95 }, gg.a5, 30).SetTextFTR("BorderS9Test").onClicked = [] {
+		gg.SwitchScene<SceneBorderS9Test>();
 	};
 	ui->Make<xx::Label>()->Init(1, { 0, -310 }, gg.a5, 17).SetText("Esc: Back to main menu / Exit from main menu");
 }
