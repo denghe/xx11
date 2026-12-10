@@ -306,10 +306,10 @@ def run(args):
         close(process, window)
         print("PASS: default/minimum rendering and display-to-editor scene switch", flush=True)
 
-        # Loading a partial file retains all unspecified defaults. The title is
+        # Loading a partial file retains all unspecified defaults. The LT callout is
         # a deterministic starting point for the first drag/autosave operation.
         layout_path = args.artifacts / "edited-layout.txt"
-        fixture = ["title", "-565", "308", "0", "0.5", "32", "0"]
+        fixture = ["lt", "-565", "308", "0", "0.5", "32", "1"]
         fixture += ["0"] * 6 + ["设置"]
         layout_path.write_text("KEYMAP_LAYOUT_V3\n" + "\t".join(fixture) + "\n", encoding="utf-8")
         process, window = launch("keymap_editor", layout_path, "editor")
@@ -321,11 +321,11 @@ def run(args):
         saved = wait_until(
             lambda: (state if (state := read_layout(layout_path))
                      and len(state) > 1 else None), "first autosaved drag")
-        near(saved["title"]["position"], (-540, 298), "title drag")
+        near(saved["lt"]["position"], (-540, 298), "LT callout drag")
         assert all(entry["font_size"] >= 22 for entry in saved.values())
         assert all(len(entry["points"]) == 3 for entry in saved.values())
         assert read_style(layout_path) == {"width": 5.0, "color": [113, 222, 196, 255]}
-        print("PASS: title drag autosaves all nodes and minimum font sizes", flush=True)
+        print("PASS: LT callout drag autosaves all nodes and minimum font sizes", flush=True)
 
         # A face-button callout has a distinct controller attachment point.
         entry = saved["y"]
@@ -455,10 +455,10 @@ def run(args):
         print("PASS: line width limits, color/alpha preview, modal input, Cancel cleanup, Escape and confirmed autosave", flush=True)
 
         window.click(args.edit_button)
-        title = read_layout(layout_path)["title"]
-        window.click((title["position"][0] + 25, title["position"][1]))
-        window.replace_text(title["text"], "键位编辑测试")
-        wait_until(lambda: read_layout(layout_path)["title"]["text"] == "键位编辑测试",
+        callout = read_layout(layout_path)["lt"]
+        window.click((callout["position"][0] + 25, callout["position"][1]))
+        window.replace_text(callout["text"], "键位编辑测试")
+        wait_until(lambda: read_layout(layout_path)["lt"]["text"] == "键位编辑测试",
                    "Unicode text autosave")
         window.move((-610, -390))
         capture(process.pid, args.artifacts / "keymap-editor-text.png")

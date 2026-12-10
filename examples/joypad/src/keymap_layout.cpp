@@ -9,13 +9,7 @@ namespace {
     constexpr xx::RGBA8 ink{ 235, 242, 246, 255 };
     constexpr xx::RGBA8 muted{ 174, 192, 204, 255 };
     constexpr xx::RGBA8 accent{ 113, 222, 196, 255 };
-    constexpr xx::RGBA8 accentSoft{ 77, 152, 141, 255 };
     constexpr xx::RGBA8 panel{ 25, 39, 53, 255 };
-
-    void Add(std::vector<KeymapEntry>& out, std::string id, char32_t const* text,
-        XY pos, XY anchor, float fontSize = 22, xx::RGBA8 color = ink) {
-        out.push_back({ std::move(id), text, pos, anchor, fontSize, color, false, {} });
-    }
 
     void AddLine(std::vector<KeymapEntry>& out, std::string id, char32_t const* text,
         XY pos, XY anchor, std::array<XY, 2> route, xx::RGBA8 color = ink) {
@@ -25,8 +19,6 @@ namespace {
 
     float WrapWidth(KeymapEntry const& entry) {
         if (entry.id.starts_with("dpad_")) return 520.f;
-        if (entry.id == "footer") return 1100.f;
-        if (entry.id == "title" || entry.id == "subtitle") return 480.f;
         return 300.f;
     }
 
@@ -99,10 +91,6 @@ namespace {
 KeymapLayout MakeDefaultKeymapLayout() {
     KeymapLayout layout;
     auto& out = layout.entries;
-    Add(out, "title", U"SETTINGS", { -590, 317 }, { 0, .5f }, 32);
-    Add(out, "subtitle", U"KEYMAP", { -590, 273 }, { 0, .5f }, 22, muted);
-    Add(out, "device", U"XBOX CONTROLLER", { 590, 316 }, { 1, .5f }, 22, muted);
-
     AddLine(out, "lt", U"LT", { -280.189575f, 185.622665f }, { 0, .5f },
         { XY{ -142.5849f, 126.320755f }, XY{ -200.377365f, 153.924545f } });
     AddLine(out, "lb", U"LB", { -338.679565f, 122.981323f }, { 0, .5f },
@@ -139,7 +127,6 @@ KeymapLayout MakeDefaultKeymapLayout() {
         { XY{ -52.1320763f, -90.8490601f }, XY{ -54.622654f, -150.981155f } }, muted);
     AddLine(out, "dpad_down", U"DPAD DOWN", { -296.036133f, -232.754807f }, { 0, .5f },
         { XY{ -76.8679276f, -112.924522f }, XY{ -154.433945f, -168.98114f } }, muted);
-    Add(out, "footer", U"ESC", { 590, -322 }, { 1, .5f }, 22, muted);
     for (auto& entry : out) AttachKeymapConnector(entry);
     return layout;
 }
@@ -311,8 +298,6 @@ void DrawKeymapDecorations(bool showNodes) {
     auto& dot = gg.tp_base.ui_dot;
     gg.Quad().DrawFrame(dot, {},
         { 1240.f * gg.scale, 690.f * gg.scale }, 0, 1, panel);
-    gg.Quad().DrawFrame(dot, XY{ 0, 256 } * gg.scale,
-        { 1190.f * gg.scale, 2.f * gg.scale }, 0, 1, accentSoft);
     gg.Quad().DrawFrame(gg.tp_joykb.pics_xbox, XY{ 0, -10 } * gg.scale, { .22f * gg.scale });
     DrawKeymapControllerHighlights();
     auto const& layout = GetKeymapLayout();
