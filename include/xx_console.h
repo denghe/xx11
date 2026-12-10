@@ -3,6 +3,7 @@
 #include "xx_ui_logview.h"
 #include "xx_ui_textinput.h"
 #include "xx_ui_image.h"
+#include "xx_ui_labelbutton.h"
 
 namespace xx {
 
@@ -85,6 +86,7 @@ namespace xx {
         Shared<ConsolePanel> panel;
         Shared<LogView> logs;
         Shared<ConsoleInput> input;
+        Shared<LabelButton> copyButton;
         bool layoutDirty{}, focusPending{};
 
         void Emit(std::string text_, Level level_);
@@ -92,6 +94,7 @@ namespace xx {
         void Layout();
         void Rebuild();
         void AppendToView(Line const& line_);
+        void CopyToClipboard();
         void Submit(std::string const& text_);
         void HistoryStep(int32_t dir_);
     };

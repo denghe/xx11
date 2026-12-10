@@ -12,6 +12,7 @@ namespace xx {
         constexpr float cMargin{ 16.f };          // distance from the top-left window corner
         constexpr float cPadding{ 12.f };         // inside the panel
         constexpr float cInputHeight{ 52.f };
+        constexpr float cCopyWidth{ 100.f };
         constexpr float cMaxWidth{ 1600.f };
         constexpr float cMinHeight{ 180.f };
         constexpr float cMaxHeight{ 560.f };
@@ -199,6 +200,14 @@ namespace xx {
         ti.colorplus = 1.f;
         skin->textInput.highlight = skin->textInput.dark = ti;
 
+        auto& button = skin->labelButton.normal;
+        flat(button.background, cInputColor);
+        button.paddings = {};
+        button.font = g.defaultSkin->font;
+        button.colorplus = 1.f;
+        skin->labelButton.highlight = skin->labelButton.dark = button;
+        flat(skin->labelButton.highlight.background, cTrackColor);
+
         root.Emplace()->InitRoot(g.scale);
         backdrop = root->Make<Image>();
         panel = root->Make<ConsolePanel>();
@@ -210,6 +219,10 @@ namespace xx {
         input->console = this;
         input->SetPlaceholder(U"输入命令 / Type a command...");
         input->onSubmit = [this](std::string const& text) { Submit(text); };
+        copyButton = root->Make<LabelButton>();
+        copyButton->SetSkin(skin);
+        copyButton->Init(cZ + 3, 0, { 1, 0 }, fontSize).SetTextFTR("Copy");
+        copyButton->onClicked = [this] { CopyToClipboard(); };
         layoutDirty = true;
         return true;
     }
@@ -234,7 +247,15 @@ namespace xx {
         backdrop->Init(cZ, { 0, 0 }, { 0, 0 }, g.uiTextInputRect, panelSize, false, ImageRadians::Zero, cPanelColor);
         panel->InitDerived<ConsolePanel>(cZ + 1, { 0, 0 }, { 0, 0 }, 1, panelSize);
         logs->Init(cZ + 2, { cPadding, height - cPadding }, { 0, 1 }, 1, inner, std::max(1, maxLines));
-        input->Init(cZ + 3, { cPadding, cPadding }, { 0, 0 }, { inner.x, cInputHeight }, fontSize);
+        auto copyWidth = std::min(cCopyWidth, inner.x * 0.5f);
+        auto inputWidth = std::max(1.f, inner.x - copyWidth - cPadding);
+        input->Init(cZ + 3, { cPadding, cPadding }, { 0, 0 }, { inputWidth, cInputHeight }, fontSize);
+        copyButton->position = { width - cPadding, cPadding };
+        copyButton->fixedSize = { copyWidth, cInputHeight };
+        copyButton->fontSize = fontSize * (copyWidth / cCopyWidth);
+        copyButton->FillTransRecursive();
+        auto& copyText = copyButton->RefText();
+        copyText.position = (copyButton->size - copyText.GetScaledSize()) * 0.5f;
         root->FillTransRecursive();
         Rebuild();
     }
@@ -259,6 +280,26 @@ namespace xx {
             layout.Text(line_.time, fontSize * 0.75f, lineHeight, cTimeColor)
                 .Text(text, fontSize, lineHeight, color).EndLine();
         });
+    }
+
+    void Console::CopyToClipboard() {
+        auto& g = *GameBase::instance;
+        if (!g.wnd) return;
+        std::string text;
+        auto append = [&](std::deque<Line> const& entries) {
+            for (auto const& line : entries) {
+                text.append(line.time).append(line.text).push_back('\n');
+            }
+        };
+        append(lines);
+        {
+            // Include output that has not reached Frame(), without consuming it.
+            std::lock_guard lock(mutex);
+            append(pending);
+            text.append(partial);
+        }
+        g.wnd->SetClipboardText(text);
+        if (input) input->SetFocus();
     }
 
     void Console::Submit(std::string const& text_) {
@@ -302,6 +343,10 @@ namespace xx {
 
     int32_t ConsoleInput::OnKey(int32_t key_, int32_t action_, int32_t mods_) {
         if (console && action_ != GLFW_RELEASE) {
+            if (key_ == GLFW_KEY_C && (mods_ & GLFW_MOD_CONTROL) && GetText32().empty()) {
+                console->CopyToClipboard();
+                return 1;
+            }
             if (key_ == GLFW_KEY_UP || key_ == GLFW_KEY_DOWN) {
                 console->HistoryStep(key_ == GLFW_KEY_UP ? -1 : 1);
                 return 1;
