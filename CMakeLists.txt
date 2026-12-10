@@ -6,6 +6,8 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+# 供 tests/standalone-compile 读取真实编译参数（cl.exe 路径、include 目录、宏）
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(XX_BUILD_EXAMPLES "Build all example applications" ${PROJECT_IS_TOP_LEVEL})
 SET(BUILD_TESTING OFF CACHE BOOL "BUILD_TESTING" FORCE)
@@ -41,14 +43,33 @@ SET(OP_DISABLE_EXAMPLES ON CACHE BOOL "OP_DISABLE_EXAMPLES" FORCE)
 SET(OP_DISABLE_HTTP ON CACHE BOOL "OP_DISABLE_HTTP" FORCE)
 add_subdirectory(opusfile opusfile)
 
-file(GLOB xx_sources CONFIGURE_DEPENDS
+option(XX_UNITY_BUILD "Compile the engine as a single translation unit (src/xx.cpp)" ON)
+
+file(GLOB xx_support CONFIGURE_DEPENDS
 	include/*.h
 	include/*.natvis
-	src/xx.cpp
 	deps/*.h
 	deps/*.cpp
 	stb/*.h
 )
+
+# xx.cpp merges every engine .cpp into one translation unit. With the option OFF the
+# same sources are grouped into six layered units (see docs/tu-split-plan.md); each
+# tu_*.cpp includes the .cpp files of its layer, so they are never compiled twice.
+if (XX_UNITY_BUILD)
+	set(xx_engine_sources src/xx.cpp)
+else()
+	set(xx_engine_sources
+		src/tu_core.cpp
+		src/tu_platform.cpp
+		src/tu_render.cpp
+		src/tu_audio.cpp
+		src/tu_ui.cpp
+		src/tu_framework.cpp
+	)
+endif()
+
+set(xx_sources ${xx_support} ${xx_engine_sources})
 add_library(xx
     ${xx_sources}
 )
