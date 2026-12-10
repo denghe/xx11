@@ -54,6 +54,7 @@
 #include "xx_s9.cpp"
 
 #include "xx_ui_skin.cpp"
+#include "xx_ui_utils.cpp"
 #include "xx_ui_background.cpp"
 #include "xx_ui_button.cpp"
 #include "xx_ui_checkbox.cpp"

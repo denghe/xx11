@@ -37,6 +37,7 @@ void Game::GLInit() {
 	xx::RectPacker rp;
 	rp.AddFramePointsToFS(tp_base);
 	rp.AddFramePointsToFS(tp_res);
+	rp.AddFramePointsToFS(uiColorPickerFrames);
 	rp.AutoPack();
 
 	// replace "system" frame for combine tex
@@ -220,6 +221,8 @@ void Game::GLInit() {
 		o.dark = o.normal;
 		o.dark.colorplus = 0.5f;
 		o.highlight = o.normal;
+		o.highlight.background.frame = p.ui_button_h;
+		o.highlight.background.center = p._scale9_ui_button_h;
 	}
 
 	// scrollView

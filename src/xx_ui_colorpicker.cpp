@@ -1,77 +1,11 @@
 #pragma once
 #include "xx_ui_colorpicker.h"
+#include "xx_ui_utils.h"
 #include "xx_ui_slider.h"
 #include "xx_gamebase.h"
 #include "xx_glfw.h"
 
 namespace xx {
-
-	namespace {
-
-		// Gradients are generated once, on first draw, so the control needs no assets.
-		struct ColorPickerTextures {
-			Shared<GLTexture> white, rampH, rampV, hue;
-		};
-
-		ColorPickerTextures const& GetColorPickerTextures() {
-			static ColorPickerTextures textures = [] {
-				constexpr int32_t cRampSize{ 256 };
-				ColorPickerTextures rtv;
-
-				uint8_t white[4]{ 255, 255, 255, 255 };
-				rtv.white = MakeShared<GLTexture>(LoadGLTexture(white, 1, 1, GL_RGBA));
-
-				// Premultiplied white with an alpha ramp; the quad shader multiplies
-				// the tint with it, so a black tint darkens and a color tint fades in.
-				std::vector<uint8_t> rampH(size_t(cRampSize) * 4);
-				for (int32_t i = 0; i < cRampSize; ++i) {
-					auto a = (uint8_t)i;
-					rampH[i * 4 + 0] = rampH[i * 4 + 1] = rampH[i * 4 + 2] = a;
-					rampH[i * 4 + 3] = a;
-				}
-				rtv.rampH = MakeShared<GLTexture>(LoadGLTexture(rampH.data(), cRampSize, 1, GL_RGBA));
-				rtv.rampH->SetParm(GL_LINEAR, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE);
-
-				// Row 0 is the top of the quad: transparent at the top, opaque at the bottom.
-				std::vector<uint8_t> rampV(size_t(cRampSize) * 4);
-				for (int32_t i = 0; i < cRampSize; ++i) {
-					auto a = (uint8_t)i;
-					rampV[i * 4 + 0] = rampV[i * 4 + 1] = rampV[i * 4 + 2] = a;
-					rampV[i * 4 + 3] = a;
-				}
-				rtv.rampV = MakeShared<GLTexture>(LoadGLTexture(rampV.data(), 1, cRampSize, GL_RGBA));
-				rtv.rampV->SetParm(GL_LINEAR, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE);
-
-				std::vector<uint8_t> hue(size_t(cRampSize) * 4);
-				for (int32_t i = 0; i < cRampSize; ++i) {
-					auto c = ColorPicker::FromHSV(i / double(cRampSize - 1), 1, 1, 1);
-					hue[i * 4 + 0] = c.r;
-					hue[i * 4 + 1] = c.g;
-					hue[i * 4 + 2] = c.b;
-					hue[i * 4 + 3] = 255;
-				}
-				rtv.hue = MakeShared<GLTexture>(LoadGLTexture(hue.data(), cRampSize, 1, GL_RGBA));
-				rtv.hue->SetParm(GL_LINEAR, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE);
-				return rtv;
-			}();
-			return textures;
-		}
-
-		inline double Clamp01(double v_) {
-			return v_ < 0 ? 0 : (v_ > 1 ? 1 : v_);
-		}
-
-		// The blend state expects premultiplied colors.
-		inline RGBA8 Premultiply(RGBA8 c_, float alphaMul_) {
-			auto a = (uint8_t)(c_.a * alphaMul_);
-			return { (uint8_t)(c_.r * a / 255), (uint8_t)(c_.g * a / 255), (uint8_t)(c_.b * a / 255), a };
-		}
-
-		inline bool PosInRect(XY pos_, XY size_, XY p_) {
-			return p_.x >= pos_.x && p_.y >= pos_.y && p_.x <= pos_.x + size_.x && p_.y <= pos_.y + size_.y;
-		}
-
-	}
 
 	RGBA8 ColorPicker::FromHSV(double h_, double s_, double v_, double a_) {
 		h_ -= std::floor(h_);
@@ -374,16 +308,16 @@ namespace xx {
 		if (!layoutValid) return;
 		auto& g = *GameBase::instance;
 		auto const& cfg = skin->colorPicker.Get(this);
-		auto const& t = GetColorPickerTextures();
+		auto const& t = g.uiColorPickerFrames;
 		background.Draw();
 
 		auto const& ws = worldScale;
-		auto quad = [&](GLTexture* tex_, UVRect rect_, XY localPos_, XY localSize_, RGBA8 c_) {
-			g.Quad().Draw(tex_, rect_, worldMinXY + localPos_ * ws, 0
-				, localSize_ * ws / XY{ (float)rect_.w, (float)rect_.h }, 0, 1.f, c_);
+		auto quad = [&](Frame const& frame_, XY localPos_, XY localSize_, RGBA8 c_) {
+			g.Quad().Draw(frame_.tex, frame_.uvRect, worldMinXY + localPos_ * ws, 0
+				, localSize_ * ws / frame_.Size(), 0, 1.f, c_);
 		};
 		auto solid = [&](XY localPos_, XY localSize_, RGBA8 c_) {
-			quad(t.white, t.white->Rect(), localPos_, localSize_, Premultiply(c_, alpha));
+			quad(t.white, localPos_, localSize_, Premultiply(c_, alpha));
 		};
 		auto frame = [&](XY localPos_, XY localSize_, float thickness_, RGBA8 c_) {
 			if (thickness_ <= 0 || localSize_.x <= thickness_ * 2 || localSize_.y <= thickness_ * 2) return;
@@ -408,15 +342,15 @@ namespace xx {
 
 		// Saturation / value square: pure hue, then white and black alpha ramps.
 		auto hueColor = FromHSV(hue, 1, 1, 1);
-		quad(t.white, t.white->Rect(), svPos, svSize, { hueColor.r, hueColor.g, hueColor.b, 255 });
-		quad(t.rampH, t.rampH->Rect(), svPos, svSize, Premultiply(RGBA8_White, alpha));
-		quad(t.rampV, t.rampV->Rect(), svPos, svSize, Premultiply(RGBA8_Black, alpha));
+		quad(t.white, svPos, svSize, { hueColor.r, hueColor.g, hueColor.b, 255 });
+		quad(t.rampH, svPos, svSize, Premultiply(RGBA8_White, alpha));
+		quad(t.rampV, svPos, svSize, Premultiply(RGBA8_Black, alpha));
 
-		quad(t.hue, t.hue->Rect(), huePos, hueSize, Premultiply(RGBA8_White, alpha));
+		quad(t.hue, huePos, hueSize, Premultiply(RGBA8_White, alpha));
 
 		if (alphaEnabled) {
 			checker(alphaPos, alphaSize);
-			quad(t.rampH, t.rampH->Rect(), alphaPos, alphaSize
+			quad(t.rampH, alphaPos, alphaSize
 				, Premultiply({ color.r, color.g, color.b, 255 }, alpha));
 		}
 

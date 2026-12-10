@@ -6,6 +6,7 @@
 #include "xx_grid2dbox.h"
 #include "xx_node.h"
 #include "xx_ui_skin.h"
+#include "xx_ui_utils.h"
 #include "xx_bmfont.h"
 #include "xx_input.h"
 #include "xx_sound.h"
@@ -122,6 +123,7 @@ namespace xx {
         Grid2dBox uiGrid;
         List<Weak<Node>> uiAutoUpdates;
         Frame uiTextInputRect;
+        ColorPickerFrames uiColorPickerFrames;              // Initialized before GLInit; can be packed with other UI frames.
         Frame uiCursor;                                     // Reset to the arrow before UI updates; when tex is non-null, hide the system cursor and draw this frame.
         Frame uiCursor_arrow, uiCursor_hand;                // Set by the user.
 
