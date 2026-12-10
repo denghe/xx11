@@ -114,12 +114,8 @@ KeymapLayout MakeDefaultKeymapLayout() {
 
     AddLine(out, "left_stick", U"左摇杆:移动", { -590, 64 }, { 0, .5f },
         { XY{ -157, -26 }, XY{ -300, 64 } });
-    AddLine(out, "left_stick_sub", U"按下左摇杆:蹲下", { -590, 24 }, { 0, .5f },
-        { XY{ -157, -26 }, XY{ -310, 24 } }, muted);
     AddLine(out, "right_stick", U"右摇杆:调整视角", { 590, -110 }, { 1, .5f },
         { XY{ 72, -97 }, XY{ 300, -110 } });
-    AddLine(out, "right_stick_sub", U"按下右摇杆:望远镜模式", { 590, -150 }, { 1, .5f },
-        { XY{ 72, -97 }, XY{ 300, -150 } }, muted);
 
     AddLine(out, "back", U"- 键:打开地图", { -40, -190 }, { 1, .5f },
         { XY{ -57, -11 }, XY{ -30, -170 } });
@@ -137,14 +133,12 @@ KeymapLayout MakeDefaultKeymapLayout() {
 
     AddLine(out, "dpad_up", U"方向键上:选择符文", { -590, -236 }, { 0, .5f },
         { XY{ -78, -85 }, XY{ -300, -214 } });
-    AddLine(out, "dpad_lr", U"方向键左 / 右:选择盾牌与武器", { -590, -274 }, { 0, .5f },
-        { XY{ -78, -85 }, XY{ -280, -252 } }, muted);
+    AddLine(out, "dpad_left", U"方向键左:选择盾牌", { -590, -112 }, { 0, .5f },
+        { XY{ -103, -95 }, XY{ -202, -99 } }, muted);
+    AddLine(out, "dpad_right", U"方向键右:选择武器", { -590, -154 }, { 0, .5f },
+        { XY{ -51, -95 }, XY{ -235, -141 } }, muted);
     AddLine(out, "dpad_down", U"方向键下:吹口哨 / 召唤坐骑", { -590, -312 }, { 0, .5f },
         { XY{ -78, -85 }, XY{ -245, -312 } }, muted);
-    AddLine(out, "sensitivity", U"摇杆灵敏度:默认", { 590, -236 }, { 1, .5f },
-        { XY{ 72, -97 }, XY{ 300, -214 } });
-    AddLine(out, "layout", U"按键布局可在设置中调整", { 590, -274 }, { 1, .5f },
-        { XY{ 72, -97 }, XY{ 300, -252 } }, muted);
     Add(out, "footer", U"ESC  退出", { 590, -322 }, { 1, .5f }, 22, muted);
     for (auto& entry : out) AttachKeymapConnector(entry);
     return layout;
