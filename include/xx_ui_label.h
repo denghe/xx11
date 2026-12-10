@@ -46,7 +46,7 @@ namespace xx {
 		// For rich text labels.
 		struct CalcResult {
 			float width;
-			int32_t len;
+			size_t len;
 			bool lineEnd;
 		};
 
@@ -55,7 +55,7 @@ namespace xx {
 		// C: char / char8_t / char32_t
 		template<typename C>
 		static CalcResult Calc(float fontSize_, float maxWidth_
-			, C const* txt_, int32_t txtLen_, Shared<BMFont> const& bmf_ = GameBase::instance->defaultSkin->font);
+			, C const* txt_, size_t txtLen_, Shared<BMFont> const& bmf_ = GameBase::instance->defaultSkin->font);
 
 		template<typename S>
 		static CalcResult Calc(float fontSize_, float maxWidth_, S&& txt_

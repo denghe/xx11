@@ -545,7 +545,7 @@ float4 main(I i) : SV_TARGET {
 		std::vector<std::filesystem::path> candidates;
 		auto addPath = [&](ufbx_string name) {
 			if (!name.data || !name.length) return;
-			auto path = std::filesystem::u8path(name.data, name.data + name.length);
+			auto path = std::filesystem::path(std::u8string(name.data, name.data + name.length));
 			if (path.is_absolute()) candidates.emplace_back(std::move(path));
 			else {
 				candidates.emplace_back(fbxPath.parent_path() / path);
@@ -560,7 +560,7 @@ float4 main(I i) : SV_TARGET {
 		// beside the FBX (as mage.fbx does), so try the original basename locally.
 		auto addLocalBasename = [&](ufbx_string name) {
 			if (!name.data || !name.length) return;
-			auto sourcePath = std::filesystem::u8path(name.data, name.data + name.length);
+			auto sourcePath = std::filesystem::path(std::u8string(name.data, name.data + name.length));
 			auto basename = sourcePath.filename();
 			if (!basename.empty()) candidates.emplace_back(fbxPath.parent_path() / basename);
 		};

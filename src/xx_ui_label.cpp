@@ -96,11 +96,11 @@ namespace xx {
 
 	template<typename C>
 	Label::CalcResult Label::Calc(float fontSize_, float maxWidth_
-		, C const* txt_, int32_t txtLen_, Shared<BMFont> const& bmf_) {
+		, C const* txt_, size_t txtLen_, Shared<BMFont> const& bmf_) {
 		assert(txtLen_ > 0);
 		auto baseScale = fontSize_ / bmf_->fontSize;
 		float px{};
-		int32_t i{};
+		size_t i{};
 		for (; i < txtLen_; ++i) {
 			auto t = txt_[i];
 			if (t == '\r') continue;
@@ -119,7 +119,7 @@ namespace xx {
 		return { px, i, false };
 	}
 
-	template Label::CalcResult Label::Calc<char>(float, float, char const*, int32_t, Shared<BMFont> const&);
-	template Label::CalcResult Label::Calc<char8_t>(float, float, char8_t const*, int32_t, Shared<BMFont> const&);
-	template Label::CalcResult Label::Calc<char32_t>(float, float, char32_t const*, int32_t, Shared<BMFont> const&);
+	template Label::CalcResult Label::Calc<char>(float, float, char const*, size_t, Shared<BMFont> const&);
+	template Label::CalcResult Label::Calc<char8_t>(float, float, char8_t const*, size_t, Shared<BMFont> const&);
+	template Label::CalcResult Label::Calc<char32_t>(float, float, char32_t const*, size_t, Shared<BMFont> const&);
 }
