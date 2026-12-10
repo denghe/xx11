@@ -9,8 +9,6 @@ struct Game : xx::GameBaseEx {
 	bool escapeWasDown{};
 	std::filesystem::path keymapLayoutFile;
 
-	xx::Shared<xx::BMFont> font0;
-	xx::Shared<xx::BMFont> font2;	// stroke
 	Tp_base tp_base{};
 	Tp_joykb tp_joykb{};
 

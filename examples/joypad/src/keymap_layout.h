@@ -16,6 +16,8 @@ struct KeymapEntry {
 
 struct KeymapLayout {
     std::vector<KeymapEntry> entries;
+    float lineWidth{ 5.f };
+    xx::RGBA8 lineColor{ 113, 222, 196, 255 };
 };
 
 KeymapLayout MakeDefaultKeymapLayout();
@@ -25,6 +27,8 @@ bool LoadKeymapLayout();
 bool SaveKeymapLayout();
 
 constexpr float KeymapMinimumFontSize = 22.f;
+constexpr float KeymapMinimumLineWidth = 1.f;
+constexpr float KeymapMaximumLineWidth = 12.f;
 std::vector<std::u32string> GetKeymapTextLines(KeymapEntry const& entry);
 float GetKeymapTextLineHeight(KeymapEntry const& entry);
 XY GetKeymapTextSize(KeymapEntry const& entry);

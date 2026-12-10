@@ -250,4 +250,17 @@ namespace xx {
         return nullptr;
     }
 
+    float BMFont::GlyphWidth(char32_t charId, float fontSize_) const {
+        if (auto* glyph = Get(charId)) {
+            return glyph->xadvance * fontSize_ / fontSize;
+        }
+        return fontSize_;
+    }
+
+    float BMFont::TextWidth(std::u32string_view text, float fontSize_) const {
+        float width{};
+        for (auto c : text) width += GlyphWidth(c, fontSize_);
+        return width;
+    }
+
 }

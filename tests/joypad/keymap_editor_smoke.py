@@ -192,13 +192,15 @@ def read_layout(path):
         lines = path.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
         return None
-    if not lines or lines[0] != "KEYMAP_LAYOUT_V3":
-        raise AssertionError("Expected a version 3 keymap layout")
+    if not lines or lines[0] not in ("KEYMAP_LAYOUT_V3", "KEYMAP_LAYOUT_V4"):
+        raise AssertionError("Expected a version 3 or 4 keymap layout")
     result = {}
     for line in lines[1:]:
         if not line:
             continue
         fields = line.split("\t")
+        if lines[0] == "KEYMAP_LAYOUT_V4" and fields[0] == "STYLE":
+            continue
         if len(fields) != 14:
             raise AssertionError(f"Invalid saved entry: {line!r}")
         numbers = [float(value) for value in fields[1:13]]
@@ -220,6 +222,23 @@ def read_layout(path):
             "text": text,
         }
     return result
+
+
+def read_style(path):
+    lines = path.read_text(encoding="utf-8").splitlines()
+    if lines[0] == "KEYMAP_LAYOUT_V3":
+        return {"width": 5.0, "color": [113, 222, 196, 255]}
+    if lines[0] != "KEYMAP_LAYOUT_V4":
+        raise AssertionError("Expected a version 4 keymap layout")
+    styles = [line.split("\t") for line in lines[1:] if line.startswith("STYLE\t")]
+    if len(styles) != 1 or len(styles[0]) != 6:
+        raise AssertionError(f"Expected one complete line style, got {styles!r}")
+    fields = styles[0]
+    width = float(fields[1])
+    color = [int(value) for value in fields[2:]]
+    assert 1 <= width <= 12, f"Invalid saved line width: {width}"
+    assert all(0 <= value <= 255 for value in color), f"Invalid saved color: {color}"
+    return {"width": width, "color": color}
 
 
 def run(args):
@@ -305,6 +324,7 @@ def run(args):
         near(saved["title"]["position"], (-540, 298), "title drag")
         assert all(entry["font_size"] >= 22 for entry in saved.values())
         assert all(len(entry["points"]) == 3 for entry in saved.values())
+        assert read_style(layout_path) == {"width": 5.0, "color": [113, 222, 196, 255]}
         print("PASS: title drag autosaves all nodes and minimum font sizes", flush=True)
 
         # A face-button callout has a distinct controller attachment point.
@@ -339,6 +359,101 @@ def run(args):
                 assert abs(after["y"]["points"][2][1] - after["y"]["position"][1]) < 25
         print("PASS: all three connector controls drag, including the start and endpoint", flush=True)
 
+        # Line width applies to every connector and survives the V3 -> V4 save.
+        window.click((-228, 374))
+        wait_until(lambda: abs(read_style(layout_path)["width"] - 1) < .1,
+                   "minimum line width autosave")
+        window.click((-58, 374))
+        wait_until(lambda: abs(read_style(layout_path)["width"] - 12) < .1,
+                   "maximum line width autosave")
+        window.click((-92, 374))
+        wait_until(lambda: abs(read_style(layout_path)["width"] - 9.8) < .15,
+                   "custom line width autosave")
+        window.move((-610, -390))
+        capture(process.pid, args.artifacts / "keymap-editor-line-width.png")
+        style_before = read_style(layout_path)
+        entries_before = read_layout(layout_path)
+        saved_before = layout_path.read_bytes()
+
+        window.click((90, 374))
+        window.move((-610, -390))
+        capture(process.pid, args.artifacts / "keymap-editor-color-popup.png")
+        popup_initial = Image.open(args.artifacts / "keymap-editor-color-popup.png").convert("RGB")
+        # The marker is a hollow outline. Its central 3x3 pixels show the
+        # selected SV color and must match the preview at either end of X.
+        for name, point in (("low", (-216, 85)), ("middle", (-46, 85)),
+                            ("high", (124, 85))):
+            window.click(point)
+            window.move((-610, -390))
+            screenshot = args.artifacts / f"keymap-color-saturation-{name}.png"
+            capture(process.pid, screenshot)
+            picked = Image.open(screenshot).convert("RGB")
+
+            def sample(logical):
+                x, y = window.client(logical)
+                pixels = [picked.getpixel((x + dx, y + dy))
+                          for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
+                return tuple(sorted(pixel[channel] for pixel in pixels)[4]
+                             for channel in range(3))
+
+            actual, preview_color = sample(point), sample((204, 40))
+            assert max(abs(a - b) for a, b in zip(actual, preview_color)) <= 10, (
+                f"SV color at {name} saturation {point} differs from preview: "
+                f"{actual} versus {preview_color}")
+        # Dragging a description behind the modal must leave its route and text
+        # unchanged. Colors remain a draft until the confirmation button.
+        window.drag((-515, 298), (15, -8))
+        window.click((172, -87))  # Hue: magenta end of the full hue ramp.
+        window.click((50, 110))   # Saturation/value square.
+        window.move((-610, -390))
+        capture(process.pid, args.artifacts / "keymap-editor-color-preview.png")
+        popup_preview = Image.open(args.artifacts / "keymap-editor-color-preview.png").convert("RGB")
+        line_area = (960, 170, 1240, 390)  # Connectors to the right of the modal.
+        assert ImageChops.difference(popup_initial.crop(line_area),
+                                    popup_preview.crop(line_area)).getbbox(), "Picker must preview line colors"
+        time.sleep(.65)
+        assert layout_path.read_bytes() == saved_before, "Draft colors and modal clicks must not autosave"
+        window.click((120, -177))  # Cancel.
+        time.sleep(.65)
+        assert read_layout(layout_path) == entries_before, "Modal input moved a description"
+        assert read_style(layout_path) == style_before, "Cancel changed the saved line style"
+        assert layout_path.read_bytes() == saved_before, "Cancel must preserve the saved layout"
+        window.move((-610, -390))
+        capture(process.pid, args.artifacts / "keymap-editor-color-cancelled.png")
+        before_dialog = Image.open(args.artifacts / "keymap-editor-line-width.png").convert("RGB")
+        after_cancel = Image.open(args.artifacts / "keymap-editor-color-cancelled.png").convert("RGB")
+        panel_area = (20, 60, 1260, 740)
+        difference = ImageChops.difference(before_dialog.crop(panel_area), after_cancel.crop(panel_area))
+        if difference.getbbox():
+            difference.save(args.artifacts / "color-cancel-difference.png")
+            raise AssertionError("Cancelled dialog left a draft color or picker label in the display")
+
+        # Escape dismisses just the color dialog; another popup must still open
+        # in the editor afterward. Holding Escape must not quit the application.
+        window.click((90, 374))
+        window.hold_key(0x1b, .2)
+        assert process.poll() is None, "Escape from color picker exited the app"
+        assert layout_path.read_bytes() == saved_before, "Escape saved a draft color"
+        window.click((90, 374))
+        if args.minimum:
+            window.resize(*args.minimum)
+            window.move((-610, -390))
+            capture(process.pid, args.artifacts / "keymap-color-popup-minimum.png")
+            assert Image.open(args.artifacts / "keymap-color-popup-minimum.png").size == tuple(args.minimum)
+            window.resize(1280, 800)
+        window.click((172, -87))
+        window.click((50, 110))
+        window.click((0, -113))  # Alpha ramp: a partially transparent line.
+        window.click((220, -177))  # Confirm.
+        wait_until(lambda: read_style(layout_path)["color"] != style_before["color"],
+                   "confirmed line color autosave")
+        saved_style = read_style(layout_path)
+        near((saved_style["width"],), (style_before["width"],), "color keeps line width")
+        assert saved_style["color"][0] > saved_style["color"][1], "Expected the picked magenta hue"
+        assert 0 < saved_style["color"][3] < 255, "Picked line alpha was not saved"
+        assert read_layout(layout_path) == entries_before, "Color editing changed a description"
+        print("PASS: line width limits, color/alpha preview, modal input, Cancel cleanup, Escape and confirmed autosave", flush=True)
+
         window.click(args.edit_button)
         title = read_layout(layout_path)["title"]
         window.click((title["position"][0] + 25, title["position"][1]))
@@ -370,11 +485,12 @@ def run(args):
             difference.save(args.artifacts / "reload-difference.png")
             raise AssertionError("Saved display differs after application restart")
         assert saved_bytes == layout_path.read_bytes(), "Display must not rewrite its layout"
+        assert read_style(layout_path) == saved_style, "Line style changed after restart"
         close(process, window)
         print("PASS: restarted display exactly reproduces the saved preview", flush=True)
         (args.artifacts / "result.json").write_text(
             json.dumps({"passed": True, "entries": len(read_layout(layout_path)),
-                        "minimum_size": args.minimum}, indent=2), encoding="utf-8")
+                        "minimum_size": args.minimum, "line_style": saved_style}, indent=2), encoding="utf-8")
     finally:
         for process, out, err, window in sessions:
             if process.poll() is None:

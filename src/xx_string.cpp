@@ -98,47 +98,29 @@ namespace xx {
         return {};
     }
 
-    void StringU8ToU32(std::u32string& out, std::string_view const& sv) {
+    bool StringU8ToU32(std::u32string& out, std::string_view const& sv) {
         out.reserve(out.size() + sv.size());
-        char32_t wc{};
-        for (int i = 0; i < sv.size(); ) {
-            char c = sv[i];
-            if ((c & 0x80) == 0) {
-                wc = c;
-                ++i;
-            } else if ((c & 0xE0) == 0xC0) {
-                wc = (sv[i] & 0x1F) << 6;
-                wc |= (sv[i + 1] & 0x3F);
-                i += 2;
-            } else if ((c & 0xF0) == 0xE0) {
-                wc = (sv[i] & 0xF) << 12;
-                wc |= (sv[i + 1] & 0x3F) << 6;
-                wc |= (sv[i + 2] & 0x3F);
-                i += 3;
-            } else if ((c & 0xF8) == 0xF0) {
-                wc = (sv[i] & 0x7) << 18;
-                wc |= (sv[i + 1] & 0x3F) << 12;
-                wc |= (sv[i + 2] & 0x3F) << 6;
-                wc |= (sv[i + 3] & 0x3F);
-                i += 4;
-            } else if ((c & 0xFC) == 0xF8) {
-                wc = (sv[i] & 0x3) << 24;
-                wc |= (sv[i] & 0x3F) << 18;
-                wc |= (sv[i] & 0x3F) << 12;
-                wc |= (sv[i] & 0x3F) << 6;
-                wc |= (sv[i] & 0x3F);
-                i += 5;
-            } else if ((c & 0xFE) == 0xFC) {
-                wc = (sv[i] & 0x1) << 30;
-                wc |= (sv[i] & 0x3F) << 24;
-                wc |= (sv[i] & 0x3F) << 18;
-                wc |= (sv[i] & 0x3F) << 12;
-                wc |= (sv[i] & 0x3F) << 6;
-                wc |= (sv[i] & 0x3F);
-                i += 6;
+        for (size_t i = 0; i < sv.size();) {
+            auto lead = static_cast<uint8_t>(sv[i]);
+            size_t count{};
+            uint32_t code{};
+            if (lead < 0x80) { count = 1; code = lead; }
+            else if (lead >= 0xc2 && lead <= 0xdf) { count = 2; code = lead & 0x1f; }
+            else if (lead >= 0xe0 && lead <= 0xef) { count = 3; code = lead & 0x0f; }
+            else if (lead >= 0xf0 && lead <= 0xf4) { count = 4; code = lead & 7; }
+            else return false;
+            if (count > sv.size() - i) return false;
+            for (size_t j = 1; j < count; ++j) {
+                auto c = static_cast<uint8_t>(sv[i + j]);
+                if ((c & 0xc0) != 0x80) return false;
+                code = (code << 6) | (c & 0x3f);
             }
-            out += wc;
+            if ((count == 3 && code < 0x800) || (count == 4 && code < 0x10000)
+                || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return false;
+            out += static_cast<char32_t>(code);
+            i += count;
         }
+        return true;
     }
 
     std::u32string StringU8ToU32(std::string_view const& sv) {

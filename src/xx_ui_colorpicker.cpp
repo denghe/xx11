@@ -340,10 +340,10 @@ namespace xx {
 			}
 		};
 
-		// Saturation / value square: pure hue, then white and black alpha ramps.
+		// Saturation increases left to right: white, then a hue ramp, then black vertically.
 		auto hueColor = FromHSV(hue, 1, 1, 1);
-		quad(t.white, svPos, svSize, { hueColor.r, hueColor.g, hueColor.b, 255 });
-		quad(t.rampH, svPos, svSize, Premultiply(RGBA8_White, alpha));
+		quad(t.white, svPos, svSize, Premultiply(RGBA8_White, alpha));
+		quad(t.rampH, svPos, svSize, Premultiply(hueColor, alpha));
 		quad(t.rampV, svPos, svSize, Premultiply(RGBA8_Black, alpha));
 
 		quad(t.hue, huePos, hueSize, Premultiply(RGBA8_White, alpha));

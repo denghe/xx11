@@ -3,7 +3,7 @@
 #include "scene_keymap.h"
 #include "scene_keymap_editor.h"
 #include "keymap_layout.h"
-#include "keymap_font.h"
+#include <tp_base_font0_chars.h>
 
 Game gg;
 
@@ -34,15 +34,14 @@ void Game::GLInit() {
 	uiCursor_hand = tp_base.ui_cursor_hand;
 	uiCursor = uiCursor_arrow;
 
-	// A smooth Chinese font retains strokes when the UI is scaled down.
-	font0 = MakeKeymapFont();
-
 	// fill default skin data
 	auto& s = *defaultSkin;
 	auto& p = tp_base;
 
 	// default font
-	s.font = font0;
+	constexpr auto charCount = std::size(tp_base_font0_chars);
+	static_assert(std::tuple_size_v<decltype(Tp_base::font0_)> == charCount);
+	s.font.Emplace()->Init(tp_base.font0_.data(), charCount, tp_base_font0_chars);
 
 	// labelButton
 	{
@@ -52,7 +51,7 @@ void Game::GLInit() {
 		o.normal.background.center = p._scale9_ui_button_n;
 		o.normal.background.color = xx::RGBA8_White;
 		o.normal.paddings = { 20, 40, 20, 40 };
-		o.normal.font = font0;
+		o.normal.font = s.font;
 		o.dark = o.normal;
 		o.dark.colorplus = 0.5f;
 		o.highlight = o.normal;
@@ -63,7 +62,7 @@ void Game::GLInit() {
 	// link
 	{
 		auto& o = s.link;
-		o.normal.font = font0;
+		o.normal.font = s.font;
 		o.normal.textColor = { 100, 180, 255, 255 };
 		o.dark = o.normal;
 		o.dark.colorplus = 0.5f;
@@ -107,7 +106,7 @@ void Game::GLInit() {
 		o.normal.background.center = p._scale9_ui_button_n;
 		o.normal.background.color = xx::RGBA8_White;
 		o.normal.paddings = { 20, 40, 20, 40 };
-		o.normal.font = font0;
+		o.normal.font = s.font;
 		o.dark = o.normal;
 		o.dark.colorplus = 0.5f;
 		o.highlight = o.normal;
@@ -123,7 +122,7 @@ void Game::GLInit() {
 		o.normal.background.center = p._scale9_ui_button_n;
 		o.normal.background.color = xx::RGBA8_White;
 		o.normal.paddings = { 20, 40, 20, 40 };
-		o.normal.font = font0;
+		o.normal.font = s.font;
 		o.normal.icon0 = p.ui_checkbox_[0];
 		o.normal.icon1 = p.ui_checkbox_[1];
 		o.dark = o.normal;
@@ -145,7 +144,7 @@ void Game::GLInit() {
 		o.normal.popup.center = p._scale9_ui_panel;
 		o.normal.popup.color = xx::RGBA8_White;
 		o.normal.paddings = { 20, 40, 20, 40 };
-		o.normal.font = font0;
+		o.normal.font = s.font;
 		o.normal.icon = p.ui_dropdownlist_icon;
 		o.dark = o.normal;
 		o.dark.colorplus = 0.5f;
@@ -158,7 +157,7 @@ void Game::GLInit() {
 	{
 		auto& o = s.dropDownListItem;
 		o.normal.paddings = { 20, 40, 20, 40 };
-		o.normal.font = font0;
+		o.normal.font = s.font;
 		o.normal.icon = p.ui_dropdownlist_head;
 		o.normal.textColor = xx::RGBA8_White;
 		o.normal.markerColor = xx::RGBA8_White;
@@ -185,7 +184,7 @@ void Game::GLInit() {
 		o.normal.block.center = p._scale9_ui_slider_block;
 		o.normal.block.color = xx::RGBA8_White;
 		o.normal.paddings = { 20, 40, 20, 40 };
-		o.normal.font = font0;
+		o.normal.font = s.font;
 		o.dark = o.normal;
 		o.dark.colorplus = 0.5f;
 		o.highlight = o.normal;
@@ -224,7 +223,6 @@ void Game::GLInit() {
 	// init entry scene
 	LoadKeymapLayout();
 	for (auto& entry : GetKeymapLayout().entries) {
-		EnsureKeymapFontText(font0, entry.text);
 		AttachKeymapConnector(entry);
 	}
 	if (startInKeymapEditor) SwitchScene<SceneKeymapEditor>();

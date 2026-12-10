@@ -242,8 +242,21 @@ namespace xx {
 
 	void OrderByZDrawAndClear(List<ZNode>& zns) {
 		std::sort(zns.buf, zns.buf + zns.len, ZNode::LessThanComparer);	// Draw nodes with smaller z values first.
+#define XX_ENABLE_DRAWCALL_PROFILE 0
+#if XX_ENABLE_DRAWCALL_PROFILE
+		int i = 0;
+		auto& dc = GameBase::instance->drawCall;
+		auto lastTex = GameBase::instance->shaderQuad.lastTexture;
+		auto& currTex = GameBase::instance->shaderQuad.lastTexture;
+#endif
 		for (auto& zn : zns) {
 			zn->Draw();
+#if XX_ENABLE_DRAWCALL_PROFILE
+			if (currTex != lastTex) {
+				xx::CoutN(dc, " i = ", i);
+			}
+			i++;
+#endif
 		}
 		zns.Clear();
 	}

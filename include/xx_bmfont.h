@@ -41,6 +41,12 @@ namespace xx {
 
         // texture index: page
         BMFontChar const* Get(char32_t charId) const;
+
+        // Scaled horizontal advance. Missing glyphs use fontSize_.
+        float GlyphWidth(char32_t charId, float fontSize_) const;
+
+        // Sum glyph advances in UTF-32 text.
+        float TextWidth(std::u32string_view text, float fontSize_) const;
     };
 
 }

@@ -49,15 +49,14 @@ namespace {
     }
 
     void CreateTexture(GLTexture& out, int width, int height, DXGI_FORMAT format,
-        void const* data, UINT rowPitch, bool renderTarget, bool generateMips = false,
-        UINT mipCount = 1, D3D11_SUBRESOURCE_DATA const* subresources = nullptr) {
+        void const* data, UINT rowPitch, bool renderTarget, bool generateMips = false) {
         if (width <= 0 || height <= 0) throw std::string("Invalid texture dimensions");
         auto device = DX11GetDevice();
         if (!device) throw std::string("Texture creation requires DX11Init");
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width = static_cast<UINT>(width);
         desc.Height = static_cast<UINT>(height);
-        desc.MipLevels = mipCount;
+        desc.MipLevels = 1;
         desc.ArraySize = 1;
         desc.Format = format;
         desc.SampleDesc.Count = 1;
@@ -69,14 +68,14 @@ namespace {
             initial.pSysMem = data;
             initial.SysMemPitch = rowPitch;
         }
-        auto hr = device->CreateTexture2D(&desc, subresources ? subresources : (data ? &initial : nullptr), &out.texture);
+        auto hr = device->CreateTexture2D(&desc, data ? &initial : nullptr, &out.texture);
         if (FAILED(hr)) throw std::format("CreateTexture2D failed (format {})", static_cast<unsigned>(format));
 
         D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
         srvDesc.Format = format;
         srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
         srvDesc.Texture2D.MostDetailedMip = 0;
-        srvDesc.Texture2D.MipLevels = mipCount;
+        srvDesc.Texture2D.MipLevels = 1;
         hr = device->CreateShaderResourceView(out.texture.Get(), &srvDesc, &out.srv);
         if (FAILED(hr)) throw std::string("CreateShaderResourceView failed");
         if (renderTarget) {
@@ -89,213 +88,6 @@ namespace {
         }
         out.size = { static_cast<float>(width), static_cast<float>(height) };
         CreateSampler(out, GL_NEAREST, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE);
-    }
-
-    uint32_t ReadU32(uint8_t const* data) {
-        return uint32_t(data[0]) | (uint32_t(data[1]) << 8) | (uint32_t(data[2]) << 16) | (uint32_t(data[3]) << 24);
-    }
-
-    struct PvrMip {
-        uint32_t width{}, height{};
-        size_t offset{}, size{};
-    };
-
-    std::vector<PvrMip> ParsePvrEtc2Rgba(std::string_view bytes) {
-        constexpr size_t headerSize = 52;
-        if (bytes.size() < headerSize || std::memcmp(bytes.data(), "PVR\x03", 4)) throw std::string("Invalid PVR v3 header");
-        auto p = reinterpret_cast<uint8_t const*>(bytes.data());
-        uint64_t format = uint64_t(ReadU32(p + 8)) | (uint64_t(ReadU32(p + 12)) << 32);
-        uint32_t height = ReadU32(p + 24), width = ReadU32(p + 28);
-        uint32_t depth = ReadU32(p + 32), surfaces = ReadU32(p + 36), faces = ReadU32(p + 40);
-        uint32_t mipCount = ReadU32(p + 44), metadataSize = ReadU32(p + 48);
-        if (format != 23 || !width || !height || depth != 1 || surfaces != 1 || faces != 1 || !mipCount) {
-            throw std::string("Only single-surface PVR3 ETC2_RGBA8 textures are supported");
-        }
-        size_t offset = headerSize + metadataSize;
-        if (offset > bytes.size()) throw std::string("PVR metadata exceeds file length");
-        std::vector<PvrMip> mips;
-        mips.reserve(mipCount);
-        for (uint32_t level = 0; level < mipCount; ++level) {
-            uint32_t w = std::max(width >> level, 1u), h = std::max(height >> level, 1u);
-            size_t blocksX = (w + 3u) / 4u, blocksY = (h + 3u) / 4u;
-            if (blocksX > SIZE_MAX / blocksY / 16u) throw std::string("PVR mip dimensions overflow");
-            size_t mipSize = blocksX * blocksY * 16u;
-            if (offset > bytes.size() || mipSize > bytes.size() - offset) throw std::string("Truncated PVR ETC2 mip data");
-            mips.push_back({ w, h, offset, mipSize });
-            offset += mipSize;
-        }
-        return mips;
-    }
-
-    // ETC2/EAC software decoding follows the Khronos ETC2/EAC block format.
-    // Compressed data are 4x4 blocks, with an 8-byte EAC alpha plane followed by ETC2 RGB.
-    uint8_t ClampByte(int value) { return static_cast<uint8_t>(std::clamp(value, 0, 255)); }
-
-    constexpr int etcModifiers[8][4] = {
-        { 2, 8, -2, -8 }, { 5, 17, -5, -17 }, { 9, 29, -9, -29 }, { 13, 42, -13, -42 },
-        { 18, 60, -18, -60 }, { 24, 80, -24, -80 }, { 33, 106, -33, -106 }, { 47, 183, -47, -183 }
-    };
-    constexpr int eacModifiers[16][8] = {
-        { -3,-6,-9,-15,2,5,8,14 }, { -3,-7,-10,-13,2,6,9,12 }, { -2,-5,-8,-13,1,4,7,12 }, { -2,-4,-6,-13,1,3,5,12 },
-        { -3,-6,-8,-12,2,5,7,11 }, { -3,-7,-9,-11,2,6,8,10 }, { -4,-7,-8,-11,3,6,7,10 }, { -3,-5,-8,-11,2,4,7,10 },
-        { -2,-6,-8,-10,1,5,7,9 }, { -2,-5,-8,-10,1,4,7,9 }, { -2,-4,-8,-10,1,3,7,9 }, { -2,-5,-7,-10,1,4,6,9 },
-        { -3,-4,-7,-10,2,3,6,9 }, { -1,-2,-3,-10,0,1,2,9 }, { -4,-6,-8,-9,3,5,7,8 }, { -3,-5,-7,-9,2,4,6,8 }
-    };
-
-    int SignExtend3(int v) { return (v & 4) ? v - 8 : v; }
-    int Expand4(int v) { return (v << 4) | v; }
-    int Expand5(int v) { return (v << 3) | (v >> 2); }
-    int Expand6(int v) { return (v << 2) | (v >> 4); }
-
-    uint64_t ReadBE64(uint8_t const* p) {
-        uint64_t v{};
-        for (int i = 0; i < 8; ++i) v = (v << 8) | p[i];
-        return v;
-    }
-
-    void PutPixel(uint8_t* out, int imageWidth, int imageHeight, int x, int y, int r, int g, int b, int a) {
-        if (x < imageWidth && y < imageHeight) {
-            auto p = out + (size_t(y) * imageWidth + x) * 4;
-            p[0] = ClampByte(r); p[1] = ClampByte(g); p[2] = ClampByte(b); p[3] = ClampByte(a);
-        }
-    }
-
-    void DecodeEtcIndividualDifferential(uint64_t block, uint8_t* rgba, int width, int height, int blockX, int blockY) {
-        bool diff = (block >> 33) & 1;
-        bool flip = (block >> 32) & 1;
-        int table[2] = { int((block >> 37) & 7), int((block >> 34) & 7) };
-        int base[2][3]{};
-        if (!diff) {
-            base[0][0] = Expand4((block >> 60) & 15); base[1][0] = Expand4((block >> 56) & 15);
-            base[0][1] = Expand4((block >> 52) & 15); base[1][1] = Expand4((block >> 48) & 15);
-            base[0][2] = Expand4((block >> 44) & 15); base[1][2] = Expand4((block >> 40) & 15);
-        } else {
-            int r = (block >> 59) & 31, g = (block >> 51) & 31, b = (block >> 43) & 31;
-            int r2 = r + SignExtend3((block >> 56) & 7), g2 = g + SignExtend3((block >> 48) & 7), b2 = b + SignExtend3((block >> 40) & 7);
-            base[0][0] = Expand5(r); base[1][0] = Expand5(r2);
-            base[0][1] = Expand5(g); base[1][1] = Expand5(g2);
-            base[0][2] = Expand5(b); base[1][2] = Expand5(b2);
-        }
-        uint32_t low = static_cast<uint32_t>(block);
-        for (int y = 0; y < 4; ++y) for (int x = 0; x < 4; ++x) {
-            int sub = flip ? (y >= 2) : (x >= 2);
-            int bit = x * 4 + y;
-            int selector = ((low >> bit) & 1) | (((low >> (bit + 16)) & 1) << 1);
-            int mod = etcModifiers[table[sub]][selector];
-            PutPixel(rgba, width, height, blockX + x, blockY + y,
-                base[sub][0] + mod, base[sub][1] + mod, base[sub][2] + mod, 255);
-        }
-    }
-
-    // ETC2 T/H/planar and differential modes use the Khronos block byte layout.
-    void DecodeEtc2ColorBlock(uint8_t const* data, uint8_t* rgba, int width, int height, int blockX, int blockY) {
-        constexpr uint8_t writeOrder[16] = { 0,4,8,12,1,5,9,13,2,6,10,14,3,7,11,15 };
-        constexpr uint8_t subblock[2][16] = {
-            {0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1},
-            {0,0,1,1,0,0,1,1,0,0,1,1,0,0,1,1}
-        };
-        constexpr int distance[8] = { 3,6,11,16,23,32,41,64 };
-        auto emit = [&](int i, int r, int g, int b) {
-            auto pixel = writeOrder[i];
-            PutPixel(rgba, width, height, blockX + pixel % 4, blockY + pixel / 4, r, g, b, 255);
-        };
-        auto apply = [](int const* c, int m, int channel) { return c[channel] + m; };
-        int j = (data[6] << 8) | data[7];
-        int k = (data[4] << 8) | data[5];
-        int c[3][3]{};
-        if (data[3] & 2) {
-            int r = data[0] & 0xf8, dr = (data[0] << 3 & 0x18) - (data[0] << 3 & 0x20);
-            int g = data[1] & 0xf8, dg = (data[1] << 3 & 0x18) - (data[1] << 3 & 0x20);
-            int b = data[2] & 0xf8, db = (data[2] << 3 & 0x18) - (data[2] << 3 & 0x20);
-            if (r + dr < 0 || r + dr > 255) {
-                c[0][0]=(data[0]<<3&0xc0)|(data[0]<<4&0x30)|(data[0]>>1&0xc)|(data[0]&3);
-                c[0][1]=(data[1]&0xf0)|(data[1]>>4); c[0][2]=(data[1]&0x0f)|(data[1]<<4);
-                c[1][0]=(data[2]&0xf0)|(data[2]>>4); c[1][1]=(data[2]&0x0f)|(data[2]<<4); c[1][2]=(data[3]&0xf0)|(data[3]>>4);
-                int d=distance[(data[3]>>1&6)|(data[3]&1)]; k<<=1;
-                for(int i=0;i<16;++i, j>>=1,k>>=1){int set=(k&2)|(j&1);int m=set==0?0:set==1?d:set==2?0:-d;emit(i,apply(c[set?1:0],m,0),apply(c[set?1:0],m,1),apply(c[set?1:0],m,2));}
-            } else if (g + dg < 0 || g + dg > 255) {
-                c[0][0]=(data[0]<<1&0xf0)|(data[0]>>3&0xf); c[0][1]=(data[0]<<5&0xe0)|(data[1]&0x10); c[0][1]|=c[0][1]>>4; c[0][2]=(data[1]&8)|(data[1]<<1&6)|(data[2]>>7); c[0][2]|=c[0][2]<<4;
-                c[1][0]=(data[2]<<1&0xf0)|(data[2]>>3&0xf); c[1][1]=(data[2]<<5&0xe0)|(data[3]>>3&0x10); c[1][1]|=c[1][1]>>4; c[1][2]=(data[3]<<1&0xf0)|(data[3]>>3&0xf);
-                int di=(data[3]&4)|(data[3]<<1&2);if(c[0][0]>c[1][0]||(c[0][0]==c[1][0]&&(c[0][1]>c[1][1]||(c[0][1]==c[1][1]&&c[0][2]>=c[1][2]))))++di;int d=distance[di];k<<=1;
-                for(int i=0;i<16;++i,j>>=1,k>>=1){int set=(k&2)|(j&1);int base=set<2?0:1;int m=(set&1)?-d:d;emit(i,c[base][0]+m,c[base][1]+m,c[base][2]+m);}
-            } else if (b + db < 0 || b + db > 255) {
-                c[0][0]=(data[0]<<1&0xfc)|(data[0]>>5&3);c[0][1]=(data[0]<<7&0x80)|(data[1]&0x7e)|(data[0]&1);c[0][2]=(data[1]<<7&0x80)|(data[2]<<2&0x60)|(data[2]<<3&0x18)|(data[3]>>5&4);c[0][2]|=c[0][2]>>6;
-                c[1][0]=(data[3]<<1&0xf8)|(data[3]<<2&4)|(data[3]>>5&3);c[1][1]=(data[4]&0xfe)|(data[4]>>7);c[1][2]=(data[4]<<7&0x80)|(data[5]>>1&0x7c);c[1][2]|=c[1][2]>>6;
-                c[2][0]=(data[5]<<5&0xe0)|(data[6]>>3&0x1c)|(data[5]>>1&3);c[2][1]=(data[6]<<3&0xf8)|(data[7]>>5&6)|(data[6]>>4&1);c[2][2]=(data[7]<<2)|(data[7]>>4&3);
-                for(int y=0,i=0;y<4;++y)for(int x=0;x<4;++x,++i){emit(i,(x*(c[1][0]-c[0][0])+y*(c[2][0]-c[0][0])+4*c[0][0]+2)>>2,(x*(c[1][1]-c[0][1])+y*(c[2][1]-c[0][1])+4*c[0][1]+2)>>2,(x*(c[1][2]-c[0][2])+y*(c[2][2]-c[0][2])+4*c[0][2]+2)>>2);}
-            } else {
-                int code[2]={data[3]>>5,data[3]>>2&7}; c[0][0]=r|r>>5;c[0][1]=g|g>>5;c[0][2]=b|b>>5;c[1][0]=r+dr;c[1][1]=g+dg;c[1][2]=b+db;c[1][0]|=c[1][0]>>5;c[1][1]|=c[1][1]>>5;c[1][2]|=c[1][2]>>5;
-                for(int i=0;i<16;++i,j>>=1,k>>=1){int s=subblock[data[3]&1][i];int m=etcModifiers[code[s]][j&1];if(k&1)m=-m;emit(i,c[s][0]+m,c[s][1]+m,c[s][2]+m);}
-            }
-        } else {
-            int code[2]={data[3]>>5,data[3]>>2&7};c[0][0]=(data[0]&0xf0)|(data[0]>>4);c[1][0]=(data[0]&0x0f)|(data[0]<<4);c[0][1]=(data[1]&0xf0)|(data[1]>>4);c[1][1]=(data[1]&0x0f)|(data[1]<<4);c[0][2]=(data[2]&0xf0)|(data[2]>>4);c[1][2]=(data[2]&0x0f)|(data[2]<<4);
-            for(int i=0;i<16;++i,j>>=1,k>>=1){int s=subblock[data[3]&1][i];int m=etcModifiers[code[s]][j&1];if(k&1)m=-m;emit(i,c[s][0]+m,c[s][1]+m,c[s][2]+m);}
-        }
-        (void)apply;
-    }
-
-    void DecodeEacAlpha(uint8_t const* src, uint8_t* rgba, int width, int height, int blockX, int blockY) {
-        constexpr uint8_t writeOrderRev[16] = { 15,11,7,3,14,10,6,2,13,9,5,1,12,8,4,0 };
-        int base = src[0], multiplier = src[1] >> 4, table = src[1] & 15;
-        if (!multiplier) {
-            for (int y = 0; y < 4; ++y) for (int x = 0; x < 4; ++x) {
-                if (x + blockX < width && y + blockY < height)
-                    rgba[(size_t(blockY + y) * width + blockX + x) * 4 + 3] = static_cast<uint8_t>(base);
-            }
-            return;
-        }
-        uint64_t selectors = ReadBE64(src);
-        for (int i = 0; i < 16; ++i, selectors >>= 3) {
-            int pixel = writeOrderRev[i];
-            int x = pixel % 4, y = pixel / 4;
-            if (x + blockX < width && y + blockY < height) {
-                int selector = static_cast<int>(selectors & 7);
-                int alpha = base + eacModifiers[table][selector] * multiplier;
-                rgba[(size_t(blockY + y) * width + blockX + x) * 4 + 3] = ClampByte(alpha);
-            }
-        }
-    }
-
-    std::vector<uint8_t> DecodePvrEtc2Rgba8(std::string_view bytes, std::vector<PvrMip> const& mips) {
-        auto const* src = reinterpret_cast<uint8_t const*>(bytes.data());
-        auto const& top = mips.front();
-        std::vector<uint8_t> rgba(size_t(top.width) * top.height * 4);
-        auto const& mip = top;
-        size_t offset = mip.offset;
-        for (uint32_t by = 0; by < mip.height; by += 4) for (uint32_t bx = 0; bx < mip.width; bx += 4) {
-            auto block = src + offset;
-            DecodeEtc2ColorBlock(block + 8, rgba.data(), mip.width, mip.height, bx, by);
-            DecodeEacAlpha(block, rgba.data(), mip.width, mip.height, bx, by);
-            offset += 16;
-        }
-        return rgba;
-    }
-
-    void UploadPvrMips(GLTexture& texture, std::string_view bytes, std::vector<PvrMip> const& mips) {
-        auto device = DX11GetDevice();
-        if (!device) throw std::string("Texture creation requires DX11Init");
-        auto const* src = reinterpret_cast<uint8_t const*>(bytes.data());
-        std::vector<std::vector<uint8_t>> decoded;
-        std::vector<D3D11_SUBRESOURCE_DATA> initial(mips.size());
-        decoded.reserve(mips.size());
-        for (auto const& mip : mips) {
-            std::vector<uint8_t> rgba(size_t(mip.width) * mip.height * 4);
-            size_t offset = mip.offset;
-            for (uint32_t by = 0; by < mip.height; by += 4) for (uint32_t bx = 0; bx < mip.width; bx += 4) {
-                auto block = src + offset;
-                DecodeEtc2ColorBlock(block + 8, rgba.data(), mip.width, mip.height, bx, by);
-                DecodeEacAlpha(block, rgba.data(), mip.width, mip.height, bx, by);
-                offset += 16;
-            }
-            decoded.emplace_back(std::move(rgba));
-        }
-        for (size_t i = 0; i < mips.size(); ++i) {
-            initial[i].pSysMem = decoded[i].data();
-            initial[i].SysMemPitch = mips[i].width * 4;
-        }
-        CreateTexture(texture, mips[0].width, mips[0].height, DXGI_FORMAT_R8G8B8A8_UNORM,
-            nullptr, 0, false, false, static_cast<UINT>(mips.size()), initial.data());
-        texture.size = { static_cast<float>(mips[0].width), static_cast<float>(mips[0].height) };
     }
 
 }
@@ -323,6 +115,7 @@ void GLTexture::TryGenerateMipmap() {
 }
 
 GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat) {
+    xx::CoutN("xx_gl.cpp 118 LoadGLTexture width = ", width, " height = ", height);
     GLTexture texture;
     auto format = colorFormat == GL_RGB ? DXGI_FORMAT_R8G8B8A8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
     if (!data) {
@@ -358,6 +151,9 @@ GLTexture LoadGLTexture(void* buf_, size_t len_, bool pngAutoPremultiplyAlpha_) 
         auto image = stbi_load_from_memory(reinterpret_cast<stbi_uc const*>(buf.data()), static_cast<int>(buf.size()),
             &width, &height, &components, 4);
         if (!image) throw std::format("stb_image decode failed: {}", stbi_failure_reason() ? stbi_failure_reason() : "unknown error");
+        else {
+            xx::CoutN("xx_gl.cpp 155 LoadGLTexture width = ", width, " height = ", height);
+        }
         std::vector<uint8_t> rgba(size_t(width) * height * 4);
         std::memcpy(rgba.data(), image, rgba.size());
         stbi_image_free(image);
@@ -371,13 +167,6 @@ GLTexture LoadGLTexture(void* buf_, size_t len_, bool pngAutoPremultiplyAlpha_) 
         }
         GLTexture texture;
         CreateTexture(texture, width, height, DXGI_FORMAT_R8G8B8A8_UNORM, rgba.data(), width * 4, false);
-        return texture;
-    }
-
-    if (buf.starts_with("PVR\x03"sv)) {
-        auto mips = ParsePvrEtc2Rgba(buf);
-        GLTexture texture;
-        UploadPvrMips(texture, buf, mips);
         return texture;
     }
 

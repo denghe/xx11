@@ -105,7 +105,8 @@ namespace xx {
 
     // Convert a UCS-4 code point to UTF-8, write it to out, and return the byte count.
     size_t Char32ToUtf8(char32_t c32, char* out);
-    void StringU8ToU32(std::u32string& out, std::string_view const& sv);
+    // Append decoded UTF-8; on invalid input, return false and keep the decoded prefix.
+    bool StringU8ToU32(std::u32string& out, std::string_view const& sv);
     std::u32string StringU8ToU32(std::string_view const& sv);
     void StringU32ToU8(std::string& out, std::u32string_view const& sv);
     std::string StringU32ToU8(std::u32string_view const& sv);
