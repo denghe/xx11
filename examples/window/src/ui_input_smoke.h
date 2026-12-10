@@ -1057,7 +1057,7 @@ namespace ui_input_smoke {
 
             auto wheelSpeedEqual = [](float a, float b) { return std::abs(a - b) < 0.001f; };
             auto originalWheelSpeed = (view->mouseWheelY / xx::ScrollView::cMouseWheelBaseSpeed);
-            check(wheelSpeedEqual(originalWheelSpeed, 1.f) && wheelSpeedEqual(view->mouseWheelY, 0.108f),
+            check(wheelSpeedEqual(originalWheelSpeed, 1.f) && wheelSpeedEqual(view->mouseWheelY, xx::ScrollView::cMouseWheelBaseSpeed),
                 "default 1x wheel speed uses the configured baseline");
             check(&view->SetMouseWheelSpeed(0.5f) == view.pointer
                 && wheelSpeedEqual((view->mouseWheelY / xx::ScrollView::cMouseWheelBaseSpeed), 0.5f)
@@ -1074,7 +1074,7 @@ namespace ui_input_smoke {
             view->UpdateContentPosition(middlePosition);
             wheelOnce(GLFW_MOUSE_BUTTON_WHEEL_DOWN);
             auto baselineDistance = view->children[0]->position.y - middlePosition.y;
-            check(wheelSpeedEqual(baselineDistance, 0.108f),
+            check(wheelSpeedEqual(baselineDistance, xx::ScrollView::cMouseWheelBaseSpeed),
                 "1x wheel input moves by the new base speed");
             view->SetMouseWheelSpeed(0.5f);
             view->UpdateContentPosition(middlePosition);
@@ -1365,7 +1365,8 @@ namespace ui_input_smoke {
             };
             auto releaseVelocity = [&] {
                 auto before = view->children[0]->position;
-                auto inverseIntegral = 8.f / (1.f - std::exp(-8.f * stepSeconds));
+                auto inverseIntegral = xx::ScrollView::cInertiaDecay
+                    / (1.f - std::exp(-xx::ScrollView::cInertiaDecay * stepSeconds));
                 releaseContent();
                 return (view->children[0]->position - before) * inverseIntegral;
             };
@@ -1423,11 +1424,13 @@ namespace ui_input_smoke {
             moveContent({ 80, 0 });
             moveContent({ -40, 0 });
             auto averageBeforeLimit = releaseVelocity();
+            // Two 200-unit samples average to 400 / 0.03 s ≈ 13333, above cMaxInertiaSpeed,
+            // so the clamp here exercises the limit being applied after averaging.
             beginDrag();
-            moveContent({ 80, 0 });
-            moveContent({ 80, 0 });
+            moveContent({ 200, 0 });
+            moveContent({ 200, 0 });
             check(closeVelocity(averageBeforeLimit, { 40.f / 0.03f, 0 })
-                && closeVelocity(releaseVelocity(), { 3000, 0 }),
+                && closeVelocity(releaseVelocity(), { xx::ScrollView::cMaxInertiaSpeed, 0 }),
                 "the velocity limit applies after averaging, preserving fast samples that cancel each other");
 
             stepSeconds = 1.f / 60.f;

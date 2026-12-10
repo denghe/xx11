@@ -98,7 +98,7 @@ namespace xx {
 		fontSize = fontSize_;
 		InitDerived<TextInput>(z_, position_, anchor_, 1, size_);
 		skin->SkinUpdate(this);
-		assert(resolvedFont && resolvedFont->fontSize > 0);
+		assert(!resolvedFont || resolvedFont->fontSize > 0);
 		ApplyText();
 		return *this;
 	}
