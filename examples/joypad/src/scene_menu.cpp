@@ -1,11 +1,19 @@
 ﻿#include "pch.h"
 #include "game.h"
 #include "scene_menu.h"
+#include "scene_keymap.h"
+#include "scene_joyanim.h"
 
 void SceneMenu::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
 	ui->Make<xx::Label>()->Init(1, { 0, 290 }, gg.a5, 48).SetText("examples_joypad");
-	ui->Make<xx::Label>()->Init(1, { 0, -310 }, gg.a5, 17).SetText("Esc: Exit");
+	ui->Make<xx::LabelButton>()->Init(2, { 0, 95 }, gg.a5, 30).SetTextFTR("Keymap").onClicked = [] {
+		gg.SwitchScene<SceneKeymap>();
+	};
+	ui->Make<xx::LabelButton>()->Init(2, { 0, 0 }, gg.a5, 30).SetTextFTR("JoyAnim").onClicked = [] {
+		gg.SwitchScene<SceneJoyAnim>();
+	};
+	ui->Make<xx::Label>()->Init(1, { 0, -310 }, gg.a5, 17).SetText("Esc: Back to main menu / Exit from main menu");
 }
 
 void SceneMenu::Draw() {

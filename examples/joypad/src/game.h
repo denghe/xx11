@@ -5,6 +5,7 @@
 
 struct Game : xx::GameBaseEx {
 	double runSeconds{};
+	bool startInKeymap{};
 	bool startInKeymapEditor{};
 	bool startInJoyAnim{};
 	bool escapeWasDown{};

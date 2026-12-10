@@ -1,5 +1,6 @@
 ﻿#include "pch.h"
 #include "game.h"
+#include "scene_menu.h"
 #include "scene_keymap.h"
 #include "scene_keymap_editor.h"
 #include "scene_joyanim.h"
@@ -228,7 +229,8 @@ void Game::GLInit() {
 	}
 	if (startInJoyAnim) SwitchScene<SceneJoyAnim>();
 	else if (startInKeymapEditor) SwitchScene<SceneKeymapEditor>();
-	else SwitchScene<SceneKeymap>();
+	else if (startInKeymap) SwitchScene<SceneKeymap>();
+	else SwitchScene<SceneMenu>();
 }
 
 void Game::Update() {
@@ -239,9 +241,13 @@ void Game::Update() {
 	auto escape = static_cast<bool>(keyboard[GLFW_KEY_ESCAPE]);
 	auto escapePressed = escape && !escapeWasDown;
 	escapeWasDown = escape;
+	// The editor consumes Esc itself (close dialog / drop focus / return to keymap).
 	if (escapePressed && !dynamic_cast<SceneKeymapEditor*>(scene.pointer)) {
-		running = false;
-		return;
+		if (dynamic_cast<SceneMenu*>(scene.pointer)) {
+			running = false;
+			return;
+		}
+		SwitchScene<SceneMenu>();
 	}
 
 	if (scene) {
