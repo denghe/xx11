@@ -91,8 +91,8 @@ void SceneContent::GenTiledBG() {
 	XYi gridSize{ 1024, 1024 };
 	XYi tiledTexSize{ (gridSize.x + 7) & ~7u, (gridSize.y + 7) & ~7u };
 	tiledBGScale = gg.designSize.y / (float)gridSize.y / 32;
-	std::println("gridSize: {} x {}", gridSize.x, gridSize.y);
-	std::println("tiledBGScale: {}", tiledBGScale);
+	gg.CoutN(std::format("gridSize: {} x {}", gridSize.x, gridSize.y));
+	gg.CoutN(std::format("tiledBGScale: {}", tiledBGScale));
 	auto secs = xx::NowEpochSeconds();
 	auto d = std::make_unique<std::array<uint8_t, 2>[]>(tiledTexSize.x * tiledTexSize.y);
 	for (int y = 0; y < gridSize.y; ++y) {
@@ -107,8 +107,8 @@ void SceneContent::GenTiledBG() {
 	XYi gridSize{ 9, 9 };
 	XYi tiledTexSize{ (gridSize.x + 7) & ~7u, (gridSize.y + 7) & ~7u };
 	tiledBGScale = gg.designSize.y / (float)gridSize.y / 32;
-	std::println("gridSize: {} x {}", gridSize.x, gridSize.y);
-	std::println("tiledBGScale: {}", tiledBGScale);
+	gg.CoutN(std::format("gridSize: {} x {}", gridSize.x, gridSize.y));
+	gg.CoutN(std::format("tiledBGScale: {}", tiledBGScale));
 	auto secs = xx::NowEpochSeconds();
 	auto d = std::make_unique<std::array<uint8_t, 2>[]>(tiledTexSize.x * tiledTexSize.y);
 	for (int y = 0; y < gridSize.y; ++y) {
@@ -119,7 +119,7 @@ void SceneContent::GenTiledBG() {
 		}
 	}
 #endif
-	std::println("rnd fill data. secs = {}", xx::NowEpochSeconds(secs));
+	gg.CoutN(std::format("rnd fill data. secs = {}", xx::NowEpochSeconds(secs)));
 	tiledData.Emplace(xx::LoadGLTiledTexture(d.get(), tiledTexSize.x, tiledTexSize.y, gridSize));
-	std::println("load texture. secs = {}", xx::NowEpochSeconds(secs));
+	gg.CoutN(std::format("load texture. secs = {}", xx::NowEpochSeconds(secs)));
 }

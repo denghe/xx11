@@ -23,6 +23,10 @@ file(GLOB sources CONFIGURE_DEPENDS
 
 add_executable(${name} ${sources})
 target_sources(${name} PRIVATE ../../ufbx/ufbx.c)
+# Windowed startup: no console window; press ~ in the app for the in-game console.
+if(WIN32)
+	set_target_properties(${name} PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
 target_include_directories(${name} PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/src"
 	"${CMAKE_CURRENT_SOURCE_DIR}/tp_base"

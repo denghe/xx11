@@ -80,7 +80,7 @@ set_target_properties(xx PROPERTIES
 )
 
 if (WIN32)
-	target_link_libraries(xx PRIVATE winmm d3d11 dxgi d3dcompiler user32 gdi32 imm32)
+	target_link_libraries(xx PRIVATE winmm d3d11 dxgi d3dcompiler user32 gdi32 imm32 shell32)
 endif()
 
 source_group("" FILES ${xx_sources})

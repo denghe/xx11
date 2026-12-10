@@ -1,5 +1,6 @@
 #include "xx_includes.h"
 #include "xx_log.h"
+#include "xx_string.h"
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -88,6 +89,7 @@ void LogError(std::string_view message, char const* file, int line) noexcept {
 #endif
         std::fwrite(text.data(), 1, text.size(), stderr);
         std::fflush(stderr);
+        ConsoleWriteError(text);      // in-game console, when a GameBase console exists
     }
     catch (...) {
         // Error reporting must never replace the original exception.

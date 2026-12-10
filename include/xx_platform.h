@@ -109,4 +109,12 @@ namespace xx {
     // Same thread-scoped IME policy as the original GameBase::DisableIME().
     void DisablePlatformIME() noexcept;
 
+#if defined(_WIN32)
+    // Entry helper for a windowed (GUI subsystem) build: splits the process command line
+    // into UTF-8 argv (argv[0] is the executable path) and calls fn_. No console window
+    // is created; inherited stdout / stderr handles keep working when they exist.
+    // Declare WinMain / wWinMain in the application and forward to this.
+    int WinMainUtf8(int (*fn_)(int, char**));
+#endif
+
 }

@@ -262,19 +262,19 @@ void Game::Delay() {
 void Game::Stat() {
 	fps = drawFPS;
 	auto info = xx::DX11GetOutputInfo();
-	std::println("t={:.1f}s fps={} drawCall={} drawVerts={} delayUpdates.len={} "
+	CoutN(std::format("t={:.1f}s fps={} drawCall={} drawVerts={} delayUpdates.len={} "
 		"request={} active={} vsync={} white={:.0f} nits status={}",
 		time, fps, drawCall, drawVerts, delayUpdates.len,
 		xx::DX11OutputModeName(info.requested),
 		info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off", info.paperWhiteNits,
-		info.status);
+		info.status));
 	if (auto meshingScene = dynamic_cast<SceneMeshing*>(scene.pointer)) {
 		auto const& stats = meshingScene->renderer.Stats();
-		std::println("meshing auto={} tasks={}/{} pendingChunks={} discardedTotal={} chunks={}/{}",
+		CoutN(std::format("meshing auto={} tasks={}/{} pendingChunks={} discardedTotal={} chunks={}/{}",
 			meshingScene->autoEditing ? "on" : "off", stats.pendingTaskCount, stats.taskCapacity,
-			stats.pendingChunkCount, stats.discardedChunkTotal, stats.drawnChunkCount, stats.chunkCount);
+			stats.pendingChunkCount, stats.discardedChunkTotal, stats.drawnChunkCount, stats.chunkCount));
 	}
-	std::cout.flush();
+	xx::CoutFlush();
 }
 
 void Game::OnResize(bool modeChanged_) {

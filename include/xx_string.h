@@ -671,16 +671,19 @@ namespace xx {
     // Cout
     /************************************************************************************/
 
+    // Write to stdout and mirror into the in-game console (GameBase::console) when one exists.
+    // Null bytes are replaced with '^'.
+    void ConsoleWrite(std::string_view s) noexcept;
+
+    // Mirror an error line into the in-game console. stdout is not touched.
+    void ConsoleWriteError(std::string_view s) noexcept;
+
     // replace std::cout
     template<typename...Args>
     void Cout(Args const& ...args) {
         std::string s;
         Append(s, args...);
-        for (auto&& c : s) {
-            if (!c) c = '^';
-        }
-        // std::cout << s;
-        printf("%s", s.c_str());
+        ConsoleWrite(s);
     }
 
     // cout + content + endl
@@ -688,7 +691,7 @@ namespace xx {
     void CoutN(Args const& ...args) {
         Cout(args...);
         //std::cout << std::endl;
-        puts("");
+        ConsoleWrite("\n");
     }
 
     // cout time + content + endl
@@ -705,11 +708,7 @@ namespace xx {
     void CoutFormat(char const* const& format, Args const& ...args) {
         std::string s;
         AppendFormat(s, format, args...);
-        for (auto&& c : s) {
-            if (!c) c = '^';
-        }
-        //std::cout << s;
-        printf("%s", s.c_str());
+        ConsoleWrite(s);
     }
 
     // cout + format string + args + endl
@@ -717,7 +716,7 @@ namespace xx {
     void CoutNFormat(char const* const& format, Args const& ...args) {
         CoutFormat(format, args...);
         //std::cout << std::endl;
-        puts("");
+        ConsoleWrite("\n");
     }
 
     // cout + time + format string + args + endl

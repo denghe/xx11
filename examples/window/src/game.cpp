@@ -16,7 +16,7 @@ Game gg;
 void Game::Init() {
 	title = "examples_window";
 	windowSize = designSize = { 1280, 800 };
-	xx::CoutN(std::filesystem::current_path());
+	CoutN(std::filesystem::current_path());
 }
 
 void Game::GLInit() {
@@ -273,7 +273,7 @@ void Game::Update() {
 		runStartTime = time;
 	}
 	if (runSeconds > 0 && time - runStartTime >= runSeconds) {
-		std::println("Timed run complete: {:.2f} seconds", time - runStartTime);
+		CoutN(std::format("Timed run complete: {:.2f} seconds", time - runStartTime));
 		running = false;
 		return;
 	}
@@ -310,13 +310,13 @@ void Game::Delay() {
 void Game::Stat() {
 	fps = drawFPS;
 	auto info = xx::DX11GetOutputInfo();
-	std::println("t={:.1f}s fps={} drawCall={} drawVerts={} delayUpdates.len={} "
+	CoutN(std::format("t={:.1f}s fps={} drawCall={} drawVerts={} delayUpdates.len={} "
 		"request={} active={} vsync={} white={:.0f} nits status={}",
 		time - runStartTime, fps, drawCall, drawVerts, delayUpdates.len,
 		xx::DX11OutputModeName(info.requested),
 		info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off", info.paperWhiteNits,
-		info.status);
-	std::cout.flush();
+		info.status));
+	xx::CoutFlush();
 }
 
 void Game::OnResize(bool modeChanged_) {

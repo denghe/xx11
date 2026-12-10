@@ -2,7 +2,13 @@
 #include "game.h"
 #include "meshing_smoke.h"
 
-int32_t main(int argc, char** argv) {
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
+// Windowed build: no console window is created. Output goes to the in-game console (press ~)
+// and to inherited stdout / stderr handles when the process was started with them.
+static int32_t RunApp(int argc, char** argv) {
     try {
         for (int i = 1; i < argc; ++i) {
             auto arg = std::string_view(argv[i]);
@@ -30,12 +36,13 @@ int32_t main(int argc, char** argv) {
                 }
             }
             else if (arg == "--help") {
-                std::println("examples_meshing [--auto|--sdr|--hdr] [--vsync] [--wireframe] [--auto-edit] [--seconds N]\n"
+                gg.CoutN("examples_meshing [--auto|--sdr|--hdr] [--vsync] [--wireframe] [--auto-edit] [--seconds N]\n"
                     "WASD move; Q/E down/up; Shift sprint; right-drag or arrows look.\n"
                     "Wheel changes speed; R resets view; Space toggles wireframe.\n"
                     "T toggles the center seam tower; F or the Auto edit button toggles continuous edits.\n"
                     "Terrain is 4096 x 512 x 4096; Tasks/Pending chunks/Discarded(total) show meshing progress.\n"
                     "Esc returns to menu/exits.\n"
+                    "~ shows or hides the in-game console.\n"
                     "--smoke DIRECTORY runs hidden GPU checks and saves readback images.\n"
                     "--load-benchmark DIRECTORY measures full-map initialization and meshing in a hidden window.");
                 return 0;
@@ -56,11 +63,18 @@ int32_t main(int argc, char** argv) {
         }
         return gg.Run();
     } catch (std::exception const& error) {
-        std::println(std::cerr, "examples_meshing: {}", error.what());
+        gg.CoutN(std::format("examples_meshing: {}", error.what()));
     } catch (std::string const& error) {
-        std::println(std::cerr, "examples_meshing: {}", error);
+        gg.CoutN(std::format("examples_meshing: {}", error));
     } catch (...) {
-        std::println(std::cerr, "examples_meshing: unknown failure");
+        gg.CoutN("examples_meshing: unknown failure");
     }
     return 1;
 }
+
+#if defined(_WIN32)
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) { return xx::WinMainUtf8(RunApp); }
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) { return xx::WinMainUtf8(RunApp); }
+#else
+int32_t main(int argc, char** argv) { return RunApp(argc, argv); }
+#endif

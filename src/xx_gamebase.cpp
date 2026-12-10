@@ -3,6 +3,7 @@
 #include "xx_opus.h"
 #include "xx_embeds.h"
 #include "xx_gamebase.h"
+#include "xx_console.h"
 #include "xx_spine.h"
 
 #ifdef _WIN32
@@ -254,7 +255,14 @@ namespace xx {
 
 
 
+	GameBase::GameBase() {
+		instance = this;
+		defaultSkin.Emplace();
+		console.Emplace();
+	}
+
 	GameBase::~GameBase() {
+		console.Reset();       // release console nodes before the engine members go away
         DX11Shutdown();
         GamepadTerminate();
 		if (wnd) {
@@ -568,8 +576,33 @@ namespace xx {
 		return handler;
 	}
 
+	void GameBase::ShowConsole() {
+		if (console) console->Show();
+	}
+
+	void GameBase::HideConsole() {
+		if (console) console->Hide();
+	}
+
+	void GameBase::ToggleConsole() {
+		if (!console) return;
+		if (console->visible) console->Hide();
+		else console->Show();
+	}
+
 	void GameBase::HandleKey(int32_t key_, int32_t action_, int32_t mods_) {
 		if (key_ < 0 || key_ > GLFW_KEY_LAST) return;
+		if (consoleToggleKey && key_ == consoleToggleKey) {
+			// The toggle key never reaches the game or the console input.
+			if (action_ == GLFW_PRESS) {
+				consoleToggleDown = true;
+				ToggleConsole();
+			}
+			else if (action_ == GLFW_RELEASE) {
+				consoleToggleDown = false;
+			}
+			return;
+		}
 		auto handler = GetUIKeyboardHandler();
 		bool handled = handler && handler->OnKey(key_, action_, mods_);
 		if (action_ == GLFW_RELEASE || handled) {
@@ -885,6 +918,7 @@ namespace xx {
         if (rendererReady) DX11Resize(pendingWidth, pendingHeight);
         GLViewport();
         OnResize(false);
+        if (console) console->OnResize();
     }
 
 	void GameBase::Loop(bool fromEvent) {
@@ -907,6 +941,7 @@ namespace xx {
         BaseUpdate();
         DX11RefreshOutput();
         Update();
+        if (console) console->Frame();      // in-game console, above the scene
         SetMousePointerVisible(!uiCursor.tex);
         if (uiCursor.tex) {
             Quad().DrawFrame(uiCursor, mousePos, scale);

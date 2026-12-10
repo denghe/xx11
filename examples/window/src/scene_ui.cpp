@@ -125,7 +125,7 @@ void SceneUI::SetPage(int32_t index) {
 
 void SceneUI::SetStatus(std::string_view text) {
 	status->SetText(text);
-	std::println("UI: {}", text);
+	gg.CoutN(std::format("UI: {}", text));
 }
 
 void SceneUI::OpenModal(bool dismissOutside, bool dim) {

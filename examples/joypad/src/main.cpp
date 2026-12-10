@@ -1,7 +1,13 @@
 #include "pch.h"
 #include "game.h"
 
-int32_t main(int argc, char** argv) {
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
+// Windowed build: no console window is created. Output goes to the in-game console (press ~)
+// and to inherited stdout / stderr handles when the process was started with them.
+static int32_t RunApp(int argc, char** argv) {
     try {
         for (int i = 1; i < argc; ++i) {
             auto arg = std::string_view(argv[i]);
@@ -33,11 +39,12 @@ int32_t main(int argc, char** argv) {
                 }
             }
             else if (arg == "--help") {
-                std::println("examples_joypad [--auto|--sdr|--hdr] [--vsync] [--seconds N]\n"
+                gg.CoutN("examples_joypad [--auto|--sdr|--hdr] [--vsync] [--seconds N]\n"
                     "  [--scene keymap|keymap_editor|joyanim|menu] [--keymap-layout FILE]\n"
                     "Starts at the menu unless --scene is given. Esc returns to the menu, Esc in the menu exits.\n"
                     "Editor: drag labels/connector points, edit text, Ctrl+S saves, Esc returns.\n"
-                    "Changes save automatically.");
+                    "Changes save automatically.\n"
+                    "~ shows or hides the in-game console.");
                 return 0;
             }
             else throw std::invalid_argument(std::format("Unknown option: {} (use --help)", arg));
@@ -56,11 +63,18 @@ int32_t main(int argc, char** argv) {
         }
         return gg.Run();
     } catch (std::exception const& error) {
-        std::println(std::cerr, "examples_joypad: {}", error.what());
+        gg.CoutN(std::format("examples_joypad: {}", error.what()));
     } catch (std::string const& error) {
-        std::println(std::cerr, "examples_joypad: {}", error);
+        gg.CoutN(std::format("examples_joypad: {}", error));
     } catch (...) {
-        std::println(std::cerr, "examples_joypad: unknown failure");
+        gg.CoutN("examples_joypad: unknown failure");
     }
     return 1;
 }
+
+#if defined(_WIN32)
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) { return xx::WinMainUtf8(RunApp); }
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) { return xx::WinMainUtf8(RunApp); }
+#else
+int32_t main(int argc, char** argv) { return RunApp(argc, argv); }
+#endif

@@ -14,6 +14,7 @@
 #include <windowsx.h>
 #include <imm.h>
 #include <mmsystem.h>
+#include <shellapi.h>
 
 // Constants are stable, but older MinGW SDKs hide them behind WINVER guards.
 #ifndef WM_DPICHANGED
@@ -819,4 +820,27 @@ namespace xx {
     }
     void ResetPlatformTime() { TimeOrigin().store(NowSteadyEpochSeconds(), std::memory_order_relaxed); }
     void DisablePlatformIME() noexcept { ImmDisableIME(0); }
+
+    int WinMainUtf8(int (*fn_)(int, char**)) {
+        int argc{};
+        auto argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        std::vector<std::string> args;
+        if (argv) {
+            args.reserve(argc);
+            for (int i = 0; i < argc; ++i) {
+                auto w = argv[i];
+                auto len = wcslen(w);
+                auto count = WideCharToMultiByte(CP_UTF8, 0, w, static_cast<int>(len), nullptr, 0, nullptr, nullptr);
+                std::string s(count, '\0');
+                if (count) WideCharToMultiByte(CP_UTF8, 0, w, static_cast<int>(len), s.data(), count, nullptr, nullptr);
+                args.push_back(std::move(s));
+            }
+            LocalFree(argv);
+        }
+        std::vector<char*> ptrs;
+        ptrs.reserve(args.size() + 1);
+        for (auto& a : args) ptrs.push_back(a.data());
+        ptrs.push_back(nullptr);
+        return fn_(static_cast<int>(args.size()), ptrs.data());
+    }
 }

@@ -3,7 +3,13 @@
 #include "render_smoke.h"
 #include "ui_input_smoke.h"
 
-int32_t main(int argc, char** argv) {
+#if defined(_WIN32)
+#include <windows.h>
+#endif
+
+// Windowed build: no console window is created. Output goes to the in-game console (press ~)
+// and to inherited stdout / stderr handles when the process was started with them.
+static int32_t RunApp(int argc, char** argv) {
 	for (int i = 1; i < argc; ++i) {
 		if (std::string_view(argv[i]) == "--triangle") return RunRenderSmoke(argc, argv);
 		if (std::string_view(argv[i]) == "--ui-input-smoke") return ui_input_smoke::Run(gg);
@@ -90,7 +96,7 @@ int32_t main(int argc, char** argv) {
 		}
 		else if (arg == "--seconds") {
 			if (++i >= argc) {
-				std::println("--seconds requires a positive duration in seconds");
+				gg.CoutN("--seconds requires a positive duration in seconds");
 				return 1;
 			}
 			auto duration = std::string_view(argv[i]);
@@ -105,12 +111,12 @@ int32_t main(int argc, char** argv) {
 			auto [end, error] = std::from_chars(duration.data(), duration.data() + duration.size(), gg.runSeconds, numberFormat);
 			if (error != std::errc{} || end != duration.data() + duration.size()
 				|| !std::isfinite(gg.runSeconds) || gg.runSeconds <= 0) {
-				std::println("Invalid --seconds value: {}", argv[i]);
+				gg.CoutN(std::format("Invalid --seconds value: {}", argv[i]));
 				return 1;
 			}
 		}
 		else if (arg == "--help") {
-			std::println("examples_window [--auto|--sdr|--hdr] [--vsync] [--test|--ui|--colorpicker|--frames|--gpu-frames|--model-viewer|--spreadsheet|--chat] [--seconds N]\n"
+			gg.CoutN("examples_window [--auto|--sdr|--hdr] [--vsync] [--test|--ui|--colorpicker|--frames|--gpu-frames|--model-viewer|--spreadsheet|--chat] [--seconds N]\n"
 				"Defaults: Auto, VSync off, paper white 203 nits, main menu.\n"
 				"--test opens the HDR scene with steady sample-only patches.\n"
 				"--ui opens UI controls; --colorpicker opens the ColorPicker test scene; --frames opens the CPU FBX demo; --gpu-frames opens the D3D11 FBX demo; --model-viewer opens the mage model stand.\n"
@@ -118,17 +124,25 @@ int32_t main(int argc, char** argv) {
 				"--chat opens a chat demo with timestamped messages and automatic text wrapping.\n"
 				"The last --test/--ui/--colorpicker/--frames/--gpu-frames/--model-viewer/--spreadsheet/--chat option wins.\n"
 				"Esc closes an open UI popup or cancels cell editing, otherwise returns to the main menu; Esc in the menu exits.\n"
+				"~ shows or hides the in-game console.\n"
 				"--triangle forwards all arguments to RunRenderSmoke.\n"
 				"--ui-input-smoke checks UI hover priority and capture without creating a window.");
 			return 0;
 		}
 		else {
-			std::println("Unknown option: {} (use --help)", argv[i]);
+			gg.CoutN(std::format("Unknown option: {} (use --help)", argv[i]));
 			return 1;
 		}
 	}
-	std::println("Output request={} vsync={} white={:.0f} nits start={} seconds={:.2f}",
+	gg.CoutN(std::format("Output request={} vsync={} white={:.0f} nits start={} seconds={:.2f}",
 		xx::DX11OutputModeName(gg.outputConfig.mode), gg.outputConfig.vsync ? "on" : "off",
-		gg.outputConfig.paperWhiteNits, gg.startWithChat ? "chat" : gg.startWithSpreadsheet ? "spreadsheet" : gg.startWithModelViewer ? "model viewer" : gg.startWithGpuFrames ? "GPU FBX frames" : gg.startWithFrames ? "FBX frames" : gg.startWithUI ? "UI" : gg.startWithColorPicker ? "colorpicker" : gg.startWithHDR ? "HDR" : "menu", gg.runSeconds);
+		gg.outputConfig.paperWhiteNits, gg.startWithChat ? "chat" : gg.startWithSpreadsheet ? "spreadsheet" : gg.startWithModelViewer ? "model viewer" : gg.startWithGpuFrames ? "GPU FBX frames" : gg.startWithFrames ? "FBX frames" : gg.startWithUI ? "UI" : gg.startWithColorPicker ? "colorpicker" : gg.startWithHDR ? "HDR" : "menu", gg.runSeconds));
 	return gg.Run();
 }
+
+#if defined(_WIN32)
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) { return xx::WinMainUtf8(RunApp); }
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) { return xx::WinMainUtf8(RunApp); }
+#else
+int32_t main(int argc, char** argv) { return RunApp(argc, argv); }
+#endif

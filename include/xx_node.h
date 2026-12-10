@@ -72,6 +72,9 @@ namespace xx {
         bool PosInArea(XY pos_) const;
         bool PosInScissor(XY pos_) const;
 
+        // True when node_ is this node or one of its descendants (walks the parent links).
+        bool Owns(Node const* node_) const;
+
         // Apply the current skin, then refresh transforms and drawing caches via TransUpdate.
         // Use the recursive form for composite controls or changes affecting descendants.
         void FillTransRecursive();

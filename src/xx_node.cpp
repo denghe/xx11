@@ -56,6 +56,13 @@ namespace xx {
 		return IsIntersect_BoxPointF(scissor->worldMinXY, scissor->worldMaxXY, pos_);
 	}
 
+	bool Node::Owns(Node const* node_) const {
+		for (; node_; node_ = node_->parent.TryGetPointer()) {
+			if (node_ == this) return true;
+		}
+		return false;
+	}
+
 	// for update
 	void Node::FillTransRecursive() {
 		FillTrans();

@@ -69,13 +69,13 @@ void SceneHDR::Init() {
 	vsyncButton->onClicked = [this] {
 		gg.outputConfig.vsync = !gg.outputConfig.vsync;
 		xx::DX11SetVSync(gg.outputConfig.vsync);
-		std::println("VSync: {}", gg.outputConfig.vsync ? "on" : "off");
+		gg.CoutN(std::format("VSync: {}", gg.outputConfig.vsync ? "on" : "off"));
 		UpdateHDRControls(true);
 	};
 	patternButton = makeButton({ 204, -112 }, { 176, 44 }, "Show test");
 	patternButton->onClicked = [this] {
 		hdrPattern = !hdrPattern;
-		std::println("HDR test: {}", hdrPattern ? "shown (steady patches)" : "hidden");
+		gg.CoutN(std::format("HDR test: {}", hdrPattern ? "shown (steady patches)" : "hidden"));
 		UpdateHDRControls(true);
 	};
 	hdrPanel->Make<xx::Label>()->Init(101, { 16, -174 }, gg.a7, 18).SetText("Paper white (nits)");
@@ -85,7 +85,7 @@ void SceneHDR::Init() {
 		paperWhiteButtons[i]->onClicked = [this, i] {
 			gg.outputConfig.paperWhiteNits = paperWhitePresets[i];
 			xx::DX11SetPaperWhite(gg.outputConfig.paperWhiteNits);
-			std::println("Paper white: {:.0f} nits", gg.outputConfig.paperWhiteNits);
+			gg.CoutN(std::format("Paper white: {:.0f} nits", gg.outputConfig.paperWhiteNits));
 			UpdateHDRControls(true);
 		};
 	}
@@ -137,11 +137,11 @@ void SceneHDR::Init() {
 
 void SceneHDR::SetOutputMode(xx::DX11OutputMode mode) {
 	if (!xx::DX11SetOutputMode(mode)) {
-		std::println("Could not queue output request: {}", xx::DX11OutputModeName(mode));
+		gg.CoutN(std::format("Could not queue output request: {}", xx::DX11OutputModeName(mode)));
 		return;
 	}
 	gg.outputConfig.mode = mode;
-	std::println("Output request queued: {} (actual output updates next frame)", xx::DX11OutputModeName(mode));
+	gg.CoutN(std::format("Output request queued: {} (actual output updates next frame)", xx::DX11OutputModeName(mode)));
 	UpdateHDRControls(true);
 }
 
@@ -206,9 +206,9 @@ void SceneHDR::UpdateHDRControls(bool force) {
 	for (unsigned i = 0; i < whiteNitsLabels.size(); ++i) {
 		whiteNitsLabels[i]->SetText(NitsText((1u << i) * info.paperWhiteNits));
 	}
-	std::println("Output actual: request={} active={} vsync={} white={:.0f} nits displayHDR={} status={}",
+	gg.CoutN(std::format("Output actual: request={} active={} vsync={} white={:.0f} nits displayHDR={} status={}",
 		xx::DX11OutputModeName(info.requested), info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off",
-		info.paperWhiteNits, info.hdrAvailable ? "yes" : "no", info.status);
+		info.paperWhiteNits, info.hdrAvailable ? "yes" : "no", info.status));
 }
 
 void SceneHDR::Update() {

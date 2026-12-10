@@ -258,13 +258,13 @@ void Game::Update() {
 
 void Game::Stat() {
 	auto info = xx::DX11GetOutputInfo();
-	std::println("t={:.1f}s fps={} drawCall={} drawVerts={} delayUpdates.len={} "
+	CoutN(std::format("t={:.1f}s fps={} drawCall={} drawVerts={} delayUpdates.len={} "
 		"request={} active={} vsync={} white={:.0f} nits status={}",
 		time, drawFPS, drawCall, drawVerts, delayUpdates.len,
 		xx::DX11OutputModeName(info.requested),
 		info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off", info.paperWhiteNits,
-		info.status);
-	std::cout.flush();
+		info.status));
+	xx::CoutFlush();
 }
 
 void Game::OnResize(bool modeChanged_) {

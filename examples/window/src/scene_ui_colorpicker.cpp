@@ -166,7 +166,7 @@ void SceneColorPicker::Refresh(int32_t index) {
 
 void SceneColorPicker::SetStatus(std::string_view text) {
 	if (auto label = status.TryGetPointer()) label->SetText(text);
-	std::println("ColorPicker: {}", text);
+	gg.CoutN(std::format("ColorPicker: {}", text));
 }
 
 void SceneColorPicker::Draw() {

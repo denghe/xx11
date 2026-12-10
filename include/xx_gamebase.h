@@ -1,6 +1,7 @@
 ﻿#pragma once
 #include "xx_gl.h"
 #include "xx_platform.h"
+#include "xx_string.h"
 #include "xx_gamepad.h"
 #include "xx_dx11.h"
 #include "xx_grid2dbox.h"
@@ -25,15 +26,17 @@
 
 namespace xx {
 
+    // Defined in xx_console.h; included there (and by xx.h) so that this header stays
+    // free of UI dependencies: xx_ui_scale9.h includes this file, and xx_console.h
+    // needs xx_ui_logview.h -> xx_ui_scale9.h.
+    struct Console;
+
     struct GameBase {
         inline static struct GameBase* instance{};
 
         GameBase(GameBase const&) = delete;
         GameBase& operator=(GameBase const&) = delete;
-        GameBase() {
-            instance = this;
-            defaultSkin.Emplace();
-        }
+        GameBase();
         virtual ~GameBase();
 
         // Override these callbacks as needed.
@@ -167,6 +170,48 @@ namespace xx {
 
         void ExecuteDelayUpdates();
         void DisableIME();  // call before Run if needed
+
+
+        // In-game console overlay, drawn above the current scene.
+        // Press consoleToggleKey (~) to show / hide it; assign console->onCommand to handle input lines.
+        // GameBase::Cout*, the global xx::Cout family and xx::LogError all write into it.
+        Shared<Console> console;
+        int32_t consoleToggleKey{ GLFW_KEY_GRAVE_ACCENT };     // 0 disables the toggle key
+        bool consoleToggleDown{};                              // the toggle key is currently held
+
+        void ShowConsole();
+        void HideConsole();
+        void ToggleConsole();
+
+        // Console output: stdout plus the in-game console. Null bytes are replaced with '^'.
+        template<typename...Args>
+        void Cout(Args const& ...args) {
+            std::string s;
+            Append(s, args...);
+            ConsoleWrite(s);
+        }
+
+        // Cout + endl
+        template<typename...Args>
+        void CoutN(Args const& ...args) {
+            Cout(args...);
+            ConsoleWrite("\n");
+        }
+
+        // Cout + format string ({0}, {1}, ... refer to the arguments) + args
+        template<typename...Args>
+        void CoutFormat(char const* const& format, Args const& ...args) {
+            std::string s;
+            AppendFormat(s, format, args...);
+            ConsoleWrite(s);
+        }
+
+        // CoutFormat + endl
+        template<typename...Args>
+        void CoutNFormat(char const* const& format, Args const& ...args) {
+            CoutFormat(format, args...);
+            ConsoleWrite("\n");
+        }
 
 
         // Convert a directory to the search-path format.
