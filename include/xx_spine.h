@@ -1,6 +1,8 @@
 ﻿#pragma once
 // spine version switcher
 #include "xx_spine38.h"
+#include "xx_list.h"    // List
+#include "xx_frame.h"   // Frame
 
 // some spine utils
 

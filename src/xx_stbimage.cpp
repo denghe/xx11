@@ -1,6 +1,17 @@
 ﻿#pragma once
 #include "xx_stbimage.h"
+
+// stb_image's implementation is compiled here and nowhere else; the macro is
+// undefined afterwards so it cannot leak into the rest of the translation unit.
+#define STBI_NO_GIF
+#define STBI_NO_PSD
+#define STBI_NO_PIC
+#define STBI_NO_PNM
+#define STBI_NO_HDR
+#define STBI_NO_TGA
+#define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
+#undef STB_IMAGE_IMPLEMENTATION
 
 namespace xx {
 	

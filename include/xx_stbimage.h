@@ -1,5 +1,5 @@
 ﻿#pragma once
-#include "xx_includes.h"
+#include "xx_prims.h"   // Span (via xx_data.h), XY, RGBA8, RGB8
 
 namespace xx {
 	

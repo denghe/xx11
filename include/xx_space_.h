@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "xx_prims.h"
+#include "xx_list.h"    // List
 
 namespace xx {
 

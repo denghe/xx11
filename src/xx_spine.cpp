@@ -1,5 +1,6 @@
 ﻿#include "xx_includes.h"
 #include "xx_spine.h"
+#include "xx_framebuffer.h"    // FrameBuffer
 
 namespace xx {
 

@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "xx_ptr.h"
+#include "xx_prims.h"   // XY, FromTo
 
 namespace xx {
 

@@ -1,5 +1,7 @@
 ﻿#pragma once
 #include "xx_prims.h"
+#include "xx_rnd.h"     // Rnd
+#include "xx_math.h"    // GetRndPosDoughnut
 
 namespace xx {
 

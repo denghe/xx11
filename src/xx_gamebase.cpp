@@ -5,6 +5,10 @@
 #include "xx_gamebase.h"
 #include "xx_spine.h"
 
+#ifdef _WIN32
+#include <mmsystem.h>   // timeBeginPeriod / timeEndPeriod
+#endif
+
 namespace xx {
 	
     /**************************************************************************************************/

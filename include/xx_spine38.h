@@ -1,6 +1,12 @@
 ﻿#pragma once
 #include <spine/spine.h>
 
+#include <functional>
+
+#include "xx_includes.h"
+#include "xx_ptr.h"     // Shared
+#include "xx_gl.h"      // GLTexture, GLVertTexture, XY (via xx_prims.h), Data
+
 namespace xx {
 
 	struct SpineListener : spine::AnimationStateListenerObject {

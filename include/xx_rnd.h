@@ -1,5 +1,6 @@
 ﻿#pragma once
-#include "xx_list.h"
+#include "xx_list.h"    // IsList_v, NextElement
+#include "xx_prims.h"   // FromTo
 
 namespace xx {
 	

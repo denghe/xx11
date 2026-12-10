@@ -1,12 +1,7 @@
 #include <xx.h>
 
-#define STBI_NO_GIF
-#define STBI_NO_PSD
-#define STBI_NO_PIC
-#define STBI_NO_PNM
-#define STBI_NO_HDR
-#define STBI_NO_TGA
-#define STB_IMAGE_IMPLEMENTATION
+// stb_image's implementation is compiled once, in xx_stbimage.cpp. Only the
+// declarations are needed here, so the macros must not leak into this file.
 #include <stb_image.h>
 
 namespace xx {

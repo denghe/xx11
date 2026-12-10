@@ -1,4 +1,5 @@
 ﻿#include "xx_gamebase.h"
+#include "xx_effect_text.h"
 
 namespace xx {
 

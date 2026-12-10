@@ -2,6 +2,8 @@
 #include <xx_shader_numbers.h>
 #include <xx_camera.h>
 #include <xx_queue.h>
+#include <xx_rnd.h>     // Rnd
+#include <xx_prims.h>   // XY, RGBA8
 
 namespace xx {
 	struct EffectText {
