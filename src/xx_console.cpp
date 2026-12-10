@@ -217,6 +217,8 @@ namespace xx {
     void Console::Layout() {
         layoutDirty = false;
         auto& g = *GameBase::instance;
+        // Build() only sets the initial scale; follow window resizes like Scene::OnResize does.
+        root->Resize(g.scale);
         auto width = std::min(std::max(g.size.x - cMargin * 2, 64.f), cMaxWidth);
         auto height = std::min(std::clamp(g.size.y * cHeightRatio, cMinHeight, cMaxHeight),
             std::max(64.f, g.size.y - cMargin * 2));
@@ -225,7 +227,10 @@ namespace xx {
 
         root->size = panelSize;
         root->anchor = { 0, 1 };
-        root->position = g.p7 + XY{ cMargin, -cMargin };
+        // A root node's position is in world (physical) units; only its size and children
+        // are design units scaled by root->scale. p7 is a design corner, so it would drift
+        // away from the window corner as soon as scale != 1.
+        root->position = { g.worldMinXY.x + cMargin * g.scale, g.worldMaxXY.y - cMargin * g.scale };
         backdrop->Init(cZ, { 0, 0 }, { 0, 0 }, g.uiTextInputRect, panelSize, false, ImageRadians::Zero, cPanelColor);
         panel->InitDerived<ConsolePanel>(cZ + 1, { 0, 0 }, { 0, 0 }, 1, panelSize);
         logs->Init(cZ + 2, { cPadding, height - cPadding }, { 0, 1 }, 1, inner, std::max(1, maxLines));
