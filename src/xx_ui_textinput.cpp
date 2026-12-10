@@ -501,13 +501,11 @@ namespace xx {
 
 	void TextInput::TransUpdate() {
 		MouseEventHandlerNode::TransUpdate();
-		background.pos = worldMinXY;
+		background.worldMinXY = worldMinXY;
 		background.size = size;
-		background.scale = worldScale;
-		background.anchor = 0;
-		background.Update();
-		// Keep the source color intact so repeated refreshes apply alpha only once.
-		for (auto& q : background.cachedQuads) q.color.a = (uint8_t)(background.color.a * alpha);
+		background.worldScale = worldScale;
+		background.alpha = alpha;
+		background.TransUpdate();
 		contentDirty = true;
 	}
 

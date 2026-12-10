@@ -52,6 +52,7 @@
 #include "xx_spine38.cpp"
 #include "xx_effect_text.cpp"
 #include "xx_s9.cpp"
+#include "xx_s9b.cpp"
 
 #include "xx_ui_skin.cpp"
 #include "xx_ui_utils.cpp"

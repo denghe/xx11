@@ -1,7 +1,7 @@
 #pragma once
 #include "xx_ui_label.h"
 #include "xx_ui_button.h"
-#include "xx_s9.h"
+#include "xx_ui_scale9.h"
 #include "xx_shader_quad.h"
 
 namespace xx {
@@ -71,7 +71,8 @@ namespace xx {
 		// Local-space rectangles: bottom-left position and size.
 		XY svPos{}, svSize{}, huePos{}, hueSize{}, alphaPos{}, alphaSize{}
 			, previewPos{}, previewSize{}, textPos{};
-		S9 background;
+		// Draw inline so the background stays behind this control's custom content.
+		Scale9 background;
 		std::string labelText;
 		bool layoutValid{};
 

@@ -16,13 +16,14 @@ static int32_t RunApp(int argc, char** argv) {
             else if (arg == "--auto") gg.outputConfig.mode = xx::DX11OutputMode::Auto;
             else if (arg == "--vsync") gg.outputConfig.vsync = true;
             else if (arg == "--scene") {
-                if (++i == argc) throw std::invalid_argument("--scene requires keymap, keymap_editor, joyanim, border_s9_test or menu");
+                if (++i == argc) throw std::invalid_argument("--scene requires keymap, keymap_editor, joyanim, border_s9_test, s9b_test or menu");
                 auto name = std::string_view(argv[i]);
-                if (name != "keymap" && name != "keymap_editor" && name != "joyanim" && name != "border_s9_test" && name != "menu") throw std::invalid_argument("Unknown scene");
+                if (name != "keymap" && name != "keymap_editor" && name != "joyanim" && name != "border_s9_test" && name != "s9b_test" && name != "menu") throw std::invalid_argument("Unknown scene");
                 gg.startInKeymap = name == "keymap";
                 gg.startInKeymapEditor = name == "keymap_editor";
                 gg.startInJoyAnim = name == "joyanim";
                 gg.startInBorderS9Test = name == "border_s9_test";
+                gg.startInS9BTest = name == "s9b_test";
             }
             else if (arg == "--keymap-layout") {
                 if (++i == argc) throw std::invalid_argument("--keymap-layout requires a path");
@@ -41,7 +42,7 @@ static int32_t RunApp(int argc, char** argv) {
             }
             else if (arg == "--help") {
                 gg.CoutN("examples_joypad [--auto|--sdr|--hdr] [--vsync] [--seconds N]\n"
-                    "  [--scene keymap|keymap_editor|joyanim|border_s9_test|menu] [--keymap-layout FILE]\n"
+                    "  [--scene keymap|keymap_editor|joyanim|border_s9_test|s9b_test|menu] [--keymap-layout FILE]\n"
                     "Starts at the menu unless --scene is given. Esc returns to the menu, Esc in the menu exits.\n"
                     "Editor: drag labels/connector points, edit text, Ctrl+S saves, Esc returns.\n"
                     "Changes save automatically.\n"

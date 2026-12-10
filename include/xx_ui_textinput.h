@@ -1,7 +1,7 @@
 #pragma once
 #include "xx_ui_button.h"
 #include "xx_bmfont.h"
-#include "xx_s9.h"
+#include "xx_ui_scale9.h"
 #include "xx_shader_quad.h"
 
 namespace xx {
@@ -73,8 +73,9 @@ namespace xx {
 		double glyphMinX{}, glyphMaxX{};
 		bool advancesSorted{ true };
 		size_t negativeAdvances{};
+		// Draw inline so the background stays behind this control's custom content.
+		Scale9 background;
 		// Content is clipped on the CPU; any parent scissor stays active.
-		S9 background;
 		// Cache only glyphs that intersect the content rectangle.
 		struct Glyph {
 			TextureHandle texture{};

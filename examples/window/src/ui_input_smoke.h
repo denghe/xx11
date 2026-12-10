@@ -2761,6 +2761,138 @@ namespace ui_input_smoke {
                 check(defaultBrightnessCopied && drawBrightnessIs(cachedPanel.pointer, 1.f),
                     "Set without colorplus restores default brightness when FillTrans applies the inputs");
 
+                {
+                    auto sameQuad = [](xx::Shader_QuadData const& actual, xx::Shader_QuadData const& expected) {
+                        return actual.pos == expected.pos && actual.anchor == expected.anchor
+                            && actual.scale == expected.scale && actual.radians == expected.radians
+                            && actual.colorplus == expected.colorplus && actual.color == expected.color
+                            && actual.texRect.data == expected.texRect.data;
+                    };
+                    auto captureNode = [&](xx::Node* node) {
+                        quad.count = 0;
+                        quad.lastTexture = nullptr;
+                        node->Draw();
+                    };
+                    auto backgroundMatchesS9 = [&](xx::Node* node, xx::S9Cfg const& appearance,
+                        float brightness, int expectedCount) {
+                        xx::S9 reference;
+                        reference.frame = appearance.frame;
+                        reference.center = appearance.center;
+                        reference.texScale = appearance.textureScale;
+                        reference.color = appearance.color;
+                        reference.colorplus = brightness;
+                        reference.pos = node->worldMinXY;
+                        reference.size = node->size;
+                        reference.scale = node->worldScale;
+                        reference.anchor = 0;
+                        reference.Update();
+                        captureNode(node);
+                        if (!reference.cacheValid || quad.count != expectedCount) return false;
+                        for (int i = 0; i < 9; ++i) {
+                            auto expected = reference.cachedQuads[i];
+                            expected.color.a = (uint8_t)(appearance.color.a * node->alpha);
+                            if (!sameQuad(quad.data[i], expected)) return false;
+                        }
+                        return true;
+                    };
+
+                    auto appearance = drawingAppearance;
+                    appearance.color = { 11, 22, 33, 160 };
+                    auto borderedPanel = cacheRoot->Make<xx::Scale9>();
+                    borderedPanel->SetSkin(drawingSkin);
+                    borderedPanel->Init(1, { 10, 20 }, 0, { 100, 80 }, appearance.frame,
+                        appearance.center, appearance.textureScale, appearance.color, .7f);
+                    borderedPanel->alpha = .5f;
+                    borderedPanel->FillTrans();
+                    check(!borderedPanel->s9.borderFrame && !borderedPanel->s9.borderCacheValid
+                        && backgroundMatchesS9(borderedPanel.pointer, appearance, .7f, 9),
+                        "Scale9 defaults to an empty border and submits the original S9 geometry colors and quad count");
+
+                    xx::Frame borderFrame{ texture, 32, 40, 48, 48 };
+                    constexpr xx::RGBA8 borderColor{ 210, 120, 80, 100 };
+                    borderedPanel->s9.borderFrame = borderFrame;
+                    borderedPanel->s9.borderColor = borderColor;
+                    auto layerAlphaIs = [&](float opacity) {
+                        borderedPanel->alpha = opacity;
+                        for (int pass = 0; pass < 3; ++pass) {
+                            borderedPanel->FillTrans();
+                            captureNode(borderedPanel.pointer);
+                            if (!borderedPanel->s9.borderCacheValid || quad.count != 18
+                                || borderedPanel->s9.color != appearance.color
+                                || borderedPanel->s9.borderColor != borderColor) return false;
+                            for (int i = 0; i < 9; ++i) {
+                                auto expectedBorder = borderColor;
+                                expectedBorder.a = (uint8_t)(borderColor.a * opacity);
+                                auto expectedBody = appearance.color;
+                                expectedBody.a = (uint8_t)(appearance.color.a * opacity);
+                                if (quad.data[i].color != expectedBorder || quad.data[i + 9].color != expectedBody
+                                    || !sameQuad(quad.data[i], borderedPanel->s9.cachedBorderQuads[i])
+                                    || !sameQuad(quad.data[i + 9], borderedPanel->s9.cachedQuads[i])) return false;
+                            }
+                        }
+                        return true;
+                    };
+                    check(layerAlphaIs(.5f) && layerAlphaIs(0.f) && layerAlphaIs(1.f) && layerAlphaIs(.25f),
+                        "Scale9 independently applies body and border alpha once across repeated refreshes transparency and restoration");
+
+                    borderedPanel->s9.borderFrame.Clear();
+                    borderedPanel->FillTrans();
+                    auto borderRemoved = !borderedPanel->s9.borderCacheValid
+                        && backgroundMatchesS9(borderedPanel.pointer, appearance, .7f, 9);
+                    borderedPanel->s9.borderFrame = borderFrame;
+                    check(borderRemoved && layerAlphaIs(.5f),
+                        "clearing and restoring a Scale9 border preserves its body and restores both layer opacities");
+
+                    for (auto* cfg : { &drawingSkin->textInput.normal, &drawingSkin->textInput.highlight,
+                        &drawingSkin->textInput.dark }) {
+                        cfg->background = appearance;
+                        cfg->font = font;
+                        cfg->colorplus = .7f;
+                    }
+                    auto drawingInput = cacheRoot->Make<xx::TextInput>();
+                    drawingInput->SetSkin(drawingSkin);
+                    drawingInput->Init(1, { 10, 20 }, 0, { 240, 48 }, 20);
+                    auto inputUnchanged = true;
+                    for (float opacity : { .5f, 0.f, 1.f }) {
+                        drawingInput->alpha = opacity;
+                        for (int pass = 0; pass < 3; ++pass) {
+                            drawingInput->FillTrans();
+                            inputUnchanged = inputUnchanged
+                                && backgroundMatchesS9(drawingInput.pointer, appearance, .7f, 9);
+                        }
+                    }
+                    check(inputUnchanged,
+                        "TextInput with a default empty border retains the original S9 background and opacity across refreshes");
+
+                    auto previousPickerFrames = game.uiColorPickerFrames;
+                    game.uiColorPickerFrames = { drawingFrame, drawingFrame, drawingFrame, drawingFrame };
+                    for (auto* cfg : { &drawingSkin->colorPicker.normal, &drawingSkin->colorPicker.highlight,
+                        &drawingSkin->colorPicker.dark }) {
+                        cfg->background = appearance;
+                        cfg->font = font;
+                        cfg->colorplus = 1.f;
+                    }
+                    auto drawingPicker = cacheRoot->Make<xx::ColorPicker>();
+                    drawingPicker->SetSkin(drawingSkin);
+                    drawingPicker->previewWidth = 0;
+                    drawingPicker->showHexText = false;
+                    drawingPicker->borderThickness = 0;
+                    drawingPicker->Init(1, { 10, 20 }, 0, { 240, 160 }, xx::RGBA8_White, false);
+                    auto pickerUnchanged = true;
+                    for (float opacity : { .5f, 0.f, 1.f }) {
+                        drawingPicker->alpha = opacity;
+                        for (int pass = 0; pass < 3; ++pass) {
+                            drawingPicker->FillTrans();
+                            // Nine background quads precede four ramps and ten marker quads.
+                            pickerUnchanged = pickerUnchanged
+                                && backgroundMatchesS9(drawingPicker.pointer, appearance, 1.f, 23);
+                        }
+                    }
+                    check(pickerUnchanged,
+                        "ColorPicker with a default empty border retains the original S9 background opacity and draw order");
+                    game.uiColorPickerFrames = std::move(previousPickerFrames);
+                }
+
                 auto brightnessLayoutTarget = configRoot->Make<xx::Node>();
                 brightnessLayoutTarget->SetSkin(drawingSkin);
                 xx::Layouter brightnessLayout;

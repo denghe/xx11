@@ -26,6 +26,7 @@ namespace xx {
 		s9.Update();
 		// Keep the source color intact so repeated refreshes apply alpha only once.
 		for (auto& q : s9.cachedQuads) q.color.a = (uint8_t)(s9.color.a * alpha);
+		for (auto& q : s9.cachedBorderQuads) q.color.a = (uint8_t)(s9.borderColor.a * alpha);
 	}
 
 	void Scale9::Draw() {

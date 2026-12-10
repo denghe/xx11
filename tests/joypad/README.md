@@ -32,3 +32,17 @@ This checks that clearing an input (including spaces) hides its connector and
 controls, prevents hidden dragging, and survives a restart. Refilling the input
 must restore the connector with its saved geometry. It uses a separate layout
 fixture and captures under `cmake-build-debug/keymap-visibility-smoke`.
+
+Run the S9B cached geometry regression without a graphics device:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/joypad/run_s9b_tests.ps1
+```
+
+This compares the border against the original two-S9 example and checks padding
+derived from frame dimensions, transformed bounds, small-size clamps, invalid
+inputs and cached colors. An empty border frame keeps the body visible; clearing
+and restoring the frame is also covered.
+Open `S9BTest` from the joypad menu, or launch with `--scene s9b_test`, to try the
+texture scale slider and Border checkbox, which switches the optional border on
+and off.

@@ -216,12 +216,7 @@ namespace xx {
 	void Skin::SkinUpdate(TextInput* node) {
 		auto const& cfg = textInput.Get(node);
 		auto const& bg = cfg.background;
-		auto& background = node->background;
-		background.frame = bg.frame;
-		background.center = bg.center;
-		background.texScale = bg.textureScale;
-		background.color = bg.color;
-		background.colorplus = cfg.colorplus;
+		node->background.Set(bg.frame, bg.center, bg.textureScale, bg.color, cfg.colorplus);
 		auto font = node->bmf ? node->bmf : cfg.font ? cfg.font : this->font;
 		if (node->resolvedFont != font) {
 			assert(!font || font->fontSize > 0);

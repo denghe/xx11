@@ -154,18 +154,13 @@ namespace xx {
 	void ColorPicker::TransUpdate() {
 		MouseEventHandlerNode::TransUpdate();
 		auto const& cfg = skin->colorPicker.Get(this);
-		background.frame = cfg.background.frame;
-		background.center = cfg.background.center;
-		background.texScale = cfg.background.textureScale;
-		background.color = cfg.background.color;
-		background.colorplus = cfg.colorplus;
-		background.pos = worldMinXY;
+		background.Set(cfg.background.frame, cfg.background.center, cfg.background.textureScale
+			, cfg.background.color, cfg.colorplus);
+		background.worldMinXY = worldMinXY;
 		background.size = size;
-		background.scale = worldScale;
-		background.anchor = 0;
-		background.Update();
-		// Keep the source color intact so repeated refreshes apply alpha only once.
-		for (auto& q : background.cachedQuads) q.color.a = (uint8_t)(background.color.a * alpha);
+		background.worldScale = worldScale;
+		background.alpha = alpha;
+		background.TransUpdate();
 
 		Layout();
 		if (children.len < 1) return;
