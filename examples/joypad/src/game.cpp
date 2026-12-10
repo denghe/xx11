@@ -2,6 +2,7 @@
 #include "game.h"
 #include "scene_keymap.h"
 #include "scene_keymap_editor.h"
+#include "scene_joyanim.h"
 #include "keymap_layout.h"
 #include <tp_base_font0_chars.h>
 
@@ -22,7 +23,7 @@ void Game::GLInit() {
 	tp_joykb.Load(resRootPath);
 	// ... load more tps here
 
-	// combine tex cross tp_xxxx
+	// combine tp_xxxxs into 1 atlas( auto replace origin Frame )
 	xx::RectPacker rp;
 	rp.AddFramePointsToFS(tp_base);
 	rp.AddFramePointsToFS(tp_joykb);
@@ -225,7 +226,8 @@ void Game::GLInit() {
 	for (auto& entry : GetKeymapLayout().entries) {
 		AttachKeymapConnector(entry);
 	}
-	if (startInKeymapEditor) SwitchScene<SceneKeymapEditor>();
+	if (startInJoyAnim) SwitchScene<SceneJoyAnim>();
+	else if (startInKeymapEditor) SwitchScene<SceneKeymapEditor>();
 	else SwitchScene<SceneKeymap>();
 }
 

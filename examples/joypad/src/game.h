@@ -6,6 +6,7 @@
 struct Game : xx::GameBaseEx {
 	double runSeconds{};
 	bool startInKeymapEditor{};
+	bool startInJoyAnim{};
 	bool escapeWasDown{};
 	std::filesystem::path keymapLayoutFile;
 
