@@ -59,23 +59,18 @@ void SceneKeymap::InitCanvas(bool editor_) {
     for (auto* cfg : { &editorSkin->labelButton.normal, &editorSkin->labelButton.highlight,
         &editorSkin->labelButton.dark }) {
         cfg->paddings = { 7, 16, 7, 16 };
-        cfg->background.textureScale = { 1, 1 };
     }
     for (auto* cfg : { &editorSkin->textInput.normal, &editorSkin->textInput.highlight,
         &editorSkin->textInput.dark }) {
         cfg->paddings = { 4, 6, 4, 6 };
-        cfg->background.textureScale = { 1, 1 };
     }
     for (auto* cfg : { &editorSkin->slider.normal, &editorSkin->slider.highlight,
         &editorSkin->slider.dark }) {
         cfg->paddings = { 8, 8, 8, 8 };
-        cfg->background.textureScale = cfg->bar.textureScale = cfg->block.textureScale = { 1, 1 };
     }
     for (auto* cfg : { &editorSkin->colorPicker.normal, &editorSkin->colorPicker.highlight,
         &editorSkin->colorPicker.dark }) {
         cfg->font = gg.defaultSkin->font;
-        cfg->background.frame = gg.tp_base.ui_dot;
-        cfg->background.textureScale = { 1, 1 };
         cfg->background.color = { 31, 48, 65, 255 };
     }
     auto button = [&](XY position, char32_t const* text, auto callback) {

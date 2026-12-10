@@ -44,7 +44,6 @@ void SceneBorderS9Test::Init() {
 	auto sliderSkin = xx::MakeShared<xx::Skin>(*gg.defaultSkin);
 	for (auto* cfg : { &sliderSkin->slider.normal, &sliderSkin->slider.highlight, &sliderSkin->slider.dark }) {
 		cfg->paddings = { 10, 12, 10, 12 };
-		cfg->background.textureScale = cfg->bar.textureScale = cfg->block.textureScale = { 1, 1 };
 	}
 	auto slider = ui->Make<xx::Slider>();
 	slider->SetSkin(sliderSkin);

@@ -227,6 +227,52 @@ void Game::GLInit() {
 		s.scrollView.dark.colorplus = 0.5f;
 	}
 
+	// fill default console skin data
+	{
+		auto& cs = *defaultConsoleSkin;
+		cs = *defaultSkin;
+		// Flat colors keep the console independent of the app skin art.
+		auto flat = [&](xx::S9Cfg& cfg, xx::RGBA8 color) {
+			cfg = {};
+			cfg.frame = uiTextInputRect;
+			cfg.center = { 0, 0, 1, 1 };
+			cfg.textureScale = 1;
+			cfg.color = color;
+		};
+
+		auto& sv = cs.scrollView.normal;
+		flat(sv.background, { 16, 21, 30, 255 });
+		sv.backgroundPaddings = {};
+		sv.colorplus = 1.f;
+		sv.scrollBarWidth = 12.f;
+		sv.scrollBarHeight = 12.f;
+		sv.scrollBarHorizontalAlpha = 1.f;
+		sv.scrollBarVerticalAlpha = 1.f;
+		flat(sv.scrollBarTrack, { 40, 48, 62, 255 });
+		flat(sv.scrollBarThumb, { 120, 140, 170, 255 });
+		sv.scrollBarColorplus = 1.f;
+		cs.scrollView.highlight = cs.scrollView.dark = sv;
+
+		auto& ti = cs.textInput.normal;
+		flat(ti.background, { 30, 38, 52, 255 });
+		ti.paddings = { 8, 14, 8, 14 };
+		ti.font = cs.font;
+		ti.textColor = xx::RGBA8_White;
+		ti.placeholderColor = { 130, 140, 155, 255 };
+		ti.caretColor = xx::RGBA8_White;
+		ti.selectionColor = { 45, 100, 180, 180 };
+		ti.colorplus = 1.f;
+		cs.textInput.highlight = cs.textInput.dark = ti;
+
+		auto& button = cs.labelButton.normal;
+		flat(button.background, { 30, 38, 52, 255 });
+		button.paddings = {};
+		button.font = cs.font;
+		button.colorplus = 1.f;
+		cs.labelButton.highlight = cs.labelButton.dark = button;
+		flat(cs.labelButton.highlight.background, { 40, 48, 62, 255 });
+	}
+
 	// init entry scene
 	SwitchScene<SceneMeshing>();
 }

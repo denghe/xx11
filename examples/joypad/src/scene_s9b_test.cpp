@@ -40,11 +40,9 @@ void SceneS9BTest::Init() {
 	auto controlSkin = xx::MakeShared<xx::Skin>(*gg.defaultSkin);
 	for (auto* cfg : { &controlSkin->slider.normal, &controlSkin->slider.highlight, &controlSkin->slider.dark }) {
 		cfg->paddings = { 10, 12, 10, 12 };
-		cfg->background.textureScale = cfg->bar.textureScale = cfg->block.textureScale = { 1, 1 };
 	}
 	for (auto* cfg : { &controlSkin->checkBox.normal, &controlSkin->checkBox.highlight, &controlSkin->checkBox.dark }) {
 		cfg->paddings = { 10, 12, 10, 12 };
-		cfg->background.textureScale = { 1, 1 };
 	}
 	auto borderCheckBox = ui->Make<xx::CheckBox>();
 	borderCheckBox->SetSkin(controlSkin);

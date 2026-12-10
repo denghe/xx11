@@ -21,10 +21,6 @@ namespace xx {
         constexpr size_t cMaxHistory{ 100 };
 
         constexpr RGBA8 cPanelColor{ 10, 14, 20, 235 };
-        constexpr RGBA8 cLogColor{ 16, 21, 30, 255 };
-        constexpr RGBA8 cInputColor{ 30, 38, 52, 255 };
-        constexpr RGBA8 cTrackColor{ 40, 48, 62, 255 };
-        constexpr RGBA8 cThumbColor{ 120, 140, 170, 255 };
         constexpr RGBA8 cTimeColor{ 104, 118, 138, 255 };
         constexpr RGBA8 cLevelColors[]{
             { 232, 236, 242, 255 },      // Info
@@ -164,56 +160,15 @@ namespace xx {
 
     bool Console::Build() {
         auto& g = *GameBase::instance;
-        if (!g.defaultSkin || !g.defaultSkin->font || !g.uiTextInputRect.tex) return false;
-        auto const& frame = g.uiTextInputRect;
-
-        // Flat colors from the engine's 1x1 texture keep the console independent of the app skin art.
-        auto flat = [&](S9Cfg& cfg, RGBA8 color) {
-            cfg.frame = frame;
-            cfg.center = { 0, 0, 1, 1 };
-            cfg.textureScale = 1;
-            cfg.color = color;
-        };
-
-        skin = MakeShared<Skin>(*g.defaultSkin);
-
-        auto& sv = skin->scrollView.normal;
-        flat(sv.background, cLogColor);
-        sv.backgroundPaddings = {};
-        sv.scrollBarWidth = 12.f;
-        sv.scrollBarHeight = 12.f;
-        sv.scrollBarHorizontalAlpha = 1.f;
-        sv.scrollBarVerticalAlpha = 1.f;
-        flat(sv.scrollBarTrack, cTrackColor);
-        flat(sv.scrollBarThumb, cThumbColor);
-        sv.scrollBarColorplus = 1.f;
-        skin->scrollView.highlight = skin->scrollView.dark = sv;
-
-        auto& ti = skin->textInput.normal;
-        flat(ti.background, cInputColor);
-        ti.paddings = { 8, 14, 8, 14 };
-        ti.font = g.defaultSkin->font;
-        ti.textColor = RGBA8_White;
-        ti.placeholderColor = { 130, 140, 155, 255 };
-        ti.caretColor = RGBA8_White;
-        ti.selectionColor = { 45, 100, 180, 180 };
-        ti.colorplus = 1.f;
-        skin->textInput.highlight = skin->textInput.dark = ti;
-
-        auto& button = skin->labelButton.normal;
-        flat(button.background, cInputColor);
-        button.paddings = {};
-        button.font = g.defaultSkin->font;
-        button.colorplus = 1.f;
-        skin->labelButton.highlight = skin->labelButton.dark = button;
-        flat(skin->labelButton.highlight.background, cTrackColor);
+        auto const& skin = g.defaultConsoleSkin;
+        if (!skin || !skin->font || !g.uiTextInputRect.tex) return false;
 
         root.Emplace()->InitRoot(g.scale);
         backdrop = root->Make<Image>();
         panel = root->Make<ConsolePanel>();
         logs = root->Make<LogView>();
         logs->SetSkin(skin);
-        logs->SetFont(g.defaultSkin->font);
+        logs->SetFont(skin->font);
         input = root->Make<ConsoleInput>();
         input->SetSkin(skin);
         input->console = this;
