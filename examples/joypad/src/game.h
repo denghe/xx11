@@ -2,6 +2,8 @@
 #include "pch.h"
 #include <tp_base.h>
 #include <tp_joykb.h>
+#include <tp_skin1.h>
+// ... more include tps here
 
 struct Game : xx::GameBaseEx {
 	double runSeconds{};
@@ -13,6 +15,8 @@ struct Game : xx::GameBaseEx {
 
 	Tp_base tp_base{};
 	Tp_joykb tp_joykb{};
+	Tp_skin1 tp_skin1{};
+	// ... more tps here
 
 	void Init() override;
 	void GLInit() override;

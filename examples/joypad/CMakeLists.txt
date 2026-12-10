@@ -15,6 +15,8 @@ file(GLOB sources CONFIGURE_DEPENDS
 	tp_base/*.cpp
 	tp_joykb/*.h
 	tp_joykb/*.cpp
+	tp_skin1/*.h
+	tp_skin1/*.cpp
 )
 
 add_executable(${name} ${sources})
@@ -26,6 +28,7 @@ target_include_directories(${name} PRIVATE
 	"${CMAKE_CURRENT_SOURCE_DIR}/src"
 	"${CMAKE_CURRENT_SOURCE_DIR}/tp_base"
 	"${CMAKE_CURRENT_SOURCE_DIR}/tp_joykb"
+	"${CMAKE_CURRENT_SOURCE_DIR}/tp_skin1"
 )
 
 source_group("" FILES ${sources})

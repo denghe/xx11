@@ -22,12 +22,15 @@ void Game::GLInit() {
 	auto&& resRootPath = std::filesystem::current_path() / u8"res";
 	tp_base.Load(resRootPath);
 	tp_joykb.Load(resRootPath);
+	tp_skin1.Load(resRootPath);
 	// ... load more tps here
 
 	// combine tp_xxxxs into 1 atlas( auto replace origin Frame )
 	xx::RectPacker rp;
 	rp.AddFramePointsToFS(tp_base);
 	rp.AddFramePointsToFS(tp_joykb);
+	rp.AddFramePointsToFS(tp_skin1);
+	// ... add more tps here
 	rp.AutoPack();
 
 	// Set the UI frames from the atlas.
