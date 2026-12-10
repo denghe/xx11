@@ -128,6 +128,53 @@ namespace ui_input_smoke {
             check(probe->indexAtUiGrid == -1, "input node leaves the grid when resized to zero width");
         }
 
+        {
+            auto overlay = xx::MakeShared<xx::Node>();
+            overlay->InitRoot(1);
+            auto panel = overlay->Make<xx::ConsolePanel>();
+            panel->InitDerived<xx::ConsolePanel>(1000001, { 0, 60 }, { 0.5f, 0.5f }, 1, { 200, 88 });
+            int clicks{};
+            auto previousOnClicked = std::move(low->onClicked);
+            low->onClicked = [&] { ++clicks; };
+            auto click = [&] {
+                game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+                game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+            };
+
+            reset();
+            game.HandleMouseMove({ 0, 60 });
+            click();
+            check(!owns(low) && !low->focused && clicks == 0,
+                "visible console panel blocks underlying button hover and clicks");
+
+            // Hide without refreshing transforms: the panel retains its old hit bounds.
+            overlay->SetVisibleRecursive(false);
+            game.HandleMouseMove({ 0, 60 });
+            check(owns(low) && low->focused,
+                "hiding console panel immediately restores underlying button hover");
+            click();
+            check(clicks == 1,
+                "hiding console panel immediately restores underlying button clicks");
+
+            reset();
+            overlay->SetVisibleRecursive(true);
+            game.HandleMouseMove({ 0, 60 });
+            click();
+            check(!owns(low) && !low->focused && clicks == 1,
+                "showing retained console panel restores mouse blocking");
+
+            overlay->SetVisibleRecursive(false);
+            overlay->Resize(0.8f);
+            game.HandleMouseMove({ 0, 60 });
+            check(owns(low) && low->focused,
+                "resizing hidden console panel preserves underlying button hover");
+            click();
+            check(clicks == 2,
+                "resizing hidden console panel preserves underlying button clicks");
+            reset();
+            low->onClicked = std::move(previousOnClicked);
+        }
+
         auto initialSkinUpdates = skin->updateCalls;
         auto initialSkinFocuses = skin->focusCalls;
         low->SetFocus();

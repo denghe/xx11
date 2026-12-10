@@ -429,7 +429,7 @@ namespace xx {
 
 		// try dispatch
 		for (auto& w : tmpWNodes) {
-			if (!w) continue;
+			if (!w || !w->visible) continue;
 			if (!w->PosInScissor(mousePos)) continue;
 			if (w->OnMouseMove()) break;
 		}
@@ -467,7 +467,7 @@ namespace xx {
 
 		// try dispatch
 		for (auto& w : tmpWNodes) {
-			if (!w) continue;
+			if (!w || !w->visible) continue;
 			if (!w->PosInScissor(mousePos)) continue;
 			auto target = w.Lock();
 			if (target->OnMouseDown(idx)) {
