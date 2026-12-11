@@ -56,6 +56,7 @@ namespace xx {
         std::string title{ "game" };						// Window title; can be initialized by the user.
         XY designSize{ 1920, 1080 };						// Design resolution; can be initialized by the user.
         XY windowSize{ designSize };						// Physical resolution; can be initialized by the user.
+        bool hiddenWindow{};                                // Create the main window without showing it (silent/headless runs).
         XY worldMinXY{}, worldMaxXY{};						// Node world bounds: worldMinXY = -windowSize / 2, worldMaxXY = windowSize / 2.
         XY size{}, size_2{};								// actual design size
         float scale{};										// Base scale: actual design size * base scale = physical resolution.

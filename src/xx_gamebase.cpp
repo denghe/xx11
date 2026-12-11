@@ -838,6 +838,7 @@ namespace xx {
 		desc.minWidth = (int)minSize.x;
 		desc.minHeight = (int)minSize.y;
 		desc.title = title;
+		desc.visible = !hiddenWindow;
 		desc.disableIME = imeDisabled;
 		if (!wnd->Create(desc, std::move(callbacks))) {
 			delete wnd;
