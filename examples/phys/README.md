@@ -17,6 +17,8 @@ cmake --build build/phys --config Release --target examples_phys --parallel 4
 左侧面板可以实时调整速度（0～600 像素/秒，0 暂停）、蛇的缩放（0.15～1.50）、身体节数（0～100，初始 5 节）和角度上下限。身体节数不包含头、尾，0 节时头直接连接尾。
 角度输入接受 0～360 的数字，且下限不能超过上限；无效输入会提示，继续使用上一次有效值。`Restart` 保留配置并重新开始运动。
 
+在右侧场景内按住鼠标右键拖拽可平移视图，松开后按最近 0.3 秒的拖动速度惯性滑动并逐渐停止，重新按下右键可停住。滚轮以光标所在位置为中心缩放视图（0.25～4 倍）。惯性采样、限速和衰减参数沿用 `ScrollView`；左侧控件保持固定，失焦或调整窗口大小时停止拖拽和惯性。
+
 图片统一朝正右，局部 +X 为 0°，后方为 180°。每个子节的红点与父节的蓝点重合，父节限制蓝点到子节的朝向。默认 150°～210° 对应相邻图片朝向差 -30°～30°；蛇头和每节身体都应用同样的限制。运动模型在 `src/snake_motion.h`，使用沿路径驱动的几何约束求解；没有重力或碰撞，交叉处允许穿过。
 
 三张透明 PNG 位于 `res/snake_head.png`、`res/snake_body.png`、`res/snake_tail.png`，尺寸都是 192×128。蓝点图片坐标为 (40,64)，红点为 (152,64)，中心点间距为 112 像素。头只有蓝点，身体有蓝/红点，尾只有红点。标记由场景叠加，可通过 `Show attachments` 开关显示；蓝色圆环与红色中心点重合表示连接，蛇头的蓝色弧线表示限制范围。
@@ -27,6 +29,8 @@ cmake --build build/phys --config Release --target examples_phys --parallel 4
 
 EXE 自动测试使用独立且不可见的 Win32 桌面，避免弹窗、抢焦点或影响当前桌面的输入。启动器不切换桌面，输出写入日志，超时会终止本次启动的测试进程：
 
+启动器通过子进程环境变量 `XX11_SILENT_DESKTOP` 指定预期桌面；`examples_phys` 在创建任何窗口前核对自身桌面，不匹配则退出。程序日志首行的 `Silent desktop verified before window creation` 记录实际 PID、线程和桌面名称；启动器也尝试枚举独立桌面和当前输入桌面的目标窗口，以提供额外的外部校验。
+
 ```powershell
 # 在隔离桌面验证实际控件的配置回调，然后自动退出
 python tests/phys/run_silent.py -- --snake-smoke --sdr
@@ -34,7 +38,7 @@ python tests/phys/run_silent.py -- --snake-smoke --sdr
 python tests/phys/run_silent.py --log build/phys/render.log -- --snake --sdr --seconds 3
 ```
 
-`--snake-smoke` 通过进程内的控件调用验证速度、缩放、节数和角度输入，无需桌面鼠标或键盘；启动器默认日志为 `build/phys/silent.log`。
+`--snake-smoke` 通过进程内的控件调用和输入状态验证速度、缩放、节数、角度输入，以及右键拖拽、惯性和失焦取消行为，无需桌面鼠标或键盘；启动器默认日志为 `build/phys/silent.log`。
 
 独立运动测试（无需图形设备）覆盖挂接重合、角度限制、0/5/100 节身体、缩放、暂停与匀速运动：
 

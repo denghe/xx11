@@ -9,6 +9,27 @@
 // and to inherited stdout / stderr handles when the process was started with them.
 static int32_t RunApp(int argc, char** argv) {
     try {
+#if defined(_WIN32)
+        // The silent launcher supplies this only to its child. Check before gg.Run creates a window.
+        wchar_t expectedDesktop[256]{}, actualDesktop[256]{};
+        auto expectedLength = GetEnvironmentVariableW(L"XX11_SILENT_DESKTOP", expectedDesktop, 256);
+        if (expectedLength) {
+            DWORD needed{};
+            if (expectedLength >= 256 || !GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()),
+                    UOI_NAME, actualDesktop, sizeof(actualDesktop), &needed)
+                || std::wstring_view{actualDesktop} != std::wstring_view{expectedDesktop, expectedLength}) {
+                throw std::runtime_error("Silent desktop verification failed before window creation");
+            }
+            std::string desktopName(expectedLength * 4, '\0');
+            auto nameLength = WideCharToMultiByte(CP_UTF8, 0, actualDesktop, int(expectedLength),
+                desktopName.data(), int(desktopName.size()), nullptr, nullptr);
+            if (!nameLength) throw std::runtime_error("Cannot encode silent desktop name");
+            desktopName.resize(nameLength);
+            gg.CoutN(std::format("Silent desktop verified before window creation: PID={} TID={} desktop={}",
+                GetCurrentProcessId(), GetCurrentThreadId(), desktopName));
+            xx::CoutFlush();
+        }
+#endif
         for (int i = 1; i < argc; ++i) {
             auto arg = std::string_view(argv[i]);
             if (arg == "--sdr") gg.outputConfig.mode = xx::DX11OutputMode::SDR;
