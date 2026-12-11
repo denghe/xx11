@@ -64,9 +64,9 @@ void SceneBorderS9Test::Init() {
 void SceneBorderS9Test::UpdateS9() {
 	auto const& p = gg.tp_skin1;
 	// The border frame has 26 more pixels on every side (84 vs 32).
-	auto const padding = p.pics_common_bg_border.Size() - p.pics_common_bg.Size();
-	auto const fixedSize = p.pics_common_bg.Size()
-		- XY{ (float)p._scale9_pics_common_bg.w, (float)p._scale9_pics_common_bg.h };
+	auto const padding = p.pics_common_bg_border.Size() - p.pics_s9w.Size();
+	auto const fixedSize = p.pics_s9w.Size()
+		- XY{ (float)p._scale9_pics_s9w.w, (float)p._scale9_pics_s9w.h };
 	for (size_t i = 0; i < bodies.size(); ++i) {
 		auto& body = bodies[i];
 		auto const& sample = samples[i];
@@ -87,9 +87,9 @@ void SceneBorderS9Test::UpdateS9() {
 			s.color = color;
 			s.Update();
 		};
-		configure(body.border, p.pics_common_bg_border, p._scale9_pics_common_bg_border,
+		configure(body.border, p.pics_s9wb, p._scale9_pics_s9wb,
 			borderSize, sample.borderColor);
-		configure(body.inner, p.pics_common_bg, p._scale9_pics_common_bg,
+		configure(body.inner, p.pics_s9w, p._scale9_pics_s9w,
 			sample.size, sample.innerColor);
 		sizeLabels[i]->position = { sample.pos.x, sample.pos.y - borderSize.y * .5f - 15.f };
 		sizeLabels[i]->FillTransRecursive();
