@@ -14,6 +14,7 @@ struct Game : xx::GameBaseEx {
 
 	// tps
 	Tp_base tp_base{};
+	xx::Frame snakeHead, snakeBody, snakeTail;
 
 	void Init() override;
 	void GLInit() override;

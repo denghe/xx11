@@ -66,6 +66,16 @@ namespace snake_ui_smoke {
         auto& speed = *sliders[0];
         auto& scale = *sliders[1];
         auto& bodies = *sliders[2];
+        auto draw = [&] {
+            game.ShaderEnd();
+            auto before = game.drawCall;
+            scene.Draw();
+            game.ShaderEnd();
+            auto calls = game.drawCall - before;
+            check(calls > 0 && calls <= 3, "snake, markers and UI fit within three draw calls");
+            game.CoutN(std::format("Snake batch smoke: bodies={} scale={:.2f} markers={} drawCall={}",
+                motion.bodyCount, motion.scale, scene.showAttachments, calls));
+        };
         check(closeEnough(speed.value, motion.speed / 600) && closeEnough(scale.value, (motion.scale - .15) / 1.35)
             && closeEnough(bodies.value, .05), "slider values match the initial model");
 
@@ -95,6 +105,7 @@ namespace snake_ui_smoke {
             chain();
             for (int i = 0; i < 12; ++i) motion.Update(1. / 60);
             chain();
+            draw();
         }
 
         for (double value : {0., 1., (.55 - .15) / 1.35}) {
@@ -103,6 +114,7 @@ namespace snake_ui_smoke {
             check(closeEnough(motion.scale, .15 + value * 1.35), "scale slider maps both endpoints and the default");
             check(gap(head, motion.segments.front().position) < 1e-8, "scale edits preserve head position");
             chain();
+            draw();
         }
 
         auto limits = [&](double minimum, double maximum) {
@@ -145,15 +157,19 @@ namespace snake_ui_smoke {
 
         attachments->onValueChanged(0);
         check(!scene.showAttachments, "attachment visibility callback turns markers off");
+        draw();
         attachments->onValueChanged(1);
         check(scene.showAttachments, "attachment visibility callback turns markers on");
+        draw();
         scene.ui->Resize({.5f, .5f});
         check(std::abs(speed.worldScale.x - .5f) < 1e-6f && std::abs(speed.worldScale.y - .5f) < 1e-6f,
             "configuration controls inherit resized root transforms");
+        draw();
         scene.OnResize(false);
         check(std::abs(speed.worldScale.x - game.scale) < 1e-6f
             && std::abs(speed.worldScale.y - game.scale) < 1e-6f,
             "scene resize restores the current window scale");
+        draw();
         restart->onClicked();
         check(gap(motion.segments.front().position, {}) < 1e-8 && motion.bodyCount == 5,
             "restart resets the head phase while preserving selected settings");

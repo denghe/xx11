@@ -15,9 +15,19 @@ void Game::Init() {
 void Game::GLInit() {
 	SetMinimumWindowSize({640, 400});
 
-	// Load the base UI and font atlas.
+	snakeHead = LoadTexture("res/snake_head.png");
+	snakeBody = LoadTexture("res/snake_body.png");
+	snakeTail = LoadTexture("res/snake_tail.png");
+
+	// Pack sprites, UI and fonts before any consumers copy their frames.
 	auto&& resRootPath = std::filesystem::current_path() / u8"res";
 	tp_base.Load(resRootPath);
+	xx::RectPacker rp;
+	rp.AddFramePointsToFS(tp_base);
+	rp.fs.Emplace(&snakeHead);
+	rp.fs.Emplace(&snakeBody);
+	rp.fs.Emplace(&snakeTail);
+	rp.AutoPack();
 
 	// replace "system" frame for combine tex
 	uiTextInputRect = tp_base.ui_dot;

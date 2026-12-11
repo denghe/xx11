@@ -4,7 +4,6 @@
 
 struct SceneSnake : xx::SceneBase {
     snake::Motion motion;
-    xx::Frame head, body, tail;
     xx::Shared<xx::Node> ui, panel;
     xx::Shared<xx::TextInput> minimumInput, maximumInput;
     xx::Shared<xx::Label> angleStatus;

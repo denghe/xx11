@@ -11,9 +11,23 @@ namespace {
     constexpr XY stageCenter{152, -8};
 
     void Line(XY from, XY to, xx::RGBA8 color) {
-        auto points = gg.Line().Alloc(2);
-        points[0] = {{from.x, from.y}, color};
-        points[1] = {{to.x, to.y}, color};
+        // One screen-pixel wide; share the sprite/UI atlas and keep painter order.
+        auto delta = to - from;
+        auto& dot = gg.tp_base.ui_dot;
+        gg.Quad().Draw(dot, dot.uvRect, from, {0, .5f},
+            XY{std::hypot(delta.x, delta.y), 1} / dot.Size(),
+            std::atan2(delta.y, delta.x), 1, color);
+    }
+
+    void Circle(XY center, float radius, xx::RGBA8 color) {
+        constexpr int steps = 16;
+        auto previous = center + XY{radius, 0};
+        for (int i = 1; i <= steps; ++i) {
+            auto angle = i * (2.f * std::numbers::pi_v<float> / steps);
+            auto point = center + XY{std::cos(angle), std::sin(angle)} * radius;
+            Line(previous, point, color);
+            previous = point;
+        }
     }
 
     void Rect(XY topLeft, XY size, xx::RGBA8 color) {
@@ -33,9 +47,6 @@ namespace {
 }
 
 void SceneSnake::Init() {
-    head = gg.LoadTexture("res/snake_head.png");
-    body = gg.LoadTexture("res/snake_body.png");
-    tail = gg.LoadTexture("res/snake_tail.png");
     motion.Reset();
 
     ui.Emplace()->InitRoot(gg.scale);
@@ -157,17 +168,19 @@ void SceneSnake::Draw() {
     for (int y = -292; y <= 284; y += 64)
         Line(XY{-304, float(y)} * gg.scale, XY{620, float(y)} * gg.scale, {28, 42, 54, 255});
     constexpr int pathSteps = 240;
-    auto points = gg.Line().Alloc(pathSteps + 1);
-    for (int i = 0; i <= pathSteps; ++i) {
+    auto previous = ToScreen({});
+    for (int i = 1; i <= pathSteps; ++i) {
         auto t = i * (2. * std::numbers::pi / pathSteps);
         auto p = ToScreen({300 * std::sin(t), 180 * std::sin(t * 2)});
-        points[i] = {{p.x, p.y}, {53, 79, 87, 255}};
+        Line(previous, p, {53, 79, 87, 255});
+        previous = p;
     }
 
     // Draw from tail to head so each parent covers the overlapping neck of its child.
     for (size_t i = motion.segments.size(); i-- > 0;) {
         auto const& segment = motion.segments[i];
-        auto& frame = i == 0 ? head : i + 1 == motion.segments.size() ? tail : body;
+        auto& frame = i == 0 ? gg.snakeHead
+            : i + 1 == motion.segments.size() ? gg.snakeTail : gg.snakeBody;
         gg.Quad().DrawFrame(frame, ToScreen(segment.position), float(motion.scale) * gg.scale,
             float(segment.angle));
     }
@@ -178,7 +191,7 @@ void SceneSnake::Draw() {
             auto offset = 56. * motion.scale;
             auto socket = ToScreen({segment.position.x - std::cos(segment.angle) * offset,
                 segment.position.y - std::sin(segment.angle) * offset});
-            gg.Line().DrawCircle(socket, 5.5f * gg.scale, {}, 16, blue);
+            Circle(socket, 5.5f * gg.scale, blue);
             auto& dot = gg.tp_base.ui_dot;
             gg.Quad().Draw(dot, dot.uvRect, socket, gg.a5, XY{4, 4} * gg.scale / dot.Size(),
                 0, 1, red);
@@ -186,13 +199,13 @@ void SceneSnake::Draw() {
             // A short arc at the head illustrates the same limit applied to every joint.
             if (i == 0) {
                 constexpr int arcSteps = 32;
-                auto arc = gg.Line().Alloc(arcSteps + 1);
                 float radius = float(48 * motion.scale) * gg.scale;
                 for (int j = 0; j <= arcSteps; ++j) {
                     auto a = segment.angle + (motion.minDegrees
                         + (motion.maxDegrees - motion.minDegrees) * j / arcSteps) * std::numbers::pi / 180;
                     XY p = socket + XY{float(std::cos(a)), float(std::sin(a))} * radius;
-                    arc[j] = {{p.x, p.y}, blue};
+                    if (j) Line(previous, p, blue);
+                    previous = p;
                 }
                 for (double degrees : {motion.minDegrees, motion.maxDegrees}) {
                     auto a = segment.angle + degrees * std::numbers::pi / 180;
@@ -200,7 +213,7 @@ void SceneSnake::Draw() {
                 }
             }
         }
-        gg.Line().DrawCircle(XY{-288, -347} * gg.scale, 5.5f * gg.scale, {}, 16, blue);
+        Circle(XY{-288, -347} * gg.scale, 5.5f * gg.scale, blue);
         Rect({-46, -343}, {6, 6}, red);
     }
     gg.DrawNode(ui);
