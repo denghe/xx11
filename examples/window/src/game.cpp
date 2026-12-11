@@ -56,12 +56,11 @@ void Game::GLInit() {
 	// Initialize the system console skin from the app skin resources before the app skin.
 	auto& p = tp_base;
 	xx::S9Cfg button{ p.ui_button_n, 3, p._scale9_ui_button_n, xx::RGBA8_White };
-	xx::S9Cfg buttonHighlight{ p.ui_button_h, 3, p._scale9_ui_button_h, xx::RGBA8_White };
 	xx::S9Cfg panel{ p.ui_panel, 3, p._scale9_ui_panel, xx::RGBA8_White };
 	xx::S9Cfg bar{ p.ui_slider_bar, 3, p._scale9_ui_slider_bar, xx::RGBA8_White };
 	xx::S9Cfg block{ p.ui_slider_block, 3, p._scale9_ui_slider_block, xx::RGBA8_White };
-	defaultConsoleSkin->InitConsole(font0, button, buttonHighlight, panel, bar, block,
-		p.ui_checkbox_[0], p.ui_checkbox_[1], p.ui_dropdownlist_icon, p.ui_dropdownlist_head);
+	defaultConsoleSkin->FillSettings(font0, xx::RGBA8_White, button, { 20, 40, 20, 40 }, 1.f, 1.3f, .5f,
+		panel, bar, block, p.ui_checkbox_[0], p.ui_checkbox_[1], p.ui_dropdownlist_icon, p.ui_dropdownlist_head);
 
 	*defaultSkin = *defaultConsoleSkin;
 

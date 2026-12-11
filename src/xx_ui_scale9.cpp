@@ -28,6 +28,7 @@ namespace xx {
 		Set(cfg_.frame, cfg_.center, cfg_.textureScale, cfg_.color, colorplus_);
 		s9.borderFrame = cfg_.borderFrame;
 		s9.borderColor = cfg_.borderColor;
+		s9.borderThickness = cfg_.borderThickness;
 		return *this;
 	}
 

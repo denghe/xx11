@@ -42,7 +42,7 @@ void SceneS9BTest::Init() {
 		cfg->paddings = { 10, 12, 10, 12 };
 	}
 	for (auto* cfg : { &controlSkin->checkBox.normal, &controlSkin->checkBox.highlight, &controlSkin->checkBox.dark }) {
-		cfg->paddings = { 10, 12, 10, 12 };
+		cfg->paddings = { 12, 12, 12, 12 };
 	}
 	auto borderCheckBox = ui->Make<xx::CheckBox>();
 	borderCheckBox->SetSkin(controlSkin);

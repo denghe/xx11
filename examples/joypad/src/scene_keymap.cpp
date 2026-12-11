@@ -58,7 +58,7 @@ void SceneKeymap::InitCanvas(bool editor_) {
     editorSkin = xx::MakeShared<xx::Skin>(*gg.defaultSkin);
     for (auto* cfg : { &editorSkin->labelButton.normal, &editorSkin->labelButton.highlight,
         &editorSkin->labelButton.dark }) {
-        cfg->paddings = { 7, 16, 7, 16 };
+        cfg->paddings = { 12, 16, 12, 16 };
     }
     for (auto* cfg : { &editorSkin->textInput.normal, &editorSkin->textInput.highlight,
         &editorSkin->textInput.dark }) {

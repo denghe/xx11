@@ -9,7 +9,7 @@
 void SceneMenu::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
 	ui->Make<xx::Label>()->Init(1, { 0, 290 }, gg.a5, 48).SetText("examples_joypad");
-	ui->Make<xx::LabelButton>()->Init(2, { 0, 95 }, gg.a5, 30).SetTextFTR("Keymap").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { 0, 95 }, gg.a5, 30).SetTextFTR(U"手柄功能映射").onClicked = [] {
 		gg.SwitchScene<SceneKeymap>();
 	};
 	ui->Make<xx::LabelButton>()->Init(2, { 0, 0 }, gg.a5, 30).SetTextFTR("JoyAnim").onClicked = [] {

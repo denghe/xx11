@@ -11,6 +11,8 @@ namespace xx {
 		// Optional: an empty frame draws only the body. Call Update() after changes.
 		Frame borderFrame;
 		RGBA8 borderColor{ RGBA8_White };
+		// Thickness ratio (0 ~ n) on the source ring: 1 keeps it, 0 hides it.
+		float borderThickness{ 1.f };
 		bool borderCacheValid{};
 		std::array<Shader_QuadData, 9> cachedBorderQuads{};
 

@@ -17,10 +17,15 @@ namespace xx {
 		if (paddingX < 0 || paddingY < 0) return;
 		XY paddingLeftTop{ (float)(paddingX / 2), (float)(paddingY / 2) };
 		XY paddingRightBottom{ paddingX - paddingLeftTop.x, paddingY - paddingLeftTop.y };
-		float srcW[3] = { center.x + paddingLeftTop.x, (float)center.w, 0.f };
-		float srcH[3] = { center.y + paddingLeftTop.y, (float)center.h, 0.f };
-		srcW[2] = rect.w - srcW[0] - srcW[1];
-		srcH[2] = rect.h - srcH[0] - srcH[1];
+		// A thinner ring keeps only the source pixels next to the body; a thicker one stretches them.
+		auto thickness = std::max(borderThickness, 0.f);
+		auto crop = std::min(thickness, 1.f);
+		XY srcPaddingLeftTop{ paddingLeftTop.x * crop, paddingLeftTop.y * crop };
+		XY srcPaddingRightBottom{ paddingRightBottom.x * crop, paddingRightBottom.y * crop };
+		float srcW[3] = { center.x + srcPaddingLeftTop.x, (float)center.w, 0.f };
+		float srcH[3] = { center.y + srcPaddingLeftTop.y, (float)center.h, 0.f };
+		srcW[2] = (float)frame.uvRect.w - center.x - center.w + srcPaddingRightBottom.x;
+		srcH[2] = (float)frame.uvRect.h - center.y - center.h + srcPaddingRightBottom.y;
 
 		auto width = size.x == 0.f ? (float)frame.uvRect.w : size.x;
 		auto height = size.y == 0.f ? (float)frame.uvRect.h : size.y;
@@ -30,11 +35,14 @@ namespace xx {
 			fixedWidth > 0.f ? std::min(texScale.x, width / fixedWidth) : texScale.x,
 			fixedHeight > 0.f ? std::min(texScale.y, height / fixedHeight) : texScale.y
 		};
-		auto extentLeftTop = paddingLeftTop * borderScale;
-		auto extentRightBottom = paddingRightBottom * borderScale;
+		XY extentLeftTop{ paddingLeftTop.x * borderScale.x * thickness, paddingLeftTop.y * borderScale.y * thickness };
+		XY extentRightBottom{ paddingRightBottom.x * borderScale.x * thickness, paddingRightBottom.y * borderScale.y * thickness };
 
-		float srcX[3] = { (float)rect.x, rect.x + srcW[0], rect.x + srcW[0] + srcW[1] };
-		float srcY[3] = { (float)rect.y, rect.y + srcH[0], rect.y + srcH[0] + srcH[1] };
+		// The stretch region stays aligned with the body when the ring is cropped.
+		float srcX[3] = { rect.x + paddingLeftTop.x - srcPaddingLeftTop.x,
+			rect.x + paddingLeftTop.x + center.x, rect.x + paddingLeftTop.x + center.x + center.w };
+		float srcY[3] = { rect.y + paddingLeftTop.y - srcPaddingLeftTop.y,
+			rect.y + paddingLeftTop.y + center.y, rect.y + paddingLeftTop.y + center.y + center.h };
 		auto cs = std::cos(radians);
 		auto sn = std::sin(radians);
 		for (int32_t row = 0; row < 3; ++row) {

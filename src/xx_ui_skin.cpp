@@ -15,13 +15,25 @@
 
 namespace xx {
 
-	void Skin::InitCommon(Shared<BMFont> const& font, S9Cfg const& background, Paddings const& paddings) {
+	void Skin::FillSettings(Shared<BMFont> const& font, RGBA8 fontColor, S9Cfg const& background,
+		Paddings const& paddings, float normalColorplus, float highlightColorplus, float darkColorplus,
+		S9Cfg const& panel, S9Cfg const& bar, S9Cfg const& block, Frame const& checkbox0,
+		Frame const& checkbox1, Frame const& dropdownIcon, Frame const& dropdownHead,
+		RGBA8 linkTextColor, float linkUnderlineThickness,
+		RGBA8 dropdownItemMarkerColor, RGBA8 dropdownItemSelectedMarkerColor,
+		Paddings const& colorPickerPaddings, Paddings const& scrollViewPaddings,
+		float scrollBarWidth, float scrollBarHeight,
+		float scrollBarHorizontalAlpha, float scrollBarVerticalAlpha, float scrollBarColorplus) {
+
 		this->font = font;
+
 		auto init = [&](auto& states) {
 			auto& normal = states.normal;
 			if constexpr (requires { normal.font; }) normal.font = font;
+			if constexpr (requires { normal.textColor; }) normal.textColor = fontColor;
 			if constexpr (requires { normal.background; }) normal.background = background;
 			if constexpr (requires { normal.paddings; }) normal.paddings = paddings;
+			normal.colorplus = normalColorplus;
 		};
 		init(labelButton);
 		init(link);
@@ -34,65 +46,55 @@ namespace xx {
 		init(colorPicker);
 		init(textInput);
 		init(scrollView);
-	}
 
-	void Skin::InitInteractionStates(S9Cfg highlightBackground, float darkColorplus) {
-		auto init = [&](auto& states) {
-			states.highlight = states.dark = states.normal;
-			states.dark.colorplus = darkColorplus;
-			if constexpr (requires { states.highlight.background; }) states.highlight.background = highlightBackground;
-		};
-		init(labelButton);
-		init(link);
-		init(imageButton);
-		init(imageLabelButton);
-		init(checkBox);
-		init(dropDownList);
-		init(dropDownListItem);
-		init(slider);
-		init(colorPicker);
-		init(textInput);
-		init(scrollView);
-	}
+		// per control parts
+		link.normal.textColor = linkTextColor;
+		link.normal.underlineThickness = linkUnderlineThickness;
 
-	void Skin::InitConsole(Shared<BMFont> const& font, S9Cfg const& button, S9Cfg const& buttonHighlight,
-		S9Cfg const& panel, S9Cfg const& bar, S9Cfg const& block, Frame const& checkbox0,
-		Frame const& checkbox1, Frame const& dropdownIcon, Frame const& dropdownHead) {
-		InitCommon(font, button, { 20, 40, 20, 40 });
-		link.normal.textColor = { 100, 180, 255, 255 };
 		checkBox.normal.icon0 = checkbox0;
 		checkBox.normal.icon1 = checkbox1;
+
 		dropDownList.normal.popup = panel;
 		dropDownList.normal.icon = dropdownIcon;
+
 		dropDownListItem.normal.icon = dropdownHead;
-		dropDownListItem.normal.textColor = RGBA8_White;
-		dropDownListItem.normal.markerColor = RGBA8_White;
-		dropDownListItem.normal.selectedMarkerColor = RGBA8_Green;
+		dropDownListItem.normal.markerColor = dropdownItemMarkerColor;
+		dropDownListItem.normal.selectedMarkerColor = dropdownItemSelectedMarkerColor;
+
 		slider.normal.bar = bar;
 		slider.normal.block = block;
+
 		colorPicker.normal.background = panel;
-		colorPicker.normal.paddings = { 14, 14, 14, 14 };
+		colorPicker.normal.paddings = colorPickerPaddings;
 
 		auto& sv = scrollView.normal;
 		sv.background = panel;
-		sv.backgroundPaddings = { 4, 4, 4, 4 };
-		sv.scrollBarWidth = 16.f;
-		sv.scrollBarHeight = 16.f;
-		sv.scrollBarHorizontalAlpha = 1.f;
-		sv.scrollBarVerticalAlpha = 1.f;
+		sv.backgroundPaddings = scrollViewPaddings;
+		sv.scrollBarWidth = scrollBarWidth;
+		sv.scrollBarHeight = scrollBarHeight;
+		sv.scrollBarHorizontalAlpha = scrollBarHorizontalAlpha;
+		sv.scrollBarVerticalAlpha = scrollBarVerticalAlpha;
 		sv.scrollBarTrack = bar;
 		sv.scrollBarThumb = block;
-		sv.scrollBarColorplus = 0.35f;
+		sv.scrollBarColorplus = scrollBarColorplus;
 
-		InitInteractionStates(buttonHighlight);
-		link.highlight.textColor = RGBA8_White;
-		link.highlight.underlineThickness = 1.f;
-		dropDownListItem.highlight.textColor = { 200, 100, 100, 255 };
-		scrollView.highlight = sv;
-		scrollView.highlight.background.color = { 245, 250, 255, 255 };
-		scrollView.highlight.colorplus = 1.35f;
-		scrollView.highlight.scrollBarColorplus = 1.f;
-		scrollView.dark.scrollBarColorplus = 0.175f;
+		// highlight / dark copy normal, only colorplus differs
+		auto propagate = [&](auto& states) {
+			states.highlight = states.dark = states.normal;
+			states.highlight.colorplus = highlightColorplus;
+			states.dark.colorplus = darkColorplus;
+		};
+		propagate(labelButton);
+		propagate(link);
+		propagate(imageButton);
+		propagate(imageLabelButton);
+		propagate(checkBox);
+		propagate(dropDownList);
+		propagate(dropDownListItem);
+		propagate(slider);
+		propagate(colorPicker);
+		propagate(textInput);
+		propagate(scrollView);
 	}
 
 	std::pair<bool, bool> detail::GetInteractionSkinState(Node const* node) {
@@ -165,7 +167,7 @@ namespace xx {
 		auto textSize = node->fontSize > 0 ? node->fontSize : node->fixedSize.y - cfg.paddings.TopBottom();
 		auto textPosition = label.position - node->textPadding + cfg.paddings.LeftBottom();
 		node->textPadding = cfg.paddings.LeftBottom();
-		label.Init(node->z + 1, textPosition, label.anchor, textSize, label.color, cfg.colorplus, cfg.font);
+		label.Init(node->z + 1, textPosition, label.anchor, textSize, cfg.textColor, cfg.colorplus, cfg.font);
 		if (node->fixedSize.x > 0) node->size = node->fixedSize;
 		else node->size = label.scale * label.size + cfg.paddings.Total();
 		node->RefBackground().Init(node->z, 0, 0, node->size, background, cfg.colorplus);
@@ -199,7 +201,7 @@ namespace xx {
 		}
 		auto& label = node->RefText();
 		auto textSize = node->fontSize > 0 ? node->fontSize : node->fixedSize.y - cfg.paddings.TopBottom();
-		label.Init(node->z + 1, { node->marginLeft, cfg.paddings.bottom }, label.anchor, textSize, label.color, cfg.colorplus, cfg.font);
+		label.Init(node->z + 1, { node->marginLeft, cfg.paddings.bottom }, label.anchor, textSize, cfg.textColor, cfg.colorplus, cfg.font);
 		if (node->fixedSize.x > 0) node->size = node->fixedSize;
 		else node->size = label.scale * label.size + cfg.paddings.RightTopBottom() + XY{ node->marginLeft, 0 };
 		node->RefBackground().Init(node->z, 0, 0, node->size, background, cfg.colorplus);
@@ -210,7 +212,7 @@ namespace xx {
 		auto& cfg = checkBox.Get(node);
 		auto& label = node->RefText();
 		label.Init(node->z + 1, cfg.paddings.LeftBottom(), 0,
-			node->size.y - cfg.paddings.TopBottom(), label.color, cfg.colorplus, cfg.font);
+			node->size.y - cfg.paddings.TopBottom(), cfg.textColor, cfg.colorplus, cfg.font);
 		XY imgSize{ node->size.y - cfg.paddings.TopBottom() };
 		node->RefCheckMark().Init(node->z + 2, { node->size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 },
 			node->value ? cfg.icon1 : cfg.icon0, imgSize, true, {}, RGBA8_White, cfg.colorplus);
@@ -224,7 +226,7 @@ namespace xx {
 		auto& cfg = skin.dropDownList.Get(node);
 		auto& label = node->RefSelectedText();
 		label.Init(node->z + 1, cfg.paddings.LeftBottom(), 0,
-			node->size.y - cfg.paddings.TopBottom(), label.color, cfg.colorplus, cfg.font);
+			node->size.y - cfg.paddings.TopBottom(), cfg.textColor, cfg.colorplus, cfg.font);
 		XY imgSize{ node->size.y - cfg.paddings.TopBottom() };
 		node->RefArrow().Init(node->z + 2, { node->size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 }, cfg.icon, imgSize,
 			true, {}, RGBA8_White, cfg.colorplus);
@@ -262,9 +264,9 @@ namespace xx {
 		assert(node->value >= 0 && node->value <= 1);
 		auto fontSize = node->size.y - cfg.paddings.TopBottom();
 		auto& left = node->RefCaption();
-		left.Init(node->z + 1, cfg.paddings.LeftBottom(), 0, fontSize, left.color, cfg.colorplus, cfg.font);
+		left.Init(node->z + 1, cfg.paddings.LeftBottom(), 0, fontSize, cfg.textColor, cfg.colorplus, cfg.font);
 		auto& right = node->RefValueText();
-		right.Init(node->z + 1, { node->size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 }, fontSize, right.color, cfg.colorplus, cfg.font);
+		right.Init(node->z + 1, { node->size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 }, fontSize, cfg.textColor, cfg.colorplus, cfg.font);
 
 		auto& cfgBar = cfg.bar;
 		auto barMinWidth = float(cfgBar.center.x + cfgBar.center.w) * cfgBar.textureScale.x + 1;

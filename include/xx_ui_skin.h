@@ -28,12 +28,15 @@ namespace xx {
 		// Optional outer border; an empty frame disables it for this skin state.
 		Frame borderFrame{};
 		RGBA8 borderColor{ RGBA8_White };
+		// Border thickness ratio (0 ~ n): 1 keeps the source thickness, 0 hides the ring.
+		float borderThickness{ 1.f };
 	};
 
 	struct LabelButtonSkin {
 		S9Cfg background{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
+		RGBA8 textColor{ RGBA8_White };
 		float colorplus{ 1.f };
 	};
 
@@ -56,6 +59,7 @@ namespace xx {
 		S9Cfg background{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
+		RGBA8 textColor{ RGBA8_White };
 		float colorplus{ 1.f };
 	};
 
@@ -63,6 +67,7 @@ namespace xx {
 		S9Cfg background{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
+		RGBA8 textColor{ RGBA8_White };
 		Frame icon0{}, icon1{};
 		float colorplus{ 1.f };
 	};
@@ -71,6 +76,7 @@ namespace xx {
 		S9Cfg background{}, popup{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
+		RGBA8 textColor{ RGBA8_White };
 		Frame icon{};
 		float colorplus{ 1.f };
 	};
@@ -88,6 +94,7 @@ namespace xx {
 		S9Cfg background{}, bar{}, block{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
+		RGBA8 textColor{ RGBA8_White };
 		float colorplus{ 1.f };
 	};
 
@@ -158,14 +165,19 @@ namespace xx {
 
 		virtual ~Skin() = default;
 
-		// Fill shared fields in normal states only; control-specific values are preserved.
-		void InitCommon(Shared<BMFont> const& font, S9Cfg const& background, Paddings const& paddings);
-		// Call after configuring normal states, then customize individual highlight/dark states.
-		void InitInteractionStates(S9Cfg highlightBackground, float darkColorplus = .5f);
-		// Initialize the system console skin with the complete default app appearance.
-		void InitConsole(Shared<BMFont> const& font, S9Cfg const& button, S9Cfg const& buttonHighlight,
+		// Fill every control's appearance: common fields, per-control parts, then per-state colorplus.
+		// highlight and dark copy normal and differ only by colorplus.
+		void FillSettings(Shared<BMFont> const& font, RGBA8 fontColor, S9Cfg const& background,
+			Paddings const& paddings, float normalColorplus, float highlightColorplus, float darkColorplus,
 			S9Cfg const& panel, S9Cfg const& bar, S9Cfg const& block, Frame const& checkbox0,
-			Frame const& checkbox1, Frame const& dropdownIcon, Frame const& dropdownHead);
+			Frame const& checkbox1, Frame const& dropdownIcon, Frame const& dropdownHead,
+			RGBA8 linkTextColor = { 100, 180, 255, 255 }, float linkUnderlineThickness = 1.f,
+			RGBA8 dropdownItemMarkerColor = RGBA8_White, RGBA8 dropdownItemSelectedMarkerColor = RGBA8_Green,
+			Paddings const& colorPickerPaddings = { 14, 14, 14, 14 },
+			Paddings const& scrollViewPaddings = { 4, 4, 4, 4 },
+			float scrollBarWidth = 16.f, float scrollBarHeight = 16.f,
+			float scrollBarHorizontalAlpha = 1.f, float scrollBarVerticalAlpha = 1.f,
+			float scrollBarColorplus = 0.35f);
 
 		virtual void OnFocus(InteractionNode* node);
 

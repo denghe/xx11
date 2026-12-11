@@ -48,62 +48,26 @@ void Game::GLInit() {
 	cs.font.Emplace()->Init(tp_base.font0_.data(), charCount, tp_base_font0_chars);
 	auto& base = tp_base;
 	xx::S9Cfg button{ base.ui_button_n, 3, base._scale9_ui_button_n, xx::RGBA8_White };
-	xx::S9Cfg buttonHighlight{ base.ui_button_h, 3, base._scale9_ui_button_h, xx::RGBA8_White };
 	xx::S9Cfg panel{ base.ui_panel, 3, base._scale9_ui_panel, xx::RGBA8_White };
 	xx::S9Cfg bar{ base.ui_slider_bar, 3, base._scale9_ui_slider_bar, xx::RGBA8_White };
 	xx::S9Cfg block{ base.ui_slider_block, 3, base._scale9_ui_slider_block, xx::RGBA8_White };
-	cs.InitConsole(cs.font, button, buttonHighlight, panel, bar, block,
-		base.ui_checkbox_[0], base.ui_checkbox_[1], base.ui_dropdownlist_icon, base.ui_dropdownlist_head);
+	cs.FillSettings(cs.font, xx::RGBA8_White, button, { 20, 40, 20, 40 }, 1.f, 1.3f, .5f,
+		panel, bar, block, base.ui_checkbox_[0], base.ui_checkbox_[1], base.ui_dropdownlist_icon, base.ui_dropdownlist_head);
 
 	// Copy console defaults, then apply the tp_skin1 appearance.
 	auto& s = *defaultSkin;
 	s = cs;
-	auto& p = tp_skin1;
-	// The skin atlas supplies backgrounds and borders; fonts and icons stay in tp_base.
-	auto background = [](xx::Frame const& frame, xx::FromTo<XY> center, xx::Frame const& border) {
-		xx::S9Cfg cfg;
-		cfg.frame = frame;
-		cfg.center = center;
-		// These frames have 15px corners and 26px outer padding.
-		cfg.textureScale = .25f;
-		cfg.color = { 31, 48, 65, 255 };
-		cfg.borderFrame = border;
-		cfg.borderColor = { 58, 91, 106, 255 };
-		return cfg;
-	};
-	auto commonBackground = background(p.pics_common_bg, p._scale9_pics_common_bg, p.pics_common_bg_border);
-	auto tabBackground = background(p.pics_tab_bg, p._scale9_pics_tab_bg, p.pics_tab_bg_border);
-	auto highlighted = [](xx::S9Cfg cfg) {
-		cfg.color = { 49, 76, 90, 255 };
-		cfg.borderColor = { 102, 191, 174, 255 };
-		return cfg;
-	};
-	auto setBackground = [&](auto& states, xx::S9Cfg const& cfg) {
-		states.normal.background = states.dark.background = cfg;
-		states.highlight.background = highlighted(cfg);
-	};
-	setBackground(s.labelButton, tabBackground);
-	setBackground(s.imageButton, tabBackground);
-	setBackground(s.imageLabelButton, tabBackground);
-	setBackground(s.checkBox, tabBackground);
-	setBackground(s.dropDownList, tabBackground);
-	setBackground(s.slider, tabBackground);
-	setBackground(s.textInput, commonBackground);
-	setBackground(s.colorPicker, commonBackground);
-	s.colorPicker.normal.paddings = s.colorPicker.highlight.paddings = s.colorPicker.dark.paddings = { 12, 12, 12, 12 };
-	s.dropDownList.normal.popup = s.dropDownList.highlight.popup = s.dropDownList.dark.popup = commonBackground;
-	for (auto* o : { &s.slider.normal, &s.slider.highlight, &s.slider.dark }) {
-		o->bar = commonBackground;
-		o->bar.color = { 77, 152, 141, 255 };
-		o->block = commonBackground;
-		o->block.color = { 170, 211, 204, 255 };
-	}
-	for (auto* o : { &s.scrollView.normal, &s.scrollView.highlight, &s.scrollView.dark }) {
-		o->background = commonBackground;
-		o->scrollBarTrack = commonBackground;
-		o->scrollBarThumb = s.slider.normal.block;
-	}
-	s.scrollView.highlight.colorplus = 1.f;
+
+	xx::S9Cfg cfg;
+	cfg.frame = tp_skin1.pics_common_bg;
+	cfg.center = tp_skin1._scale9_pics_common_bg;
+	cfg.textureScale = .4f;
+	cfg.color = { 31, 48, 65, 255 };
+	cfg.borderFrame = tp_skin1.pics_common_bg_border;
+	cfg.borderColor = { 58, 91, 106, 255 };
+	cfg.borderThickness = 1;
+	s.FillSettings(s.font, xx::RGBA8_White, cfg, { 13, 20, 13, 20 }, 1.f, 1.3f, .5f,
+		panel, bar, block, base.ui_checkbox_[0], base.ui_checkbox_[1], base.ui_dropdownlist_icon, base.ui_dropdownlist_head);
 
 	// init entry scene
 	LoadKeymapLayout();
