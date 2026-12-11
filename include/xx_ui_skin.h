@@ -158,6 +158,15 @@ namespace xx {
 
 		virtual ~Skin() = default;
 
+		// Fill shared fields in normal states only; control-specific values are preserved.
+		void InitCommon(Shared<BMFont> const& font, S9Cfg const& background, Paddings const& paddings);
+		// Call after configuring normal states, then customize individual highlight/dark states.
+		void InitInteractionStates(S9Cfg highlightBackground, float darkColorplus = .5f);
+		// Initialize the system console skin with the complete default app appearance.
+		void InitConsole(Shared<BMFont> const& font, S9Cfg const& button, S9Cfg const& buttonHighlight,
+			S9Cfg const& panel, S9Cfg const& bar, S9Cfg const& block, Frame const& checkbox0,
+			Frame const& checkbox1, Frame const& dropdownIcon, Frame const& dropdownHead);
+
 		virtual void OnFocus(InteractionNode* node);
 
 		// Called by FillTrans before computing the control's transform.

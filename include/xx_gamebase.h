@@ -118,8 +118,8 @@ namespace xx {
 #endif
         bool autoFullScreen{};
 
-        Shared<Skin> defaultSkin;
         Shared<Skin> defaultConsoleSkin;
+        Shared<Skin> defaultSkin;
         Weak<Node> uiHandler;
         Weak<MouseEventHandlerNode> uiKeyboardHandler;
         Weak<Node> uiKeyboardRoot;

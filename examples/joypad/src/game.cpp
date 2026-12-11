@@ -1,4 +1,4 @@
-﻿#include "pch.h"
+#include "pch.h"
 #include "game.h"
 #include "scene_menu.h"
 #include "scene_keymap.h"
@@ -41,15 +41,24 @@ void Game::GLInit() {
 	uiCursor_hand = tp_base.ui_cursor_hand;
 	uiCursor = uiCursor_arrow;
 
-	// fill default skin data
-	auto& s = *defaultSkin;
-	auto& p = tp_skin1;
-
-	// default font
+	// Initialize the system console skin before the app skin.
+	auto& cs = *defaultConsoleSkin;
 	constexpr auto charCount = std::size(tp_base_font0_chars);
 	static_assert(std::tuple_size_v<decltype(Tp_base::font0_)> == charCount);
-	s.font.Emplace()->Init(tp_base.font0_.data(), charCount, tp_base_font0_chars);
+	cs.font.Emplace()->Init(tp_base.font0_.data(), charCount, tp_base_font0_chars);
+	auto& base = tp_base;
+	xx::S9Cfg button{ base.ui_button_n, 3, base._scale9_ui_button_n, xx::RGBA8_White };
+	xx::S9Cfg buttonHighlight{ base.ui_button_h, 3, base._scale9_ui_button_h, xx::RGBA8_White };
+	xx::S9Cfg panel{ base.ui_panel, 3, base._scale9_ui_panel, xx::RGBA8_White };
+	xx::S9Cfg bar{ base.ui_slider_bar, 3, base._scale9_ui_slider_bar, xx::RGBA8_White };
+	xx::S9Cfg block{ base.ui_slider_block, 3, base._scale9_ui_slider_block, xx::RGBA8_White };
+	cs.InitConsole(cs.font, button, buttonHighlight, panel, bar, block,
+		base.ui_checkbox_[0], base.ui_checkbox_[1], base.ui_dropdownlist_icon, base.ui_dropdownlist_head);
 
+	// Copy console defaults, then apply the tp_skin1 appearance.
+	auto& s = *defaultSkin;
+	s = cs;
+	auto& p = tp_skin1;
 	// The skin atlas supplies backgrounds and borders; fonts and icons stay in tp_base.
 	auto background = [](xx::Frame const& frame, xx::FromTo<XY> center, xx::Frame const& border) {
 		xx::S9Cfg cfg;
@@ -64,182 +73,37 @@ void Game::GLInit() {
 	};
 	auto commonBackground = background(p.pics_common_bg, p._scale9_pics_common_bg, p.pics_common_bg_border);
 	auto tabBackground = background(p.pics_tab_bg, p._scale9_pics_tab_bg, p.pics_tab_bg_border);
-	auto interactionStates = [](auto& states) {
-		states.dark = states.normal;
-		states.dark.colorplus = .5f;
-		states.highlight = states.normal;
-		states.highlight.background.color = { 49, 76, 90, 255 };
-		states.highlight.background.borderColor = { 102, 191, 174, 255 };
+	auto highlighted = [](xx::S9Cfg cfg) {
+		cfg.color = { 49, 76, 90, 255 };
+		cfg.borderColor = { 102, 191, 174, 255 };
+		return cfg;
 	};
-
-	// labelButton
-	{
-		auto& o = s.labelButton;
-		o.normal.background = tabBackground;
-		o.normal.paddings = { 20, 40, 20, 40 };
-		o.normal.font = s.font;
-		interactionStates(o);
+	auto setBackground = [&](auto& states, xx::S9Cfg const& cfg) {
+		states.normal.background = states.dark.background = cfg;
+		states.highlight.background = highlighted(cfg);
+	};
+	setBackground(s.labelButton, tabBackground);
+	setBackground(s.imageButton, tabBackground);
+	setBackground(s.imageLabelButton, tabBackground);
+	setBackground(s.checkBox, tabBackground);
+	setBackground(s.dropDownList, tabBackground);
+	setBackground(s.slider, tabBackground);
+	setBackground(s.textInput, commonBackground);
+	setBackground(s.colorPicker, commonBackground);
+	s.colorPicker.normal.paddings = s.colorPicker.highlight.paddings = s.colorPicker.dark.paddings = { 12, 12, 12, 12 };
+	s.dropDownList.normal.popup = s.dropDownList.highlight.popup = s.dropDownList.dark.popup = commonBackground;
+	for (auto* o : { &s.slider.normal, &s.slider.highlight, &s.slider.dark }) {
+		o->bar = commonBackground;
+		o->bar.color = { 77, 152, 141, 255 };
+		o->block = commonBackground;
+		o->block.color = { 170, 211, 204, 255 };
 	}
-
-	// link
-	{
-		auto& o = s.link;
-		o.normal.font = s.font;
-		o.normal.textColor = { 100, 180, 255, 255 };
-		o.dark = o.normal;
-		o.dark.colorplus = 0.5f;
-		o.highlight = o.normal;
-		o.highlight.textColor = xx::RGBA8_White;
-		o.highlight.underlineThickness = 1.f;
+	for (auto* o : { &s.scrollView.normal, &s.scrollView.highlight, &s.scrollView.dark }) {
+		o->background = commonBackground;
+		o->scrollBarTrack = commonBackground;
+		o->scrollBarThumb = s.slider.normal.block;
 	}
-
-	// textInput
-	{
-		auto& o = s.textInput;
-		o.normal.background = commonBackground;
-		o.normal.paddings = s.labelButton.normal.paddings;
-		o.normal.font = s.font;
-		interactionStates(o);
-	}
-
-	// colorPicker
-	{
-		auto& o = s.colorPicker;
-		o.normal.background = commonBackground;
-		o.normal.font = s.font;
-		interactionStates(o);
-	}
-
-	// imageButton
-	{
-		auto& o = s.imageButton;
-		o.normal.background = tabBackground;
-		interactionStates(o);
-	}
-
-	// imageLabelButton
-	{
-		auto& o = s.imageLabelButton;
-		o.normal.background = tabBackground;
-		o.normal.paddings = { 20, 40, 20, 40 };
-		o.normal.font = s.font;
-		interactionStates(o);
-	}
-
-	// checkBox
-	{
-		auto& o = s.checkBox;
-		o.normal.background = tabBackground;
-		o.normal.paddings = { 20, 40, 20, 40 };
-		o.normal.font = s.font;
-		o.normal.icon0 = tp_base.ui_checkbox_[0];
-		o.normal.icon1 = tp_base.ui_checkbox_[1];
-		interactionStates(o);
-	}
-
-	// dropDownList
-	{
-		auto& o = s.dropDownList;
-		o.normal.background = tabBackground;
-		o.normal.popup = commonBackground;
-		o.normal.paddings = { 20, 40, 20, 40 };
-		o.normal.font = s.font;
-		o.normal.icon = tp_base.ui_dropdownlist_icon;
-		interactionStates(o);
-	}
-
-	// dropDownListItem
-	{
-		auto& o = s.dropDownListItem;
-		o.normal.paddings = { 20, 40, 20, 40 };
-		o.normal.font = s.font;
-		o.normal.icon = tp_base.ui_dropdownlist_head;
-		o.normal.textColor = xx::RGBA8_White;
-		o.normal.markerColor = xx::RGBA8_White;
-		o.normal.selectedMarkerColor = xx::RGBA8_Green;
-		o.dark = o.normal;
-		o.dark.colorplus = 0.5f;
-		o.highlight = o.normal;
-		o.highlight.textColor = { 200, 100, 100, 255 };
-	}
-
-	// slider
-	{
-		auto& o = s.slider;
-		o.normal.background = tabBackground;
-		o.normal.bar = commonBackground;
-		o.normal.bar.color = { 77, 152, 141, 255 };
-		o.normal.block = commonBackground;
-		o.normal.block.color = { 170, 211, 204, 255 };
-		o.normal.paddings = { 20, 40, 20, 40 };
-		o.normal.font = s.font;
-		interactionStates(o);
-	}
-
-	// scrollView
-	{
-		auto& o = s.scrollView.normal;
-		o.background = commonBackground;
-		o.backgroundPaddings = { 4, 4, 4, 4 };
-		o.scrollBarWidth = 16.f;
-		o.scrollBarHeight = 16.f;
-		o.scrollBarHorizontalAlpha = 1.f;
-		o.scrollBarVerticalAlpha = 1.f;
-		o.scrollBarTrack = commonBackground;
-		o.scrollBarThumb = s.slider.normal.block;
-		o.scrollBarColorplus = 0.35f;
-		s.scrollView.highlight = o;
-		s.scrollView.highlight.scrollBarColorplus = 1.f;
-		s.scrollView.dark = o;
-		s.scrollView.dark.scrollBarColorplus = 0.175f;
-		s.scrollView.dark.colorplus = 0.5f;
-	}
-
-	// fill default console skin data
-	{
-		auto& cs = *defaultConsoleSkin;
-		cs = *defaultSkin;
-		// Flat colors keep the console independent of the app skin art.
-		auto flat = [&](xx::S9Cfg& cfg, xx::RGBA8 color) {
-			cfg = {};
-			cfg.frame = uiTextInputRect;
-			cfg.center = { 0, 0, 1, 1 };
-			cfg.textureScale = 1;
-			cfg.color = color;
-		};
-
-		auto& sv = cs.scrollView.normal;
-		flat(sv.background, { 16, 21, 30, 255 });
-		sv.backgroundPaddings = {};
-		sv.colorplus = 1.f;
-		sv.scrollBarWidth = 12.f;
-		sv.scrollBarHeight = 12.f;
-		sv.scrollBarHorizontalAlpha = 1.f;
-		sv.scrollBarVerticalAlpha = 1.f;
-		flat(sv.scrollBarTrack, { 40, 48, 62, 255 });
-		flat(sv.scrollBarThumb, { 120, 140, 170, 255 });
-		sv.scrollBarColorplus = 1.f;
-		cs.scrollView.highlight = cs.scrollView.dark = sv;
-
-		auto& ti = cs.textInput.normal;
-		flat(ti.background, { 30, 38, 52, 255 });
-		ti.paddings = { 8, 14, 8, 14 };
-		ti.font = cs.font;
-		ti.textColor = xx::RGBA8_White;
-		ti.placeholderColor = { 130, 140, 155, 255 };
-		ti.caretColor = xx::RGBA8_White;
-		ti.selectionColor = { 45, 100, 180, 180 };
-		ti.colorplus = 1.f;
-		cs.textInput.highlight = cs.textInput.dark = ti;
-
-		auto& button = cs.labelButton.normal;
-		flat(button.background, { 30, 38, 52, 255 });
-		button.paddings = {};
-		button.font = cs.font;
-		button.colorplus = 1.f;
-		cs.labelButton.highlight = cs.labelButton.dark = button;
-		flat(cs.labelButton.highlight.background, { 40, 48, 62, 255 });
-	}
+	s.scrollView.highlight.colorplus = 1.f;
 
 	// init entry scene
 	LoadKeymapLayout();
