@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.24)
+project(phys_motion_tests LANGUAGES CXX)
+
+enable_testing()
+add_executable(snake_motion_smoke snake_motion_smoke.cpp)
+target_compile_features(snake_motion_smoke PRIVATE cxx_std_23)
+set_target_properties(snake_motion_smoke PROPERTIES CXX_EXTENSIONS OFF)
+if(MSVC)
+    target_compile_options(snake_motion_smoke PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(snake_motion_smoke PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME snake_motion COMMAND snake_motion_smoke)

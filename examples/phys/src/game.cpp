@@ -1,0 +1,102 @@
+#include "pch.h"
+#include "game.h"
+#include "scene_menu.h"
+#include "scene_snake.h"
+#include <tp_base_font0_chars.h>
+
+Game gg;
+
+void Game::Init() {
+	title = "examples_phys";
+	windowSize = designSize = { 1280, 800 };
+	SetDefaultGLClearColor({16, 24, 36, 255});
+}
+
+void Game::GLInit() {
+	SetMinimumWindowSize({640, 400});
+
+	// Load the base UI and font atlas.
+	auto&& resRootPath = std::filesystem::current_path() / u8"res";
+	tp_base.Load(resRootPath);
+
+	// replace "system" frame for combine tex
+	uiTextInputRect = tp_base.ui_dot;
+	uiCursor_arrow = tp_base.ui_cursor_arrow;
+	uiCursor_hand = tp_base.ui_cursor_hand;
+	uiCursor = uiCursor_arrow;
+
+	// init bmfont by tp_base.fonts
+	constexpr auto charCount = std::size(tp_base_font0_chars);
+	static_assert(std::tuple_size_v<decltype(Tp_base::font0_)> == charCount);
+	static_assert(std::tuple_size_v<decltype(Tp_base::font2_)> == charCount);
+	font0.Emplace()->Init(tp_base.font0_.data(), charCount, tp_base_font0_chars);
+	font2.Emplace()->Init(tp_base.font2_.data(), charCount, tp_base_font0_chars);
+
+	// Initialize the system console skin from the app skin resources before the app skin.
+	auto& p = tp_base;
+	xx::S9Cfg button{ p.ui_button_n, 3, p._scale9_ui_button_n};
+	xx::S9Cfg panel{ p.ui_panel, 3, p._scale9_ui_panel };
+	xx::S9Cfg bar{ p.ui_slider_bar, 3, p._scale9_ui_slider_bar };
+	xx::S9Cfg block{ p.ui_slider_block, 3, p._scale9_ui_slider_block };
+	defaultConsoleSkin->FillSettings(font0, xx::RGBA8_White, button, { 10, 20, 10, 20 }, 1.f, 3.5f, .5f,
+		panel, bar, block, p.ui_checkbox_[0], p.ui_checkbox_[1], p.ui_dropdownlist_icon, p.ui_dropdownlist_head);
+
+	// Use the same defaults for the application UI.
+	*defaultSkin = *defaultConsoleSkin;
+
+	// init entry scene
+	if (startWithSnake) SwitchScene<SceneSnake>();
+	else SwitchScene<SceneMenu>();
+}
+
+void Game::Update() {
+	if (runSeconds > 0 && time >= runSeconds) {
+		running = false;
+		return;
+	}
+	auto escape = bool(keyboard[GLFW_KEY_ESCAPE]);
+	if (escape && !escapeDown) {
+		if (dynamic_cast<SceneMenu*>(scene.pointer)) {
+			running = false;
+			return;
+		}
+		SwitchScene<SceneMenu>();
+	}
+	escapeDown = escape;
+
+	if (scene) {
+		scene->Update();
+		scene->Draw();
+	}
+}
+
+void Game::Stat() {
+	auto info = xx::DX11GetOutputInfo();
+	CoutN(std::format("t={:.1f}s fps={} drawCall={} drawVerts={} delayUpdates.len={} "
+		"request={} active={} vsync={} white={:.0f} nits status={}",
+		time, drawFPS, drawCall, drawVerts, delayUpdates.len,
+		xx::DX11OutputModeName(info.requested),
+		info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off", info.paperWhiteNits,
+		info.status));
+	xx::CoutFlush();
+}
+
+void Game::OnResize(bool modeChanged_) {
+	if (scene) scene->OnResize(modeChanged_);
+}
+
+void Game::OnFocus(bool focused_) {
+	if (scene) scene->OnFocus(focused_);
+}
+
+void Game::OnMouseWheel(double xoffset, double yoffset) {
+	if (scene) scene->OnMouseWheel(xoffset, yoffset);
+}
+
+void Game::OnExit() {
+	delayUpdates.Clear();
+	ShaderEnd();
+	uiHandler.Reset();
+	scene.Reset();
+	oldScene.Reset();
+}
