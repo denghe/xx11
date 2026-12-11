@@ -24,7 +24,7 @@ namespace xx {
 		Frame frame{};
 		XY textureScale{};
 		UVRect center{};
-		RGBA8 color{};
+		RGBA8 color{ 255,255,255,255 };
 		// Optional outer border; an empty frame disables it for this skin state.
 		Frame borderFrame{};
 		RGBA8 borderColor{ RGBA8_White };
