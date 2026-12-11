@@ -61,7 +61,7 @@ void Game::GLInit() {
 	// Copy console defaults, then apply the tp_skin1 appearance.
 	//*defaultSkin = *defaultConsoleSkin;
 	auto& s = tp_skin1;
-	button = xx::S9Cfg{ s.pics_s9w, 0.5f, s._scale9_pics_s9w, {22,22,22,255}};
+	button = xx::S9Cfg{ s.pics_s9wb, 0.5f, s._scale9_pics_s9wb, {222,222,222,255}};
 	//panel = { p.ui_panel, 3, p._scale9_ui_panel };
 	//bar = { p.ui_slider_bar, 3, p._scale9_ui_slider_bar };
 	//block = { p.ui_slider_block, 3, p._scale9_ui_slider_block };

@@ -13,7 +13,6 @@ namespace xx {
         constexpr float cPadding{ 12.f };         // inside the panel
         constexpr float cInputHeight{ 52.f };
         constexpr float cCopyWidth{ 100.f };
-        constexpr float cMaxWidth{ 1600.f };
         constexpr float cMinHeight{ 180.f };
         constexpr float cMaxHeight{ 560.f };
         constexpr float cHeightRatio{ 0.45f };    // panel height relative to the design height
@@ -187,7 +186,7 @@ namespace xx {
         auto& g = *GameBase::instance;
         // Build() only sets the initial scale; follow window resizes like Scene::OnResize does.
         root->Resize(g.scale);
-        auto width = std::min(std::max(g.size.x - cMargin * 2, 64.f), cMaxWidth);
+        auto width = std::max(g.size.x - cMargin * 2, 64.f);
         auto height = std::min(std::clamp(g.size.y * cHeightRatio, cMinHeight, cMaxHeight),
             std::max(64.f, g.size.y - cMargin * 2));
         auto inner = XY{ std::max(1.f, width - cPadding * 2), std::max(1.f, height - cPadding * 3 - cInputHeight) };
