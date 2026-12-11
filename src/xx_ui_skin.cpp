@@ -95,6 +95,11 @@ namespace xx {
 		propagate(colorPicker);
 		propagate(textInput);
 		propagate(scrollView);
+
+		// The bar reads its own per-state value, so scale it with each state's colorplus.
+		scrollView.normal.scrollBarColorplus = scrollBarColorplus * normalColorplus;
+		scrollView.highlight.scrollBarColorplus = scrollBarColorplus * highlightColorplus;
+		scrollView.dark.scrollBarColorplus = scrollBarColorplus * darkColorplus;
 	}
 
 	std::pair<bool, bool> detail::GetInteractionSkinState(Node const* node) {

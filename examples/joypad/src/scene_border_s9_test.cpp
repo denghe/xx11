@@ -28,11 +28,6 @@ namespace {
 		{ {  410,-250 }, { 288, 136 }, { 110, 135, 240, 255 }, { 195, 210, 255, 255 } }
 	};
 	static_assert(std::size(samples) == 9);
-
-	constexpr xx::UVRect CenterRect(xx::FromTo<XY> const& center) {
-		return { (uint16_t)center.from.x, (uint16_t)center.from.y,
-			(uint16_t)center.to.x, (uint16_t)center.to.y };
-	}
 }
 
 void SceneBorderS9Test::Init() {
@@ -70,7 +65,8 @@ void SceneBorderS9Test::UpdateS9() {
 	auto const& p = gg.tp_skin1;
 	// The border frame has 26 more pixels on every side (84 vs 32).
 	auto const padding = p.pics_common_bg_border.Size() - p.pics_common_bg.Size();
-	auto const fixedSize = p.pics_common_bg.Size() - p._scale9_pics_common_bg.to;
+	auto const fixedSize = p.pics_common_bg.Size()
+		- XY{ (float)p._scale9_pics_common_bg.w, (float)p._scale9_pics_common_bg.h };
 	for (size_t i = 0; i < bodies.size(); ++i) {
 		auto& body = bodies[i];
 		auto const& sample = samples[i];
@@ -91,9 +87,9 @@ void SceneBorderS9Test::UpdateS9() {
 			s.color = color;
 			s.Update();
 		};
-		configure(body.border, p.pics_common_bg_border, CenterRect(p._scale9_pics_common_bg_border),
+		configure(body.border, p.pics_common_bg_border, p._scale9_pics_common_bg_border,
 			borderSize, sample.borderColor);
-		configure(body.inner, p.pics_common_bg, CenterRect(p._scale9_pics_common_bg),
+		configure(body.inner, p.pics_common_bg, p._scale9_pics_common_bg,
 			sample.size, sample.innerColor);
 		sizeLabels[i]->position = { sample.pos.x, sample.pos.y - borderSize.y * .5f - 15.f };
 		sizeLabels[i]->FillTransRecursive();

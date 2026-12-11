@@ -24,7 +24,7 @@ namespace xx {
 		Frame frame{};
 		XY textureScale{};
 		UVRect center{};
-		RGBA8 color{ 255,255,255,255 };
+		RGBA8 color{ RGBA8_White };
 		// Optional outer border; an empty frame disables it for this skin state.
 		Frame borderFrame{};
 		RGBA8 borderColor{ RGBA8_White };
@@ -177,7 +177,7 @@ namespace xx {
 			Paddings const& scrollViewPaddings = { 4, 4, 4, 4 },
 			float scrollBarWidth = 16.f, float scrollBarHeight = 16.f,
 			float scrollBarHorizontalAlpha = 1.f, float scrollBarVerticalAlpha = 1.f,
-			float scrollBarColorplus = 0.35f);
+			float scrollBarColorplus = 0.4f);
 
 		virtual void OnFocus(InteractionNode* node);
 

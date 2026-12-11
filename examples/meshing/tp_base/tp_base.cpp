@@ -5,7 +5,6 @@ xx::Shared<xx::GLTexture> Tp_base::Load(std::filesystem::path const& rootPath_, 
 	auto t = xx::GameBase::instance->LoadTexture(xx::U8AsString((rootPath_ / "tp_base.png").u8string()), pngAutoPremultiplyAlpla_);
 	if (generateMipmap_) t->TryGenerateMipmap();
 
-	this->ui_button_h.Fill(t, _data_ui_button_h);
 	this->ui_button_n.Fill(t, _data_ui_button_n);
 	this->ui_cursor_arrow.Fill(t, _data_ui_cursor_arrow);
 	this->ui_cursor_hand.Fill(t, _data_ui_cursor_hand);
@@ -14,8 +13,6 @@ xx::Shared<xx::GLTexture> Tp_base::Load(std::filesystem::path const& rootPath_, 
 	this->ui_dropdownlist_icon.Fill(t, _data_ui_dropdownlist_icon);
 	this->ui_gear.Fill(t, _data_ui_gear);
 	this->ui_heart.Fill(t, _data_ui_heart);
-	this->ui_imgbtn_h.Fill(t, _data_ui_imgbtn_h);
-	this->ui_imgbtn_n.Fill(t, _data_ui_imgbtn_n);
 	this->ui_panel.Fill(t, _data_ui_panel);
 	this->ui_s9.Fill(t, _data_ui_s9);
 	this->ui_slider_bar.Fill(t, _data_ui_slider_bar);

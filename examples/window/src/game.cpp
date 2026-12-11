@@ -62,6 +62,7 @@ void Game::GLInit() {
 	defaultConsoleSkin->FillSettings(font0, xx::RGBA8_White, button, { 10, 20, 10, 20 }, 1.f, 3.5f, .5f,
 		panel, bar, block, p.ui_checkbox_[0], p.ui_checkbox_[1], p.ui_dropdownlist_icon, p.ui_dropdownlist_head);
 
+	// Copy console defaults, then apply the tp_skin1 appearance.
 	*defaultSkin = *defaultConsoleSkin;
 
 	// init entry scene

@@ -8259,10 +8259,7 @@
                 <key>scale9FromFile</key>
                 <false/>
             </struct>
-            <key type="filename">ui/button_h.png</key>
             <key type="filename">ui/button_n.png</key>
-            <key type="filename">ui/imgbtn_h.png</key>
-            <key type="filename">ui/imgbtn_n.png</key>
             <key type="filename">ui/panel.png</key>
             <key type="filename">ui/s9.png</key>
             <key type="filename">ui/slider_bar.png</key>

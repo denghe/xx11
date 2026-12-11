@@ -41,33 +41,32 @@ void Game::GLInit() {
 	uiCursor_hand = tp_base.ui_cursor_hand;
 	uiCursor = uiCursor_arrow;
 
-	// Initialize the system console skin before the app skin.
-	auto& cs = *defaultConsoleSkin;
+	// init bmfont by tp_base.fonts
 	constexpr auto charCount = std::size(tp_base_font0_chars);
 	static_assert(std::tuple_size_v<decltype(Tp_base::font0_)> == charCount);
-	cs.font.Emplace()->Init(tp_base.font0_.data(), charCount, tp_base_font0_chars);
-	auto& base = tp_base;
-	xx::S9Cfg button{ base.ui_button_n, 3, base._scale9_ui_button_n, xx::RGBA8_White };
-	xx::S9Cfg panel{ base.ui_panel, 3, base._scale9_ui_panel, xx::RGBA8_White };
-	xx::S9Cfg bar{ base.ui_slider_bar, 3, base._scale9_ui_slider_bar, xx::RGBA8_White };
-	xx::S9Cfg block{ base.ui_slider_block, 3, base._scale9_ui_slider_block, xx::RGBA8_White };
-	cs.FillSettings(cs.font, xx::RGBA8_White, button, { 20, 40, 20, 40 }, 1.f, 1.3f, .5f,
-		panel, bar, block, base.ui_checkbox_[0], base.ui_checkbox_[1], base.ui_dropdownlist_icon, base.ui_dropdownlist_head);
+	static_assert(std::tuple_size_v<decltype(Tp_base::font2_)> == charCount);
+	xx::Shared<xx::BMFont> font0, font2;
+	font0.Emplace()->Init(tp_base.font0_.data(), charCount, tp_base_font0_chars);
+	font2.Emplace()->Init(tp_base.font2_.data(), charCount, tp_base_font0_chars);
+
+	// Initialize the system console skin from the app skin resources before the app skin.
+	auto& p = tp_base;
+	xx::S9Cfg button{ p.ui_button_n, 3, p._scale9_ui_button_n};
+	xx::S9Cfg panel{ p.ui_panel, 3, p._scale9_ui_panel };
+	xx::S9Cfg bar{ p.ui_slider_bar, 3, p._scale9_ui_slider_bar };
+	xx::S9Cfg block{ p.ui_slider_block, 3, p._scale9_ui_slider_block };
+	defaultConsoleSkin->FillSettings(font0, xx::RGBA8_White, button, { 10, 20, 10, 20 }, 1.f, 3.5f, .5f,
+		panel, bar, block, p.ui_checkbox_[0], p.ui_checkbox_[1], p.ui_dropdownlist_icon, p.ui_dropdownlist_head);
 
 	// Copy console defaults, then apply the tp_skin1 appearance.
-	auto& s = *defaultSkin;
-	s = cs;
-
-	xx::S9Cfg cfg;
-	cfg.frame = tp_skin1.pics_common_bg;
-	cfg.center = tp_skin1._scale9_pics_common_bg;
-	cfg.textureScale = .4f;
-	cfg.color = { 31, 48, 65, 255 };
-	cfg.borderFrame = tp_skin1.pics_common_bg_border;
-	cfg.borderColor = { 58, 91, 106, 255 };
-	cfg.borderThickness = 1;
-	s.FillSettings(s.font, xx::RGBA8_White, cfg, { 13, 20, 13, 20 }, 1.f, 1.3f, .5f,
-		panel, bar, block, base.ui_checkbox_[0], base.ui_checkbox_[1], base.ui_dropdownlist_icon, base.ui_dropdownlist_head);
+	//*defaultSkin = *defaultConsoleSkin;
+	auto& s = tp_skin1;
+	button = xx::S9Cfg{ s.pics_common_bg, 0.5f, s._scale9_pics_common_bg};
+	//panel = { p.ui_panel, 3, p._scale9_ui_panel };
+	//bar = { p.ui_slider_bar, 3, p._scale9_ui_slider_bar };
+	//block = { p.ui_slider_block, 3, p._scale9_ui_slider_block };
+	defaultSkin->FillSettings(font0, xx::RGBA8_White, button, { 10, 20, 10, 20 }, 1.f, 3.5f, .5f,
+		panel, bar, block, p.ui_checkbox_[0], p.ui_checkbox_[1], p.ui_dropdownlist_icon, p.ui_dropdownlist_head);
 
 	// init entry scene
 	LoadKeymapLayout();

@@ -74,13 +74,12 @@ void SceneS9BTest::Init() {
 void SceneS9BTest::UpdateS9B() {
 	auto const& p = gg.tp_skin1;
 	auto const& center = p._scale9_pics_common_bg;
-	auto const fixedSize = p.pics_common_bg.Size() - center.to;
+	auto const fixedSize = p.pics_common_bg.Size() - XY{ (float)center.w, (float)center.h };
 	for (size_t i = 0; i < bodies.size(); ++i) {
 		auto& body = bodies[i];
 		auto const& sample = samples[i];
 		body.frame = p.pics_common_bg;
-		body.center = { (uint16_t)center.from.x, (uint16_t)center.from.y,
-			(uint16_t)center.to.x, (uint16_t)center.to.y };
+		body.center = center;
 		body.borderFrame = borderEnabled ? p.pics_common_bg_border : xx::Frame{};
 		body.borderColor = sample.borderColor;
 		body.pos = sample.pos * gg.scale;
