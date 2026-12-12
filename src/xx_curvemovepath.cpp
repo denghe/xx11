@@ -153,34 +153,84 @@ namespace xx {
         return { .pos = p.pos + (p.inc * cursorDistance), .radians = p.radians, .movedDistance = stepDistance, .terminated = !mp->loop && cursor == siz - 1 };
     }
 
+#ifdef _MSC_VER
+#pragma float_control(precise, on, push)
+#endif
+    // Sampling counts and targets must retain double precision under /fp:fast.
     void MovePathCache::Init(MovePath const& mp, float stepDistance) {
-        assert(stepDistance > 0);
-        assert(mp.totalDistance > stepDistance);
+        assert(std::isfinite(stepDistance) && stepDistance > 0);
+        assert(std::isfinite(mp.totalDistance) && mp.totalDistance > stepDistance);
         this->totalDistance = mp.totalDistance;
         this->stepDistance = stepDistance;
         this->loop = mp.loop;
-        auto td = mp.totalDistance + stepDistance;
-        points.clear();
-        points.reserve((size_t)std::ceil(mp.totalDistance / stepDistance));
+        auto sampleCount = static_cast<size_t>(std::ceil(double(totalDistance) / stepDistance));
+        // Loop samples cover [0, totalDistance); open paths also store the exact end.
+        // Allocate before borrowing mp so allocation failures cannot release the borrowed pointer.
+        points.resize(sampleCount + (loop ? 0 : 1));
+        auto maxSampleDistance = std::nextafter(totalDistance, 0.f);
 
         MovePathSteper mpr;
         mpr.mp.pointer = (MovePath*)&mp;	// Temporarily borrow mp without calling Init(std::move(mp)).
         auto mr = mpr.MoveToBegin();
-        points.push_back({ mr.pos, mr.radians });
-        for (float d = stepDistance; d < td; d += stepDistance) {
-            mr = mpr.MoveForward(stepDistance);
-            points.push_back({ mr.pos, mr.radians });
+        points[0] = { mr.pos, mr.radians };
+        float previousDistance = 0.f;
+        for (size_t i = 1; i < sampleCount; ++i) {
+            auto sampleDistance = std::min(static_cast<float>(double(i) * stepDistance), maxSampleDistance);
+            mr = mpr.MoveForward(sampleDistance - previousDistance);
+            points[i] = { mr.pos, mr.radians };
+            previousDistance = sampleDistance;
+        }
+        if (!loop) {
+            auto const& last = mp.points.back();
+            points.back() = { last.pos, last.radians };
         }
         mpr.mp.pointer = {};	// Clear the borrowed pointer before mpr is destroyed.
     }
+#ifdef _MSC_VER
+#pragma float_control(pop)
+#endif
 
     MovePathCachePoint* MovePathCache::Move(float totalDistance) {
-        int i = int(totalDistance / stepDistance);
+        assert(!points.empty());
+        assert(std::isfinite(totalDistance) && totalDistance >= 0.f);
         if (loop) {
-            return &points[i % points.size()];
-        } else {
-            return i < points.size() ? &points[i] : nullptr;
+            if (totalDistance >= this->totalDistance) {
+                totalDistance = std::fmod(totalDistance, this->totalDistance);
+            }
+        } else if (totalDistance >= this->totalDistance) {
+            return totalDistance == this->totalDistance ? &points.back() : nullptr;
         }
+        auto i = static_cast<size_t>(totalDistance / stepDistance);
+        // Floating-point division can round a distance just below the end up one sample.
+        return &points[std::min(i, points.size() - 1)];
+    }
+
+    MovePathCachePoint* MovePathCache::MoveForward(float& cursorDistance, float distance) {
+        assert(!points.empty());
+        assert(std::isfinite(distance) && distance >= 0.f);
+        assert(std::isfinite(cursorDistance) && cursorDistance >= 0.f);
+        if (loop) {
+            assert(cursorDistance < totalDistance);
+            if (distance >= totalDistance) {
+                distance = distance == totalDistance ? 0.f : std::fmod(distance, totalDistance);
+            }
+            auto left = totalDistance - cursorDistance;
+            if (distance >= left) {
+                cursorDistance = distance - left;
+            } else {
+                cursorDistance += distance;
+                // Addition may round a value just below totalDistance up to the end.
+                if (cursorDistance >= totalDistance) cursorDistance = 0.f;
+            }
+        } else {
+            assert(cursorDistance <= totalDistance);
+            if (distance > totalDistance - cursorDistance) {
+                cursorDistance = totalDistance;
+                return nullptr;
+            }
+            cursorDistance = std::min(cursorDistance + distance, totalDistance);
+        }
+        return Move(cursorDistance);
     }
 
 }

@@ -118,7 +118,12 @@ namespace xx {
         float totalDistance{}, stepDistance{};
 
         void Init(MovePath const& mp, float stepDistance = 1.f);
+        // Absolute nonnegative distance; loop queries beyond one lap use fmod.
         MovePathCachePoint* Move(float totalDistance);
+        // Each moving object owns a cursorDistance, initially zero. The cache is shared.
+        // Advances by a finite nonnegative distance; at most one lap avoids fmod.
+        // Open paths clamp the cursor to the end and return nullptr on overshoot.
+        MovePathCachePoint* MoveForward(float& cursorDistance, float distance);
     };
 
 }
