@@ -139,7 +139,7 @@ static int32_t RunApp(int argc, char** argv) {
 				"Defaults: Auto, VSync off, paper white 203 nits, main menu.\n"
 				"--test opens the HDR scene with steady sample-only patches.\n"
 				"--ui opens UI controls; --colorpicker opens the ColorPicker test scene; --frames opens the CPU FBX demo; --gpu-frames opens the D3D11 FBX demo; --model-viewer opens the mage model stand.\n"
-				"--ui-window opens overlapping windows with a left-aligned TaskBar, embedded test scenes and a modal option.\n"
+				"--ui-window opens overlapping windows with a TaskBar that docks to any edge, embedded test scenes and a modal option.\n"
 				"--spreadsheet opens an Excel-style dense spreadsheet.\n"
 				"--chat opens a chat demo with timestamped messages and automatic text wrapping.\n"
 				"The last --test/--ui/--ui-window/--colorpicker/--frames/--gpu-frames/--model-viewer/--spreadsheet/--chat option wins.\n"

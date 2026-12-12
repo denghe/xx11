@@ -5,9 +5,11 @@
 namespace xx {
     struct Window;
 
-    // Bottom-docked in-app task bar. Windows remain siblings and are held weakly.
+    // Edge-docked in-app task bar. Windows remain siblings and are held weakly.
     struct TaskBar : MouseEventHandlerNode {
         static constexpr uint32_t cTypeId{ 0x00000a11 };
+
+        enum class DockEdge : uint8_t { Bottom, Top, Left, Right };
 
         struct StartButton : Button {
             static constexpr uint32_t cTypeId{ 0x000a1111 };
@@ -30,6 +32,10 @@ namespace xx {
         TaskBar();
         ~TaskBar() override;
         TaskBar& Init(int32_t z_ = 10000);
+        // May be configured before Init; changing it updates maximized Windows.
+        TaskBar& SetDockEdge(DockEdge edge_);
+        DockEdge GetDockEdge() const { return dockEdge; }
+        bool IsVertical() const { return dockEdge == DockEdge::Left || dockEdge == DockEdge::Right; }
         void SetSkin(Shared<Skin> skin_ = {}) override;
         void ApplyLayout();
         void RefreshLayout();
@@ -58,6 +64,7 @@ namespace xx {
             Weak<TaskButton> button;
         };
         std::vector<Entry> entries;
+        DockEdge dockEdge{ DockEdge::Bottom };
         size_t firstVisible{}, visibleCount{};
         XY lastWorkMin{}, lastWorkMax{};
         bool hasWorkArea{};

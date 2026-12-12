@@ -17,6 +17,7 @@ struct SceneUIWindow : xx::SceneBase {
 
 	xx::Shared<xx::Node> ui;
 	xx::Weak<xx::TaskBar> taskBar;
+	std::array<xx::Weak<xx::LabelButton>, 4> dockButtons;
 	xx::Weak<xx::Label> status;
 	std::vector<std::shared_ptr<Demo>> demos;
 	int32_t nextId{};
@@ -28,5 +29,6 @@ struct SceneUIWindow : xx::SceneBase {
 	bool HandleESC();
 	void AddWindow(bool modal = false, bool docked = true);
 	void ResetWindows();
+	void SetTaskBarDockEdge(xx::TaskBar::DockEdge edge);
 	void SetStatus(std::string_view text);
 };

@@ -3,6 +3,15 @@
 #include "scene_ui_helpers.h"
 #include "scene_menu.h"
 
+namespace {
+	constexpr std::array<std::pair<xx::TaskBar::DockEdge, std::string_view>, 4> dockEdges{
+		std::pair{ xx::TaskBar::DockEdge::Top, std::string_view{ "Top" } },
+		std::pair{ xx::TaskBar::DockEdge::Bottom, std::string_view{ "Bottom" } },
+		std::pair{ xx::TaskBar::DockEdge::Left, std::string_view{ "Left" } },
+		std::pair{ xx::TaskBar::DockEdge::Right, std::string_view{ "Right" } }
+	};
+}
+
 void SceneUIWindow::Demo::Layout() {
 	auto w = window.TryGetPointer();
 	auto b = body.TryGetPointer();
@@ -44,9 +53,18 @@ void SceneUIWindow::Init() {
 	auto bar = ui->Make<xx::TaskBar>();
 	bar->Init(10000);
 	taskBar = bar;
-	Text(*ui, { -610, 378 }, "Window / TaskBar", 30, xx::RGBA8_White);
-	Text(*ui, { -610, 335 }, "Taskbar icons: switch or restore a window; click the active icon to minimize it.", 17);
-	float x = -610;
+	Text(*ui, { -570, 342 }, "Window / TaskBar", 30, xx::RGBA8_White);
+	Text(*ui, { -200, 334 }, "Taskbar edge:", 17);
+	float x = -40;
+	for (size_t i = 0; i < dockEdges.size(); ++i) {
+		auto [edge, name] = dockEdges[i];
+		auto button = Action(*ui, { x, 344 }, name, [this, edge] { SetTaskBarDockEdge(edge); });
+		button->selected = bar->GetDockEdge() == edge;
+		button->FillTransRecursive();
+		dockButtons[i] = button;
+		x += button->size.x + 12;
+	}
+	x = -570;
 	for (auto const& item : std::initializer_list<std::pair<std::string_view, std::function<void()>>>{
 		{ "New window", [this] { AddWindow(); } },
 		{ "Standalone", [this] { AddWindow(false, false); } },
@@ -57,9 +75,22 @@ void SceneUIWindow::Init() {
 		auto button = Action(*ui, { x, 298 }, item.first, item.second);
 		x += button->size.x + 12;
 	}
-	status = Text(*ui, { -610, -306 }, "", 17, accent);
-	Text(*ui, { -610, -332 }, "Start is a placeholder. Standalone windows keep their title bar when minimized. Esc closes the top window.", 16);
+	status = Text(*ui, { -570, -306 }, "", 17, accent);
+	Text(*ui, { -570, -332 }, "Task icons: switch/restore; click active to minimize. Start is a placeholder. Esc closes the top window.", 16);
 	ResetWindows();
+}
+
+void SceneUIWindow::SetTaskBarDockEdge(xx::TaskBar::DockEdge edge) {
+	auto bar = taskBar.Lock();
+	if (!bar) return;
+	bar->SetDockEdge(edge);
+	for (size_t i = 0; i < dockEdges.size(); ++i) {
+		if (auto button = dockButtons[i].Lock()) {
+			button->selected = dockEdges[i].first == edge;
+			button->FillTransRecursive();
+		}
+		if (dockEdges[i].first == edge) SetStatus(std::format("Taskbar edge: {}", dockEdges[i].second));
+	}
 }
 
 void SceneUIWindow::SetStatus(std::string_view text) {

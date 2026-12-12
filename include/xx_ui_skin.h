@@ -39,6 +39,7 @@ namespace xx {
 		RGBA8 accentColor{ 96, 180, 255, 255 };
 		RGBA8 inactiveIndicatorColor{ 145, 151, 162, 255 };
 		RGBA8 iconColor{ 205, 222, 242, 255 };
+		// height is the bar thickness: height on Top/Bottom, width on Left/Right.
 		float height{ 48.f }, buttonSize{ 40.f }, spacing{ 4.f }, padding{ 8.f }, iconSize{ 24.f };
 	};
 

@@ -431,6 +431,141 @@ namespace taskbar_smoke {
         }
 
         clearInput();
+        {
+            using Edge = xx::TaskBar::DockEdge;
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            // Deliberately refresh the maximized Window before its TaskBar.
+            auto window = root->Make<xx::Window>();
+            auto bar = root->Make<xx::TaskBar>();
+            check(bar->GetDockEdge() == Edge::Bottom, "TaskBar defaults to bottom docking");
+            bar->SetDockEdge(Edge::Top);
+            bar->Init();
+            check(bar->GetDockEdge() == Edge::Top && close(bar->worldMaxXY.y, game.worldMaxXY.y),
+                "TaskBar accepts a docking edge before Init");
+            window->Init(100, { -250, -100 }, { .3f, .7f }, { 380, 280 }, "Four-edge work area");
+            window->SetTaskBar(bar);
+            auto normalPosition = window->position;
+            auto normalSize = window->size;
+            auto normalAnchor = window->anchor;
+            window->scale = { .8f, 1.2f };
+            bar->scale = { .8f, 1.2f };
+            window->Maximize();
+            for (auto edge : { Edge::Bottom, Edge::Top, Edge::Left, Edge::Right }) {
+                root->Resize({ 90, -50 }, { 1.5f, .75f });
+                bar->SetDockEdge(edge);
+                auto vertical = edge == Edge::Left || edge == Edge::Right;
+                auto thickness = skin->taskBar.height * (vertical ? 1.5f * .8f : .75f * 1.2f);
+                auto expectedMin = game.worldMinXY, expectedMax = game.worldMaxXY;
+                auto barMin = game.worldMinXY, barMax = game.worldMaxXY;
+                switch (edge) {
+                case Edge::Bottom: expectedMin.y += thickness; barMax.y = expectedMin.y; break;
+                case Edge::Top: expectedMax.y -= thickness; barMin.y = expectedMax.y; break;
+                case Edge::Left: expectedMin.x += thickness; barMax.x = expectedMin.x; break;
+                case Edge::Right: expectedMax.x -= thickness; barMin.x = expectedMax.x; break;
+                }
+                auto area = bar->GetWorkAreaWorld();
+                check(bar->GetDockEdge() == edge && same(bar->worldMinXY, barMin) && same(bar->worldMaxXY, barMax)
+                    && same(area.first, expectedMin) && same(area.second, expectedMax),
+                    "each docking edge reserves exactly its scaled thickness and spans the viewport");
+                check(window->IsMaximized() && same(window->worldMinXY, expectedMin)
+                    && same(window->worldMaxXY, expectedMax),
+                    "changing docking edge immediately moves an attached maximized Window into the new work area");
+                auto button = bar->FindButton(window.pointer);
+                check(button && (vertical ? bar->RefStartButton().worldMinXY.y >= button->worldMaxXY.y
+                    : bar->RefStartButton().worldMaxXY.x <= button->worldMinXY.x),
+                    "horizontal tasks follow Start to the right and vertical tasks follow Start downward");
+
+                root->Resize({ -30, 70 }, { .9f, 1.25f });
+                area = bar->GetWorkAreaWorld();
+                check(same(window->worldMinXY, area.first) && same(window->worldMaxXY, area.second)
+                    && close(vertical ? bar->worldSize.x : bar->worldSize.y,
+                        skin->taskBar.height * (vertical ? .9f * .8f : 1.25f * 1.2f)),
+                    "all docking edges follow changed unequal root scales when the Window refreshes first");
+            }
+            window->Restore();
+            check(same(window->position, normalPosition) && same(window->size, normalSize)
+                && same(window->anchor, normalAnchor),
+                "switching among all four edges preserves a maximized Window's original normal bounds");
+            window->Close();
+            root->Clear();
+        }
+
+        clearInput();
+        for (auto edge : { xx::TaskBar::DockEdge::Left, xx::TaskBar::DockEdge::Right }) {
+            game.windowSize = { 320, 180 };
+            game.worldMinXY = { -160, -90 };
+            game.worldMaxXY = { 160, 90 };
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            auto bar = root->Make<xx::TaskBar>();
+            bar->SetDockEdge(edge);
+            bar->Init();
+            std::vector<xx::Shared<xx::Window>> windows;
+            for (int32_t i = 0; i < 12; ++i) {
+                auto window = root->Make<xx::Window>();
+                window->Init(100 + i * 30, { -100, -80 }, 0, { 300, 200 }, std::format("Vertical task {}", i));
+                window->SetTaskBar(bar);
+                windows.push_back(window);
+            }
+            windows.front()->BringToFront();
+            root->FillTransRecursive();
+            auto inside = [&](xx::Node const& node) {
+                return node.worldMinXY.x >= bar->worldMinXY.x - .01f
+                    && node.worldMaxXY.x <= bar->worldMaxXY.x + .01f
+                    && node.worldMinXY.y >= bar->worldMinXY.y - .01f
+                    && node.worldMaxXY.y <= bar->worldMaxXY.y + .01f;
+            };
+            check(bar->GetWindowCount() == windows.size() && bar->RefNextButton().visible
+                && bar->RefPreviousButton().visible && inside(bar->RefStartButton())
+                && inside(bar->RefNextButton()) && inside(bar->RefPreviousButton())
+                && bar->RefStartButton().worldMinXY.y >= bar->RefPreviousButton().worldMaxXY.y,
+                "short vertical TaskBars retain all tasks and fit Start and page controls in their bounds");
+            auto startIndex = bar->GetFirstVisibleIndex();
+            click(center(bar->RefNextButton()));
+            check(bar->GetFirstVisibleIndex() > startIndex && bar->RefPreviousButton().enabled,
+                "clicking a vertical next arrow pages downward through tasks");
+            click(center(bar->RefPreviousButton()));
+            check(bar->GetFirstVisibleIndex() == startIndex,
+                "clicking a vertical previous arrow returns to the preceding task page");
+            for (int32_t page = 0; page < 16 && bar->RefNextButton().enabled; ++page)
+                click(center(bar->RefNextButton()));
+            auto last = windows.back();
+            auto lastButton = bar->FindButton(last.pointer);
+            check(lastButton && lastButton->visible && inside(*lastButton)
+                && lastButton->worldMinXY.y >= bar->RefNextButton().worldMaxXY.y,
+                "vertical paging reaches the last task above the bottom page control");
+            check(clickTask(*bar, *last) && last->IsActive()
+                && clickTask(*bar, *last) && last->IsMinimized() && !last->visible
+                && clickTask(*bar, *last) && last->IsActive() && !last->IsMinimized(),
+                "vertical tasks activate, minimize and restore Windows through routed clicks");
+            for (auto& window : windows) window->Close();
+            root->Clear();
+            clearInput();
+        }
+
+        {
+            using Edge = xx::TaskBar::DockEdge;
+            game.windowSize = { 32, 24 };
+            game.worldMinXY = { -16, -12 };
+            game.worldMaxXY = { 16, 12 };
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            auto bar = root->Make<xx::TaskBar>();
+            bar->Init();
+            for (auto edge : { Edge::Bottom, Edge::Top, Edge::Left, Edge::Right }) {
+                bar->SetDockEdge(edge);
+                auto area = bar->GetWorkAreaWorld();
+                auto vertical = edge == Edge::Left || edge == Edge::Right;
+                check(same(bar->worldMinXY, game.worldMinXY) && same(bar->worldMaxXY, game.worldMaxXY)
+                    && area.first.x <= area.second.x && area.first.y <= area.second.y
+                    && close(vertical ? area.first.x : area.first.y, vertical ? area.second.x : area.second.y),
+                    "TaskBar clamps every edge's thickness to a viewport smaller than the skin height");
+            }
+            root->Clear();
+        }
+
+        clearInput();
         game.uiAutoUpdates.Clear();
         game.uiModalStack = std::move(previousModals);
         game.defaultSkin = std::move(previousSkin);

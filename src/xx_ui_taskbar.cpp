@@ -75,6 +75,14 @@ namespace xx {
             && window_->GetTaskBar().TryGetPointer() == this;
     }
 
+    TaskBar& TaskBar::SetDockEdge(DockEdge edge_) {
+        if (dockEdge == edge_) return *this;
+        dockEdge = edge_;
+        firstVisible = 0;
+        if (initialized && parent && !destroying) Update();
+        return *this;
+    }
+
     void TaskBar::SetSkin(Shared<Skin> skin_) {
         Node::SetSkin(std::move(skin_));
         for (auto& child : children) if (child) child->SetSkin(skin);
@@ -171,8 +179,16 @@ namespace xx {
         for (auto p = parent.TryGetPointer(); p; p = p->parent.TryGetPointer()) if (!p->visible) return { min, max };
         // Compute from the parent's current transform: a Window may be resized
         // before this bar is visited by FillTransRecursive.
-        auto yScale = std::abs(scale.y * parent->worldScale.y);
-        min.y += std::clamp(skin->taskBar.height * yScale, 0.f, std::max(0.f, max.y - min.y));
+        auto axisScale = IsVertical() ? std::abs(scale.x * parent->worldScale.x)
+            : std::abs(scale.y * parent->worldScale.y);
+        auto available = IsVertical() ? max.x - min.x : max.y - min.y;
+        auto thickness = std::clamp(skin->taskBar.height * axisScale, 0.f, std::max(0.f, available));
+        switch (dockEdge) {
+        case DockEdge::Bottom: min.y += thickness; break;
+        case DockEdge::Top: max.y -= thickness; break;
+        case DockEdge::Left: min.x += thickness; break;
+        case DockEdge::Right: max.x -= thickness; break;
+        }
         return { min, max };
     }
 
@@ -185,9 +201,14 @@ namespace xx {
         auto max = parent ? parent->ToLocalPos(g.worldMaxXY) : g.worldMaxXY;
         if (scale.x == 0.f || scale.y == 0.f) { refreshing = false; return; }
         auto const& cfg = skin->taskBar;
+        auto vertical = IsVertical();
         anchor = {};
         position = min;
-        size = { std::max(0.f, (max.x - min.x) / scale.x), std::min(std::max(0.f, cfg.height), std::max(0.f, (max.y - min.y) / scale.y)) };
+        size = { std::max(0.f, (max.x - min.x) / scale.x), std::max(0.f, (max.y - min.y) / scale.y) };
+        if (vertical) size.x = std::min(std::max(0.f, cfg.height), size.x);
+        else size.y = std::min(std::max(0.f, cfg.height), size.y);
+        if (dockEdge == DockEdge::Top) position.y = max.y - size.y * scale.y;
+        else if (dockEdge == DockEdge::Right) position.x = max.x - size.x * scale.x;
         // Keep the bar above all sibling windows, including unmanaged windows.
         auto findZ = [&](Node* node) {
             if (!node || node == this || !node->IsBaseOf<Window>()) return;
@@ -202,27 +223,36 @@ namespace xx {
         };
         if (parent) for (auto& child : parent->children) if (child) findZ(child.pointer);
         for (auto const& entry : entries) findZ(entry.window.TryGetPointer());
-        auto padding = std::clamp(cfg.padding, 0.f, size.x * .1f);
-        auto spacing = std::clamp(cfg.spacing, 0.f, size.x * .05f);
-        auto extent = std::min(std::max(1.f, cfg.buttonSize), std::max(1.f, size.y - 4.f));
-        extent = std::min(extent, std::max(1.f, size.x - padding * 2.f));
-        auto initialAvailable = std::max(0.f, size.x - padding * 2.f - extent - spacing);
+        auto length = vertical ? size.y : size.x;
+        auto breadth = vertical ? size.x : size.y;
+        if (length <= 0.f || breadth <= 0.f) {
+            for (auto& child : children) if (child) child->visible = false;
+            firstVisible = visibleCount = 0;
+            refreshing = false;
+            return;
+        }
+        auto padding = std::clamp(cfg.padding, 0.f, length * .1f);
+        auto spacing = std::clamp(cfg.spacing, 0.f, length * .05f);
+        auto extent = std::min({ std::max(1.f, cfg.buttonSize), std::max(1.f, breadth - 4.f),
+            breadth, length - padding * 2.f });
+        auto initialAvailable = std::max(0.f, length - padding * 2.f - extent - spacing);
         auto initialSlots = size_t(std::max(0.f, std::floor((initialAvailable + spacing) / (extent + spacing))));
         if (entries.size() > initialSlots) {
             // Even a narrow viewport must fit Start, both arrows and one task.
-            extent = std::min(extent, std::max(.01f, (size.x - padding * 2.f - spacing * 3.f) * .25f));
+            extent = std::min(extent, (length - padding * 2.f - spacing * 3.f) * .25f);
         }
-        auto y = (size.y - extent) * .5f;
-        auto place = [&](Button& button, float x, bool shown) {
+        auto cross = (breadth - extent) * .5f;
+        auto place = [&](Button& button, float offset, bool shown) {
             button.z = z + 1;
-            button.position = { x, y };
+            // Horizontal bars run left to right; vertical bars run top to bottom.
+            button.position = vertical ? XY{ cross, length - offset - extent } : XY{ offset, cross };
             button.size = { extent, extent };
             button.visible = shown;
             button.alpha = alpha;
         };
         place(RefStartButton(), padding, size.x > 0 && size.y > 0);
         auto start = padding + extent + spacing;
-        auto available = std::max(0.f, size.x - padding - start);
+        auto available = std::max(0.f, length - padding - start);
         auto slots = size_t(std::max(0.f, std::floor((available + spacing) / (extent + spacing))));
         auto overflow = entries.size() > slots;
         auto pageExtent = extent;
@@ -245,7 +275,7 @@ namespace xx {
                 button->enabled = enabled && window && window->enabled;
             }
         }
-        place(RefNextButton(), size.x - padding - extent, overflow);
+        place(RefNextButton(), length - padding - extent, overflow);
         RefNextButton().enabled = enabled && firstVisible + visibleCount < entries.size();
         refreshing = false;
     }
@@ -294,7 +324,17 @@ namespace xx {
     void TaskBar::Draw() {
         auto const& cfg = skin->taskBar;
         UITaskBarRect(worldMinXY, worldSize, cfg.backgroundColor, alpha);
-        UITaskBarRect(trans()({ 0, size.y - 1 }), XY{ size.x, 1 } * worldScale, cfg.borderColor, alpha);
+        XY borderPosition{}, borderSize{ size.x, std::min(1.f, size.y) };
+        switch (dockEdge) {
+        case DockEdge::Bottom: borderPosition.y = size.y - borderSize.y; break;
+        case DockEdge::Top: break;
+        case DockEdge::Left:
+            borderSize = { std::min(1.f, size.x), size.y };
+            borderPosition.x = size.x - borderSize.x;
+            break;
+        case DockEdge::Right: borderSize = { std::min(1.f, size.x), size.y }; break;
+        }
+        UITaskBarRect(trans()(borderPosition), borderSize * worldScale, cfg.borderColor, alpha);
     }
 
     void TaskBar::StartButton::Draw() {
@@ -341,7 +381,14 @@ namespace xx {
             UITaskBarRect(trans()(origin + XY{ 3, extent * .8f - 4 }), XY{ extent - 6, 2 } * worldScale, cfg.accentColor, opacity);
         }
         auto lineWidth = active ? extent * .7f : extent * .25f;
-        UITaskBarRound(*this, { (size.x - lineWidth) * .5f, 1 }, { lineWidth, 3 },
+        auto edge = parent ? static_cast<TaskBar*>(parent.TryGetPointer())->GetDockEdge() : DockEdge::Bottom;
+        XY linePosition{ (size.x - lineWidth) * .5f, 1 }, lineSize{ lineWidth, 3 };
+        if (edge == DockEdge::Top) linePosition.y = size.y - 4;
+        else if (edge == DockEdge::Left || edge == DockEdge::Right) {
+            linePosition = { edge == DockEdge::Left ? 1.f : size.x - 4, (size.y - lineWidth) * .5f };
+            lineSize = { 3, lineWidth };
+        }
+        UITaskBarRound(*this, linePosition, lineSize,
             active ? cfg.accentColor : cfg.inactiveIndicatorColor, opacity * (w->IsMinimized() ? .6f : 1.f), 1.5f);
     }
 
@@ -352,7 +399,10 @@ namespace xx {
         if (allowed && enabled && (focused || hovered)) UITaskBarRound(*this, {}, size, cfg.hoverColor, opacity);
         auto center = size * .5f;
         auto angle = .785398163f * direction;
-        UITaskBarRect(trans()(center + XY{ 0, 3 }), XY{ 9, 2 } * worldScale, cfg.iconColor, opacity, -angle, .5f);
-        UITaskBarRect(trans()(center - XY{ 0, 3 }), XY{ 9, 2 } * worldScale, cfg.iconColor, opacity, angle, .5f);
+        auto vertical = parent && static_cast<TaskBar*>(parent.TryGetPointer())->IsVertical();
+        auto rotation = vertical ? -1.570796327f : 0.f;
+        auto offset = vertical ? XY{ 3, 0 } : XY{ 0, 3 };
+        UITaskBarRect(trans()(center + offset), XY{ 9, 2 } * worldScale, cfg.iconColor, opacity, -angle + rotation, .5f);
+        UITaskBarRect(trans()(center - offset), XY{ 9, 2 } * worldScale, cfg.iconColor, opacity, angle + rotation, .5f);
     }
 }
