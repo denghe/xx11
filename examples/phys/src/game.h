@@ -6,6 +6,7 @@ struct Game : xx::GameBaseEx {
 	bool escapeDown{};
 	bool startWithSnake{};
 	bool snakeSmoke{};
+	int snakeTrackCount{8};
 	double runSeconds{};
 
 	// fonts

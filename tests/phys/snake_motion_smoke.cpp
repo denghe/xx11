@@ -32,6 +32,92 @@ namespace {
             Check(inside, "child angle inside parent socket limits");
         }
     }
+
+    void CheckHeadOnTrack(snake::Motion const& motion) {
+        auto local = motion.segments.front().position - motion.track.center;
+        auto x = local.x / snake::Track::HalfWidth;
+        auto y = local.y / snake::Track::HalfHeight;
+        Check(std::abs(x) <= 1 + 1e-9 && std::abs(y) <= 1 + 1e-9, "head stays in its assigned track bounds");
+        Check(std::abs(y * y - 4 * x * x * (1 - x * x)) < 1e-9,
+            "head follows the same figure-eight curve used for drawing");
+    }
+
+    void CheckTrackSet() {
+        snake::TrackSet tracks;
+        Check(tracks.motions.size() == snake::TrackSet::DefaultTracks, "default number of tracks");
+        for (auto const& motion : tracks.motions) {
+            CheckChain(motion);
+            CheckHeadOnTrack(motion);
+        }
+        auto before = tracks.motions.front().segments.front().position;
+        tracks.Update(.25);
+        Check(Gap(before, tracks.motions.front().segments.front().position) > 1, "all-track update advances snakes");
+        for (auto const& motion : tracks.motions) CheckHeadOnTrack(motion);
+
+        // Reflow translates whole settled chains, preserving progress and all joints.
+        auto old = tracks.motions;
+        tracks.SetCount(17);
+        Check(tracks.motions.size() == 17, "adding tracks creates exactly one snake per track");
+        for (std::size_t i = 0; i < old.size(); ++i) {
+            auto const& motion = tracks.motions[i];
+            auto movement = motion.track.center - old[i].track.center;
+            for (std::size_t j = 0; j < motion.segments.size(); ++j) {
+                Check(Gap(motion.segments[j].position, old[i].segments[j].position + movement) < 1e-8,
+                    "reflow preserves every segment's location relative to its track");
+                Check(motion.segments[j].angle == old[i].segments[j].angle, "reflow preserves every segment's heading");
+            }
+        }
+        for (auto const& motion : tracks.motions) {
+            CheckHeadOnTrack(motion);
+            CheckChain(motion);
+        }
+
+        auto& first = tracks.motions.front();
+        first.speed = 275;
+        first.scale = .35;
+        first.ResizeBody(9);
+        first.minDegrees = 140;
+        first.maxDegrees = 220;
+        tracks.SetCount(18);
+        auto const& added = tracks.motions.back();
+        Check(added.speed == 275 && added.scale == .35 && added.bodyCount == 9
+            && added.minDegrees == 140 && added.maxDegrees == 220, "new snakes inherit current control settings");
+        CheckChain(added);
+        CheckHeadOnTrack(added);
+        auto initial = added.segments.front();
+        tracks.Update(.3);
+        tracks.Reset();
+        Check(Gap(initial.position, tracks.motions.back().segments.front().position) < 1e-8,
+            "restart preserves each track's configured initial phase");
+        Check(tracks.motions.back().speed == 275 && tracks.motions.back().bodyCount == 9,
+            "restart preserves current motion settings");
+
+        for (int count : { -4, 1, 2, 8, 25, 100, 1000, 1001 }) {
+            tracks.SetCount(count);
+            auto expected = std::clamp(count, snake::TrackSet::MinTracks, snake::TrackSet::MaxTracks);
+            Check(tracks.motions.size() == static_cast<std::size_t>(expected), "track count clamps to supported range");
+            auto bounds = tracks.GetBounds();
+            auto width = bounds.max.x - bounds.min.x, height = bounds.max.y - bounds.min.y;
+            Check(width > 0 && height > 0, "layout bounds have positive area");
+            if (expected >= 3) Check(width / height > .8 && width / height < 2.5, "layout wraps into compact rows");
+            for (std::size_t i = 0; i < tracks.motions.size(); ++i) {
+                auto const& motion = tracks.motions[i];
+                for (int sample = 0; sample < 64; ++sample) {
+                    auto point = motion.track.Point(snake::Tau * sample / 64);
+                    Check(point.x >= bounds.min.x && point.x <= bounds.max.x
+                        && point.y >= bounds.min.y && point.y <= bounds.max.y, "fit bounds contain every drawn track");
+                }
+                for (std::size_t j = 0; j < i; ++j) {
+                    Check(Gap(motion.track.center, tracks.motions[j].track.center) > 1,
+                        "overlapping tracks retain distinct centers");
+                    Check(std::abs(motion.startFraction - tracks.motions[j].startFraction) > 1e-8,
+                        "each snake starts at a distinct arc phase");
+                }
+                CheckHeadOnTrack(motion);
+                CheckChain(motion);
+            }
+        }
+    }
 }
 
 int main() {
@@ -103,6 +189,7 @@ int main() {
         Check(motion.bodyCount == 100, "body count clamps to one hundred");
         Check(Gap(headBeforeClamp.position, motion.segments.front().position) < 1e-8, "clamped resize preserves head");
         CheckChain(motion);
+        CheckTrackSet();
         std::cout << "Snake motion: " << checks << " checks passed\n";
         return EXIT_SUCCESS;
     } catch (std::exception const& error) {

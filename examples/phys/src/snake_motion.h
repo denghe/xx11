@@ -28,8 +28,24 @@ namespace snake {
     inline Vec2 Forward(double angle) { return { std::cos(angle), std::sin(angle) }; }
     inline double WrapAngle(double angle) { return std::remainder(angle, Tau); }
 
+    // Drawing and movement use the same curve. Centers may overlap freely.
+    struct Track {
+        static constexpr double HalfWidth = 300, HalfHeight = 120;
+        Vec2 center;
+
+        Vec2 Point(double phase) const {
+            return center + Vec2{ HalfWidth * std::sin(phase), HalfHeight * std::sin(2 * phase) };
+        }
+
+        Vec2 Tangent(double phase) const {
+            return { HalfWidth * std::cos(phase), 2 * HalfHeight * std::cos(2 * phase) };
+        }
+    };
+
     class Motion {
     public:
+        Track track;
+        double startFraction{};   // Initial arc-distance fraction, retained on restart.
         double speed = 160;       // Scene pixels per second, independent of sprite scale.
         double scale = .55;
         double minDegrees = 150, maxDegrees = 210;
@@ -46,8 +62,15 @@ namespace snake {
 
         void Reset() {
             Sanitize();
-            distance = 0;
+            distance = WrapDistance(startFraction * Path().distances.back());
             WarmUp();
+        }
+
+        // Reflow a track without changing its snake's phase or settled joint poses.
+        void MoveTrack(Vec2 center) {
+            auto movement = center - track.center;
+            track.center = center;
+            for (auto& segment : segments) segment.position = segment.position + movement;
         }
 
         void ResizeBody(int count) {
@@ -97,9 +120,9 @@ namespace snake {
         struct PathTable {
             std::array<double, PathSamples + 1> distances{};
             PathTable() {
-                Vec2 previous = Point(0);
+                Vec2 previous = Track{}.Point(0);
                 for (std::size_t i = 1; i <= PathSamples; ++i) {
-                    auto point = Point(Tau * i / PathSamples);
+                    auto point = Track{}.Point(Tau * i / PathSamples);
                     distances[i] = distances[i - 1] + std::hypot(point.x - previous.x, point.y - previous.y);
                     previous = point;
                 }
@@ -107,10 +130,6 @@ namespace snake {
         };
 
         double distance{};
-
-        static Vec2 Point(double phase) {
-            return { 300 * std::sin(phase), 180 * std::sin(2 * phase) };
-        }
 
         static PathTable const& Path() {
             static PathTable const path;
@@ -132,6 +151,8 @@ namespace snake {
         }
 
         void Sanitize() {
+            if (!std::isfinite(startFraction)) startFraction = 0;
+            startFraction -= std::floor(startFraction);
             bodyCount = std::clamp(bodyCount, 0, 100);
             if (!std::isfinite(speed)) speed = 0;
             speed = std::max(0.0, speed);
@@ -158,8 +179,9 @@ namespace snake {
         void SetHead(double pathDistance) {
             auto phase = Phase(pathDistance);
             auto& head = segments.front();
-            head.position = Point(phase);
-            auto tangent = std::atan2(360 * std::cos(2 * phase), 300 * std::cos(phase));
+            head.position = track.Point(phase);
+            auto direction = track.Tangent(phase);
+            auto tangent = std::atan2(direction.y, direction.x);
             head.angle += WrapAngle(tangent - head.angle);
         }
 
@@ -199,6 +221,103 @@ namespace snake {
             }
             SetHead(distance);
             PoseChildren();
+        }
+    };
+
+    struct TrackBounds {
+        Vec2 min, max;
+    };
+
+    class TrackSet {
+    public:
+        static constexpr int MinTracks = 1, MaxTracks = 1000, DefaultTracks = 8;
+        std::vector<Motion> motions;
+
+        explicit TrackSet(int count = DefaultTracks) { SetCount(count); }
+
+        void SetCount(int count) {
+            count = std::clamp(count, MinTracks, MaxTracks);
+            auto previousCount = motions.size();
+            if (previousCount == static_cast<std::size_t>(count)) return;
+
+            // Newly added snakes inherit the current controls, but each has its own
+            // start phase. Existing snakes keep their progress when the rows reflow.
+            Motion settings;
+            if (!motions.empty()) {
+                settings.speed = motions.front().speed;
+                settings.scale = motions.front().scale;
+                settings.bodyCount = motions.front().bodyCount;
+                settings.minDegrees = motions.front().minDegrees;
+                settings.maxDegrees = motions.front().maxDegrees;
+            }
+            motions.resize(static_cast<std::size_t>(count));
+            for (std::size_t i = previousCount; i < motions.size(); ++i) {
+                motions[i] = settings;
+                // An irrational increment avoids repeated phases for any count.
+                motions[i].startFraction = std::fmod(i * .3819660112501051, 1.0);
+            }
+
+            int columns = ChooseColumns(count);
+            int rows = (count + columns - 1) / columns;
+            auto width = Track::HalfWidth * 2 + (columns - 1) * ColumnStep;
+            auto height = Track::HalfHeight * 2 + (columns - 1) * ColumnDrop + (rows - 1) * RowStep;
+            // Partial last rows remain centered rather than stretching the bounds.
+            for (int i = 0; i < count; ++i) {
+                int row = i / columns, column = i % columns;
+                int rowCount = std::min(columns, count - row * columns);
+                double rowInset = (columns - rowCount) * ColumnStep * .5;
+                Vec2 center{ Track::HalfWidth + column * ColumnStep + rowInset - width * .5,
+                    height * .5 - Track::HalfHeight - column * ColumnDrop - row * RowStep };
+                motions[static_cast<std::size_t>(i)].MoveTrack(center);
+            }
+            for (std::size_t i = previousCount; i < motions.size(); ++i) motions[i].Reset();
+        }
+
+        void Reset() {
+            for (auto& motion : motions) motion.Reset();
+        }
+
+        void Update(double seconds) {
+            for (auto& motion : motions) motion.Update(seconds);
+        }
+
+        TrackBounds GetBounds() const {
+            if (motions.empty()) return {};
+            TrackBounds result{ motions.front().track.center, motions.front().track.center };
+            for (auto const& motion : motions) {
+                // A source sprite fits in a circle of radius hypot(96,64).
+                auto margin = std::hypot(96., 64.) * motion.scale;
+                auto include = [&](Vec2 point) {
+                    result.min.x = std::min(result.min.x, point.x - margin);
+                    result.min.y = std::min(result.min.y, point.y - margin);
+                    result.max.x = std::max(result.max.x, point.x + margin);
+                    result.max.y = std::max(result.max.y, point.y + margin);
+                };
+                include(motion.track.center - Vec2{ Track::HalfWidth, Track::HalfHeight });
+                include(motion.track.center + Vec2{ Track::HalfWidth, Track::HalfHeight });
+                for (auto const& segment : motion.segments) include(segment.position);
+            }
+            return result;
+        }
+
+    private:
+        static constexpr double ColumnStep = 150, ColumnDrop = 32, RowStep = 170;
+
+        static int ChooseColumns(int count) {
+            if (count == 1) return 1;
+            int best = 2;
+            double bestScore = 1e30;
+            for (int columns = 2; columns <= count; ++columns) {
+                int rows = (count + columns - 1) / columns;
+                auto width = Track::HalfWidth * 2 + (columns - 1) * ColumnStep;
+                auto height = Track::HalfHeight * 2 + (columns - 1) * ColumnDrop + (rows - 1) * RowStep;
+                auto score = std::abs(std::log(width / height / 1.6));
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = columns;
+                }
+            }
+            return best;
         }
     };
 }

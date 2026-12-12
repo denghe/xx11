@@ -9,7 +9,7 @@ void SceneMenu::Init() {
 	ui->Make<xx::LabelButton>()->Init(2, {0, 40}, gg.a5, 30).SetTextFTR("snake").onClicked = [] {
 		gg.SwitchScene<SceneSnake>();
 	};
-	ui->Make<xx::Label>()->Init(1, {0, -40}, gg.a5, 18).SetText("Figure-eight snake / configurable attachment limits");
+	ui->Make<xx::Label>()->Init(1, {0, -40}, gg.a5, 18).SetText("Dense overlapping tracks / one snake per track / adjustable count");
 	ui->Make<xx::Label>()->Init(1, { 0, -310 }, gg.a5, 17).SetText("Esc: Exit");
 }
 

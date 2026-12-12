@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "game.h"
+#include "snake_motion.h"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -38,6 +39,19 @@ static int32_t RunApp(int argc, char** argv) {
             else if (arg == "--vsync") gg.outputConfig.vsync = true;
             else if (arg == "--snake") gg.startWithSnake = true;
             else if (arg == "--snake-smoke") gg.startWithSnake = gg.snakeSmoke = true;
+            else if (arg == "--tracks") {
+                auto message = std::format("--tracks requires an integer from {} to {}",
+                    snake::TrackSet::MinTracks, snake::TrackSet::MaxTracks);
+                if (++i == argc) throw std::invalid_argument(message);
+                auto value = std::string_view(argv[i]);
+                auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), gg.snakeTrackCount);
+                if (error != std::errc{} || end != value.data() + value.size()
+                    || gg.snakeTrackCount < snake::TrackSet::MinTracks
+                    || gg.snakeTrackCount > snake::TrackSet::MaxTracks) {
+                    throw std::invalid_argument(message);
+                }
+                gg.startWithSnake = true;
+            }
             else if (arg == "--seconds") {
                 if (++i == argc) throw std::invalid_argument("--seconds requires a positive number");
                 auto value = std::string_view(argv[i]);
@@ -48,10 +62,12 @@ static int32_t RunApp(int argc, char** argv) {
                 }
             }
             else if (arg == "--help") {
-                gg.CoutN("examples_phys [--auto|--sdr|--hdr] [--vsync] [--snake] [--snake-smoke] [--seconds N]\n"
-                    "--snake opens the snake scene directly. Esc: menu / exit from menu.\n"
+                gg.CoutN(std::format("examples_phys [--auto|--sdr|--hdr] [--vsync] [--snake] [--tracks N] [--snake-smoke] [--seconds N]\n"
+                    "--snake opens the multi-track snake scene. Esc: menu / exit from menu.\n"
+                    "--tracks N opens the scene with {} to {} overlapping tracks (default: {}), one snake each.\n"
                     "--snake-smoke checks snake UI bindings internally, then exits.\n"
-                    "Ctrl+Shift+Tab shows or hides the in-game console.");
+                    "Ctrl+Shift+Tab shows or hides the in-game console.",
+                    snake::TrackSet::MinTracks, snake::TrackSet::MaxTracks, snake::TrackSet::DefaultTracks));
                 return 0;
             }
             else throw std::invalid_argument(std::format("Unknown option: {} (use --help)", arg));

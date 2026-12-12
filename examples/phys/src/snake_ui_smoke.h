@@ -15,33 +15,37 @@ namespace snake_ui_smoke {
         };
         auto closeEnough = [](double a, double b) { return std::abs(a - b) < 1e-9; };
         auto gap = [](snake::Vec2 a, snake::Vec2 b) { return std::hypot(a.x - b.x, a.y - b.y); };
-        auto& motion = scene.motion;
+        auto& motion = scene.tracks.motions.front();
+        auto initialHead = motion.segments.front().position;
+        auto initialCount = scene.tracks.motions.size();
         auto chain = [&] {
-            check(motion.segments.size() == static_cast<std::size_t>(motion.bodyCount + 2),
-                "actual head/body/tail count matches the slider");
-            auto lo = (motion.minDegrees - 180) * snake::Pi / 180;
-            auto hi = (motion.maxDegrees - 180) * snake::Pi / 180;
-            bool finite = true, attached = true, constrained = true;
-            for (std::size_t i = 0; i < motion.segments.size(); ++i) {
-                auto const& part = motion.segments[i];
-                finite &= std::isfinite(part.position.x) && std::isfinite(part.position.y) && std::isfinite(part.angle);
-                if (!i) continue;
-                auto const& parent = motion.segments[i - 1];
-                attached &= gap(motion.Red(part), motion.Blue(parent)) < 1e-8;
-                auto relative = snake::WrapAngle(part.angle - parent.angle);
-                bool inside = relative >= lo - 1e-9 && relative <= hi + 1e-9;
-                inside |= std::abs(snake::WrapAngle(relative - lo)) < 1e-9;
-                inside |= std::abs(snake::WrapAngle(relative - hi)) < 1e-9;
-                constrained &= inside;
+            for (auto const& motion : scene.tracks.motions) {
+                check(motion.segments.size() == static_cast<std::size_t>(motion.bodyCount + 2),
+                    "actual head/body/tail count matches the slider");
+                auto lo = (motion.minDegrees - 180) * snake::Pi / 180;
+                auto hi = (motion.maxDegrees - 180) * snake::Pi / 180;
+                bool finite = true, attached = true, constrained = true;
+                for (std::size_t i = 0; i < motion.segments.size(); ++i) {
+                    auto const& part = motion.segments[i];
+                    finite &= std::isfinite(part.position.x) && std::isfinite(part.position.y) && std::isfinite(part.angle);
+                    if (!i) continue;
+                    auto const& parent = motion.segments[i - 1];
+                    attached &= gap(motion.Red(part), motion.Blue(parent)) < 1e-8;
+                    auto relative = snake::WrapAngle(part.angle - parent.angle);
+                    bool inside = relative >= lo - 1e-9 && relative <= hi + 1e-9;
+                    inside |= std::abs(snake::WrapAngle(relative - lo)) < 1e-9;
+                    inside |= std::abs(snake::WrapAngle(relative - hi)) < 1e-9;
+                    constrained &= inside;
+                }
+                check(finite, "all segment transforms remain finite");
+                check(attached, "each child's red anchor coincides with its parent's blue anchor");
+                check(constrained, "every child observes its parent's configured angle range");
             }
-            check(finite, "all segment transforms remain finite");
-            check(attached, "each child's red anchor coincides with its parent's blue anchor");
-            check(constrained, "every child observes its parent's configured angle range");
         };
 
         std::vector<xx::Slider*> sliders;
         std::vector<xx::TextInput*> inputs;
-        xx::LabelButton* restart{}, *confirmAngles{};
+        xx::LabelButton* restart{}, *confirmAngles{}, *fitView{};
         xx::CheckBox* attachments{};
         auto visit = [&](auto&& self, xx::Node& node) -> void {
             if (node.typeId == xx::Slider::cTypeId) sliders.push_back(static_cast<xx::Slider*>(&node));
@@ -51,14 +55,18 @@ namespace snake_ui_smoke {
                 auto* button = static_cast<xx::LabelButton*>(&node);
                 if (button->RefText().text == U"Restart") restart = button;
                 if (button->RefText().text == U"OK") confirmAngles = button;
+                if (button->RefText().text == U"Fit view") fitView = button;
             }
             for (auto& child : node.children) self(self, *child);
         };
         visit(visit, *scene.ui);
-        check(sliders.size() == 3, "speed, scale and body sliders exist");
+        check(sliders.size() == 4, "speed, scale, body and track-count sliders exist");
         check(inputs.size() == 2 && scene.minimumInput && scene.maximumInput && scene.angleStatus,
             "the two degree inputs and validation label exist");
-        check(restart && attachments && confirmAngles, "restart, OK and attachment visibility controls exist");
+        check(restart && attachments && confirmAngles && fitView,
+            "restart, OK, fit view and attachment visibility controls exist");
+        check(initialCount == static_cast<std::size_t>(game.snakeTrackCount),
+            "scene creates one snake for every requested track");
         check(motion.bodyCount == 5 && closeEnough(motion.speed, 160) && closeEnough(motion.scale, .55)
             && closeEnough(motion.minDegrees, 150) && closeEnough(motion.maxDegrees, 210), "initial model defaults");
         check(scene.minimumInput->GetText() == "150" && scene.maximumInput->GetText() == "210",
@@ -68,21 +76,47 @@ namespace snake_ui_smoke {
         auto& speed = *sliders[0];
         auto& scale = *sliders[1];
         auto& bodies = *sliders[2];
+        auto& trackCount = *sliders[3];
+        auto trackValue = [](int count) {
+            return double(count - snake::TrackSet::MinTracks)
+                / (snake::TrackSet::MaxTracks - snake::TrackSet::MinTracks);
+        };
         auto draw = [&] {
             game.ShaderEnd();
             auto before = game.drawCall;
             scene.Draw();
             game.ShaderEnd();
             auto calls = game.drawCall - before;
-            check(calls > 0 && calls <= 3, "snake, markers and UI fit within three draw calls");
-            game.CoutN(std::format("Snake batch smoke: bodies={} scale={:.2f} zoom={:.2f} markers={} drawCall={}",
-                motion.bodyCount, motion.scale, scene.viewZoom, scene.showAttachments, calls));
+            // Scissored world quads share the atlas and flush only when the GPU
+            // instance buffer fills. The fixed UI uses at most two more batches.
+            std::size_t worldQuads = static_cast<std::size_t>(
+                std::ceil(924. / (64 * scene.viewZoom)) + std::ceil(584. / (64 * scene.viewZoom))) + 4;
+            for (auto const& other : scene.tracks.motions) {
+                worldQuads += 240 + other.segments.size();
+                if (scene.showAttachments) worldQuads += 17 * (other.segments.size() - 1) + 34;
+            }
+            auto worldBatches = (worldQuads + xx::Shader_Quad::maxNums - 1) / xx::Shader_Quad::maxNums;
+            check(calls > 0 && calls <= worldBatches + 2,
+                "track rendering stays batched within the quad buffer capacity");
+            auto const& first = scene.tracks.motions.front();
+            game.CoutN(std::format("Snake batch smoke: tracks={} bodies={} scale={:.2f} zoom={:.2f} markers={} drawCall={}",
+                scene.tracks.motions.size(), first.bodyCount, first.scale, scene.viewZoom, scene.showAttachments, calls));
         };
         check(closeEnough(speed.value, motion.speed / 600) && closeEnough(scale.value, (motion.scale - .15) / 1.35)
             && closeEnough(bodies.value, .05), "slider values match the initial model");
+        check(closeEnough(trackCount.value, trackValue(static_cast<int>(initialCount))),
+            "track slider matches the configured initial count");
+        auto sharedSettings = [&] {
+            for (auto const& other : scene.tracks.motions) {
+                check(closeEnough(other.speed, motion.speed) && closeEnough(other.scale, motion.scale)
+                    && other.bodyCount == motion.bodyCount && closeEnough(other.minDegrees, motion.minDegrees)
+                    && closeEnough(other.maxDegrees, motion.maxDegrees), "shared controls update every snake");
+            }
+        };
 
         speed.SetValueEx(0);
         check(motion.speed == 0, "speed slider pauses movement at its lower endpoint");
+        sharedSettings();
         auto frozen = motion.segments;
         motion.Update(.75);
         for (std::size_t i = 0; i < frozen.size(); ++i) {
@@ -91,6 +125,7 @@ namespace snake_ui_smoke {
         }
         speed.SetValueEx(1);
         check(closeEnough(motion.speed, 600), "speed slider reaches its upper endpoint");
+        sharedSettings();
         auto previous = motion.segments.front().position;
         motion.Update(1. / 60);
         check(gap(previous, motion.segments.front().position) > 1, "speed slider resumes head movement");
@@ -101,6 +136,7 @@ namespace snake_ui_smoke {
             auto head = motion.segments.front();
             bodies.SetValueEx(count / 100.);
             check(motion.bodyCount == count, "body slider callback updates section count");
+            sharedSettings();
             check(gap(head.position, motion.segments.front().position) < 1e-8
                 && std::abs(snake::WrapAngle(head.angle - motion.segments.front().angle)) < 1e-9,
                 "body slider preserves the head transform");
@@ -114,6 +150,7 @@ namespace snake_ui_smoke {
             auto head = motion.segments.front().position;
             scale.SetValueEx(value);
             check(closeEnough(motion.scale, .15 + value * 1.35), "scale slider maps both endpoints and the default");
+            sharedSettings();
             check(gap(head, motion.segments.front().position) < 1e-8, "scale edits preserve head position");
             chain();
             draw();
@@ -122,6 +159,7 @@ namespace snake_ui_smoke {
         auto limits = [&](double minimum, double maximum) {
             check(closeEnough(motion.minDegrees, minimum) && closeEnough(motion.maxDegrees, maximum),
                 "only confirmed valid angles change the applied interval");
+            sharedSettings();
         };
         auto edit = [&](xx::TextInput& input, std::string_view text) {
             auto minimum = motion.minDegrees, maximum = motion.maxDegrees;
@@ -219,10 +257,10 @@ namespace snake_ui_smoke {
         anchoredWheel(1);
         check(scene.viewZoom == 4.f, "wheel input at maximum zoom remains stable");
         anchoredWheel(-1000000);
-        check(scene.viewZoom == .25f, "large negative wheel input clamps scene zoom to 0.25x");
+        check(scene.viewZoom == .05f, "large negative wheel input clamps scene zoom to 0.05x");
         draw();
         anchoredWheel(-1);
-        check(scene.viewZoom == .25f, "wheel input at minimum zoom remains stable");
+        check(scene.viewZoom == .05f, "wheel input at minimum zoom remains stable");
 
         auto stableZoom = scene.viewZoom;
         auto stableOffset = scene.viewOffset;
@@ -256,7 +294,7 @@ namespace snake_ui_smoke {
         check(std::abs(speed.worldScale.x - game.scale) < 1e-6f, "resizing updates the fixed UI scale");
         game.mousePos = XY{300, 100} * game.scale;
         anchoredWheel(1);
-        check(scene.viewZoom > .25f, "wheel zoom responds in resized screen coordinates");
+        check(scene.viewZoom > .05f, "wheel zoom responds in resized screen coordinates");
         auto resizedPanel = scene.panel->worldMinXY;
         anchoredWheel(-1);
         check(pointGap(scene.panel->worldMinXY, resizedPanel) == 0, "zoom after resize does not move the UI");
@@ -307,7 +345,7 @@ namespace snake_ui_smoke {
             panFrame({190, 0}, false);
             check(pointGap(scene.viewOffset, offset) == 0, message);
         };
-        for (float zoom : {.25f, 4.f}) {
+        for (float zoom : {.05f, 4.f}) {
             resetPan(zoom);
             auto before = scene.ToScreen({40, 20});
             panFrame({100, 0}, true);
@@ -471,9 +509,60 @@ namespace snake_ui_smoke {
             "scene resize restores the current window scale");
         draw();
         restart->onClicked();
-        check(gap(motion.segments.front().position, {}) < 1e-8 && motion.bodyCount == 5,
+        check(gap(motion.segments.front().position, initialHead) < 1e-8 && motion.bodyCount == 5,
             "restart resets the head phase while preserving selected settings");
         chain();
+
+        // Count changes can reallocate the motions. Do not use the old motion reference
+        // or its editing helpers below; exercise the same controls against fresh snakes.
+        auto trackChecks = checks;
+        speed.SetValueEx(.5);
+        scale.SetValueEx((.35 - .15) / 1.35);
+        bodies.SetValueEx(.07);
+        scene.minimumInput->SetTextEx("140");
+        scene.maximumInput->SetTextEx("220");
+        confirmAngles->onClicked();
+        for (int count : {snake::TrackSet::MinTracks, 100, snake::TrackSet::MaxTracks,
+                         snake::TrackSet::DefaultTracks, static_cast<int>(initialCount)}) {
+            trackCount.SetValueEx(trackValue(count));
+            check(scene.tracks.motions.size() == static_cast<std::size_t>(count),
+                "track slider creates exactly one snake per track at both count endpoints");
+            for (auto const& other : scene.tracks.motions) {
+                check(closeEnough(other.speed, 300) && closeEnough(other.scale, .35) && other.bodyCount == 7
+                    && closeEnough(other.minDegrees, 140) && closeEnough(other.maxDegrees, 220),
+                    "new and retained snakes inherit the selected shared settings");
+            }
+            chain();
+            scene.viewZoom = 4.f;
+            scene.viewOffset = {1000, -1000};
+            fitView->onClicked();
+            auto bounds = scene.tracks.GetBounds();
+            auto low = scene.ToScreen(bounds.min) / game.scale;
+            auto high = scene.ToScreen(bounds.max) / game.scale;
+            check(low.x >= -304.f - 1e-3f && low.y >= -300.f - 1e-3f
+                && high.x <= 620.f + 1e-3f && high.y <= 284.f + 1e-3f,
+                "fit view keeps the full track and snake bounds inside the stage");
+
+            restart->onClicked();
+            std::vector<snake::Vec2> starts;
+            for (auto const& other : scene.tracks.motions) starts.push_back(other.segments.front().position);
+            auto advanceDelta = game.delta;
+            game.delta = .1f;
+            scene.Update();
+            game.delta = advanceDelta;
+            for (std::size_t i = 0; i < starts.size(); ++i) {
+                check(gap(starts[i], scene.tracks.motions[i].segments.front().position) > 1,
+                    "each track advances its own snake");
+            }
+            chain();
+            restart->onClicked();
+            for (std::size_t i = 0; i < starts.size(); ++i) {
+                check(gap(starts[i], scene.tracks.motions[i].segments.front().position) < 1e-8,
+                    "restart restores every snake's staggered starting position");
+            }
+            draw();
+        }
+        game.CoutN(std::format("Snake multi-track smoke: {} checks passed", checks - trackChecks));
         game.CoutN(std::format("Snake UI smoke: {} checks passed", checks));
         xx::CoutFlush();
         game.running = false;

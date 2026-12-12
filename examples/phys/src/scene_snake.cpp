@@ -10,6 +10,10 @@ namespace {
     constexpr xx::RGBA8 blue{96, 165, 255, 255}, red{255, 114, 127, 255};
     constexpr XY stageCenter{152, -8};
     constexpr XY stageMin{-304, -300}, stageMax{620, 284};
+    constexpr std::array<xx::RGBA8, 8> trackColors{{
+        {114, 207, 181, 255}, {242, 139, 151, 255}, {130, 178, 244, 255}, {234, 195, 116, 255},
+        {185, 155, 236, 255}, {113, 199, 217, 255}, {224, 158, 112, 255}, {185, 212, 127, 255}
+    }};
 
     void Line(XY from, XY to, xx::RGBA8 color) {
         // One screen-pixel wide; share the sprite/UI atlas and keep painter order.
@@ -48,8 +52,10 @@ namespace {
 }
 
 void SceneSnake::Init() {
-    motion.Reset();
+    tracks.SetCount(gg.snakeTrackCount);
+    tracks.Reset();
     CancelViewDrag();
+    FitView();
 
     ui.Emplace()->InitRoot(gg.scale);
     panel = ui->Make<xx::Node>();
@@ -62,11 +68,11 @@ void SceneSnake::Init() {
         result->Init(101, position, gg.a7, size, color).SetText(text);
         return result;
     };
-    label({20, -20}, "SNAKE", 34, accent);
-    label({20, -67}, "Figure-eight / linked sprites", 16);
-    label({20, -120}, "Movement speed", 19, xx::RGBA8_White);
-    label({20, -211}, "Snake scale", 19, xx::RGBA8_White);
-    label({20, -302}, "Body segments  /  0 - 100", 19, xx::RGBA8_White);
+    label({20, -15}, "SNAKE TRACKS", 27, accent);
+    label({20, -54}, "Dense loops / one snake per track", 14);
+    label({20, -90}, "Movement speed", 19, xx::RGBA8_White);
+    label({20, -174}, "Snake scale", 19, xx::RGBA8_White);
+    label({20, -258}, "Body segments  /  0 - 100", 19, xx::RGBA8_White);
 
     auto skin = xx::MakeShared<xx::Skin>(*gg.defaultSkin);
     skin->slider.normal.paddings = {8, 0, 8, 0};
@@ -90,18 +96,31 @@ void SceneSnake::Init() {
         control->callbackWhenBlockMoving = true;
         control->onChanged = std::move(changed);
     };
-    slider(-153, motion.speed / 600.,
+    auto const& initial = tracks.motions.front();
+    slider(-119, initial.speed / 600.,
         [](double v) { return std::format("{:.0f}", v * 600); },
-        [this](double v) { motion.speed = v * 600; });
-    label({20, -191}, "0 = pause               pixels / sec", 13);
-    slider(-244, (motion.scale - .15) / 1.35,
+        [this](double v) { for (auto& motion : tracks.motions) motion.speed = v * 600; });
+    label({20, -157}, "0 = pause               pixels / sec", 13);
+    slider(-203, (initial.scale - .15) / 1.35,
         [](double v) { return std::format("{:.2f}x", .15 + v * 1.35); },
-        [this](double v) { motion.scale = .15 + v * 1.35; motion.Repose(); });
-    label({20, -282}, "0.15x - 1.50x", 13);
-    slider(-335, motion.bodyCount / 100.,
+        [this](double v) {
+            for (auto& motion : tracks.motions) { motion.scale = .15 + v * 1.35; motion.Repose(); }
+        });
+    label({20, -241}, "0.15x - 1.50x   /   all snakes", 13);
+    slider(-287, initial.bodyCount / 100.,
         [](double v) { return std::format("{}", int(std::lround(v * 100))); },
-        [this](double v) { motion.ResizeBody(int(std::lround(v * 100))); });
-    label({20, -373}, "Head and tail are always attached", 13);
+        [this](double v) {
+            for (auto& motion : tracks.motions) motion.ResizeBody(int(std::lround(v * 100)));
+        });
+    label({20, -325}, "Head and tail are always attached", 13);
+
+    label({20, -350}, std::format("Track count  /  {} - {}",
+        snake::TrackSet::MinTracks, snake::TrackSet::MaxTracks), 19, xx::RGBA8_White);
+    constexpr double trackRange = snake::TrackSet::MaxTracks - snake::TrackSet::MinTracks;
+    slider(-379, (tracks.motions.size() - snake::TrackSet::MinTracks) / trackRange,
+        [](double v) { return std::format("{}", snake::TrackSet::MinTracks + int(std::lround(v * trackRange))); },
+        [this](double v) { SetTrackCount(snake::TrackSet::MinTracks + int(std::lround(v * trackRange))); });
+    label({20, -417}, "Overlapping tracks wrap into rows", 13);
 
     auto button = [&](XY position, XY size, std::string_view text, std::function<void()> clicked) {
         auto control = panel->Make<xx::LabelButton>();
@@ -110,9 +129,9 @@ void SceneSnake::Init() {
         control->onClicked = std::move(clicked);
     };
 
-    label({20, -416}, "Joint angle / degrees", 19, xx::RGBA8_White);
-    label({20, -451}, "Minimum", 15);
-    label({148, -451}, "Maximum", 15);
+    label({20, -445}, "Joint angle / degrees", 19, xx::RGBA8_White);
+    label({20, -475}, "Minimum", 15);
+    label({148, -475}, "Maximum", 15);
     auto input = [&](XY position, std::string_view text) {
         auto control = panel->Make<xx::TextInput>();
         control->SetSkin(skin);
@@ -126,24 +145,27 @@ void SceneSnake::Init() {
         control->onSubmit = [this](std::string const&) { ApplyAngles(); };
         return control;
     };
-    minimumInput = input({20, -475}, "150");
-    maximumInput = input({148, -475}, "210");
-    button({20, -527}, {244, 32}, "OK", [this] { ApplyAngles(); });
-    angleStatus = label({20, -571}, "Applied: 150 - 210 deg", 15, accent);
-    label({20, -594}, "Local +X = 0 deg; rear = 180 deg", 13);
+    minimumInput = input({20, -499}, "150");
+    maximumInput = input({148, -499}, "210");
+    button({20, -549}, {244, 30}, "OK", [this] { ApplyAngles(); });
+    angleStatus = label({20, -589}, "Applied: 150 - 210 deg", 15, accent);
+    label({20, -612}, "Local +X = 0 deg; rear = 180 deg", 13);
 
     auto markers = panel->Make<xx::CheckBox>();
     markers->SetSkin(skin);
-    markers->Init(102, {20, -622}, gg.a7, {244, 32}, true).SetText("Show attachments");
+    markers->Init(102, {20, -637}, gg.a7, {244, 30}, true).SetText("Show attachments");
     markers->onValueChanged = [this](int32_t value) { showAttachments = value != 0; };
 
-    button({20, -675}, {116, 38}, "Restart", [this] { motion.Reset(); });
-    button({148, -675}, {116, 38}, "Menu", [] { gg.SwitchScene<SceneMenu>(); });
-    label({20, -731}, "Esc: menu   |   Ctrl+Shift+Tab: console", 14);
+    button({20, -679}, {116, 32}, "Restart", [this] { tracks.Reset(); });
+    button({148, -679}, {116, 32}, "Fit view", [this] { FitView(); });
+    button({20, -721}, {116, 30}, "Menu", [] { gg.SwitchScene<SceneMenu>(); });
+    label({148, -728}, "Esc: menu", 14);
 
-    ui->Make<xx::Label>()->Init(10, {-294, 352}, gg.a7, 26, accent).SetText("snake");
+    trackStatus = ui->Make<xx::Label>();
+    trackStatus->Init(10, {-294, 352}, gg.a7, 26, accent)
+        .SetText(std::format("{} tracks / {} snakes", tracks.motions.size(), tracks.motions.size()));
     ui->Make<xx::Label>()->Init(10, {-294, 315}, gg.a7, 16, muted)
-        .SetText("Right-drag: pan with inertia  |  Wheel: zoom (0.25x - 4x)");
+        .SetText("Right-drag: pan with inertia  |  Wheel: zoom (0.05x - 4x)");
     ui->Make<xx::Label>()->Init(10, {-272, -338}, gg.a7, 15, blue).SetText("Blue: parent socket");
     ui->Make<xx::Label>()->Init(10, {-30, -338}, gg.a7, 15, red).SetText("Red: child attachment");
     ui->Make<xx::Label>()->Init(10, {-294, -369}, gg.a7, 14, muted)
@@ -157,9 +179,11 @@ void SceneSnake::ApplyAngles() {
     bool valid = ParseDegrees(minimumInput->GetText(), minimum)
         && ParseDegrees(maximumInput->GetText(), maximum) && minimum <= maximum;
     if (valid) {
-        motion.minDegrees = minimum;
-        motion.maxDegrees = maximum;
-        motion.Repose();
+        for (auto& motion : tracks.motions) {
+            motion.minDegrees = minimum;
+            motion.maxDegrees = maximum;
+            motion.Repose();
+        }
         angleStatus->SetText(std::format("Applied: {:g} - {:g} deg", minimum, maximum));
         angleStatus->color = accent;
     } else {
@@ -167,6 +191,27 @@ void SceneSnake::ApplyAngles() {
         angleStatus->color = red;
     }
     angleStatus->FillTrans();
+}
+
+void SceneSnake::SetTrackCount(int count) {
+    tracks.SetCount(count);
+    gg.snakeTrackCount = int(tracks.motions.size());
+    if (trackStatus) trackStatus->SetText(std::format("{} tracks / {} snakes",
+        tracks.motions.size(), tracks.motions.size()));
+    FitView();
+}
+
+void SceneSnake::FitView() {
+    CancelViewDrag();
+    auto bounds = tracks.GetBounds();
+    auto extent = bounds.max - bounds.min;
+    // Reserve a margin for the sprites at the outer edge of the track group.
+    auto available = stageMax - stageMin - XY{48, 48};
+    viewZoom = float(std::clamp(std::min(available.x / std::max(1., extent.x),
+        available.y / std::max(1., extent.y)), .05, 4.));
+    auto center = (bounds.min + bounds.max) * .5;
+    viewOffset = (stageMin + stageMax) * .5f - stageCenter
+        - XY{float(center.x), float(center.y)} * viewZoom;
 }
 
 XY SceneSnake::ToScreen(snake::Vec2 point) const {
@@ -178,7 +223,7 @@ void SceneSnake::OnMouseWheel(double, double yoffset) {
     auto cursor = gg.mousePos / gg.scale;
     if (cursor.x < stageMin.x || cursor.x > stageMax.x
         || cursor.y < stageMin.y || cursor.y > stageMax.y) return;
-    auto zoom = float(std::clamp(viewZoom * std::pow(1.15, yoffset), .25, 4.));
+    auto zoom = float(std::clamp(viewZoom * std::pow(1.15, yoffset), .05, 4.));
     if (zoom == viewZoom) return;
     StopViewInertia();
     viewMouseLast = gg.mousePos;
@@ -274,7 +319,7 @@ void SceneSnake::UpdateView() {
 
 void SceneSnake::Update() {
     UpdateView();
-    motion.Update(gg.delta);
+    tracks.Update(gg.delta);
 }
 
 void SceneSnake::Draw() {
@@ -288,7 +333,7 @@ void SceneSnake::Draw() {
 }
 
 void SceneSnake::DrawStage() {
-    // A faint grid and the actual head trajectory make the figure-eight easy to see.
+    // A faint grid and the same curve used by each head show the overlapping tracks.
     auto viewMin = (stageMin - stageCenter - viewOffset) / viewZoom;
     auto viewMax = (stageMax - stageCenter - viewOffset) / viewZoom;
     constexpr XY gridOrigin{-440, -284};
@@ -299,48 +344,57 @@ void SceneSnake::DrawStage() {
          y <= viewMax.y; y += 64)
         Line(ToScreen({viewMin.x, y}), ToScreen({viewMax.x, y}), {28, 42, 54, 255});
     constexpr int pathSteps = 240;
-    auto previous = ToScreen({});
-    for (int i = 1; i <= pathSteps; ++i) {
-        auto t = i * (2. * std::numbers::pi / pathSteps);
-        auto p = ToScreen({300 * std::sin(t), 180 * std::sin(t * 2)});
-        Line(previous, p, {53, 79, 87, 255});
-        previous = p;
+    for (size_t trackIndex = 0; trackIndex < tracks.motions.size(); ++trackIndex) {
+        auto const& track = tracks.motions[trackIndex].track;
+        auto color = trackColors[trackIndex % trackColors.size()];
+        color.r = uint8_t(color.r * .65f);
+        color.g = uint8_t(color.g * .65f);
+        color.b = uint8_t(color.b * .65f);
+        auto previous = ToScreen(track.Point(0));
+        for (int i = 1; i <= pathSteps; ++i) {
+            auto p = ToScreen(track.Point(i * (2. * std::numbers::pi / pathSteps)));
+            Line(previous, p, color);
+            previous = p;
+        }
     }
 
     // Draw from tail to head so each parent covers the overlapping neck of its child.
-    for (size_t i = motion.segments.size(); i-- > 0;) {
-        auto const& segment = motion.segments[i];
-        auto& frame = i == 0 ? gg.snakeHead
-            : i + 1 == motion.segments.size() ? gg.snakeTail : gg.snakeBody;
-        gg.Quad().DrawFrame(frame, ToScreen(segment.position), float(motion.scale) * viewZoom * gg.scale,
-            float(segment.angle));
+    for (auto const& motion : tracks.motions) {
+        for (size_t i = motion.segments.size(); i-- > 0;) {
+            auto const& segment = motion.segments[i];
+            auto& frame = i == 0 ? gg.snakeHead
+                : i + 1 == motion.segments.size() ? gg.snakeTail : gg.snakeBody;
+            gg.Quad().DrawFrame(frame, ToScreen(segment.position), float(motion.scale) * viewZoom * gg.scale,
+                float(segment.angle));
+        }
     }
 
     if (showAttachments) {
-        for (size_t i = 0; i + 1 < motion.segments.size(); ++i) {
-            auto const& segment = motion.segments[i];
-            auto offset = 56. * motion.scale;
-            auto socket = ToScreen({segment.position.x - std::cos(segment.angle) * offset,
-                segment.position.y - std::sin(segment.angle) * offset});
-            Circle(socket, 5.5f * viewZoom * gg.scale, blue);
-            auto& dot = gg.tp_base.ui_dot;
-            gg.Quad().Draw(dot, dot.uvRect, socket, gg.a5, XY{4, 4} * viewZoom * gg.scale / dot.Size(),
-                0, 1, red);
+        for (auto const& motion : tracks.motions) {
+            for (size_t i = 0; i + 1 < motion.segments.size(); ++i) {
+                auto const& segment = motion.segments[i];
+                auto socket = ToScreen(motion.Blue(segment));
+                Circle(socket, 5.5f * viewZoom * gg.scale, blue);
+                auto& dot = gg.tp_base.ui_dot;
+                gg.Quad().Draw(dot, dot.uvRect, socket, gg.a5, XY{4, 4} * viewZoom * gg.scale / dot.Size(),
+                    0, 1, red);
 
-            // A short arc at the head illustrates the same limit applied to every joint.
-            if (i == 0) {
-                constexpr int arcSteps = 32;
-                float radius = float(48 * motion.scale) * viewZoom * gg.scale;
-                for (int j = 0; j <= arcSteps; ++j) {
-                    auto a = segment.angle + (motion.minDegrees
-                        + (motion.maxDegrees - motion.minDegrees) * j / arcSteps) * std::numbers::pi / 180;
-                    XY p = socket + XY{float(std::cos(a)), float(std::sin(a))} * radius;
-                    if (j) Line(previous, p, blue);
-                    previous = p;
-                }
-                for (double degrees : {motion.minDegrees, motion.maxDegrees}) {
-                    auto a = segment.angle + degrees * std::numbers::pi / 180;
-                    Line(socket, socket + XY{float(std::cos(a)), float(std::sin(a))} * radius, blue);
+                // A short arc at the head illustrates the same limit applied to every joint.
+                if (i == 0) {
+                    constexpr int arcSteps = 32;
+                    XY previous{};
+                    float radius = float(48 * motion.scale) * viewZoom * gg.scale;
+                    for (int j = 0; j <= arcSteps; ++j) {
+                        auto a = segment.angle + (motion.minDegrees
+                            + (motion.maxDegrees - motion.minDegrees) * j / arcSteps) * std::numbers::pi / 180;
+                        XY p = socket + XY{float(std::cos(a)), float(std::sin(a))} * radius;
+                        if (j) Line(previous, p, blue);
+                        previous = p;
+                    }
+                    for (double degrees : {motion.minDegrees, motion.maxDegrees}) {
+                        auto a = segment.angle + degrees * std::numbers::pi / 180;
+                        Line(socket, socket + XY{float(std::cos(a)), float(std::sin(a))} * radius, blue);
+                    }
                 }
             }
         }

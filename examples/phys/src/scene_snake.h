@@ -4,10 +4,10 @@
 #include <deque>
 
 struct SceneSnake : xx::SceneBase {
-    snake::Motion motion;
+    snake::TrackSet tracks;
     xx::Shared<xx::Node> ui, panel;
     xx::Shared<xx::TextInput> minimumInput, maximumInput;
-    xx::Shared<xx::Label> angleStatus;
+    xx::Shared<xx::Label> angleStatus, trackStatus;
     bool showAttachments{true};
     float viewZoom{1.f};
     XY viewOffset{};
@@ -21,6 +21,8 @@ struct SceneSnake : xx::SceneBase {
     void OnFocus(bool focused_) override;
     void OnMouseWheel(double xoffset, double yoffset) override;
     void ApplyAngles();
+    void SetTrackCount(int count);
+    void FitView();
     XY ToScreen(snake::Vec2 point) const;
 
 private:
