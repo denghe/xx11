@@ -5,6 +5,7 @@
 #include "window_smoke.h"
 #include "taskbar_smoke.h"
 #include "hover_cache_smoke.h"
+#include "layout_update_smoke.h"
 
 namespace ui_input_smoke {
 
@@ -779,6 +780,9 @@ namespace ui_input_smoke {
                 scrollbarSkin->scrollView.normal.background.color = xx::RGBA8_Blue;
                 view->scrollBarsDirty = true;
                 view->Draw();
+                check(view->scrollBarsDirty && background.s9.color == xx::RGBA8_Green,
+                    "Draw leaves pending scrollbar layout and background state unchanged");
+                game.UpdateUILayout();
                 check(explicitRefreshApplied && !view->scrollBarsDirty
                     && almostEqual(horizontal->size.y, 14.f)
                     && horizontal->RefTrack().s9.color == xx::RGBA8_Red
@@ -800,19 +804,22 @@ namespace ui_input_smoke {
                     && background.s9.color == xx::RGBA8_Yellow,
                     "scrollbar setters and content movement preserve background caches until FillTrans");
                 scrollbarRoot->Resize(scrollbarRoot->scale);
+                game.UpdateUILayout();
                 view->Draw();
                 check(brightnessIs(*horizontal, 0.35f) && brightnessIs(*vertical, 0.35f),
-                    "drawing after a parent transform restores idle scrollbar brightness");
+                    "layout after a parent transform restores idle scrollbar brightness before drawing");
 
                 game.mousePos = horizontal->trans()(horizontal->size * 0.5f);
+                game.UpdateUILayout();
                 view->Draw();
                 auto hoverUpdated = horizontal->focused && !vertical->focused
                     && brightnessIs(*horizontal, 1.f) && brightnessIs(*vertical, 0.35f);
                 game.mousePos = view->trans()({ -20, -20 });
+                game.UpdateUILayout();
                 view->Draw();
                 check(hoverUpdated && !view->scrollBarsDirty && !horizontal->focused
                     && brightnessIs(*horizontal, 0.35f),
-                    "Draw updates scrollbar hover transitions without rebuilding the view");
+                    "layout updates scrollbar hover transitions without rebuilding the view or requiring Draw");
                 scrollbarSkin->scrollView.normal = originalViewConfig;
                 view->FillTrans();
                 tick();
@@ -3338,6 +3345,7 @@ namespace ui_input_smoke {
         window_smoke::Run(game, check);
         taskbar_smoke::Run(game, check);
         hover_cache_smoke::Run(game, check);
+        layout_update_smoke::Run(game, check);
         game.defaultSkin = std::move(originalSkin);
         std::println(std::cout, "UI input smoke: {} checks, {} failures", checks, failures);
         return failures ? 1 : 0;

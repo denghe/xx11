@@ -64,6 +64,7 @@ namespace xx {
 		ScrollView& SetHorizontalScrollBarAlpha(float alpha_);
 		ScrollView& SetVerticalScrollBarAlpha(float alpha_);
 		void UpdateScrollBars();
+		void UpdateLayout() override;
 
 		void Init(int64_t z_, XY const& position_, XY const& anchor_, XY const& scale_,  XY const& size_, XY const& contentSize_);
 		Scale9& RefBackground() { return At<Scale9>(1); }

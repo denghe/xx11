@@ -506,6 +506,7 @@ namespace xx {
 
 	void GameBase::HandleMouseMove(XY mp_) {
 		mousePos = mp_;
+		UpdateUILayout();
 
 		// search
 		uiGrid.ForeachPoint(uiGrid.worldSize * 0.5f + mousePos);
@@ -539,6 +540,7 @@ namespace xx {
 	}
 
 	void GameBase::HandleMouseButtonPressed(int32_t idx) {
+		UpdateUILayout();
 		// Known issue: macOS may send duplicate messages when a button toggles fullscreen.
 		auto keyboardHandler = GetUIKeyboardHandler();
 		auto keyboardFocusVersion = uiKeyboardFocusVersion;
@@ -597,6 +599,7 @@ namespace xx {
 	}
 
 	void GameBase::HandleMouseButtonReleased(int32_t idx) {
+		UpdateUILayout();
 		if (!mouse[idx]) return;
 		auto handler = uiHandler.Lock();
 		mouse[idx].Release();
@@ -606,6 +609,7 @@ namespace xx {
 	}
 
 	void GameBase::HandleMouseWheel(double xoffset, double yoffset) {
+		UpdateUILayout();
 		if (yoffset > 0) {
 			mouse[GLFW_MOUSE_BUTTON_LAST + 1].Press();
 			wheelTimeouts[0] = time + 0.05f;
@@ -701,6 +705,7 @@ namespace xx {
 
 	void GameBase::HandleKey(int32_t key_, int32_t action_, int32_t mods_) {
 		if (key_ < 0 || key_ > GLFW_KEY_LAST) return;
+		UpdateUILayout();
 		if (consoleToggleKey && key_ == consoleToggleKey) {
 			// The toggle key never reaches the game or the console input.
 			if (action_ == GLFW_PRESS) {
@@ -723,6 +728,7 @@ namespace xx {
 	}
 
 	void GameBase::HandleChar(char32_t c_) {
+		UpdateUILayout();
 		if (auto handler = GetUIKeyboardHandler()) {
 			handler->OnChar(c_);
 		}
@@ -745,8 +751,25 @@ namespace xx {
 		}
 	}
 
+	void GameBase::UpdateUILayout() {
+		// Layout callbacks may dispatch input or recursively request synchronization.
+		if (updatingUILayout || uiLayoutUpdates.Empty()) return;
+		updatingUILayout = true;
+		auto guard = MakeScopeGuard([&] { updatingUILayout = false; });
+		UIHoverCacheSuspension hoverScope(*this);
+		// Keep weak references alive, but verify the live slot before each callback:
+		// a preceding LogView refresh may suspend a whole subtree or reuse its slots.
+		auto pending = uiLayoutUpdates.Clone();
+		for (int32_t i = 0; i < pending.len; ++i) {
+			if (i >= uiLayoutUpdates.len || uiLayoutUpdates[i].h != pending[i].h) continue;
+			if (auto node = pending[i].Lock()) node->UpdateLayout();
+			else uiLayoutUpdates[i].Reset();
+		}
+	}
+
 	void GameBase::UpdateUI() {
 		UIHoverCacheSuspension hoverScope(*this);
+		UpdateUILayout();
 		uiCursor = uiCursor_arrow;
 		for (int32_t i = uiAutoUpdates.len - 1; i >= 0; --i) {
 			if (i >= uiAutoUpdates.len) continue;
@@ -766,6 +789,7 @@ namespace xx {
 				uiAutoUpdates.SwapRemoveAt(i);
 			}
 		}
+		UpdateUILayout();
 	}
 
 	void GameBase::BaseUpdate() {
@@ -1063,7 +1087,10 @@ namespace xx {
         BaseUpdate();
         DX11RefreshOutput();
         Update();
-        if (console) console->Frame();      // in-game console, above the scene
+        if (console) console->Update();
+        UpdateUILayout();
+        Draw();
+        if (console) console->Draw();       // in-game console, above the scene
         SetMousePointerVisible(!uiCursor.tex);
         if (uiCursor.tex) {
             Quad().DrawFrame(uiCursor, mousePos, scale);

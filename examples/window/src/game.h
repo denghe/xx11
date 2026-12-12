@@ -43,6 +43,7 @@ struct Game : xx::GameBaseEx {
 	void Init() override;
 	void GLInit() override;
 	void Update() override;
+	void Draw() override;
 	void Delay() override;
 	void Stat() override;
 	void OnResize(bool modeChanged_) override;

@@ -28,6 +28,7 @@ namespace xx {
 			double top{}, bottom{};
 			// Automatic updates are suspended together with offscreen input handlers.
 			List<Weak<Node>> suspendedUpdates;
+			List<Weak<Node>> suspendedLayouts;
 		};
 
 		struct ScrollBar : MouseEventHandlerNode {
@@ -103,9 +104,10 @@ namespace xx {
 		LogView& ScrollToTop() { return ScrollTo(0); }
 		LogView& ScrollToEnd() { return ScrollTo(GetMaxScrollOffset()); }
 
-		// Appends are batched until Update/Draw. Call Refresh for immediate access
+		// Appends are batched until Update/UpdateLayout. Call Refresh for immediate access
 		// to visible children. Resizing changes the viewport, not existing entries.
 		void Refresh();
+		void UpdateLayout() override;
 		void SetSkin(Shared<Skin> skin_ = {}) override;
 		void TransUpdate() override;
 		void Draw() override;

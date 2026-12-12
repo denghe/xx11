@@ -97,6 +97,7 @@ void Measure(SceneUIWindow& scene, int count, Mode const& mode, std::ostream& cs
         auto tUpdate = Millis(start);
         start = Clock::now();
         scene.Update();
+        gg.UpdateUILayout();
         auto tScene = Millis(start);
         start = Clock::now();
         xx::FillZNodes(nodes, scene.ui.pointer);

@@ -140,10 +140,13 @@ namespace xx {
         virtual void HandleESC();								// Override if needed.
         virtual void OnDescendantMouseDown() {};
         void TryRegisterAutoUpdate();
+        // Layout registration is independent of input updates and modal filtering.
+        void TryRegisterLayoutUpdate();
 
         virtual int32_t Update() { return 0; };					// Return a nonzero value to unregister automatic updates.
+        virtual void UpdateLayout() {};                    // Synchronize layout and hit testing without drawing or advancing input.
         virtual void TransUpdate() {};
-        virtual void Draw() {};									// Draw this node only, excluding its children.
+        virtual void Draw() {};									// Submit drawing only; required state belongs in Update/UpdateLayout.
         virtual ~Node() {};
 
         void Resize(XY scale_);

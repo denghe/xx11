@@ -43,6 +43,8 @@ namespace xx {
         virtual void Init() {}
         virtual void GLInit() {}
         virtual void Update() {}
+        // Update logic and layout before this optional rendering phase.
+        virtual void Draw() {}
         virtual void Delay() {}
         virtual void Stat() {}
         virtual void OnResize(bool modeChanged_) {}
@@ -127,6 +129,7 @@ namespace xx {
         uint64_t uiKeyboardFocusVersion{};
         Grid2dBox uiGrid;
         List<Weak<Node>> uiAutoUpdates;
+        List<Weak<Node>> uiLayoutUpdates;
         List<Weak<Node>> uiModalStack;
         Frame uiTextInputRect;
         ColorPickerFrames uiColorPickerFrames;              // Initialized before GLInit; can be packed with other UI frames.
@@ -283,6 +286,8 @@ namespace xx {
         void HandleJoystickConnected(int jid);
         void HandleJoystickDisconnected(int jid);
         void UpdateUI();
+        // Safe without a renderer. Also called before input dispatch and after user Update.
+        void UpdateUILayout();
         void BaseUpdate();
 
         void SetMousePointerVisible(bool visible_);
@@ -357,6 +362,7 @@ namespace xx {
         // ...
 
     private:
+        bool updatingUILayout{};
         friend struct ScrollView;
         bool IsUIScrollViewHoverAllowed(Node const* node_);
         bool QueryUIHover(Node const* node_, bool reuse) const;

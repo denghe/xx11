@@ -44,6 +44,7 @@ namespace xx {
 		Invalidate();
 		Refresh();
 		TryRegisterAutoUpdate();
+		TryRegisterLayoutUpdate();
 		return *this;
 	}
 
@@ -173,6 +174,12 @@ namespace xx {
 				update.Reset();
 			}
 		}
+		for (auto& layout : g.uiLayoutUpdates) {
+			if (auto node = layout.TryGetPointer(); node && belongs(node)) {
+				entry_.suspendedLayouts.Emplace(layout);
+				layout.Reset();
+			}
+		}
 		auto removeInput = [&](auto&& self, Node* node) -> void {
 			node->focused = false;
 			if (node->IsBaseOf<MouseEventHandlerNode>()) {
@@ -200,6 +207,10 @@ namespace xx {
 			if (node) node->TryRegisterAutoUpdate();
 		}
 		entry_.suspendedUpdates.Clear();
+		for (auto& node : entry_.suspendedLayouts) {
+			if (node) node->TryRegisterLayoutUpdate();
+		}
+		entry_.suspendedLayouts.Clear();
 	}
 
 	bool LogView::DetachVisible() {
@@ -669,9 +680,14 @@ namespace xx {
 		return 0;
 	}
 
+	void LogView::UpdateLayout() {
+		auto self = WeakFromThis(this).Lock();
+		if (IsActive() != wasActive) Invalidate();
+		Refresh();
+	}
+
 	void LogView::Draw() {
 		auto self = WeakFromThis(this).Lock();
-		Refresh();
 		if (dirty || children.len < 3) return;
 		if (RefBackground().visible) RefBackground().Draw();
 		DirectDrawTo(worldMinXY, worldSize, [&] {

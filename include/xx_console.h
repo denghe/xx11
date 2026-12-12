@@ -60,9 +60,13 @@ namespace xx {
         void Hide();
         void Toggle() { if (visible) Hide(); else Show(); }
 
-        // Called by GameBase once per frame, after the user's Update().
+        // Called after the user's Update(), including frames without drawing.
+        void Update();
+        // Submit the prepared console without changing layout or input state.
+        void Draw();
+        // Compatibility helper for callers that still perform both phases together.
         void Frame();
-        // Called by GameBase after the window size changed; applied on the next Frame().
+        // Called by GameBase after the window size changed; applied on the next Update().
         void OnResize() { layoutDirty = true; }
 
     private:

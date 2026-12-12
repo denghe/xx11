@@ -40,6 +40,7 @@ namespace xx {
 		UpdateBackground();
 		UpdateScrollBars();
 		TryRegisterAutoUpdate();
+		TryRegisterLayoutUpdate();
 	}
 
 	void ScrollView::SetSkin(Shared<Skin> skin_) {
@@ -360,14 +361,19 @@ namespace xx {
 		return false;
 	}
 
-	void ScrollView::Draw() {
+	void ScrollView::UpdateLayout() {
 		if (scrollBarsDirty) UpdateScrollBars();
+		for (auto& bar : scrollBars) {
+			if (bar) bar->UpdateAppearance();
+		}
+	}
+
+	void ScrollView::Draw() {
 		if (auto bg = background.TryGetPointer(); bg && bg->visible) bg->Draw();
 		auto drawContent = [&] {
 			FillZNodes(tmpZNodes, children[0], false);
 			OrderByZDrawAndClear(tmpZNodes);
 			for (auto& bar : scrollBars) {
-				if (bar) bar->UpdateAppearance();
 				if (bar && bar->visible) FillZNodes(tmpZNodes, bar.GetPointer(), false);
 			}
 			if (!tmpZNodes.Empty()) OrderByZDrawAndClear(tmpZNodes);

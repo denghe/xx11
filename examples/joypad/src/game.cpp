@@ -98,10 +98,11 @@ void Game::Update() {
 		SwitchScene<SceneMenu>();
 	}
 
-	if (scene) {
-		scene->Update();
-		scene->Draw();
-	}
+	if (scene) scene->Update();
+}
+
+void Game::Draw() {
+	if (scene) scene->Draw();
 }
 
 void Game::Stat() {

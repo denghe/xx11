@@ -74,10 +74,11 @@ void Game::Update() {
 	}
 	escapeDown = escape;
 
-	if (scene) {
-		scene->Update();
-		scene->Draw();
-	}
+	if (scene) scene->Update();
+}
+
+void Game::Draw() {
+	if (scene) scene->Draw();
 }
 
 void Game::Delay() {

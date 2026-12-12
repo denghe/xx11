@@ -128,7 +128,7 @@ namespace xx {
         g.GetUIKeyboardHandler();     // drops keyboard focus held by a console node
     }
 
-    void Console::Frame() {
+    void Console::Update() {
         std::deque<Line> fresh;
         {
             std::lock_guard lock(mutex);
@@ -139,7 +139,6 @@ namespace xx {
         while (static_cast<int32_t>(lines.size()) > std::max(1, maxLines)) lines.pop_front();
 
         if (!visible) return;
-        auto& g = *GameBase::instance;
         if (!root && !Build()) return;       // skin font / textures are not ready yet; retry next frame
         if (layoutDirty) {
             Layout();
@@ -148,13 +147,21 @@ namespace xx {
             auto atEnd = logs->AtEnd();
             for (size_t i = lines.size() - count; i < lines.size(); ++i) AppendToView(lines[i]);
             if (atEnd) logs->ScrollToEnd();
-            logs->Refresh();
         }
-        g.DrawNode(root.pointer);
+        logs->Refresh();
         if (focusPending) {
             focusPending = false;
             if (input) input->SetFocus();
         }
+    }
+
+    void Console::Draw() {
+        if (visible && root) GameBase::instance->DrawNode(root.pointer);
+    }
+
+    void Console::Frame() {
+        Update();
+        Draw();
     }
 
     bool Console::Build() {
@@ -247,7 +254,7 @@ namespace xx {
         };
         append(lines);
         {
-            // Include output that has not reached Frame(), without consuming it.
+            // Include output that has not reached Update(), without consuming it.
             std::lock_guard lock(mutex);
             append(pending);
             text.append(partial);

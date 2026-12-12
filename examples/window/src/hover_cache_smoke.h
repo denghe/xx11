@@ -142,6 +142,7 @@ namespace hover_cache_smoke {
         }, true, false, "modal callbacks leave the restored top hit available to subsequent views");
 
         auto detached = xx::MakeShared<xx::Node>();
+        detached->typeId = xx::Node::cTypeId;
         detached->Init(0, {}, {}, 1, {});
         stage([&] { front->SwapRemove(); detached->Add(front); front->FillTransRecursive(); }, false, true,
             "a still-live view reparented below a detached branch cannot retain cached hover");

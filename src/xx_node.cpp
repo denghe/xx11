@@ -182,6 +182,18 @@ namespace xx {
 		else c.Emplace(std::move(w));
 	}
 
+	void Node::TryRegisterLayoutUpdate() {
+		auto& updates = GameBase::instance->uiLayoutUpdates;
+		auto weak = WeakFromThis(this);
+		int32_t emptyIndex{ -1 };
+		for (int32_t i = 0; i < updates.len; ++i) {
+			if (updates[i].h == weak.h) return;
+			if (emptyIndex == -1 && !updates[i]) emptyIndex = i;
+		}
+		if (emptyIndex == -1) updates.Emplace(std::move(weak));
+		else updates[emptyIndex] = std::move(weak);
+	}
+
 
 	void Node::Resize(XY scale_) {
 		scale = scale_;
