@@ -406,6 +406,69 @@ namespace xx {
 
 
 
+	namespace {
+		bool IsAttachedUIBranch(Node const* node) {
+			if (!node) return false;
+			for (;;) {
+				if (!node->visible || !node->enabled) return false;
+				auto parent = node->parent.TryGetPointer();
+				if (!parent) return !node->parent.h && node->isUIRoot;
+				auto index = node->indexAtParentChildren;
+				if (index < 0 || index >= parent->children.len || parent->children[index].pointer != node) return false;
+				node = parent;
+			}
+		}
+
+		Node const* ActiveUIModal(GameBase const& game) {
+			for (auto i = game.uiModalStack.len - 1; i >= 0; --i) {
+				auto node = game.uiModalStack[i].TryGetPointer();
+				if (IsAttachedUIBranch(node)) return node;
+			}
+			return {};
+		}
+	}
+
+	bool GameBase::IsUIInputAllowed(Node const* node_) const {
+		if (!IsAttachedUIBranch(node_)) return false;
+		auto modal = ActiveUIModal(*this);
+		return !modal || modal->Owns(node_);
+	}
+
+	bool GameBase::IsUIHoverAllowed(Node const* node_) const {
+		if (!IsUIInputAllowed(node_) || !node_->PosInArea(mousePos)) return false;
+		auto point = uiGrid.worldSize * .5f + mousePos;
+		if (point.x < 0 || point.y < 0 || point.x >= uiGrid.worldSize.x || point.y >= uiGrid.worldSize.y) return false;
+		auto cell = (point * uiGrid._1_cellSize).As<int32_t>();
+		Node const* top{};
+		// Read the cell directly so hover checks cannot replace an active event query.
+		for (auto index : uiGrid.cells[cell.y * uiGrid.gridSize.x + cell.x]) {
+			auto candidate = static_cast<Node const*>(uiGrid.NodeAt(index).ud);
+			if (!candidate || !IsUIInputAllowed(candidate) || !candidate->PosInArea(mousePos)) continue;
+			if (!top || candidate->z > top->z) top = candidate;
+		}
+		return !top || node_->Owns(top);
+	}
+
+	void GameBase::PushUIModal(Weak<Node> node_) {
+		auto node = node_.Lock();
+		if (!node) return;
+		RemoveUIModal(node.pointer);
+		uiModalStack.Emplace(std::move(node_));
+		if (auto handler = uiHandler.Lock(); handler && !IsUIInputAllowed(handler.pointer)) {
+			if (handler->IsBaseOf<InteractionNode>()) static_cast<InteractionNode*>(handler.pointer)->LostFocus();
+			if (handler->IsBaseOf<MouseEventHandlerNode>()) static_cast<MouseEventHandlerNode*>(handler.pointer)->pressedInScissor = false;
+			handler->hovered = false;
+			if (uiHandler.TryGetPointer() == handler.pointer) uiHandler.Reset();
+		}
+		GetUIKeyboardHandler();
+	}
+
+	void GameBase::RemoveUIModal(Node const* node_) {
+		for (auto i = uiModalStack.len - 1; i >= 0; --i) {
+			if (!uiModalStack[i] || uiModalStack[i].TryGetPointer() == node_) uiModalStack.RemoveAt(i);
+		}
+	}
+
 	void GameBase::HandleMouseMove(XY mp_) {
 		mousePos = mp_;
 
@@ -430,7 +493,7 @@ namespace xx {
 
 		// try dispatch
 		for (auto& w : tmpWNodes) {
-			if (!w || !w->visible) continue;
+			if (!w || !IsUIInputAllowed(w.TryGetPointer())) continue;
 			if (!w->PosInScissor(mousePos)) continue;
 			if (w->OnMouseMove()) break;
 		}
@@ -466,11 +529,19 @@ namespace xx {
 			tmpWNodes.Emplace(WeakFromThis((MouseEventHandlerNode*)zn.n));
 		}
 
+		bool allowedPress = !ActiveUIModal(*this);
 		// try dispatch
 		for (auto& w : tmpWNodes) {
-			if (!w || !w->visible) continue;
+			if (!w || !IsUIInputAllowed(w.TryGetPointer())) continue;
 			if (!w->PosInScissor(mousePos)) continue;
 			auto target = w.Lock();
+			allowedPress = true;
+			for (auto ancestor = target->parent.Lock(); ancestor;) {
+				auto next = ancestor->parent.Lock();
+				ancestor->OnDescendantMouseDown();
+				ancestor = std::move(next);
+			}
+			if (!IsUIInputAllowed(target.pointer)) continue;
 			if (target->OnMouseDown(idx)) {
 				// A callback may move focus away and then restore the original control.
 				if (keyboardHandler && target.pointer != keyboardHandler.pointer
@@ -487,14 +558,14 @@ namespace xx {
 		tmpWNodes.Clear();
 
 		// update mouse state
-		mouse[idx].Press();
+		if (allowedPress) mouse[idx].Press();
 	}
 
 	void GameBase::HandleMouseButtonReleased(int32_t idx) {
 		if (!mouse[idx]) return;
 		auto handler = uiHandler.Lock();
 		mouse[idx].Release();
-		if (handler && handler->IsBaseOf<MouseEventHandlerNode>()) {
+		if (handler && IsUIInputAllowed(handler.pointer) && handler->IsBaseOf<MouseEventHandlerNode>()) {
 			static_cast<MouseEventHandlerNode*>(handler.pointer)->OnMouseUp(idx);
 		}
 	}
@@ -528,6 +599,7 @@ namespace xx {
 	}
 
 	void GameBase::SetUIKeyboardHandler(Weak<MouseEventHandlerNode> handler_) {
+		if (handler_ && !IsUIInputAllowed(handler_.TryGetPointer())) handler_.Reset();
 		if (uiKeyboardHandler.h == handler_.h) return;
 		auto previous = uiKeyboardHandler.Lock();
 		uiKeyboardHandler = std::move(handler_);
@@ -551,7 +623,7 @@ namespace xx {
 			uiKeyboardRoot.Reset();
 			return {};
 		}
-		bool valid = bool(handler->parent) && bool(uiKeyboardRoot);
+		bool valid = bool(handler->parent) && bool(uiKeyboardRoot) && IsUIInputAllowed(handler.pointer);
 		Shared<Node> current = handler;
 		while (valid) {
 			if (!current->visible || !current->enabled) {
@@ -650,6 +722,7 @@ namespace xx {
 			if (i >= uiAutoUpdates.len) continue;
 			auto w = uiAutoUpdates[i];
 			auto o = w.Lock();
+			if (o && ActiveUIModal(*this) && !IsUIInputAllowed(o.pointer)) continue;
 			// Callbacks may suspend or replace registrations, or release this node.
 			if ((!o || o->Update()) && i < uiAutoUpdates.len && uiAutoUpdates[i].h == w.h) {
 				uiAutoUpdates.SwapRemoveAt(i);

@@ -5,6 +5,7 @@
 #include "scene_content.h"
 #include "scene_s9.h"
 #include "scene_ui.h"
+#include "scene_ui_window.h"
 #include "scene_frames.h"
 #include "scene_frames_gpu.h"
 #include "scene_model_viewer.h"
@@ -45,7 +46,10 @@ void SceneMenu::Init() {
 	ui->Make<xx::LabelButton>()->Init(2, { 290, -190 }, gg.a5, 30).SetTextFTR("ColorPicker").onClicked = [] {
 		gg.SwitchScene<SceneColorPicker>();
 	};
-	ui->Make<xx::Label>()->Init(1, { 0, -310 }, gg.a5, 17).SetText("Esc: Back to main menu / Exit from main menu");
+	ui->Make<xx::LabelButton>()->Init(2, { 0, -270 }, gg.a5, 24).SetTextFTR("UIWindow").onClicked = [] {
+		gg.SwitchScene<SceneUIWindow>();
+	};
+	ui->Make<xx::Label>()->Init(1, { 0, -350 }, gg.a5, 17).SetText("Esc: Back to main menu / Exit from main menu");
 }
 
 void SceneMenu::Draw() {

@@ -10,6 +10,7 @@ struct Game : xx::GameBaseEx {
 
 	bool startWithHDR{};	// --test bypasses the menu
 	bool startWithUI{};	// --ui opens the UI controls scene
+	bool startWithUIWindow{};	// --ui-window opens the overlapping and modal UI window scene
 	bool startWithColorPicker{};	// --colorpicker opens the ColorPicker test scene
 	bool startWithFrames{};	// --frames opens the FBX frame animation scene
 	bool startWithGpuFrames{};	// --gpu-frames opens the D3D11 FBX frame animation scene

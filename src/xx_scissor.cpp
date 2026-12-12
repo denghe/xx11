@@ -2,46 +2,76 @@
 #include "xx_gamebase.h"
 
 namespace xx {
+namespace {
+    constexpr D3D11_RECT IntersectScissorRects(D3D11_RECT a, D3D11_RECT b) {
+        auto left = std::max(a.left, b.left);
+        auto top = std::max(a.top, b.top);
+        return { left, top, std::max(left, std::min(a.right, b.right)),
+            std::max(top, std::min(a.bottom, b.bottom)) };
+    }
 
-void Scissor::DirectBegin(float x, float y, float w, float h) {
+    static_assert([] {
+        auto overlap = IntersectScissorRects({ 10, 20, 110, 120 }, { 60, 0, 160, 90 });
+        auto inside = IntersectScissorRects({ 10, 20, 110, 120 }, { 30, 40, 70, 80 });
+        auto outside = IntersectScissorRects({ 10, 20, 110, 120 }, { 150, 160, 200, 210 });
+        return overlap.left == 60 && overlap.top == 20 && overlap.right == 110 && overlap.bottom == 90
+            && inside.left == 30 && inside.top == 40 && inside.right == 70 && inside.bottom == 80
+            && outside.left == outside.right && outside.top == outside.bottom;
+    }());
+}
+
+void Scissor::Begin(float x, float y, float w, float h, bool offset) {
     auto& g = *GameBase::instance;
     g.ShaderEnd();
-    bakBlend = g.blend;
+    SavedState saved;
+    saved.windowSize = g.windowSize;
+    saved.blend = g.blend;
+    saved.offset = offset;
+    if (auto context = DX11GetContext()) {
+        Microsoft::WRL::ComPtr<ID3D11RasterizerState> rasterizer;
+        context->RSGetState(rasterizer.GetAddressOf());
+        if (rasterizer) {
+            D3D11_RASTERIZER_DESC desc;
+            rasterizer->GetDesc(&desc);
+            saved.enabled = desc.ScissorEnable != FALSE;
+        }
+        saved.rectCount = saved.viewportCount = 1;
+        context->RSGetScissorRects(&saved.rectCount, &saved.rect);
+        context->RSGetViewports(&saved.viewportCount, &saved.viewport);
+        saved.rectCount = std::min(saved.rectCount, UINT{ 1 });
+        saved.viewportCount = std::min(saved.viewportCount, UINT{ 1 });
+    }
+    savedStates.push_back(saved);
+    auto sx = static_cast<int>(saved.viewport.TopLeftX + g.worldMaxXY.x + x);
+    auto sy = static_cast<int>(saved.viewport.TopLeftY + g.worldMaxXY.y - y - h);
+    D3D11_RECT rect{ sx, sy, sx + std::max(0, static_cast<int>(w)), sy + std::max(0, static_cast<int>(h)) };
+    if (saved.enabled && saved.rectCount) rect = IntersectScissorRects(saved.rect, rect);
+    if (offset) {
+        g.SetWindowSize({ w, h });
+        DX11Viewport(static_cast<int>(w), static_cast<int>(h), sx, sy);
+    }
     g.GLBlendFunc(g.blendDefault);
-    int sx = static_cast<int>(g.worldMaxXY.x + x);
-    int sy = static_cast<int>(g.worldMaxXY.y - y - h);
-    DX11SetScissorRect(sx, sy, static_cast<int>(w), static_cast<int>(h));
+    DX11SetScissorRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
     DX11SetScissorEnabled(true);
 }
 
-void Scissor::DirectEnd() {
+void Scissor::End() {
+    assert(!savedStates.empty());
     auto& g = *GameBase::instance;
     g.ShaderEnd();
-    DX11SetScissorEnabled(false);
-    g.GLBlendFunc(bakBlend);
+    auto saved = savedStates.back();
+    savedStates.pop_back();
+    if (saved.offset) g.SetWindowSize(saved.windowSize);
+    if (auto context = DX11GetContext()) {
+        if (saved.offset) context->RSSetViewports(saved.viewportCount, &saved.viewport);
+        context->RSSetScissorRects(saved.rectCount, &saved.rect);
+    }
+    DX11SetScissorEnabled(saved.enabled);
+    g.GLBlendFunc(saved.blend);
 }
 
-void Scissor::OffsetBegin(float x, float y, float w, float h) {
-    auto& g = *GameBase::instance;
-    g.ShaderEnd();
-    bakWndSiz = g.windowSize;
-    bakBlend = g.blend;
-    int sx = static_cast<int>(g.worldMaxXY.x + x);
-    int sy = static_cast<int>(g.worldMaxXY.y - y - h);
-    g.SetWindowSize({ w, h });
-    g.GLBlendFunc(g.blendDefault);
-    DX11Viewport(static_cast<int>(w), static_cast<int>(h), sx, sy);
-    DX11SetScissorRect(sx, sy, static_cast<int>(w), static_cast<int>(h));
-    DX11SetScissorEnabled(true);
-}
-
-void Scissor::OffsetEnd() {
-    auto& g = *GameBase::instance;
-    g.ShaderEnd();
-    DX11SetScissorEnabled(false);
-    g.SetWindowSize(bakWndSiz);
-    g.GLViewport();
-    g.GLBlendFunc(bakBlend);
-}
-
+void Scissor::DirectBegin(float x, float y, float w, float h) { Begin(x, y, w, h, false); }
+void Scissor::DirectEnd() { End(); }
+void Scissor::OffsetBegin(float x, float y, float w, float h) { Begin(x, y, w, h, true); }
+void Scissor::OffsetEnd() { End(); }
 }

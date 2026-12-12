@@ -518,6 +518,7 @@ namespace xx {
 	}
 
 	bool LogView::AcceptsWheel() const {
+		if (!GameBase::instance->IsUIHoverAllowed(this)) return false;
 		Node const* root = this;
 		while (root->parent) root = root->parent.GetPointer();
 		auto overlay = const_cast<Node*>(root)->FindTopESCHandler();
@@ -552,7 +553,7 @@ namespace xx {
 
 	int32_t LogView::OnKey(int32_t key_, int32_t action_, int32_t) {
 		if (action_ == GLFW_RELEASE
-			|| GameBase::instance->uiKeyboardHandler.TryGetPointer() != this || !MousePosInArea()) return 0;
+			|| GameBase::instance->uiKeyboardHandler.TryGetPointer() != this || !GameBase::instance->IsUIHoverAllowed(this)) return 0;
 		if (key_ == GLFW_KEY_PAGE_UP) ScrollBy(-size.y);
 		else if (key_ == GLFW_KEY_PAGE_DOWN) ScrollBy(size.y);
 		else if (key_ == GLFW_KEY_HOME) ScrollToTop();
@@ -571,8 +572,8 @@ namespace xx {
 	int32_t LogView::Update() {
 		auto self = WeakFromThis(this).Lock();
 		auto active = IsActive();
-		auto isHovered = active && MousePosInArea();
 		auto& g = *GameBase::instance;
+		auto isHovered = active && g.IsUIHoverAllowed(this);
 		auto keyboardHandler = g.GetUIKeyboardHandler();
 		if (isHovered && (!keyboardHandler || IsScrollKeyboardHandlerForLogView(keyboardHandler.pointer))) {
 			if (keyboardHandler.pointer != this) {

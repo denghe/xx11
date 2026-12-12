@@ -18,6 +18,18 @@ namespace xx {
 	struct Slider;
 	struct TextInput;
 	struct ColorPicker;
+	struct UIWindow;
+
+	struct UIWindowSkin {
+		RGBA8 backgroundColor{ 25, 35, 49, 255 };
+		RGBA8 borderColor{ 77, 111, 145, 255 };
+		RGBA8 titleColor{ 37, 61, 85, 255 };
+		RGBA8 textColor{ RGBA8_White };
+		RGBA8 buttonHoverColor{ 68, 99, 130, 255 };
+		RGBA8 closeHoverColor{ 195, 57, 67, 255 };
+		RGBA8 modalShadeColor{ 0, 0, 0, 150 };
+		float titleHeight{ 44.f }, buttonWidth{ 44.f }, fontSize{ 24.f }, borderWidth{ 2.f };
+	};
 
 	// Drawing inputs only. Each control owns its layout and appearance values.
 	struct S9Cfg {
@@ -152,6 +164,7 @@ namespace xx {
 	struct Skin {
 		Shared<BMFont> font{};
 		InteractionSkin<LabelButtonSkin> labelButton{};
+		UIWindowSkin window{};
 		InteractionSkin<LinkSkin> link{};
 		InteractionSkin<ImageButtonSkin> imageButton{};
 		InteractionSkin<ImageLabelButtonSkin> imageLabelButton{};

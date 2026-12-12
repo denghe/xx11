@@ -21,6 +21,7 @@ static int32_t RunApp(int argc, char** argv) {
 		else if (arg == "--auto") gg.outputConfig.mode = xx::DX11OutputMode::Auto;
 		else if (arg == "--vsync") gg.outputConfig.vsync = true;
 		else if (arg == "--test") {
+			gg.startWithUIWindow = false;
 			gg.startWithChat = false;
 			gg.startWithSpreadsheet = false;
 			gg.startWithHDR = true;
@@ -31,6 +32,7 @@ static int32_t RunApp(int argc, char** argv) {
 			gg.startWithModelViewer = false;
 		}
 		else if (arg == "--colorpicker") {
+			gg.startWithUIWindow = false;
 			gg.startWithChat = false;
 			gg.startWithSpreadsheet = false;
 			gg.startWithColorPicker = true;
@@ -41,6 +43,7 @@ static int32_t RunApp(int argc, char** argv) {
 			gg.startWithModelViewer = false;
 		}
 		else if (arg == "--ui") {
+			gg.startWithUIWindow = false;
 			gg.startWithChat = false;
 			gg.startWithSpreadsheet = false;
 			gg.startWithUI = true;
@@ -50,6 +53,7 @@ static int32_t RunApp(int argc, char** argv) {
 			gg.startWithModelViewer = false;
 		}
 		else if (arg == "--frames") {
+			gg.startWithUIWindow = false;
 			gg.startWithChat = false;
 			gg.startWithSpreadsheet = false;
 			gg.startWithFrames = true;
@@ -59,6 +63,7 @@ static int32_t RunApp(int argc, char** argv) {
 			gg.startWithModelViewer = false;
 		}
 		else if (arg == "--gpu-frames") {
+			gg.startWithUIWindow = false;
 			gg.startWithChat = false;
 			gg.startWithSpreadsheet = false;
 			gg.startWithGpuFrames = true;
@@ -68,6 +73,7 @@ static int32_t RunApp(int argc, char** argv) {
 			gg.startWithModelViewer = false;
 		}
 		else if (arg == "--model-viewer") {
+			gg.startWithUIWindow = false;
 			gg.startWithChat = false;
 			gg.startWithSpreadsheet = false;
 			gg.startWithModelViewer = true;
@@ -77,6 +83,7 @@ static int32_t RunApp(int argc, char** argv) {
 			gg.startWithHDR = false;
 		}
 		else if (arg == "--spreadsheet") {
+			gg.startWithUIWindow = false;
 			gg.startWithChat = false;
 			gg.startWithSpreadsheet = true;
 			gg.startWithModelViewer = false;
@@ -86,12 +93,24 @@ static int32_t RunApp(int argc, char** argv) {
 			gg.startWithHDR = false;
 		}
 		else if (arg == "--chat") {
+			gg.startWithUIWindow = false;
 			gg.startWithChat = true;
 			gg.startWithSpreadsheet = false;
 			gg.startWithModelViewer = false;
 			gg.startWithGpuFrames = false;
 			gg.startWithFrames = false;
 			gg.startWithUI = false;
+			gg.startWithHDR = false;
+		}
+		else if (arg == "--ui-window") {
+			gg.startWithUIWindow = true;
+			gg.startWithChat = false;
+			gg.startWithSpreadsheet = false;
+			gg.startWithModelViewer = false;
+			gg.startWithGpuFrames = false;
+			gg.startWithFrames = false;
+			gg.startWithUI = false;
+			gg.startWithColorPicker = false;
 			gg.startWithHDR = false;
 		}
 		else if (arg == "--seconds") {
@@ -116,13 +135,14 @@ static int32_t RunApp(int argc, char** argv) {
 			}
 		}
 		else if (arg == "--help") {
-			gg.CoutN("examples_window [--auto|--sdr|--hdr] [--vsync] [--test|--ui|--colorpicker|--frames|--gpu-frames|--model-viewer|--spreadsheet|--chat] [--seconds N]\n"
+			gg.CoutN("examples_window [--auto|--sdr|--hdr] [--vsync] [--test|--ui|--ui-window|--colorpicker|--frames|--gpu-frames|--model-viewer|--spreadsheet|--chat] [--seconds N]\n"
 				"Defaults: Auto, VSync off, paper white 203 nits, main menu.\n"
 				"--test opens the HDR scene with steady sample-only patches.\n"
 				"--ui opens UI controls; --colorpicker opens the ColorPicker test scene; --frames opens the CPU FBX demo; --gpu-frames opens the D3D11 FBX demo; --model-viewer opens the mage model stand.\n"
+				"--ui-window opens overlapping windows with embedded test scenes and a fullscreen modal option.\n"
 				"--spreadsheet opens an Excel-style dense spreadsheet.\n"
 				"--chat opens a chat demo with timestamped messages and automatic text wrapping.\n"
-				"The last --test/--ui/--colorpicker/--frames/--gpu-frames/--model-viewer/--spreadsheet/--chat option wins.\n"
+				"The last --test/--ui/--ui-window/--colorpicker/--frames/--gpu-frames/--model-viewer/--spreadsheet/--chat option wins.\n"
 				"Esc closes an open UI popup or cancels cell editing, otherwise returns to the main menu; Esc in the menu exits.\n"
 				"~ shows or hides the in-game console.\n"
 				"--triangle forwards all arguments to RunRenderSmoke.\n"
@@ -136,7 +156,7 @@ static int32_t RunApp(int argc, char** argv) {
 	}
 	gg.CoutN(std::format("Output request={} vsync={} white={:.0f} nits start={} seconds={:.2f}",
 		xx::DX11OutputModeName(gg.outputConfig.mode), gg.outputConfig.vsync ? "on" : "off",
-		gg.outputConfig.paperWhiteNits, gg.startWithChat ? "chat" : gg.startWithSpreadsheet ? "spreadsheet" : gg.startWithModelViewer ? "model viewer" : gg.startWithGpuFrames ? "GPU FBX frames" : gg.startWithFrames ? "FBX frames" : gg.startWithUI ? "UI" : gg.startWithColorPicker ? "colorpicker" : gg.startWithHDR ? "HDR" : "menu", gg.runSeconds));
+		gg.outputConfig.paperWhiteNits, gg.startWithUIWindow ? "UIWindow" : gg.startWithChat ? "chat" : gg.startWithSpreadsheet ? "spreadsheet" : gg.startWithModelViewer ? "model viewer" : gg.startWithGpuFrames ? "GPU FBX frames" : gg.startWithFrames ? "FBX frames" : gg.startWithUI ? "UI" : gg.startWithColorPicker ? "colorpicker" : gg.startWithHDR ? "HDR" : "menu", gg.runSeconds));
 	return gg.Run();
 }
 

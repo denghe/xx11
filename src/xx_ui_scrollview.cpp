@@ -396,7 +396,7 @@ namespace xx {
 
 	int32_t ScrollView::OnKey(int32_t key_, int32_t action_, int32_t) {
 		if (action_ == GLFW_RELEASE
-			|| GameBase::instance->uiKeyboardHandler.TryGetPointer() != this || !MousePosInArea()) return 0;
+			|| GameBase::instance->uiKeyboardHandler.TryGetPointer() != this || !GameBase::instance->IsUIHoverAllowed(this)) return 0;
 		auto& content = children[0];
 		if (key_ == GLFW_KEY_PAGE_UP) {
 			UpdateContentPosition(content->position - XY{ 0.f, size.y });
@@ -435,7 +435,7 @@ namespace xx {
 				break;
 			}
 		}
-		auto isHovered = active && MousePosInArea();
+		auto isHovered = active && eb.IsUIHoverAllowed(this);
 		auto keyboardHandler = eb.GetUIKeyboardHandler();
 		if (isHovered && (!keyboardHandler || IsScrollKeyboardHandlerForScrollView(keyboardHandler.pointer))) {
 			if (keyboardHandler.pointer != this) {
@@ -472,7 +472,7 @@ namespace xx {
 			StopInertia();
 			draggingContent = false;
 		}
-		if (MousePosInArea()) {
+		if (isHovered) {
 			if (leftDown && handler != this) StopInertia();
 			bool acceptsWheel = true;
 			if (eb.mouse[GLFW_MOUSE_BUTTON_WHEEL_UP] || eb.mouse[GLFW_MOUSE_BUTTON_WHEEL_DOWN]) {

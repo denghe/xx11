@@ -5,20 +5,19 @@
 namespace xx {
 
 	struct Scissor {
-		XY bakWndSiz{};
-		std::array<uint32_t, 3> bakBlend;
-
 		template<typename Func>
 		void DirectDrawTo(XY pos, XY wh, Func&& func) {
 			DirectBegin(pos.x, pos.y, wh.x, wh.y);
-			func();
+			try { func(); }
+			catch (...) { DirectEnd(); throw; }
 			DirectEnd();
 		}
 
 		template<typename Func>
 		void OffsetDrawTo(XY pos, XY wh, Func&& func) {
 			OffsetBegin(pos.x, pos.y, wh.x, wh.y);
-			func();
+			try { func(); }
+			catch (...) { OffsetEnd(); throw; }
 			OffsetEnd();
 		}
 
@@ -27,6 +26,19 @@ namespace xx {
 		void DirectEnd();
 		void OffsetBegin(float x, float y, float w, float h);
 		void OffsetEnd();
+
+	private:
+		struct SavedState {
+			XY windowSize{};
+			std::array<uint32_t, 3> blend{};
+			D3D11_RECT rect{};
+			D3D11_VIEWPORT viewport{};
+			UINT rectCount{}, viewportCount{};
+			bool enabled{}, offset{};
+		};
+		std::vector<SavedState> savedStates;
+		void Begin(float x, float y, float w, float h, bool offset);
+		void End();
 	};
 
 }

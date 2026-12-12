@@ -12,6 +12,7 @@
 #include "xx_ui_textinput.h"
 #include "xx_ui_scrollview.h"
 #include "xx_ui_image.h"
+#include "xx_ui_window.h"
 
 namespace xx {
 
@@ -124,6 +125,10 @@ namespace xx {
 	}
 
 	void Skin::SkinUpdate(Node* node) {
+		if (node->IsBaseOf<UIWindow>()) {
+			static_cast<UIWindow*>(node)->ApplyLayout();
+			return;
+		}
 		// Concrete overloads skip controls whose children are not initialized yet.
 		if (node->IsBaseOf<LabelButton>()) {
 			SkinUpdate(static_cast<LabelButton*>(node));

@@ -1,0 +1,182 @@
+#include "pch.h"
+#include "scene_ui_window.h"
+#include "scene_ui_helpers.h"
+#include "scene_menu.h"
+
+void SceneUIWindow::Demo::Layout() {
+	auto w = window.TryGetPointer();
+	auto b = body.TryGetPointer();
+	auto a = arena.TryGetPointer();
+	auto v = viewport.TryGetPointer();
+	auto s = stage.TryGetPointer();
+	if (!w || !b || !a || !v || !s) return;
+	auto available = w->RefContent().size;
+	b->position = { 0, available.y };
+	v->size = { std::max(260.f, available.x - 40.f), std::max(90.f, available.y - 208.f) };
+	auto contentSize = v->size + XY{ 128, 96 };
+	v->InitContentSize(contentSize);
+	s->position = { 0, contentSize.y };
+	a->Init(a->z, a->position, a->anchor, a->frame,
+		contentSize, false,
+		xx::ImageRadians::Zero, a->color);
+	if (scrollHint) scrollHint->position = { 16, -contentSize.y + 30 };
+	b->FillTransRecursive();
+	Update(0);
+}
+
+void SceneUIWindow::Demo::Update(float delta) {
+	auto w = window.TryGetPointer();
+	auto a = arena.TryGetPointer();
+	auto m = marker.TryGetPointer();
+	if (!w || !w->parent || !a || !m || w->IsMinimized()) return;
+	if (!paused) phase += delta;
+	auto x = (std::sin(phase * 1.3f) * .5f + .5f) * std::max(0.f, a->size.x - 38.f);
+	auto y = (std::sin(phase * 1.9f) * .5f + .5f) * std::max(0.f, a->size.y - 38.f);
+	m->position = a->position + XY{ 19.f + x, -19.f - y };
+	m->FillTransRecursive();
+}
+
+void SceneUIWindow::Init() {
+	using namespace scene_ui;
+	ui.Emplace()->InitRoot(gg.scale);
+	ui->Make<xx::Image>()->Init(-10, { -640, 400 }, gg.a7, gg.tp_base.ui_dot, { 1280, 800 }, false,
+		xx::ImageRadians::Zero, { 15, 22, 33, 255 });
+	Text(*ui, { -610, 378 }, "UIWindow", 30, xx::RGBA8_White);
+	Text(*ui, { -610, 335 }, "Drag a title bar. Click a window to bring it forward. Minimize keeps its title bar.", 17);
+	float x = -610;
+	for (auto const& item : std::initializer_list<std::pair<std::string_view, std::function<void()>>>{
+		{ "New window", [this] { AddWindow(); } },
+		{ "Fullscreen modal", [this] { AddWindow(true); } },
+		{ "Reset", [this] { ResetWindows(); } },
+		{ "Back", [] { gg.SwitchScene<SceneMenu>(); } }
+	}) {
+		auto button = Action(*ui, { x, 298 }, item.first, item.second);
+		x += button->size.x + 12;
+	}
+	status = Text(*ui, { -610, -350 }, "", 17, accent);
+	Text(*ui, { -610, -378 }, "Each window contains its own test scene. Esc: close the top window, then return to menu.", 16);
+	ResetWindows();
+}
+
+void SceneUIWindow::SetStatus(std::string_view text) {
+	if (auto label = status.TryGetPointer()) label->SetText(text);
+	gg.CoutN(std::format("UIWindow: {}", text));
+}
+
+void SceneUIWindow::AddWindow(bool modal) {
+	using namespace scene_ui;
+	auto id = ++nextId;
+	auto w = ui->Make<xx::UIWindow>();
+	auto stagger = float((id - 1) % 5);
+	w->Init(100 + id * 200, { -550.f + stagger * 210.f, 232.f - stagger * 100.f }, gg.a7,
+		{ 620, 430 }, std::format("Test scene {}{}", id, modal ? " / modal" : ""));
+	auto demo = std::make_shared<Demo>();
+	demo->window = w;
+	demo->phase = id * -.4f;
+	demos.push_back(demo);
+	auto body = w->MakeContent<xx::Node>();
+	body->Init(w->RefContent().z + 1);
+	demo->body = body;
+	auto z = body->z + 1;
+	auto text = [&](XY pos, std::string_view value, float size = 17.f, xx::RGBA8 color = muted) {
+		auto label = body->Make<xx::Label>();
+		label->Init(z + 2, pos, gg.a7, size, color).SetText(value);
+		return label;
+	};
+	auto button = [&](XY pos, std::string_view value, std::function<void()> callback) {
+		auto b = body->Make<xx::LabelButton>();
+		b->SetSkin(CompactSkin());
+		b->Init(z + 10, pos, gg.a7, 18).SetTextFTR(value).onClicked = std::move(callback);
+		return b;
+	};
+	text({ 20, -18 }, std::format("Scene {} / independent state", id), 24, colors[(id - 1) % colors.size()]);
+	text({ 20, -54 }, modal ? "Modal input stays inside this window until it closes." : "Try overlapping windows, then click the exposed controls.");
+	demo->counter = text({ 20, -84 }, "Button clicks: 0", 18, xx::RGBA8_White);
+	button({ 20, -118 }, "Count +1", [demo] {
+		++demo->clicks;
+		if (demo->counter) demo->counter->SetText(std::format("Button clicks: {}", demo->clicks));
+	});
+	button({ 168, -118 }, "Reset count", [demo] {
+		demo->clicks = 0;
+		if (demo->counter) demo->counter->SetText("Button clicks: 0");
+	});
+	auto pause = body->Make<xx::CheckBox>();
+	pause->SetSkin(CompactSkin());
+	pause->Init(z + 10, { 338, -118 }, gg.a7, { 232, 42 }, false).SetText("Pause scene");
+	pause->onValueChanged = [demo](int32_t value) { demo->paused = value != 0; };
+	pause->FillTransRecursive();
+	text({ 20, -170 }, "Nested scene view / scroll or drag to explore", 16, accent);
+	auto viewport = body->Make<xx::ScrollView>();
+	viewport->SetSkin(CompactSkin());
+	viewport->Init(z + 4, { 20, -196 }, gg.a7, 1, { 560, 160 }, { 688, 256 });
+	viewport->SetHorizontalScrollBarEnabled(true, 12);
+	viewport->SetVerticalScrollBarEnabled(true, 12);
+	demo->viewport = viewport;
+	auto stage = viewport->MakeContent<xx::Node>();
+	stage->Init(z + 5, { 0, 256 });
+	demo->stage = stage;
+	auto arena = stage->Make<xx::Image>();
+	arena->Init(z + 5, 0, gg.a7, gg.tp_base.ui_dot, { 688, 256 }, false,
+		xx::ImageRadians::Zero, { 20, 31, 46, 255 });
+	demo->arena = arena;
+	auto marker = stage->Make<xx::Image>();
+	marker->Init(z + 6, { 40, -40 }, gg.a5, gg.tp_base.ui_dot, { 28, 28 }, false,
+		xx::ImageRadians::Zero, colors[(id - 1) % colors.size()]);
+	demo->marker = marker;
+	stage->Make<xx::Label>()->Init(z + 7, { 16, -14 }, gg.a7, 16, muted)
+		.SetText("A larger scene inside a clipped, scrollable viewport");
+	auto scrollHint = stage->Make<xx::Label>();
+	scrollHint->Init(z + 7, { 16, -226 }, gg.a7, 16, accent)
+		.SetText("Bottom of the scene / both scroll bars stay inside the window");
+	demo->scrollHint = scrollHint;
+	w->onResized = [demo] { demo->Layout(); };
+	w->onClosed = [this, id] { SetStatus(std::format("Closed scene {}", id)); };
+	w->FillTransRecursive();
+	demo->Layout();
+	w->BringToFront();
+	if (modal) {
+		w->Maximize();
+		w->SetModal(true);
+	}
+	SetStatus(std::format("Opened scene {}{}", id, modal ? " as fullscreen modal" : ""));
+}
+
+void SceneUIWindow::ResetWindows() {
+	for (auto const& demo : demos) {
+		if (auto w = demo->window.TryGetPointer(); w && w->parent) w->Close();
+	}
+	demos.clear();
+	nextId = 0;
+	AddWindow();
+	AddWindow();
+	SetStatus("Two overlapping test scenes are ready.");
+}
+
+void SceneUIWindow::Update() {
+	auto delta = std::min(gg.delta, .1f);
+	for (auto const& demo : demos) demo->Update(delta);
+	std::erase_if(demos, [](auto const& demo) {
+		auto w = demo->window.TryGetPointer();
+		return !w || !w->parent;
+	});
+}
+
+void SceneUIWindow::Draw() {
+	gg.DrawNode(ui);
+}
+
+void SceneUIWindow::OnResize(bool) {
+	if (!ui) return;
+	ui->Resize(gg.scale);
+	for (auto const& demo : demos) {
+		if (auto w = demo->window.TryGetPointer(); w && w->parent) w->RefreshLayout();
+	}
+}
+
+bool SceneUIWindow::HandleESC() {
+	if (auto handler = ui->FindTopESCHandler()) {
+		handler->HandleESC();
+		return true;
+	}
+	return false;
+}

@@ -56,6 +56,7 @@ namespace xx {
         bool focused{ false };										// true: highlight
         bool hovered{ false };										// true: mouse is inside the control; skin may highlight
         bool escHandler{ false };									// true for FindTopESCHandler
+        bool isUIRoot{};
         VAligns valign{ VAligns::Center };							// only for ui_layouter
         // ...
 
@@ -137,6 +138,7 @@ namespace xx {
         // null: not found
         Node* FindTopESCHandler();
         virtual void HandleESC();								// Override if needed.
+        virtual void OnDescendantMouseDown() {};
         void TryRegisterAutoUpdate();
 
         virtual int32_t Update() { return 0; };					// Return a nonzero value to unregister automatic updates.

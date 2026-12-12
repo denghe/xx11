@@ -127,6 +127,7 @@ namespace xx {
         uint64_t uiKeyboardFocusVersion{};
         Grid2dBox uiGrid;
         List<Weak<Node>> uiAutoUpdates;
+        List<Weak<Node>> uiModalStack;
         Frame uiTextInputRect;
         ColorPickerFrames uiColorPickerFrames;              // Initialized before GLInit; can be packed with other UI frames.
         Frame uiCursor;                                     // Reset to the arrow before UI updates; when tex is non-null, hide the system cursor and draw this frame.
@@ -263,6 +264,10 @@ namespace xx {
         void HandleKeyboardReleased(int32_t idx);
         void SetUIKeyboardHandler(Weak<MouseEventHandlerNode> handler_);
         Shared<MouseEventHandlerNode> GetUIKeyboardHandler();
+        void PushUIModal(Weak<Node> node_);
+        void RemoveUIModal(Node const* node_);
+        bool IsUIInputAllowed(Node const* node_) const;
+        bool IsUIHoverAllowed(Node const* node_) const;
         void HandleKey(int32_t key_, int32_t action_, int32_t mods_);
         void HandleChar(char32_t c_);
         void HandleJoystickConnected(int jid);

@@ -2,6 +2,7 @@
 #include "textinput_smoke.h"
 #include "dropdownlist2_smoke.h"
 #include "logview_smoke.h"
+#include "window_smoke.h"
 
 namespace ui_input_smoke {
 
@@ -3332,6 +3333,7 @@ namespace ui_input_smoke {
         dropdownlist2_smoke::Run(game, check);
         logview_smoke::Run(game, check);
         textinput_smoke::Run(game, check);
+        window_smoke::Run(game, check);
         game.defaultSkin = std::move(originalSkin);
         std::println(std::cout, "UI input smoke: {} checks, {} failures", checks, failures);
         return failures ? 1 : 0;

@@ -47,13 +47,18 @@ namespace xx {
 	}
 
 	bool Node::PosInArea(XY pos_) const {
-		if (scissor && !IsIntersect_BoxPointF(scissor->worldMinXY, scissor->worldMaxXY, pos_)) return false;
+		if (!PosInScissor(pos_)) return false;
 		return IsIntersect_BoxPointF(worldMinXY, worldMaxXY, pos_);
 	}
 
 	bool Node::PosInScissor(XY pos_) const {
-		if (!scissor) return true;
-		return IsIntersect_BoxPointF(scissor->worldMinXY, scissor->worldMaxXY, pos_);
+		for (auto scope = scissor.TryGetPointer(); scope;) {
+			if (!IsIntersect_BoxPointF(scope->worldMinXY, scope->worldMaxXY, pos_)) return false;
+			auto next = scope->scissor.TryGetPointer();
+			if (next == scope) break;
+			scope = next;
+		}
+		return true;
 	}
 
 	bool Node::Owns(Node const* node_) const {
@@ -106,6 +111,7 @@ namespace xx {
 	// for ui root node only
 	Node& Node::InitRoot(XY scale_) {
 		typeId = Node::cTypeId;
+		isUIRoot = true;
 		return Init(0, 0, 0, scale_);
 	}
 
@@ -138,6 +144,7 @@ namespace xx {
 	}
 
 	void Node::FindTopESCHandler(Node*& out, int32_t& minZ) {
+		if (!visible || !enabled) return;
 		if (escHandler && z > minZ) {
 			out = this;
 			minZ = z;
@@ -236,6 +243,7 @@ namespace xx {
 
 	void FillZNodes(List<ZNode>& zns, Node* n, bool skipScissorContent) {
 		assert(n);
+		if (!n->visible) return;
 		if (skipScissorContent) {
 			if (n->scissor && n->scissor == n->parent) return;
 		}

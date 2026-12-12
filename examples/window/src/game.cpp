@@ -3,6 +3,7 @@
 #include "scene_menu.h"
 #include "scene_hdr.h"
 #include "scene_ui.h"
+#include "scene_ui_window.h"
 #include "scene_ui_colorpicker.h"
 #include "scene_frames.h"
 #include "scene_frames_gpu.h"
@@ -66,7 +67,8 @@ void Game::GLInit() {
 	*defaultSkin = *defaultConsoleSkin;
 
 	// init entry scene
-	if (startWithChat) SwitchScene<SceneChat>();
+	if (startWithUIWindow) SwitchScene<SceneUIWindow>();
+	else if (startWithChat) SwitchScene<SceneChat>();
 	else if (startWithSpreadsheet) SwitchScene<SceneSpreadsheet>();
 	else if (startWithModelViewer) SwitchScene<SceneModelViewer>();
 	else if (startWithGpuFrames) SwitchScene<SceneFramesGpu>();
@@ -92,7 +94,9 @@ void Game::Update() {
 	if (escape && !escapeDown) {
 		auto uiScene = dynamic_cast<SceneUI*>(scene.pointer);
 		auto spreadsheetScene = dynamic_cast<SceneSpreadsheet*>(scene.pointer);
+		auto windowScene = dynamic_cast<SceneUIWindow*>(scene.pointer);
 		auto handled = (uiScene && uiScene->HandleESC())
+			|| (windowScene && windowScene->HandleESC())
 			|| (spreadsheetScene && spreadsheetScene->HandleESC());
 		if (!handled) {
 			if (dynamic_cast<SceneMenu*>(scene.pointer)) {
