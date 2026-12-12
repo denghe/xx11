@@ -3,7 +3,7 @@
 
 namespace xx {
 
-	Label& Label::Init(int32_t z_, XY position_, XY anchor_, float fontSize_, RGBA8 color_, float colorplus_, Shared<BMFont> bmf_) {
+	Label& Label::Init(int64_t z_, XY position_, XY anchor_, float fontSize_, RGBA8 color_, float colorplus_, Shared<BMFont> bmf_) {
 		assert(typeId == cTypeId);
 		if (!bmf_) bmf_ = bmf ? bmf : skin->font;
 		assert(bmf_);

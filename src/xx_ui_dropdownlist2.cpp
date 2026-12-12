@@ -3,7 +3,7 @@
 
 namespace xx {
 
-	DropDownList2& DropDownList2::InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_) {
+	DropDownList2& DropDownList2::InitBegin(int64_t z_, XY position_, XY anchor_, XY fixedSize_) {
 		RemovePopup();
 		SetToUIHandler(false);
 		children.Clear();
@@ -132,7 +132,7 @@ namespace xx {
 			for (auto& child : node->children) self(self, child.pointer);
 		};
 		findMaxZ(findMaxZ, root);
-		popupZ = std::min(popupZ, std::numeric_limits<int32_t>::max() - 4);
+		popupZ = std::min(popupZ, std::numeric_limits<int64_t>::max() - 4);
 		auto layer = root->Make<Node>();
 		layer->scissor.Reset();
 		layer->inParentArea = false;
@@ -297,7 +297,7 @@ namespace xx {
 
 	DropDownList2::~DropDownList2() { RemovePopup(true); }
 
-	void DropDownList2Item::Init(int32_t z_, Weak<DropDownList2> owner_, int32_t idx_) {
+	void DropDownList2Item::Init(int64_t z_, Weak<DropDownList2> owner_, int32_t idx_) {
 		owner = std::move(owner_);
 		idx = idx_;
 		InitDerived<DropDownList2Item>(z_, {}, { 0, 1 }, 1, owner->size);

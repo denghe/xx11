@@ -3,7 +3,7 @@
 
 namespace xx {
 
-	Link& Link::Init(int32_t z_, XY position_, XY anchor_, float fontSize_) {
+	Link& Link::Init(int64_t z_, XY position_, XY anchor_, float fontSize_) {
 		assert(children.Empty());
 		assert(typeId == cTypeId);
 		assert(fontSize_ > 0);

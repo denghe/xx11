@@ -4,7 +4,7 @@
 
 namespace xx {
 
-	Image& Image::Init(int32_t z_, XY position_, XY anchor_
+	Image& Image::Init(int64_t z_, XY position_, XY anchor_
 		, Frame frame_
 		, XY fixedSize_
 		, bool keepAspect_

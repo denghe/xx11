@@ -24,6 +24,9 @@ namespace xx {
 	}
 
 	void Node::FillTrans() {
+		// SkinUpdate and TransUpdate are virtual and may query or mutate any UI
+		// branch. Invalidate even for movement within the same grid cell.
+		GameBase::UIHoverCacheSuspension hoverScope(*GameBase::instance);
 		// Skin layout may change size, so apply it before computing world bounds.
 		skin->SkinUpdate(this);
 		if (parent) {
@@ -104,7 +107,7 @@ namespace xx {
 		}
 	}
 
-	Node& Node::Init(int32_t z_, XY position_, XY anchor_, XY scale_, XY size_) {
+	Node& Node::Init(int64_t z_, XY position_, XY anchor_, XY scale_, XY size_) {
 		return InitDerived<Node>(z_, position_, anchor_, scale_, size_);
 	}
 
@@ -143,9 +146,9 @@ namespace xx {
 		}
 	}
 
-	void Node::FindTopESCHandler(Node*& out, int32_t& minZ) {
+	void Node::FindTopESCHandler(Node*& out, int64_t& minZ) {
 		if (!visible || !enabled) return;
-		if (escHandler && z > minZ) {
+		if (escHandler && (z > minZ || (!out && z == minZ))) {
 			out = this;
 			minZ = z;
 		}
@@ -158,7 +161,7 @@ namespace xx {
 	// null: not found
 	Node* Node::FindTopESCHandler() {
 		Node* n{};
-		auto minZ = std::numeric_limits<int32_t>::min();
+		auto minZ = std::numeric_limits<int64_t>::min();
 		FindTopESCHandler(n, minZ);
 		return n;
 	}

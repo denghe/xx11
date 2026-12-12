@@ -42,7 +42,7 @@ namespace xx {
 			int32_t OnMouseMove() override;
 		};
 
-		LogView& Init(int32_t z_, XY position_, XY anchor_, XY scale_, XY size_, int32_t maxLogs_ = cDefaultMaxLogs);
+		LogView& Init(int64_t z_, XY position_, XY anchor_, XY scale_, XY size_, int32_t maxLogs_ = cDefaultMaxLogs);
 		Node& RefContent() { return At<Node>(0); }
 		Scale9& RefBackground() { return At<Scale9>(1); }
 		ScrollBar& RefScrollBar() { return At<ScrollBar>(2); }

@@ -20,7 +20,7 @@ namespace xx {
         std::function<void()> onResized = [] {};
         std::function<void()> onClosed = [] {};
 
-        Window& Init(int32_t z_, XY position_, XY anchor_, XY size_, std::string_view title_);
+        Window& Init(int64_t z_, XY position_, XY anchor_, XY size_, std::string_view title_);
         Window& SetTitle(std::string_view title_);
         std::string_view GetTitle() const { return title; }
         Window& SetIcon(Frame icon_ = {});

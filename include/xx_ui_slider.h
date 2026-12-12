@@ -18,7 +18,7 @@ namespace xx {
 			return std::to_string(int32_t(v * 100));
 		};
 
-		Slider& Init(int32_t z_, XY position_, XY anchor_
+		Slider& Init(int64_t z_, XY position_, XY anchor_
 			, float height_
 			, float widthTxtLeft_, float widthBar_, float widthTxtRight_
 			, double value_

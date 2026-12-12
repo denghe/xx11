@@ -47,7 +47,7 @@ namespace xx {
 
         uint32_t typeId{};											// Set by Make; other factory functions must set this field.
         int32_t indexAtParentChildren{ -1 };						// children[idx] == this
-        int32_t z{};												// Global z value for event priority and draw batching.
+        int64_t z{};												// Global z value for event priority and draw batching.
         float alpha{ 1 };											// Used by logic and rendering.
         bool inParentArea{ true };									// Controls visibility checks against the parent's bounds; false for dropdown lists.
         bool visible{ true };										// false: do not draw
@@ -88,7 +88,7 @@ namespace xx {
         void SetScissorRecursive(Weak<Node> scissor_);
 
         template<typename Derived>
-        Derived& InitDerived(int32_t z_ = 0, XY position_ = {}, XY anchor_ = {}, XY scale_ = { 1,1 }, XY size_ = {}) {
+        Derived& InitDerived(int64_t z_ = 0, XY position_ = {}, XY anchor_ = {}, XY scale_ = { 1,1 }, XY size_ = {}) {
             assert(typeId == Derived::cTypeId);
             z = z_;
             position = position_;
@@ -99,7 +99,7 @@ namespace xx {
             return (Derived&)*this;
         }
 
-        Node& Init(int32_t z_ = 0, XY position_ = {}, XY anchor_ = {}, XY scale_ = { 1,1 }, XY size_ = {});
+        Node& Init(int64_t z_ = 0, XY position_ = {}, XY anchor_ = {}, XY scale_ = { 1,1 }, XY size_ = {});
 
         // for ui root node only
         Node& InitRoot(XY scale_);
@@ -132,7 +132,7 @@ namespace xx {
         void SetToUIHandler(bool handle);
         void SwapRemove();
         void Clear();
-        void FindTopESCHandler(Node * &out, int32_t & minZ);
+        void FindTopESCHandler(Node * &out, int64_t & minZ);
 
         // Recursively find the ESC handler with the highest z.
         // null: not found

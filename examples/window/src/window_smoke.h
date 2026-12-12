@@ -6,6 +6,18 @@ namespace window_smoke {
         void OnFocus(xx::InteractionNode*) override {}
     };
 
+    struct LayoutCountingSkin : Skin {
+        using Skin::SkinUpdate;
+        xx::Node const* untouched{};
+        int windowLayouts{}, untouchedLayouts{};
+        void SkinUpdate(xx::Node* node) override {
+            if (node->IsBaseOf<xx::Window>()) ++windowLayouts;
+            if (node == untouched) ++untouchedLayouts;
+            Skin::SkinUpdate(node);
+        }
+        void ResetCounts() { windowLayouts = untouchedLayouts = 0; }
+    };
+
     struct ScissorShader : xx::Shader {
         int ends{};
         void Begin() override {}
@@ -68,16 +80,170 @@ namespace window_smoke {
             game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
             game.BaseUpdate();
         };
-        auto maximumZ = [&](auto&& self, xx::Node const& node) -> int32_t {
+        auto maximumZ = [&](auto&& self, xx::Node const& node) -> int64_t {
             auto result = node.z;
             for (auto const& child : node.children) result = std::max(result, self(self, *child));
             return result;
         };
-        auto minimumZ = [&](auto&& self, xx::Node const& node) -> int32_t {
+        auto minimumZ = [&](auto&& self, xx::Node const& node) -> int64_t {
             auto result = node.z;
             for (auto const& child : node.children) result = std::min(result, self(self, *child));
             return result;
         };
+
+        constexpr int64_t wideZ = int64_t{ 1 } << 40;
+        for (auto baseZ : { -wideZ, wideZ }) {
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            auto lower = root->Make<xx::Node>();
+            lower->Init(baseZ);
+            lower->escHandler = true;
+            auto upper = root->Make<xx::LabelButton>();
+            upper->Init(baseZ + 8, {}, {}, 18).SetTextFTR("64-bit z");
+            upper->escHandler = true;
+            check(lower->z == baseZ && upper->z == baseZ + 8
+                && upper->RefText().z == baseZ + 9 && upper->RefBackground().z == baseZ + 8,
+                "Node and skinned controls preserve positive and negative z values outside the int32 range");
+            check(root->FindTopESCHandler() == upper.pointer,
+                "ESC handler selection preserves priority outside the int32 range");
+            upper->enabled = false;
+            check(root->FindTopESCHandler() == lower.pointer,
+                "ESC handler lookup retains a full-width z when the higher handler is disabled");
+            root->Clear();
+        }
+        {
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            auto lowest = root->Make<xx::Node>();
+            lowest->Init(std::numeric_limits<int64_t>::min());
+            lowest->escHandler = true;
+            check(root->FindTopESCHandler() == lowest.pointer,
+                "an ESC handler at INT64_MIN remains eligible");
+            auto higher = root->Make<xx::Node>();
+            higher->Init(std::numeric_limits<int64_t>::min() + 1);
+            higher->escHandler = true;
+            check(root->FindTopESCHandler() == higher.pointer,
+                "ESC priority still selects the higher handler next to INT64_MIN");
+            root->Clear();
+        }
+
+        {
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            auto bar = root->Make<xx::TaskBar>();
+            bar->Init();
+            auto countingSkin = xx::MakeShared<LayoutCountingSkin>();
+            countingSkin->font = font;
+            auto lower = root->Make<xx::Window>();
+            lower->SetSkin(countingSkin);
+            lower->Init(-wideZ, { -300, -180 }, 0, { 360, 300 }, "Raise only this tree");
+            lower->SetTaskBar(bar);
+            auto lowContent = lower->MakeContent<xx::Node>();
+            lowContent->Init(-wideZ - 5);
+            auto ownContent = lowContent->Make<xx::Node>();
+            ownContent->Init(-wideZ + 40);
+            auto upper = root->Make<xx::Window>();
+            upper->SetSkin(countingSkin);
+            upper->Init(wideZ + 300, { -120, -60 }, 0, { 360, 300 }, "Leave this tree alone");
+            auto highContent = upper->MakeContent<xx::Node>();
+            highContent->Init(wideZ + 2000);
+            countingSkin->untouched = upper.pointer;
+            int unrelatedResizes{};
+            upper->onResized = [&] { ++unrelatedResizes; };
+            auto upperZ = upper->z;
+            auto lowerLowOffset = lowContent->z - lower->z;
+            auto lowerHighOffset = ownContent->z - lower->z;
+            countingSkin->ResetCounts();
+            lower->BringToFront();
+            check(minimumZ(minimumZ, *lower) > maximumZ(maximumZ, *upper)
+                && lowContent->z - lower->z == lowerLowOffset
+                && ownContent->z - lower->z == lowerHighOffset,
+                "raising a Window moves its complete custom z range above every sibling without interleaving descendants");
+            check(upper->z == upperZ && highContent->z == wideZ + 2000 && unrelatedResizes == 0
+                && countingSkin->untouchedLayouts == 0,
+                "raising one Window preserves unrelated Window z values and skips their layout and resize callbacks");
+            bar->Update();
+            auto taskButton = bar->FindButton(lower.pointer);
+            check(bar->z > maximumZ(maximumZ, *lower) && taskButton && taskButton->z > bar->z,
+                "TaskBar and task buttons remain above Window subtrees raised beyond the int32 range");
+            auto raisedZ = lower->z;
+            countingSkin->ResetCounts();
+            for (int32_t i = 0; i < 8; ++i) lower->BringToFront();
+            check(lower->z == raisedZ && countingSkin->windowLayouts == 0 && unrelatedResizes == 0,
+                "repeatedly raising an already frontmost Window neither increases z nor repeats Window layout");
+            countingSkin->untouched = lower.pointer;
+            countingSkin->ResetCounts();
+            upper->BringToFront();
+            check(minimumZ(minimumZ, *upper) > maximumZ(maximumZ, *lower)
+                && lower->z == raisedZ && countingSkin->untouchedLayouts == 0,
+                "switching back raises only the selected Window while retaining the other subtree's stacking range");
+            upper->onResized = [] {};
+            root->Clear();
+        }
+
+        {
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            auto bar = root->Make<xx::TaskBar>();
+            bar->Init();
+            auto lower = root->Make<xx::Window>();
+            lower->Init(100, { -300, -180 }, 0, { 360, 300 }, "Overflow raise");
+            lower->SetTaskBar(bar);
+            auto middle = root->Make<xx::Window>();
+            middle->Init(300, { -200, -140 }, 0, { 360, 300 }, "Overflow middle");
+            auto upper = root->Make<xx::Window>();
+            upper->Init(500, { -100, -100 }, 0, { 360, 300 }, "Overflow upper");
+            auto extreme = upper->MakeContent<xx::Node>();
+            extreme->Init(std::numeric_limits<int64_t>::max() - 8);
+            auto extremeOffset = uint64_t(extreme->z) - uint64_t(upper->z);
+            lower->BringToFront();
+            bar->Update();
+            check(minimumZ(minimumZ, *upper) > maximumZ(maximumZ, *middle)
+                && minimumZ(minimumZ, *lower) > maximumZ(maximumZ, *upper)
+                && uint64_t(extreme->z) - uint64_t(upper->z) == extremeOffset
+                && maximumZ(maximumZ, *lower) < std::numeric_limits<int64_t>::max() - 4
+                && bar->z > maximumZ(maximumZ, *lower),
+                "near-INT64_MAX z ranges recover into disjoint Window subtrees while preserving sibling order and TaskBar priority");
+            auto settledZ = lower->z;
+            for (int32_t i = 0; i < 5; ++i) lower->BringToFront();
+            check(lower->z == settledZ && minimumZ(minimumZ, *lower) > maximumZ(maximumZ, *upper),
+                "an overflow-recovered front Window remains stable when repeatedly raised");
+            middle->BringToFront();
+            bar->Update();
+            check(minimumZ(minimumZ, *middle) > maximumZ(maximumZ, *lower)
+                && minimumZ(minimumZ, *lower) > maximumZ(maximumZ, *upper)
+                && uint64_t(extreme->z) - uint64_t(upper->z) == extremeOffset
+                && bar->z > maximumZ(maximumZ, *middle),
+                "a later raise after overflow recovery still preserves custom z offsets, stacking and task input priority");
+            root->Clear();
+        }
+
+        {
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            auto bar = root->Make<xx::TaskBar>();
+            bar->Init();
+            auto window = root->Make<xx::Window>();
+            window->Init(100, { -160, -80 }, 0, { 320, 240 }, "Sole Window at z ceiling");
+            window->SetTaskBar(bar);
+            auto extreme = window->MakeContent<xx::Node>();
+            extreme->Init(std::numeric_limits<int64_t>::max());
+            auto offset = uint64_t(extreme->z) - uint64_t(window->z);
+            window->BringToFront();
+            bar->Update();
+            auto button = bar->FindButton(window.pointer);
+            check(uint64_t(extreme->z) - uint64_t(window->z) == offset
+                && maximumZ(maximumZ, *window) < std::numeric_limits<int64_t>::max() - 4
+                && bar->z > maximumZ(maximumZ, *window)
+                && button && button->z > bar->z,
+                "a sole Window whose deep content reaches INT64_MAX shifts down intact to restore TaskBar and task input priority");
+            auto settledZ = window->z;
+            window->BringToFront();
+            bar->Update();
+            check(window->z == settledZ && uint64_t(extreme->z) - uint64_t(window->z) == offset,
+                "a sole Window stays at its recovered z after a later raise and automatic update");
+            root->Clear();
+        }
 
         {
             auto previousShader = game.shader;
@@ -88,7 +254,7 @@ namespace window_smoke {
             auto& content = window->RefContent();
             ScissorShader shader;
             xx::List<int32_t> order;
-            auto makeDrawNode = [&](xx::ScrollView& view, int32_t id, int32_t z) {
+            auto makeDrawNode = [&](xx::ScrollView& view, int32_t id, int64_t z) {
                 auto node = view.MakeContent<ScissorDrawNode>();
                 node->order = &order;
                 node->shader = &shader;

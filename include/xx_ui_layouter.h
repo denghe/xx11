@@ -20,7 +20,7 @@ namespace xx {
 		float leftMargin{};									//
 
 		// step 1
-		Layouter& InitBegin(Shared<Node> target_, int32_t z_, XY position_, XY anchor_, float width_);
+		Layouter& InitBegin(Shared<Node> target_, int64_t z_, XY position_, XY anchor_, float width_);
 		// Step 2: Append content.
 		// step 3
 		Layouter& InitEnd();

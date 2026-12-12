@@ -44,7 +44,7 @@ namespace xx {
     TaskBar::TaskButton::~TaskButton() = default;
     TaskBar::~TaskBar() { destroying = true; DetachWindows(); }
 
-    TaskBar& TaskBar::Init(int32_t z_) {
+    TaskBar& TaskBar::Init(int64_t z_) {
         assert(children.Empty());
         z = z_;
         anchor = {};
@@ -99,6 +99,7 @@ namespace xx {
             button->SetSkin(skin);
             button->window = entry.window;
             button->Init(z + 1, {}, {}, {});
+            button->visible = false;
             auto weakBar = WeakFromThis(this);
             auto weakWindow = entry.window;
             button->onClicked = [weakBar, weakWindow] {
@@ -109,7 +110,7 @@ namespace xx {
             entry.button = button;
         }
         entries.push_back(std::move(entry));
-        if (initialized) RefreshLayout();
+        layoutDirty = true;
     }
 
     void TaskBar::UnregisterWindow(Window* window_) {
@@ -117,16 +118,24 @@ namespace xx {
             if (it->window.TryGetPointer() != window_) { ++it; continue; }
             if (auto button = it->button.Lock(); button && button->parent) button->SwapRemove();
             it = entries.erase(it);
+            layoutDirty = true;
         }
         // May be called during parent/Window destruction. Defer layout until update.
     }
 
     void TaskBar::Prune() {
-        for (auto it = entries.begin(); it != entries.end();) {
-            if (IsManaged(it->window.TryGetPointer())) { ++it; continue; }
-            if (auto button = it->button.Lock(); button && button->parent) button->SwapRemove();
-            it = entries.erase(it);
+        size_t kept{};
+        for (size_t i = 0; i < entries.size(); ++i) {
+            if (IsManaged(entries[i].window.TryGetPointer())) {
+                if (kept != i) entries[kept] = std::move(entries[i]);
+                ++kept;
+            }
+            else {
+                if (auto button = entries[i].button.Lock(); button && button->parent) button->SwapRemove();
+                layoutDirty = true;
+            }
         }
+        entries.resize(kept);
     }
 
     size_t TaskBar::GetWindowCount() const {
@@ -151,15 +160,20 @@ namespace xx {
 
     void TaskBar::NotifyWindowChanged(Window* window_) {
         if (destroying || refreshing) return;
-        RefreshLayout();
-        if (!window_ || !window_->IsActive() || !visibleCount) return;
-        for (size_t i = 0; i < entries.size(); ++i) {
-            if (entries[i].window.TryGetPointer() == window_ && (i < firstVisible || i >= firstVisible + visibleCount)) {
-                firstVisible = i / visibleCount * visibleCount;
-                RefreshLayout();
-                break;
-            }
+        layoutDirty = true;
+        if (window_ && window_->IsActive()) revealWindow = WeakFromThis(window_);
+    }
+
+    void TaskBar::NotifyWindowRaised(Window* window_, int64_t maxZ_) {
+        if (destroying) return;
+        // z is read live by both hit testing and draw collection, so raising
+        // the bar needs no transform or skin work on thousands of task buttons.
+        if (maxZ_ < std::numeric_limits<int64_t>::max() - 3 && z <= maxZ_ + 1) {
+            z = maxZ_ + 2;
+            for (auto& child : children) if (child) child->z = z + 1;
         }
+        layoutDirty = true;
+        if (IsManaged(window_)) revealWindow = WeakFromThis(window_);
     }
 
     void TaskBar::ActivateWindow(Window* window_) {
@@ -169,7 +183,58 @@ namespace xx {
         if (window_->IsMinimized()) window_->Restore();
         else if (window_->IsActive()) window_->Minimize();
         else if (GameBase::instance->IsUIInputAllowed(window_)) window_->BringToFront();
-        RefreshLayout();
+        EnsureLayout();
+    }
+
+    TaskBar::LayoutState TaskBar::CaptureLayoutState() const {
+        auto& g = *GameBase::instance;
+        auto p = parent.TryGetPointer();
+        auto const& cfg = skin->taskBar;
+        return { p, scissor.TryGetPointer(), g.worldMinXY, g.worldMaxXY,
+            p ? p->worldScale : XY{}, p ? p->worldMinXY : XY{},
+            scale, position, anchor, size, alpha, cfg.height, cfg.buttonSize,
+            cfg.spacing, cfg.padding, z, enabled, visible, dockEdge };
+    }
+
+    void TaskBar::CheckWindows() {
+        Prune();
+        // Public Node fields can change without a notification. Observe live
+        // trees, but leave skins, text and transforms alone on unchanged frames.
+        auto maxZ = std::numeric_limits<int64_t>::min();
+        bool hasWindow{};
+        auto scan = [&](auto&& walk, Node const* node) -> void {
+            if (!node) return;
+            hasWindow = true;
+            maxZ = std::max(maxZ, node->z);
+            for (auto const& child : node->children) if (child) walk(walk, child.pointer);
+        };
+        auto p = parent.TryGetPointer();
+        if (p) for (auto const& child : p->children)
+            if (child && child->IsBaseOf<Window>()) scan(scan, child.pointer);
+        for (auto const& entry : entries) {
+            auto window = entry.window.TryGetPointer();
+            if (window->parent.TryGetPointer() != p) scan(scan, window);
+            if (auto button = entry.button.TryGetPointer(); button && button->enabled != (enabled && window->enabled))
+                layoutDirty = true;
+        }
+        if (hasWindow && maxZ < std::numeric_limits<int64_t>::max() - 3 && z <= maxZ + 1) {
+            z = maxZ + 2;
+            layoutDirty = true;
+        }
+    }
+
+    void TaskBar::EnsureLayout() {
+        if (layoutDirty || !hasLayoutState || !(CaptureLayoutState() == lastLayoutState)) RefreshLayout();
+    }
+
+    size_t TaskBar::GetFirstVisibleIndex() const {
+        const_cast<TaskBar*>(this)->EnsureLayout();
+        return firstVisible;
+    }
+
+    size_t TaskBar::GetVisibleWindowCount() const {
+        const_cast<TaskBar*>(this)->EnsureLayout();
+        return visibleCount;
     }
 
     std::pair<XY, XY> TaskBar::GetWorkAreaWorld() const {
@@ -195,11 +260,17 @@ namespace xx {
     void TaskBar::ApplyLayout() {
         if (!initialized || refreshing || destroying) return;
         refreshing = true;
-        Prune();
+        CheckWindows();
+        layoutDirty = false;
         auto& g = *GameBase::instance;
         auto min = parent ? parent->ToLocalPos(g.worldMinXY) : g.worldMinXY;
         auto max = parent ? parent->ToLocalPos(g.worldMaxXY) : g.worldMaxXY;
-        if (scale.x == 0.f || scale.y == 0.f) { refreshing = false; return; }
+        auto finish = [&] {
+            lastLayoutState = CaptureLayoutState();
+            hasLayoutState = true;
+            refreshing = false;
+        };
+        if (scale.x == 0.f || scale.y == 0.f) { finish(); return; }
         auto const& cfg = skin->taskBar;
         auto vertical = IsVertical();
         anchor = {};
@@ -209,26 +280,12 @@ namespace xx {
         else size.y = std::min(std::max(0.f, cfg.height), size.y);
         if (dockEdge == DockEdge::Top) position.y = max.y - size.y * scale.y;
         else if (dockEdge == DockEdge::Right) position.x = max.x - size.x * scale.x;
-        // Keep the bar above all sibling windows, including unmanaged windows.
-        auto findZ = [&](Node* node) {
-            if (!node || node == this || !node->IsBaseOf<Window>()) return;
-            auto maxZ = node->z;
-            auto scan = [&](auto&& walk, Node* n) -> void {
-                if (!n) return;
-                maxZ = std::max(maxZ, n->z);
-                for (auto& c : n->children) if (c) walk(walk, c.pointer);
-            };
-            scan(scan, node);
-            if (maxZ < std::numeric_limits<int32_t>::max() - 4) z = std::max(z, maxZ + 2);
-        };
-        if (parent) for (auto& child : parent->children) if (child) findZ(child.pointer);
-        for (auto const& entry : entries) findZ(entry.window.TryGetPointer());
         auto length = vertical ? size.y : size.x;
         auto breadth = vertical ? size.x : size.y;
         if (length <= 0.f || breadth <= 0.f) {
             for (auto& child : children) if (child) child->visible = false;
             firstVisible = visibleCount = 0;
-            refreshing = false;
+            finish();
             return;
         }
         auto padding = std::clamp(cfg.padding, 0.f, length * .1f);
@@ -263,7 +320,15 @@ namespace xx {
         visibleCount = std::min(slots, entries.size());
         if (!overflow) firstVisible = 0;
         if (entries.empty()) firstVisible = 0;
-        else firstVisible = std::min(firstVisible, entries.size() - 1);
+        else if (firstVisible >= entries.size())
+            firstVisible = visibleCount ? (entries.size() - 1) / visibleCount * visibleCount : 0;
+        if (auto window = revealWindow.Lock(); window && visibleCount && window->IsActive()) {
+            for (size_t i = 0; i < entries.size(); ++i) if (entries[i].window.TryGetPointer() == window.pointer) {
+                if (i < firstVisible || i >= firstVisible + visibleCount) firstVisible = i / visibleCount * visibleCount;
+                break;
+            }
+        }
+        revealWindow.Reset();
         place(RefPreviousButton(), start, overflow);
         RefPreviousButton().enabled = enabled && firstVisible > 0;
         if (overflow) start += pageExtent + spacing;
@@ -277,7 +342,7 @@ namespace xx {
         }
         place(RefNextButton(), length - padding - extent, overflow);
         RefNextButton().enabled = enabled && firstVisible + visibleCount < entries.size();
-        refreshing = false;
+        finish();
     }
 
     void TaskBar::RefreshLayout() {
@@ -286,7 +351,9 @@ namespace xx {
     }
 
     void TaskBar::ScrollPage(int32_t direction_) {
+        EnsureLayout();
         if (!initialized || !visibleCount) return;
+        revealWindow.Reset();
         if (direction_ < 0) firstVisible -= std::min(firstVisible, visibleCount);
         else if (firstVisible + visibleCount < entries.size()) firstVisible += visibleCount;
         RefreshLayout();
@@ -307,7 +374,8 @@ namespace xx {
 
     int32_t TaskBar::Update() {
         if (!parent) { DetachWindows(); return 1; }
-        RefreshLayout();
+        CheckWindows();
+        EnsureLayout();
         auto work = GetWorkAreaWorld();
         if (!hasWorkArea || work.first != lastWorkMin || work.second != lastWorkMax) {
             hasWorkArea = true;

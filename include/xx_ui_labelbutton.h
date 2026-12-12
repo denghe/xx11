@@ -14,7 +14,7 @@ namespace xx {
 		XY textPadding{};
 
 		// Create the Label and Scale9 children.
-		LabelButton& Init(int32_t z_, XY position_, XY anchor_
+		LabelButton& Init(int64_t z_, XY position_, XY anchor_
 			, float fontSize_ = 0, XY fixedSize_ = {}
 		);
 

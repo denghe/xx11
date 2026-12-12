@@ -9,6 +9,18 @@ namespace taskbar_smoke {
         void OnFocus(xx::InteractionNode*) override {}
     };
 
+    struct LayoutCountingSkin : Skin {
+        using Skin::SkinUpdate;
+        int barLayouts{}, buttonTransforms{};
+        void SkinUpdate(xx::Node* node) override {
+            if (node->IsBaseOf<xx::TaskBar>()) ++barLayouts;
+            if (node->IsBaseOf<xx::Button>() && node->parent
+                && node->parent->IsBaseOf<xx::TaskBar>()) ++buttonTransforms;
+            Skin::SkinUpdate(node);
+        }
+        void ResetCounts() { barLayouts = buttonTransforms = 0; }
+    };
+
     template<typename Check>
     void Run(xx::GameBase& game, Check&& check) {
         auto previousSkin = game.defaultSkin;
@@ -428,6 +440,144 @@ namespace taskbar_smoke {
                 && !bar->RefPreviousButton().visible,
                 "closing overflow Windows removes page controls along with the task entries");
             root->Clear();
+        }
+
+        clearInput();
+        {
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            auto countingSkin = xx::MakeShared<LayoutCountingSkin>();
+            countingSkin->font = font;
+            auto bar = root->Make<xx::TaskBar>();
+            bar->SetSkin(countingSkin);
+            bar->Init();
+            std::vector<xx::Shared<xx::Window>> windows;
+            for (int32_t i = 0; i < 40; ++i) {
+                auto window = root->Make<xx::Window>();
+                window->Init(100 + i * 30, { -100, -100 }, 0, { 300, 200 }, std::format("Cached task {}", i));
+                window->SetTaskBar(bar);
+                windows.push_back(window);
+            }
+            windows.front()->BringToFront();
+            bar->Update();
+            countingSkin->ResetCounts();
+            for (int32_t i = 0; i < 5; ++i) bar->Update();
+            check(countingSkin->barLayouts == 0 && countingSkin->buttonTransforms == 0,
+                "unchanged TaskBar updates preserve every button transform without repeating layout");
+
+            auto first = windows.front();
+            auto firstButton = bar->FindButton(first.pointer);
+            first->enabled = false;
+            bar->Update();
+            check(firstButton && !firstButton->enabled && bar->GetWindowCount() == windows.size(),
+                "a direct Window enabled change updates its existing task on the next automatic update");
+            first->enabled = true;
+            first->visible = false;
+            bar->Update();
+            check(firstButton && firstButton->enabled && firstButton->visible
+                && bar->GetWindowCount() == windows.size(),
+                "hiding a Window directly preserves its task and does not leave stale disabled state");
+            first->visible = true;
+            bar->enabled = false;
+            bar->alpha = .4f;
+            bar->Update();
+            check(firstButton && !firstButton->enabled && close(firstButton->alpha, .4f)
+                && close(bar->RefStartButton().alpha, .4f),
+                "direct TaskBar enabled and alpha changes reach the currently visible buttons");
+            bar->enabled = true;
+            bar->alpha = 1;
+            bar->Update();
+
+            auto unmanaged = root->Make<xx::Window>();
+            unmanaged->Init(1000000, { -100, -100 }, 0, { 300, 200 }, "Unmanaged deep content");
+            auto inner = unmanaged->MakeContent<xx::Node>();
+            inner->Init(unmanaged->z + 10);
+            auto deep = inner->Make<xx::Button>();
+            deep->Init(2000000, {}, 0, { 20, 20 });
+            bar->Update();
+            check(bar->z > deep->z && firstButton && firstButton->z > deep->z,
+                "TaskBar detects a newly added unmanaged sibling's deeply nested high-z content");
+            deep->z = 3000000;
+            bar->Update();
+            check(bar->z > deep->z && firstButton && firstButton->z > deep->z,
+                "direct deep content z changes invalidate TaskBar stacking without an explicit refresh");
+            deep->z = bar->z;
+            bar->Update();
+            check(bar->z >= deep->z + 2 && firstButton && firstButton->z > deep->z,
+                "a Window descendant raised to exactly the TaskBar z cannot tie its drawing or input priority");
+            deep->z = bar->z - 1;
+            bar->Update();
+            check(bar->z >= deep->z + 2,
+                "TaskBar retains its stacking gap when direct content changes leave only one z level of clearance");
+
+            auto last = windows.back();
+            last->BringToFront();
+            bar->Update();
+            auto lastButton = bar->FindButton(last.pointer);
+            check(lastButton && lastButton->visible && bar->GetFirstVisibleIndex() > 0,
+                "raising an off-page Window automatically exposes its task on the matching page");
+            first->BringToFront();
+            bar->Update();
+            check(firstButton && firstButton->visible && bar->GetFirstVisibleIndex() == 0
+                && lastButton && !lastButton->visible && !game.IsUIInputAllowed(lastButton),
+                "raising a first-page Window hides the previous page and removes its task buttons from input");
+
+            for (int32_t page = 0; page < 40 && bar->RefNextButton().enabled; ++page) bar->ScrollPage(1);
+            auto lastPageStart = bar->GetFirstVisibleIndex();
+            for (size_t i = lastPageStart; i < windows.size(); ++i) windows[i]->Close();
+            bar->Update();
+            auto survivor = lastPageStart ? bar->FindButton(windows[lastPageStart - 1].pointer) : nullptr;
+            check(lastPageStart > 0 && bar->GetWindowCount() == lastPageStart
+                && bar->GetFirstVisibleIndex() < lastPageStart && !bar->RefNextButton().enabled
+                && survivor && survivor->visible && survivor->worldMaxXY.x <= bar->worldMaxXY.x,
+                "deleting the entire final page clamps paging to reachable surviving tasks");
+
+            auto count = bar->GetWindowCount();
+            first->SwapRemove();
+            bar->Update();
+            check(bar->GetWindowCount() + 1 == count && !bar->FindButton(first.pointer),
+                "automatic update prunes a directly detached Window even while a caller retains it");
+            auto otherRoot = xx::MakeShared<xx::Node>();
+            otherRoot->InitRoot(1);
+            auto reparented = windows[1];
+            auto oldButton = bar->FindButton(reparented.pointer);
+            reparented->SwapRemove();
+            otherRoot->Add(reparented);
+            reparented->RefreshLayout();
+            bar->Update();
+            check(bar->GetWindowCount() + 1 == count && bar->FindButton(reparented.pointer) == oldButton,
+                "reparenting a managed Window preserves its weak task association without duplicate buttons");
+            auto expired = xx::WeakFromThis(windows[2].pointer);
+            windows[2]->SwapRemove();
+            windows[2].Reset();
+            bar->Update();
+            check(!expired && bar->GetWindowCount() + 2 == count,
+                "destroying a detached Window removes its cached task on automatic update");
+
+            countingSkin->taskBar.height += 8;
+            bar->Update();
+            check(close(bar->worldSize.y, countingSkin->taskBar.height),
+                "in-place TaskBar skin geometry changes invalidate its cached layout");
+            bar->scale = { 1.1f, 1.5f };
+            bar->Update();
+            check(close(bar->worldSize.y, countingSkin->taskBar.height * 1.5f)
+                && close(bar->worldMaxXY.x, game.worldMaxXY.x),
+                "a direct TaskBar scale change recomputes its docked bounds on update");
+            game.worldMinXY = { -450, -320 };
+            game.worldMaxXY = { 450, 320 };
+            game.windowSize = { 900, 640 };
+            bar->Update();
+            check(same(bar->worldMinXY, game.worldMinXY) && close(bar->worldMaxXY.x, game.worldMaxXY.x),
+                "viewport changes refresh cached TaskBar docking without requiring a root resize");
+            countingSkin->ResetCounts();
+            for (int32_t i = 0; i < 5; ++i) bar->Update();
+            check(countingSkin->barLayouts == 0 && countingSkin->buttonTransforms == 0,
+                "TaskBar returns to zero repeated layout after membership, paging and geometry changes settle");
+            root->Clear();
+            otherRoot->Clear();
+            game.windowSize = { 800, 600 };
+            game.worldMinXY = { -400, -300 };
+            game.worldMaxXY = { 400, 300 };
         }
 
         clearInput();

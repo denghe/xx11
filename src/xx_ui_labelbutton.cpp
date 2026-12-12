@@ -5,7 +5,7 @@
 namespace xx {
 
 	// step1
-	LabelButton& LabelButton::Init(int32_t z_, XY position_, XY anchor_
+	LabelButton& LabelButton::Init(int64_t z_, XY position_, XY anchor_
 		, float fontSize_, XY fixedSize_
 	) {
 		assert(children.Empty());

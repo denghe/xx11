@@ -14,7 +14,7 @@ namespace xx {
 		bool autoMarginLeft{};
 
 		// step 1
-		ImageLabelButton& Init(int32_t z_, XY position_, XY anchor_
+		ImageLabelButton& Init(int64_t z_, XY position_, XY anchor_
 			, float fontSize_ = 0, float marginLeft_ = 0, XY fixedSize_ = {}
 		);
 

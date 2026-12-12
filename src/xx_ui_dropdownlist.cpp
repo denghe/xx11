@@ -11,7 +11,7 @@ namespace xx {
 	}
 
 	// init step 1/2
-	DropDownList& DropDownList::InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_) {
+	DropDownList& DropDownList::InitBegin(int64_t z_, XY position_, XY anchor_, XY fixedSize_) {
 		assert(typeId == cTypeId);
 		focused = false;
 		z = z_;
@@ -94,7 +94,7 @@ namespace xx {
 	/*********************************************************************************************/
 
 
-	void DropDownListItem::Init(int32_t z_, Weak<DropDownList> owner_, int32_t idx_, bool highLight_) {
+	void DropDownListItem::Init(int64_t z_, Weak<DropDownList> owner_, int32_t idx_, bool highLight_) {
 		assert(typeId == cTypeId);
 		z = z_;
 		owner = std::move(owner_);

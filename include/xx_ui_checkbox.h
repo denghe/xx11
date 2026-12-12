@@ -11,7 +11,7 @@ namespace xx {
 		bool value{};
 		std::function<void(int32_t)> onValueChanged = [](bool v) { printf("CheckBox value = %d", v); };
 
-		CheckBox& Init(int32_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_);
+		CheckBox& Init(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_);
 
 		Label& RefText() { return At<Label>(0); }
 		Image& RefCheckMark() { return At<Image>(1); }

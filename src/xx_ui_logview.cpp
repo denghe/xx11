@@ -12,7 +12,7 @@ namespace xx {
 			|| handler->IsBaseOf<LogView>() || handler->IsBaseOf<LogView::ScrollBar>());
 	}
 
-	LogView& LogView::Init(int32_t z_, XY position_, XY anchor_, XY scale_, XY size_, int32_t maxLogs_) {
+	LogView& LogView::Init(int64_t z_, XY position_, XY anchor_, XY scale_, XY size_, int32_t maxLogs_) {
 		assert(maxLogs_ > 0 && size_.x >= 0 && size_.y >= 0);
 		auto self = WeakFromThis(this).Lock();
 		auto before = revision;
@@ -424,7 +424,7 @@ namespace xx {
 		background.visible = visible;
 		background.enabled = enabled;
 		background.alpha = alpha;
-		background.Init(z == std::numeric_limits<int32_t>::min() ? z : z - 1,
+		background.Init(z == std::numeric_limits<int64_t>::min() ? z : z - 1,
 			anchor * backgroundSize - cfg.backgroundPaddings.LeftBottom(), anchor, backgroundSize,
 			cfg.background, cfg.colorplus);
 
@@ -446,7 +446,7 @@ namespace xx {
 			for (auto& child : node->children) self(self, child.pointer);
 		};
 		maxZ(maxZ, &RefContent());
-		if (barZ < std::numeric_limits<int32_t>::max()) ++barZ;
+		if (barZ < std::numeric_limits<int64_t>::max()) ++barZ;
 		bar.z = barZ;
 		bar.position = { size.x - width, 0 };
 		bar.anchor = {};
@@ -457,7 +457,7 @@ namespace xx {
 		bar.thumbOffset = shown ? float((size.y - bar.thumbLength) * (1.0 - scrollOffset / GetMaxScrollOffset())) : 0.f;
 		bar.RefTrack().Init(barZ, {}, {}, bar.size,
 			cfg.scrollBarTrack);
-		bar.RefThumb().Init(barZ < std::numeric_limits<int32_t>::max() ? barZ + 1 : barZ,
+		bar.RefThumb().Init(barZ < std::numeric_limits<int64_t>::max() ? barZ + 1 : barZ,
 			{ 0, bar.thumbOffset }, {}, { width, bar.thumbLength },
 			cfg.scrollBarThumb);
 		bar.UpdateAppearance();

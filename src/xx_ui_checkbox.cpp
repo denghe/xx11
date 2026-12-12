@@ -4,7 +4,7 @@
 
 namespace xx {
 
-	CheckBox& CheckBox::Init(int32_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_) {
+	CheckBox& CheckBox::Init(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_) {
 		assert(typeId == cTypeId);
 		z = z_;
 		position = position_;

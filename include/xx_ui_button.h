@@ -19,7 +19,7 @@ namespace xx {
 			printf("Button onClicked\n");
 		};
 
-		Button& Init(int32_t z_, XY position_, XY anchor_, XY size_);
+		Button& Init(int64_t z_, XY position_, XY anchor_, XY size_);
 
 		virtual int32_t OnMouseDown(int32_t btnId_) override;
 		virtual int32_t OnMouseMove() override;

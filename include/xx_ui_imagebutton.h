@@ -9,7 +9,7 @@ namespace xx {
 		static constexpr uint32_t cTypeId{ 0x00021111 };
 		float borderWidth{};
 
-		ImageButton& Init(int32_t z_, XY position_, XY anchor_, float borderWidth_
+		ImageButton& Init(int64_t z_, XY position_, XY anchor_, float borderWidth_
 			, Frame frame_
 			, XY fixedSize_ = 0
 			, bool keepAspect_ = true

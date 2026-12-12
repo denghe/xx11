@@ -4,7 +4,7 @@
 
 namespace xx {
 
-	ImageLabelButton& ImageLabelButton::Init(int32_t z_, XY position_, XY anchor_
+	ImageLabelButton& ImageLabelButton::Init(int64_t z_, XY position_, XY anchor_
 		, float fontSize_, float marginLeft_, XY fixedSize_
 	) {
 		assert(children.Empty());

@@ -13,7 +13,7 @@ namespace xx {
 			|| handler->IsBaseOf<LogView>() || handler->IsBaseOf<LogView::ScrollBar>());
 	}
 
-	void ScrollView::Init(int32_t z_, XY const& position_, XY const& anchor_, XY const& scale_, XY const& size_, XY const& contentSize_) {
+	void ScrollView::Init(int64_t z_, XY const& position_, XY const& anchor_, XY const& scale_, XY const& size_, XY const& contentSize_) {
 		SetToUIHandler(false);
 		StopInertia();
 		draggingContent = false;
@@ -66,7 +66,7 @@ namespace xx {
 		background->visible = visible;
 		background->enabled = enabled;
 		background->alpha = alpha;
-		background->Init(z == std::numeric_limits<int32_t>::min() ? z : z - 1,
+		background->Init(z == std::numeric_limits<int64_t>::min() ? z : z - 1,
 			backgroundPosition, anchor, backgroundSize,
 			cfg.background, cfg.colorplus);
 	}
@@ -165,6 +165,8 @@ namespace xx {
 			scrollBarsDirty = false;
 			return;
 		}
+		// Visibility and z are written before FillTrans; keep all layout work live.
+		GameBase::UIHoverCacheSuspension hoverScope(*GameBase::instance);
 		auto const& cfg = skin->scrollView.Get(this);
 		auto width = std::max(0.f, std::min(scrollBarWidth < 0.f ? cfg.scrollBarWidth : scrollBarWidth, size.x));
 		auto height = std::max(0.f, std::min(scrollBarHeight < 0.f ? cfg.scrollBarHeight : scrollBarHeight, size.y));
@@ -178,8 +180,8 @@ namespace xx {
 			for (auto& child : node->children) self(self, child.pointer);
 		};
 		findMaxZ(findMaxZ, children[0].pointer);
-		if (barZ < std::numeric_limits<int32_t>::max()) ++barZ;
-		auto thumbZ = barZ < std::numeric_limits<int32_t>::max() ? barZ + 1 : barZ;
+		if (barZ < std::numeric_limits<int64_t>::max()) ++barZ;
+		auto thumbZ = barZ < std::numeric_limits<int64_t>::max() ? barZ + 1 : barZ;
 		for (int32_t axis = 0; axis < 2; ++axis) {
 			auto bar = scrollBars[axis].TryGetPointer();
 			if (!bar) continue;
@@ -442,7 +444,7 @@ namespace xx {
 				break;
 			}
 		}
-		auto isHovered = active && eb.IsUIHoverAllowed(this);
+		auto isHovered = active && eb.IsUIScrollViewHoverAllowed(this);
 		auto keyboardHandler = eb.GetUIKeyboardHandler();
 		if (isHovered && (!keyboardHandler || IsScrollKeyboardHandlerForScrollView(keyboardHandler.pointer))) {
 			if (keyboardHandler.pointer != this) {

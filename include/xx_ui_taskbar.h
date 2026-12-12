@@ -31,7 +31,7 @@ namespace xx {
 
         TaskBar();
         ~TaskBar() override;
-        TaskBar& Init(int32_t z_ = 10000);
+        TaskBar& Init(int64_t z_ = 10000);
         // May be configured before Init; changing it updates maximized Windows.
         TaskBar& SetDockEdge(DockEdge edge_);
         DockEdge GetDockEdge() const { return dockEdge; }
@@ -42,6 +42,9 @@ namespace xx {
         void RegisterWindow(Window* window_);
         void UnregisterWindow(Window* window_);
         void NotifyWindowChanged(Window* window_);
+        // Raising a window updates input/draw order immediately; geometry is
+        // refreshed once on the next update, including during bulk creation.
+        void NotifyWindowRaised(Window* window_, int64_t maxZ_);
         size_t GetWindowCount() const;
         TaskButton* FindButton(Window const* window_) const;
         Window* GetActiveWindow() const;
@@ -51,8 +54,8 @@ namespace xx {
         PageButton& RefPreviousButton() { return At<PageButton>(1); }
         PageButton& RefNextButton() { return At<PageButton>(2); }
         void ScrollPage(int32_t direction_);
-        size_t GetFirstVisibleIndex() const { return firstVisible; }
-        size_t GetVisibleWindowCount() const { return visibleCount; }
+        size_t GetFirstVisibleIndex() const;
+        size_t GetVisibleWindowCount() const;
         void Draw() override;
         int32_t OnMouseDown(int32_t) override { return 1; }
         int32_t OnMouseMove() override { return 1; }
@@ -69,6 +72,23 @@ namespace xx {
         XY lastWorkMin{}, lastWorkMax{};
         bool hasWorkArea{};
         bool initialized{}, refreshing{}, destroying{};
+        bool layoutDirty{ true }, hasLayoutState{};
+        Weak<Window> revealWindow;
+        struct LayoutState {
+            Node const* parent{};
+            Node const* scissor{};
+            XY viewportMin{}, viewportMax{}, parentScale{}, parentPosition{};
+            XY scale{}, position{}, anchor{}, size{};
+            float alpha{}, height{}, buttonSize{}, spacing{}, padding{};
+            int64_t z{};
+            bool enabled{}, visible{};
+            DockEdge edge{};
+            bool operator==(LayoutState const&) const = default;
+        };
+        LayoutState lastLayoutState;
+        LayoutState CaptureLayoutState() const;
+        void CheckWindows();
+        void EnsureLayout();
         bool IsManaged(Window const* window_) const;
         void Prune();
         void DetachWindows();

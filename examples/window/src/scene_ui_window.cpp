@@ -78,6 +78,7 @@ void SceneUIWindow::Init() {
 		{ "New window", [this] { AddWindow(); } },
 		{ "Standalone", [this] { AddWindow(false, false); } },
 		{ "Empty window", [this] { AddEmptyWindow(); } },
+		{ "Empty windows", [this] { for (int i=0;i<100;i++) AddEmptyWindow(); } },
 		{ "Modal window", [this] { AddWindow(true); } },
 		{ "Reset", [this] { ResetWindows(); } },
 		{ "Back", [] { gg.SwitchScene<SceneMenu>(); } }

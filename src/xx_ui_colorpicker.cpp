@@ -51,7 +51,7 @@ namespace xx {
 		return std::format("#{:02X}{:02X}{:02X}", c_.r, c_.g, c_.b);
 	}
 
-	ColorPicker& ColorPicker::Init(int32_t z_, XY position_, XY anchor_, XY size_
+	ColorPicker& ColorPicker::Init(int64_t z_, XY position_, XY anchor_, XY size_
 		, RGBA8 color_, bool alphaEnabled_) {
 		assert(children.Empty());
 		assert(typeId == cTypeId);

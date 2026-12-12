@@ -12,7 +12,7 @@ namespace xx {
 			printf("Background Outside clicked.");
 		};
 
-		Background& Init(int32_t z_, Weak<Node> contentArea_);
+		Background& Init(int64_t z_, Weak<Node> contentArea_);
 		virtual int32_t OnMouseDown(int32_t btnId_) override;
 		virtual int32_t OnMouseMove() override;
 		virtual void HandleESC() override;

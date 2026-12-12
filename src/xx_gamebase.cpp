@@ -5,6 +5,8 @@
 #include "xx_gamebase.h"
 #include "xx_console.h"
 #include "xx_spine.h"
+#include "xx_ui_scrollview.h"
+#include <typeinfo>
 
 #ifdef _WIN32
 #include <mmsystem.h>   // timeBeginPeriod / timeEndPeriod
@@ -434,17 +436,50 @@ namespace xx {
 		return !modal || modal->Owns(node_);
 	}
 
+	GameBase::UIHoverCacheSuspension::UIHoverCacheSuspension(GameBase& game_)
+		: game(game_), enabled(game_.uiHoverCacheEnabled) {
+		game.uiHoverCacheEnabled = false;
+		game.uiHoverCacheValid = false;
+	}
+
+	GameBase::UIHoverCacheSuspension::~UIHoverCacheSuspension() {
+		game.uiHoverCacheValid = false;
+		game.uiHoverCacheEnabled = enabled;
+	}
+
 	bool GameBase::IsUIHoverAllowed(Node const* node_) const {
+		return QueryUIHover(node_, false);
+	}
+
+	bool GameBase::IsUIScrollViewHoverAllowed(Node const* node_) {
+		// Authorize only the initial hover query in the audited Update body.
+		// Queries from user code always remain live and cannot populate the cache.
+		auto reuse = uiHoverCacheEnabled;
+		uiHoverCacheEnabled = false;
+		return QueryUIHover(node_, reuse);
+	}
+
+	bool GameBase::QueryUIHover(Node const* node_, bool reuse) const {
 		if (!IsUIInputAllowed(node_) || !node_->PosInArea(mousePos)) return false;
 		auto point = uiGrid.worldSize * .5f + mousePos;
 		if (point.x < 0 || point.y < 0 || point.x >= uiGrid.worldSize.x || point.y >= uiGrid.worldSize.y) return false;
 		auto cell = (point * uiGrid._1_cellSize).As<int32_t>();
+		if (reuse && uiHoverCacheValid && uiHoverCachePosition == mousePos
+			&& (!uiHoverCacheTop.h || uiHoverCacheTop)) {
+			auto top = uiHoverCacheTop.TryGetPointer();
+			return !top || node_->Owns(top);
+		}
 		Node const* top{};
 		// Read the cell directly so hover checks cannot replace an active event query.
 		for (auto index : uiGrid.cells[cell.y * uiGrid.gridSize.x + cell.x]) {
 			auto candidate = static_cast<Node const*>(uiGrid.NodeAt(index).ud);
 			if (!candidate || !IsUIInputAllowed(candidate) || !candidate->PosInArea(mousePos)) continue;
 			if (!top || candidate->z > top->z) top = candidate;
+		}
+		if (reuse) {
+			uiHoverCacheTop = top ? WeakFromThis(const_cast<Node*>(top)) : Weak<Node>{};
+			uiHoverCachePosition = mousePos;
+			uiHoverCacheValid = true;
 		}
 		return !top || node_->Owns(top);
 	}
@@ -601,6 +636,7 @@ namespace xx {
 	void GameBase::SetUIKeyboardHandler(Weak<MouseEventHandlerNode> handler_) {
 		if (handler_ && !IsUIInputAllowed(handler_.TryGetPointer())) handler_.Reset();
 		if (uiKeyboardHandler.h == handler_.h) return;
+		UIHoverCacheSuspension hoverScope(*this);
 		auto previous = uiKeyboardHandler.Lock();
 		uiKeyboardHandler = std::move(handler_);
 		++uiKeyboardFocusVersion;
@@ -709,25 +745,36 @@ namespace xx {
 		}
 	}
 
-	void GameBase::BaseUpdate() {
-		// Check for sound device problems.
-		if (sound.Update()) {
-			OnSoundDeviceReset();
-		}
-		GetUIKeyboardHandler();
-
-		// Run automatic UI updates.
+	void GameBase::UpdateUI() {
+		UIHoverCacheSuspension hoverScope(*this);
 		uiCursor = uiCursor_arrow;
 		for (int32_t i = uiAutoUpdates.len - 1; i >= 0; --i) {
 			if (i >= uiAutoUpdates.len) continue;
 			auto w = uiAutoUpdates[i];
 			auto o = w.Lock();
 			if (o && ActiveUIModal(*this) && !IsUIInputAllowed(o.pointer)) continue;
+			// Derived controls may override Update even with an inherited typeId.
+			// Only the exact built-in ScrollView has audited mutation boundaries.
+			auto reuseHover = o && typeid(*o.pointer) == typeid(ScrollView);
+			if (!reuseHover) uiHoverCacheValid = false;
+			uiHoverCacheEnabled = reuseHover;
 			// Callbacks may suspend or replace registrations, or release this node.
-			if ((!o || o->Update()) && i < uiAutoUpdates.len && uiAutoUpdates[i].h == w.h) {
+			auto remove = !o || o->Update();
+			uiHoverCacheEnabled = false;
+			if (!reuseHover) uiHoverCacheValid = false;
+			if (remove && i < uiAutoUpdates.len && uiAutoUpdates[i].h == w.h) {
 				uiAutoUpdates.SwapRemoveAt(i);
 			}
 		}
+	}
+
+	void GameBase::BaseUpdate() {
+		// Check for sound device problems.
+		if (sound.Update()) {
+			OnSoundDeviceReset();
+		}
+		GetUIKeyboardHandler();
+		UpdateUI();
 
 		// Update the state of all joysticks.
         GamepadPoll();

@@ -20,7 +20,7 @@ namespace xx {
 		std::function<void(std::string const&)> onSubmit = [](std::string const&) {};
 		std::function<void()> onFocus = [] {};
 
-		TextInput& Init(int32_t z_, XY position_, XY anchor_, XY size_, float fontSize_ = 32);
+		TextInput& Init(int64_t z_, XY position_, XY anchor_, XY size_, float fontSize_ = 32);
 
 		// SetText is silent; SetTextEx calls onChanged only when the value changes.
 		TextInput& SetText(std::string_view txt_);

@@ -4,7 +4,7 @@
 namespace xx {
 
 	// step 1
-	Layouter& Layouter::InitBegin(Shared<Node> target_, int32_t z_, XY position_, XY anchor_, float width_) {
+	Layouter& Layouter::InitBegin(Shared<Node> target_, int64_t z_, XY position_, XY anchor_, float width_) {
 		assert(width_ > 0);
 		assert(target_ && target_->children.Empty());
 		target = std::move(target_);

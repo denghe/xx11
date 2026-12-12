@@ -15,7 +15,7 @@ namespace xx {
 		int32_t idx{ -1 };
 		bool highLight{};
 
-		void Init(int32_t z_, Weak<DropDownList> owner_, int32_t idx_, bool highLight_);
+		void Init(int64_t z_, Weak<DropDownList> owner_, int32_t idx_, bool highLight_);
 
 		void SetHighLight(bool enable);
 
@@ -44,7 +44,7 @@ namespace xx {
 		DropDownListItem* ItemsAt(int32_t idx_) const;
 
 		// init step 1/2
-		DropDownList& InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_);
+		DropDownList& InitBegin(int64_t z_, XY position_, XY anchor_, XY fixedSize_);
 		// init step 2/2
 		// Populate items with items.Add(...) before calling InitEnd.
 		void InitEnd(int32_t selectedIndex_ = 0);

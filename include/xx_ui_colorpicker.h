@@ -42,7 +42,7 @@ namespace xx {
 		static void ToHSV(RGBA8 c_, double& h_, double& s_, double& v_);
 		static std::string ToHex(RGBA8 c_, bool withAlpha_ = false);
 
-		ColorPicker& Init(int32_t z_, XY position_, XY anchor_, XY size_
+		ColorPicker& Init(int64_t z_, XY position_, XY anchor_, XY size_
 			, RGBA8 color_ = RGBA8_White, bool alphaEnabled_ = true);
 
 		// Silent setters only update the fields; the Ex forms also refresh and notify.

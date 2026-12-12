@@ -4,6 +4,7 @@
 #include "logview_smoke.h"
 #include "window_smoke.h"
 #include "taskbar_smoke.h"
+#include "hover_cache_smoke.h"
 
 namespace ui_input_smoke {
 
@@ -3336,6 +3337,7 @@ namespace ui_input_smoke {
         textinput_smoke::Run(game, check);
         window_smoke::Run(game, check);
         taskbar_smoke::Run(game, check);
+        hover_cache_smoke::Run(game, check);
         game.defaultSkin = std::move(originalSkin);
         std::println(std::cout, "UI input smoke: {} checks, {} failures", checks, failures);
         return failures ? 1 : 0;

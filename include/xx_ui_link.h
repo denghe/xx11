@@ -11,7 +11,7 @@ namespace xx {
 		Weak<Node> hoverRoot;
 
 		// Make Label; interaction states affect the text only.
-		Link& Init(int32_t z_, XY position_, XY anchor_, float fontSize_ = 32);
+		Link& Init(int64_t z_, XY position_, XY anchor_, float fontSize_ = 32);
 
 		Label& RefText() { return At<Label>(0); }
 

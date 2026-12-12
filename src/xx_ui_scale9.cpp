@@ -2,14 +2,14 @@
 
 namespace xx {
 
-	Scale9& Scale9::Init(int32_t z_, XY position_, XY anchor_, XY size_
+	Scale9& Scale9::Init(int64_t z_, XY position_, XY anchor_, XY size_
 		, Frame const& frame_, UVRect center_, XY textureScale_, RGBA8 color_, float colorplus_) {
 		assert(typeId == cTypeId);
 		Set(frame_, center_, textureScale_, color_, colorplus_);
 		return Node::InitDerived<Scale9>(z_, position_, anchor_, 1, size_);
 	}
 
-	Scale9& Scale9::Init(int32_t z_, XY position_, XY anchor_, XY size_, S9Cfg const& cfg_, float colorplus_) {
+	Scale9& Scale9::Init(int64_t z_, XY position_, XY anchor_, XY size_, S9Cfg const& cfg_, float colorplus_) {
 		assert(typeId == cTypeId);
 		Set(cfg_, colorplus_);
 		return Node::InitDerived<Scale9>(z_, position_, anchor_, 1, size_);

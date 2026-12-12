@@ -13,18 +13,19 @@ namespace xx {
             g.Quad().Draw(*frame.tex, frame.uvRect, pos, anchor,
                 size / XY{ float(frame.uvRect.w), float(frame.uvRect.h) }, radians, 1.f, color);
         }
-        void UIWindowZRange(Node& node, int32_t& min, int32_t& max) {
+        void UIWindowZRange(Node& node, int64_t& min, int64_t& max) {
             min = std::min(min, node.z);
             max = std::max(max, node.z);
             for (auto& c : node.children) UIWindowZRange(*c, min, max);
         }
-        void UIWindowShiftZ(Node& node, int32_t delta) {
-            node.z += delta;
+        void UIWindowShiftZ(Node& node, uint64_t delta) {
+            // Unsigned offsets also cover valid shifts larger than INT64_MAX.
+            node.z = std::bit_cast<int64_t>(uint64_t(node.z) + delta);
             for (auto& c : node.children) UIWindowShiftZ(*c, delta);
         }
     }
 
-    Window& Window::Init(int32_t z_, XY position_, XY anchor_, XY size_, std::string_view title_) {
+    Window& Window::Init(int64_t z_, XY position_, XY anchor_, XY size_, std::string_view title_) {
         assert(children.Empty());
         z = z_;
         position = position_;
@@ -263,31 +264,95 @@ namespace xx {
 
     void Window::BringToFront() {
         if (!parent || !GameBase::instance->IsUIInputAllowed(this)) return;
-        std::vector<Window*> windows;
+        auto min = z, max = z;
+        UIWindowZRange(*this, min, max);
+        int64_t otherMax = std::numeric_limits<int64_t>::min();
+        bool found{}, hasOther{};
         for (auto& child : parent->children) {
-            if (child->IsBaseOf<Window>()) windows.push_back(static_cast<Window*>(child.pointer));
+            if (!child || !child->IsBaseOf<Window>()) continue;
+            if (child.pointer == this) { found = true; continue; }
+            auto childMin = child->z, childMax = child->z;
+            UIWindowZRange(*child, childMin, childMax);
+            otherMax = std::max(otherMax, childMax);
+            hasOther = true;
         }
-        std::sort(windows.begin(), windows.end(), [](auto a, auto b) { return a->z < b->z; });
-        auto it = std::find(windows.begin(), windows.end(), this);
-        if (it == windows.end()) return;
-        windows.erase(it);
-        windows.push_back(this);
-        int32_t next = std::numeric_limits<int32_t>::max();
-        for (auto window : windows) next = std::min(next, window->z);
-        for (auto window : windows) {
-            auto min = window->z, max = window->z;
-            UIWindowZRange(*window, min, max);
-            auto delta = next - min;
-            UIWindowShiftZ(*window, delta);
-            next = max + delta + 16;
-            window->FillTransRecursive();
+        if (!found) return;
+        // Reserve room for built-in chrome/layout offsets and the TaskBar,
+        // including when this is the only window or is already in front.
+        constexpr int64_t upper = std::numeric_limits<int64_t>::max() - 16;
+        auto needRaise = hasOther && min <= otherMax;
+        auto needsPacking = max > upper || (needRaise && otherMax > upper - 16);
+        uint64_t delta{};
+        if (needRaise && !needsPacking) {
+            delta = uint64_t(otherMax + 16) - uint64_t(min);
+            needsPacking = delta > uint64_t(upper) - uint64_t(max);
+        }
+        if (needRaise || needsPacking) {
+            if (!needsPacking) {
+                UIWindowShiftZ(*this, delta);
+                FillTransRecursive();
+                min = max = z;
+                UIWindowZRange(*this, min, max);
+            }
+            else {
+                // Rare overflow recovery: preflight every range before changing
+                // any window. Keep the existing order, with this window last.
+                struct Range {
+                    Window* window;
+                    int64_t min, max;
+                    uint64_t delta{};
+                };
+                std::vector<Range> windows;
+                for (auto& child : parent->children) {
+                    if (!child || !child->IsBaseOf<Window>() || child.pointer == this) continue;
+                    auto lo = child->z, hi = child->z;
+                    UIWindowZRange(*child, lo, hi);
+                    windows.push_back({ static_cast<Window*>(child.pointer), lo, hi });
+                }
+                std::stable_sort(windows.begin(), windows.end(), [](auto const& a, auto const& b) {
+                    return a.window->z < b.window->z;
+                });
+                windows.push_back({ this, min, max });
+                constexpr int64_t lower = std::numeric_limits<int64_t>::min();
+                constexpr uint64_t capacity = uint64_t(upper) - uint64_t(lower);
+                uint64_t span{};
+                auto next = z;
+                bool first = true;
+                for (auto const& range : windows) {
+                    next = std::min(next, range.window->z);
+                    uint64_t gap = first ? 0 : 16;
+                    auto width = uint64_t(range.max) - uint64_t(range.min);
+                    if (gap > capacity - span) return;
+                    span += gap;
+                    if (width > capacity - span) return; // No disjoint representation fits.
+                    span += width;
+                    first = false;
+                }
+                next = std::min(next, std::bit_cast<int64_t>(uint64_t(upper) - span));
+                for (auto& range : windows) {
+                    range.delta = uint64_t(next) - uint64_t(range.min);
+                    if (&range != &windows.back())
+                        next = std::bit_cast<int64_t>(uint64_t(next)
+                            + (uint64_t(range.max) - uint64_t(range.min)) + 16);
+                }
+                otherMax = lower;
+                for (auto const& range : windows) {
+                    UIWindowShiftZ(*range.window, range.delta);
+                    range.window->FillTransRecursive();
+                    auto lo = range.window->z, hi = range.window->z;
+                    UIWindowZRange(*range.window, lo, hi);
+                    if (range.window == this) { min = lo; max = hi; }
+                    else otherMax = std::max(otherMax, hi);
+                }
+            }
         }
         // Task bars remain usable even when windows and their content raise their z range.
+        auto maxZ = std::max(max, otherMax);
         for (auto& child : parent->children) {
-            if (child->IsBaseOf<TaskBar>()) static_cast<TaskBar*>(child.pointer)->RefreshLayout();
+            if (child && child->IsBaseOf<TaskBar>()) static_cast<TaskBar*>(child.pointer)->NotifyWindowRaised(this, maxZ);
         }
         if (auto bar = taskBar.Lock(); bar && bar->parent.TryGetPointer() != parent.TryGetPointer())
-            bar->RefreshLayout();
+            bar->NotifyWindowRaised(this, maxZ);
     }
 
     void Window::ReleaseInput() {

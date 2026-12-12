@@ -21,7 +21,7 @@ namespace xx {
 	}
 
 
-	Button& Button::Init(int32_t z_, XY position_, XY anchor_, XY size_) {
+	Button& Button::Init(int64_t z_, XY position_, XY anchor_, XY size_) {
 		z = z_;
 		position = position_;
 		anchor = anchor_;

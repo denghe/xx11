@@ -91,7 +91,7 @@ namespace xx {
 		}
 	}
 
-	TextInput& TextInput::Init(int32_t z_, XY position_, XY anchor_, XY size_, float fontSize_) {
+	TextInput& TextInput::Init(int64_t z_, XY position_, XY anchor_, XY size_, float fontSize_) {
 		assert(typeId == cTypeId);
 		assert(children.Empty());
 		assert(fontSize_ > 0);

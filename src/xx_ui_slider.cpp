@@ -5,7 +5,7 @@
 
 namespace xx {
 
-	Slider& Slider::Init(int32_t z_, XY position_, XY anchor_
+	Slider& Slider::Init(int64_t z_, XY position_, XY anchor_
 		, float height_
 		, float widthTxtLeft_, float widthBar_, float widthTxtRight_
 		, double value_

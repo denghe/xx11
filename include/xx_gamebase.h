@@ -268,10 +268,21 @@ namespace xx {
         void RemoveUIModal(Node const* node_);
         bool IsUIInputAllowed(Node const* node_) const;
         bool IsUIHoverAllowed(Node const* node_) const;
+        // Suspend reuse across layout and virtual callbacks, including nested calls.
+        struct UIHoverCacheSuspension {
+            explicit UIHoverCacheSuspension(GameBase& game_);
+            ~UIHoverCacheSuspension();
+            UIHoverCacheSuspension(UIHoverCacheSuspension const&) = delete;
+            UIHoverCacheSuspension& operator=(UIHoverCacheSuspension const&) = delete;
+        private:
+            GameBase& game;
+            bool enabled;
+        };
         void HandleKey(int32_t key_, int32_t action_, int32_t mods_);
         void HandleChar(char32_t c_);
         void HandleJoystickConnected(int jid);
         void HandleJoystickDisconnected(int jid);
+        void UpdateUI();
         void BaseUpdate();
 
         void SetMousePointerVisible(bool visible_);
@@ -344,6 +355,18 @@ namespace xx {
         Shader_Tiled shaderTiled;
         Shader_Tiled& Tiled() { return ShaderBegin(shaderTiled); }
         // ...
+
+    private:
+        friend struct ScrollView;
+        bool IsUIScrollViewHoverAllowed(Node const* node_);
+        bool QueryUIHover(Node const* node_, bool reuse) const;
+        // Reuse only between unmodified, built-in ScrollView updates. Public Node
+        // fields can be written directly by user code, so arbitrary callbacks and
+        // queries outside UpdateUI must always observe the live tree.
+        bool uiHoverCacheEnabled{};
+        mutable bool uiHoverCacheValid{};
+        mutable XY uiHoverCachePosition{};
+        mutable Weak<Node> uiHoverCacheTop;
     };
 
 }

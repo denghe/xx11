@@ -12,7 +12,7 @@ namespace xx {
 		bool highLight{}, pressed{};
 		XY mouseDownPos{};
 
-		void Init(int32_t z_, Weak<DropDownList2> owner_, int32_t idx_);
+		void Init(int64_t z_, Weak<DropDownList2> owner_, int32_t idx_);
 		void SetHighLight(bool enable);
 		Image& RefSelectionMarker() { return At<Image>(0); }
 		Label& RefText() { return At<Label>(1); }
@@ -37,7 +37,7 @@ namespace xx {
 		std::function<void()> onAfterPop;
 		std::function<void()> onPopClosed;
 
-		DropDownList2& InitBegin(int32_t z_, XY position_, XY anchor_, XY fixedSize_);
+		DropDownList2& InitBegin(int64_t z_, XY position_, XY anchor_, XY fixedSize_);
 		// Populate items before InitEnd. An empty list has selectedIndex == -1.
 		void InitEnd(int32_t selectedIndex_ = 0);
 		void SetSelectedIndex(int32_t selectedIndex_);
