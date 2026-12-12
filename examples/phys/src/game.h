@@ -7,6 +7,10 @@ struct Game : xx::GameBaseEx {
 	bool startWithSnake{};
 	bool snakeSmoke{};
 	int snakeTrackCount{8};
+	std::string snakeBackend{"gpu"};
+	int snakeBodies{5}, snakeBenchmarkFrames{};
+	double snakeSpeed{160}, snakeScale{.55};
+	bool snakeMarkers{true}, snakeGpuSmoke{};
 	double runSeconds{};
 
 	// fonts

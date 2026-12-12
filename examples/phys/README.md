@@ -48,6 +48,19 @@ python tests/phys/run_silent.py --log build/phys/tracks-render.log -- --tracks 1
 
 `--snake-smoke` 通过进程内的控件调用和输入状态验证赛道数量、视图适配、所有蛇共用的速度/缩放/节数/角度配置，以及右键拖拽、惯性和失焦取消行为，无需桌面鼠标或键盘；启动器默认日志为 `build/phys/silent.log`。
 
+默认使用 D3D11 compute shader 求解身体。CPU 为每条蛇保留 `double` 圈内距离，并上传各运动子步的局部蛇头姿态；GPU 保留身体状态，按原有的时间子步及头到尾顺序求解，随后直接绘制身体和挂接标记。正常更新和绘制不读回身体。初始化、Restart 和节数变化采用分块 GPU 预热；显式 Fit view（含赛道数量变化）会读取一次身体范围。需要 feature level 11.0；初始化失败时记录原因并使用 CPU，基准及 GPU 测试则报告失败。`--snake-backend cpu` 可选择原来的 CPU 求解和绘制路径。
+
+可用 `--bodies 0..100`、`--speed 0..600`、`--snake-scale 0.15..1.5` 和 `--markers on|off` 指定初始配置。GPU 的约束、长期绕圈、1000×100 压力、离屏绘制和真实场景控件回调测试，以及固定 60 Hz 的 CPU/GPU 性能对比，都通过不可见桌面执行：
+
+```powershell
+python tests/phys/run_silent.py --log build/phys/compute-smoke.log --timeout 120 -- --snake-gpu-smoke --sdr
+python tests/phys/benchmark_compute.py --frames 180 --repetitions 3
+# 只比较 1000 条、100 节、速度 600、缩放 0.15；分别关闭和打开挂接标记
+python tests/phys/benchmark_compute.py --stress-only --frames 180 --repetitions 3
+```
+
+基准排除初始化及 60 帧预热，采用相同相机和 `dt=1/60`，交替顺序运行 CPU/GPU，每次仅运行一个进程。CPU 准备/提交、GPU compute、GPU 绘制区间和整帧耗时分别记录；GPU 时间戳延后查询，只有结束时排空查询。完整 JSON、Markdown、逐次日志及隔离日志默认保存到 `build/phys/compute-benchmark/`；实测说明见 [COMPUTE_PERFORMANCE.md](../../tests/phys/COMPUTE_PERFORMANCE.md)。
+
 独立运动测试（无需图形设备）覆盖多赛道布局和数量边界、每条赛道的独立运动、挂接重合、角度限制、0/5/100 节身体、缩放、暂停与匀速运动，也通过静默启动器运行：
 
 ```powershell

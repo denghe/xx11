@@ -1,10 +1,12 @@
 #pragma once
 #include "pch.h"
 #include "snake_motion.h"
+#include "snake_gpu.h"
+#include "snake_benchmark.h"
 #include <deque>
 
 struct SceneSnake : xx::SceneBase {
-    snake::TrackSet tracks;
+    snake::TrackSet tracks{1, true};
     xx::Shared<xx::Node> ui, panel;
     xx::Shared<xx::TextInput> minimumInput, maximumInput;
     xx::Shared<xx::Label> angleStatus, trackStatus;
@@ -26,6 +28,15 @@ struct SceneSnake : xx::SceneBase {
     XY ToScreen(snake::Vec2 point) const;
 
 private:
+    bool useGpu{};
+    snake::GpuSolver gpu;
+    snake::Benchmark benchmark;
+    std::vector<snake::GpuInput> gpuInputs;
+    std::vector<snake::GpuHead> gpuHeads;
+    std::vector<std::size_t> gpuResetVersions, gpuReposeVersions;
+    void PrepareGpu();
+    void UpdateGpu(double seconds);
+    void RunGpuControlsSmoke();
     struct ViewDragSample {
         XY movement;
         double duration;

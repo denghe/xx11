@@ -39,6 +39,44 @@ static int32_t RunApp(int argc, char** argv) {
             else if (arg == "--vsync") gg.outputConfig.vsync = true;
             else if (arg == "--snake") gg.startWithSnake = true;
             else if (arg == "--snake-smoke") gg.startWithSnake = gg.snakeSmoke = true;
+            else if (arg == "--snake-gpu-smoke") gg.startWithSnake = gg.snakeGpuSmoke = true;
+            else if (arg == "--snake-backend") {
+                if (++i == argc) throw std::invalid_argument("--snake-backend requires cpu or gpu");
+                gg.snakeBackend = argv[i];
+                if (gg.snakeBackend != "cpu" && gg.snakeBackend != "gpu")
+                    throw std::invalid_argument("--snake-backend requires cpu or gpu");
+                gg.startWithSnake = true;
+            }
+            else if (arg == "--markers") {
+                if (++i == argc || (std::string_view(argv[i]) != "on" && std::string_view(argv[i]) != "off"))
+                    throw std::invalid_argument("--markers requires on or off");
+                gg.snakeMarkers = std::string_view(argv[i]) == "on";
+            }
+            else if (arg == "--bodies" || arg == "--snake-benchmark") {
+                int number{};
+                if (++i == argc) throw std::invalid_argument(std::string(arg) + " requires an integer");
+                auto value = std::string_view(argv[i]);
+                auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
+                auto maximum = arg == "--bodies" ? 100 : 100000;
+                auto minimum = arg == "--bodies" ? 0 : 2;
+                if (error != std::errc{} || end != value.data() + value.size() || number < minimum || number > maximum)
+                    throw std::invalid_argument(std::format("{} requires {} to {}", arg, minimum, maximum));
+                (arg == "--bodies" ? gg.snakeBodies : gg.snakeBenchmarkFrames) = number;
+                gg.startWithSnake = true;
+            }
+            else if (arg == "--speed" || arg == "--snake-scale") {
+                double number{};
+                if (++i == argc) throw std::invalid_argument(std::string(arg) + " requires a number");
+                auto value = std::string_view(argv[i]);
+                auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), number);
+                auto minimum = arg == "--speed" ? 0. : .15;
+                auto maximum = arg == "--speed" ? 600. : 1.5;
+                if (error != std::errc{} || end != value.data() + value.size() || !std::isfinite(number)
+                    || number < minimum || number > maximum)
+                    throw std::invalid_argument(std::format("{} requires {} to {}", arg, minimum, maximum));
+                (arg == "--speed" ? gg.snakeSpeed : gg.snakeScale) = number;
+                gg.startWithSnake = true;
+            }
             else if (arg == "--tracks") {
                 auto message = std::format("--tracks requires an integer from {} to {}",
                     snake::TrackSet::MinTracks, snake::TrackSet::MaxTracks);
@@ -66,6 +104,10 @@ static int32_t RunApp(int argc, char** argv) {
                     "--snake opens the multi-track snake scene. Esc: menu / exit from menu.\n"
                     "--tracks N opens the scene with {} to {} overlapping tracks (default: {}), one snake each.\n"
                     "--snake-smoke checks snake UI bindings internally, then exits.\n"
+                    "--snake-backend cpu|gpu selects the reference or compute path (default gpu).\n"
+                    "--bodies 0..100 --speed 0..600 --snake-scale 0.15..1.5 --markers on|off configure the scene.\n"
+                    "--snake-benchmark N measures N frames after warmup, fixed 1/60 simulation step.\n"
+                    "--snake-gpu-smoke validates GPU constraints against CPU with explicit test readbacks.\n"
                     "Ctrl+Shift+Tab shows or hides the in-game console.",
                     snake::TrackSet::MinTracks, snake::TrackSet::MaxTracks, snake::TrackSet::DefaultTracks));
                 return 0;

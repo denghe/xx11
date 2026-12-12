@@ -112,6 +112,9 @@ namespace snake {
         double scale = .55;
         double minDegrees = 150, maxDegrees = 210;
         int bodyCount = 5;
+        // GPU scenes retain only the authoritative CPU head and double lap cursor.
+        bool headOnly{};
+        std::size_t resetVersion{}, reposeVersion{};
         std::vector<Segment> segments; // Head, bodyCount bodies, tail.
 
         Vec2 Blue(Segment const& part) const {
@@ -144,7 +147,7 @@ namespace snake {
             WarmUp();
             if (hadHead) {
                 segments.front() = head;
-                PoseChildren();
+                if (!headOnly) PoseChildren();
             }
         }
 
@@ -154,11 +157,18 @@ namespace snake {
             if (segments.size() != static_cast<std::size_t>(bodyCount + 2)) {
                 ResizeBody(bodyCount);
             } else {
-                PoseChildren();
+                if (!headOnly) PoseChildren();
+                ++reposeVersion;
             }
         }
 
         void Update(double seconds) {
+            AdvanceHeads(seconds, [](Segment const&) {});
+        }
+
+        // Emit every substep, rather than replacing a curved move with one large jump.
+        template<typename Emit>
+        void AdvanceHeads(double seconds, Emit&& emit) {
             Sanitize();
             if (segments.size() != static_cast<std::size_t>(bodyCount + 2)) ResizeBody(bodyCount);
             if (!std::isfinite(seconds) || seconds <= 0 || speed <= 0) return;
@@ -174,8 +184,24 @@ namespace snake {
             for (int i = 0; i < count; ++i) {
                 auto const* point = cache.MoveForward(distance, increment);
                 SetHead(distance, point);
-                PoseChildren();
+                if (!headOnly) PoseChildren();
+                emit(segments.front());
             }
+        }
+
+        double LapDistance() const { return distance; }
+
+        struct WarmCursor { double distance{}, increment{}; int remaining{}; };
+        WarmCursor BeginWarmup() const {
+            auto warmDistance = AnchorOffset * 2 * scale * (bodyCount + 1) * 2 + Track::PathCache().totalDistance;
+            auto count = std::max(1, static_cast<int>(std::ceil(warmDistance / MaximumStep())));
+            return {WrapDistance(distance - warmDistance), warmDistance / count, count};
+        }
+        static Segment WarmHead(WarmCursor const& cursor) { return Track::Sample(cursor.distance); }
+        static Segment NextWarmHead(WarmCursor& cursor) {
+            auto point = Track::PathCache().MoveForward(cursor.distance, cursor.increment);
+            --cursor.remaining;
+            return Track::Sample(cursor.distance, point);
         }
 
     private:
@@ -236,7 +262,9 @@ namespace snake {
         }
 
         void WarmUp() {
+            ++resetVersion;
             segments.assign(static_cast<std::size_t>(bodyCount + 2), {});
+            if (headOnly) { SetHead(distance); return; }
             // Start before the current phase and let each red anchor follow its blue
             // socket. Long snakes therefore start with a settled trail instead of a
             // straight line stretching off screen; no head teleport occurs on resize.
@@ -271,8 +299,9 @@ namespace snake {
     public:
         static constexpr int MinTracks = 1, MaxTracks = 1000, DefaultTracks = 8;
         std::vector<Motion> motions;
+        bool headOnly{};
 
-        explicit TrackSet(int count = DefaultTracks) { SetCount(count); }
+        explicit TrackSet(int count = DefaultTracks, bool headOnly_ = false) : headOnly(headOnly_) { SetCount(count); }
 
         void SetCount(int count) {
             count = std::clamp(count, MinTracks, MaxTracks);
@@ -282,6 +311,7 @@ namespace snake {
             // Newly added snakes inherit the current controls, but each has its own
             // start phase. Existing snakes keep their progress when the rows reflow.
             Motion settings;
+            settings.headOnly = headOnly;
             if (!motions.empty()) {
                 settings.speed = motions.front().speed;
                 settings.scale = motions.front().scale;
@@ -320,7 +350,7 @@ namespace snake {
             for (auto& motion : motions) motion.Update(seconds);
         }
 
-        TrackBounds GetBounds() const {
+        TrackBounds GetBounds(bool includeBodies = true) const {
             if (motions.empty()) return {};
             TrackBounds result{ motions.front().track.center, motions.front().track.center };
             for (auto const& motion : motions) {
@@ -334,7 +364,7 @@ namespace snake {
                 };
                 include(motion.track.center - Vec2{ Track::HalfWidth, Track::HalfHeight });
                 include(motion.track.center + Vec2{ Track::HalfWidth, Track::HalfHeight });
-                for (auto const& segment : motion.segments) include(segment.position);
+                if (includeBodies && !motion.headOnly) for (auto const& segment : motion.segments) include(segment.position);
             }
             return result;
         }
