@@ -68,7 +68,7 @@ void Game::GLInit() {
 	// The window image includes its title bar and content frame in one nine-slice.
 	defaultSkin->window.background = { p.ui_window_background_s9, 1, p._scale9_ui_window_background_s9 };
 	defaultSkin->window.titleHeight = 64;
-	defaultSkin->window.titlePaddings = { 8, 12, 8, 24 };
+	defaultSkin->window.titlePaddings = { 8, 8, 8, 24 };
 	defaultSkin->window.contentPaddings = { 8, 24, 24, 24 };
 
 	// init entry scene

@@ -215,8 +215,7 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 void SceneUIWindow::AddEmptyWindow() {
 	auto id = ++nextId;
 	auto window = ui->Make<xx::Window>();
-	auto stagger = float((id - 1) % 5);
-	window->Init(100 + id * 200, { -500.f + stagger * 160.f, 210.f - stagger * 80.f }, gg.a7,
+	window->Init(100 + id * 200, { rnd.Next(-500.f, 140.f), rnd.Next(-110.f, 210.f) }, gg.a7,
 		{ 360, 1 }, std::format("Empty {} / {}", id, rnd.NextWord(10)));
 	window->SetTaskBar(taskBar);
 	window->onClosed = [this, id] { SetStatus(std::format("Closed empty window {}", id)); };
