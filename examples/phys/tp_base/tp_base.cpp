@@ -27,6 +27,7 @@ xx::Shared<xx::GLTexture> Tp_base::Load(std::filesystem::path const& rootPath_, 
 	this->ui_s9.Fill(t, _data_ui_s9);
 	this->ui_slider_bar.Fill(t, _data_ui_slider_bar);
 	this->ui_slider_block.Fill(t, _data_ui_slider_block);
+	this->ui_window_background_s9.Fill(t, _data_ui_window_background_s9);
 	this->ui_window_close.Fill(t, _data_ui_window_close);
 	this->ui_window_max.Fill(t, _data_ui_window_max);
 	this->ui_window_min.Fill(t, _data_ui_window_min);
