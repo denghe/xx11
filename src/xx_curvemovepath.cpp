@@ -205,32 +205,44 @@ namespace xx {
         return &points[std::min(i, points.size() - 1)];
     }
 
-    MovePathCachePoint* MovePathCache::MoveForward(float& cursorDistance, float distance) {
-        assert(!points.empty());
-        assert(std::isfinite(distance) && distance >= 0.f);
-        assert(std::isfinite(cursorDistance) && cursorDistance >= 0.f);
-        if (loop) {
-            assert(cursorDistance < totalDistance);
-            if (distance >= totalDistance) {
-                distance = distance == totalDistance ? 0.f : std::fmod(distance, totalDistance);
+    template<typename Distance>
+    static MovePathCachePoint* MovePathCacheForward(MovePathCache& cache, Distance& cursorDistance, Distance distance) {
+        assert(!cache.points.empty());
+        assert(std::isfinite(distance) && distance >= 0);
+        assert(std::isfinite(cursorDistance) && cursorDistance >= 0);
+        auto length = Distance(cache.totalDistance);
+        if (cache.loop) {
+            assert(cursorDistance < length);
+            if (distance >= length) {
+                distance = distance == length ? Distance{} : std::fmod(distance, length);
             }
-            auto left = totalDistance - cursorDistance;
+            auto left = length - cursorDistance;
             if (distance >= left) {
                 cursorDistance = distance - left;
             } else {
                 cursorDistance += distance;
                 // Addition may round a value just below totalDistance up to the end.
-                if (cursorDistance >= totalDistance) cursorDistance = 0.f;
+                if (cursorDistance >= length) cursorDistance = 0;
             }
         } else {
-            assert(cursorDistance <= totalDistance);
-            if (distance > totalDistance - cursorDistance) {
-                cursorDistance = totalDistance;
+            assert(cursorDistance <= length);
+            if (distance > length - cursorDistance) {
+                cursorDistance = length;
                 return nullptr;
             }
-            cursorDistance = std::min(cursorDistance + distance, totalDistance);
+            cursorDistance = std::min(cursorDistance + distance, length);
+            if (cursorDistance == length) return &cache.points.back();
         }
-        return Move(cursorDistance);
+        auto i = static_cast<size_t>(cursorDistance / Distance(cache.stepDistance));
+        return &cache.points[std::min(i, cache.points.size() - 1)];
+    }
+
+    MovePathCachePoint* MovePathCache::MoveForward(float& cursorDistance, float distance) {
+        return MovePathCacheForward(*this, cursorDistance, distance);
+    }
+
+    MovePathCachePoint* MovePathCache::MoveForward(double& cursorDistance, double distance) {
+        return MovePathCacheForward(*this, cursorDistance, distance);
     }
 
 }

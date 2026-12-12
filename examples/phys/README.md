@@ -25,6 +25,8 @@ cmake --build build/phys --config Release --target examples_phys --parallel 4
 
 图片统一朝正右，局部 +X 为 0°，后方为 180°。每个子节的红点与父节的蓝点重合，父节限制蓝点到子节的朝向。默认 150°～210° 对应相邻图片朝向差 -30°～30°；蛇头和每节身体都应用同样的限制。运动模型在 `src/snake_motion.h`，使用沿路径驱动的几何约束求解；没有重力或碰撞，交叉处允许穿过。
 
+所有赛道共用一份局部 `MovePathCache`（采样步长 0.25 像素），每条蛇独立保存 double 圈内距离。移动时通过相邻位置和方向插值保持低速平滑，正常更新用比较和减法绕圈；赛道绘制共用预计算的 240 段轮廓，每帧只做平移和缩放。
+
 三张透明 PNG 位于 `res/snake_head.png`、`res/snake_body.png`、`res/snake_tail.png`，尺寸都是 192×128。蓝点图片坐标为 (40,64)，红点为 (152,64)，中心点间距为 112 像素。头只有蓝点，身体有蓝/红点，尾只有红点。标记由场景叠加，可通过 `Show attachments` 开关显示；蓝色圆环与红色中心点重合表示连接，蛇头的蓝色弧线表示限制范围。
 可运行 `powershell -File examples/phys/tools/generate_snake_assets.ps1` 重新生成图片。
 

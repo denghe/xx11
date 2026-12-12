@@ -124,6 +124,8 @@ namespace xx {
         // Advances by a finite nonnegative distance; at most one lap avoids fmod.
         // Open paths clamp the cursor to the end and return nullptr on overshoot.
         MovePathCachePoint* MoveForward(float& cursorDistance, float distance);
+        // Double cursors retain increments smaller than the float distance resolution.
+        MovePathCachePoint* MoveForward(double& cursorDistance, double distance);
     };
 
 }

@@ -14,6 +14,24 @@ namespace {
 
     double Gap(snake::Vec2 a, snake::Vec2 b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
+    // Fit the independent analytic curve to both coordinates. asin(x) supplies
+    // both branches, while tangent projection also works at an x extremum.
+    double CurveGap(snake::Vec2 local) {
+        snake::Track analytic;
+        auto phase = std::asin(std::clamp(local.x / snake::Track::HalfWidth, -1., 1.));
+        double result = 1e30;
+        for (double candidate : {phase, snake::Pi - phase}) {
+            for (int i = 0; i < 8; ++i) {
+                auto difference = analytic.Point(candidate) - local;
+                auto tangent = analytic.Tangent(candidate);
+                candidate -= (difference.x * tangent.x + difference.y * tangent.y)
+                    / (tangent.x * tangent.x + tangent.y * tangent.y);
+            }
+            result = std::min(result, Gap(analytic.Point(candidate), local));
+        }
+        return result;
+    }
+
     void CheckChain(snake::Motion const& motion) {
         Check(motion.segments.size() == static_cast<std::size_t>(motion.bodyCount + 2), "head/body/tail count");
         auto lo = (motion.minDegrees - 180) * snake::Pi / 180;
@@ -38,8 +56,181 @@ namespace {
         auto x = local.x / snake::Track::HalfWidth;
         auto y = local.y / snake::Track::HalfHeight;
         Check(std::abs(x) <= 1 + 1e-9 && std::abs(y) <= 1 + 1e-9, "head stays in its assigned track bounds");
-        Check(std::abs(y * y - 4 * x * x * (1 - x * x)) < 1e-9,
+        Check(CurveGap(local) <= .001,
             "head follows the same figure-eight curve used for drawing");
+    }
+
+    void CheckCacheGeometry() {
+        auto& cache = snake::Track::PathCache();
+        Check(cache.loop && cache.totalDistance > 0 && cache.stepDistance > 0,
+            "track shares a valid closed path cache");
+        double maximumError = 0;
+        for (int i = 0; i < 8192; ++i) {
+            auto distance = static_cast<float>(double(cache.totalDistance) * i / 8192);
+            auto sample = snake::Track::Sample(distance);
+            maximumError = std::max(maximumError, CurveGap(sample.position));
+            Check(std::isfinite(sample.angle), "cached track headings remain finite");
+        }
+        Check(maximumError <= .001, "complete cached lap stays within one thousandth of a pixel of analytic track");
+
+        auto end = snake::Track::Sample(std::nextafter(cache.totalDistance, 0.f));
+        auto begin = snake::Track::Sample(0.f);
+        Check(Gap(end.position, begin.position) <= .001,
+            "last partial cache interval joins the origin continuously");
+        Check(std::abs(snake::WrapAngle(end.angle - begin.angle)) < .002,
+            "heading remains continuous over the physical lap seam");
+        auto lastDistance = static_cast<float>(double(cache.points.size() - 1) * cache.stepDistance);
+        auto middleDistance = lastDistance + (cache.totalDistance - lastDistance) * .5f;
+        auto middle = snake::Track::Sample(middleDistance);
+        Check(CurveGap(middle.position) <= .001, "partial last cache interval stays on analytic track");
+        Check(Gap(middle.position, begin.position) < cache.stepDistance,
+            "partial last cache interval uses its physical remaining length");
+
+        bool angleSeam = false;
+        for (std::size_t i = 1; i < cache.points.size(); ++i) {
+            auto const& before = cache.points[i - 1];
+            auto const& after = cache.points[i];
+            if (std::abs(double(after.radians) - before.radians) <= snake::Pi) continue;
+            angleSeam = true;
+            auto distance = static_cast<float>((double(i) - .5) * cache.stepDistance);
+            auto sample = snake::Track::Sample(distance);
+            Check(std::abs(snake::WrapAngle(sample.angle - before.radians)) < .01
+                && std::abs(snake::WrapAngle(sample.angle - after.radians)) < .01,
+                "heading interpolation takes the short direction across plus/minus pi");
+        }
+        Check(angleSeam, "figure-eight exercises a cached heading seam");
+
+        auto const& draw = snake::Track::DrawPath();
+        Check(draw.loop && !draw.points.empty(), "drawing uses a shared closed local path");
+        for (auto const& point : draw.points) {
+            Check(CurveGap({point.pos.x, point.pos.y}) <= .001,
+                "drawn track samples follow the same analytic curve");
+        }
+        std::cout << "Track cache maximum geometric error: " << maximumError << " pixels\n";
+    }
+
+    void CheckCachedMotion() {
+        // Each frame travels much less than one cache interval. Interpolation
+        // must still move every frame, including at the smallest sprite scale.
+        for (double fraction : {0., .37, .9999}) {
+            snake::Motion slow;
+            slow.bodyCount = 0;
+            slow.scale = .01;
+            slow.speed = .5;
+            slow.startFraction = fraction;
+            slow.Reset();
+            auto previous = slow.segments.front().position;
+            for (int i = 0; i < 480; ++i) {
+                slow.Update(1. / 240);
+                auto point = slow.segments.front().position;
+                auto increment = Gap(point, previous);
+                Check(increment > 0 && std::abs(increment - slow.speed / 240) < .001,
+                    "sub-sample movement remains smooth at small scale and nonzero phases");
+                CheckHeadOnTrack(slow);
+                CheckChain(slow);
+                previous = point;
+            }
+        }
+
+        // A float cursor would lose these increments near the middle of a lap.
+        // Double progress must reach interpolation before positions are rendered.
+        for (double fraction : {.37, .49}) {
+            snake::Motion slow;
+            slow.bodyCount = 0;
+            slow.speed = .001;
+            slow.startFraction = fraction;
+            slow.Reset();
+            auto initial = slow.segments.front().position;
+            auto previous = initial;
+            double traveled = 0;
+            for (int i = 0; i < 2400; ++i) {
+                slow.Update(1. / 240);
+                auto point = slow.segments.front().position;
+                auto increment = Gap(point, previous);
+                Check(increment > 0 && increment < .00001,
+                    "very slow movement retains positive sub-float increments every frame");
+                traveled += increment;
+                previous = point;
+            }
+            Check(std::abs(traveled - .01) <= .0001,
+                "very slow motion preserves its configured ten-second travel distance");
+            Check(std::abs(Gap(previous, initial) - .01) <= .0001,
+                "very slow motion advances continuously instead of accumulating a delayed jump");
+            CheckHeadOnTrack(slow);
+            CheckChain(slow);
+        }
+
+        snake::Motion first;
+        first.startFraction = .37;
+        first.Reset();
+        auto second = first;
+        auto initialSecond = second.segments.front();
+        first.Update(.125);
+        Check(Gap(second.segments.front().position, initialSecond.position) == 0
+            && second.segments.front().angle == initialSecond.angle,
+            "moving one snake never changes another snake sharing the path cache");
+        second.Update(.125);
+        Check(Gap(first.segments.front().position, second.segments.front().position) < 1e-8
+            && std::abs(snake::WrapAngle(first.segments.front().angle - second.segments.front().angle)) < 1e-9,
+            "independent cursors reproduce the same phase under equal movement");
+        for (int i = 0; i < 120; ++i) {
+            first.Update(1. / 240);
+            second.Update(1. / 240);
+        }
+        Check(Gap(first.segments.front().position, second.segments.front().position) < 1e-8,
+            "interleaved updates preserve independent but equal phases");
+
+        for (double fraction : {0., .125, .37, .999999}) {
+            snake::Motion restart;
+            restart.startFraction = fraction;
+            restart.bodyCount = 100;
+            restart.Reset();
+            auto initial = restart.segments.front();
+            restart.Update(.125);
+            restart.Reset();
+            Check(Gap(restart.segments.front().position, initial.position) < 1e-8
+                && std::abs(snake::WrapAngle(restart.segments.front().angle - initial.angle)) < 1e-9,
+                "long-snake warmup and restart restore each configured cached phase");
+            CheckHeadOnTrack(restart);
+            CheckChain(restart);
+        }
+
+        auto head = first.segments.front();
+        first.ResizeBody(100);
+        Check(Gap(first.segments.front().position, head.position) < 1e-8,
+            "large resize preserves the current cached head location");
+        first.Update(1. / 240);
+        Check(std::abs(Gap(first.segments.front().position, head.position) - first.speed / 240) < .001,
+            "update after long warmup continues from preserved phase");
+        CheckChain(first);
+
+        auto translated = second;
+        snake::Vec2 shift{2500, -1500};
+        translated.MoveTrack(second.track.center + shift);
+        second.Update(1. / 240);
+        translated.Update(1. / 240);
+        Check(Gap(translated.segments.front().position, second.segments.front().position + shift) < 1e-8,
+            "reflow preserves the cached phase on the next movement update");
+        CheckChain(translated);
+
+        snake::Motion laps;
+        laps.bodyCount = 0;
+        laps.speed = 160;
+        laps.Reset();
+        auto previous = laps.segments.front().position;
+        double length = 0;
+        for (int i = 0; i < 8192; ++i) {
+            laps.Update(1. / 240);
+            auto point = laps.segments.front().position;
+            auto increment = Gap(point, previous);
+            Check(std::abs(increment - laps.speed / 240) < .001,
+                "repeated laps keep local arc speed through both cache seams");
+            length += increment;
+            CheckHeadOnTrack(laps);
+            previous = point;
+        }
+        Check(std::abs(length - laps.speed * 8192 / 240) < .1,
+            "repeated laps preserve total traveled arc distance");
     }
 
     void CheckTrackSet() {
@@ -190,6 +381,8 @@ int main() {
         Check(Gap(headBeforeClamp.position, motion.segments.front().position) < 1e-8, "clamped resize preserves head");
         CheckChain(motion);
         CheckTrackSet();
+        CheckCacheGeometry();
+        CheckCachedMotion();
         std::cout << "Snake motion: " << checks << " checks passed\n";
         return EXIT_SUCCESS;
     } catch (std::exception const& error) {

@@ -343,18 +343,19 @@ void SceneSnake::DrawStage() {
     for (double y = std::ceil((viewMin.y - gridOrigin.y) / 64.) * 64 + gridOrigin.y;
          y <= viewMax.y; y += 64)
         Line(ToScreen({viewMin.x, y}), ToScreen({viewMax.x, y}), {28, 42, 54, 255});
-    constexpr int pathSteps = 240;
+    auto const& outline = snake::Track::DrawPath().points;
+    auto& dot = gg.tp_base.ui_dot;
+    auto trackScale = viewZoom * gg.scale;
     for (size_t trackIndex = 0; trackIndex < tracks.motions.size(); ++trackIndex) {
         auto const& track = tracks.motions[trackIndex].track;
         auto color = trackColors[trackIndex % trackColors.size()];
         color.r = uint8_t(color.r * .65f);
         color.g = uint8_t(color.g * .65f);
         color.b = uint8_t(color.b * .65f);
-        auto previous = ToScreen(track.Point(0));
-        for (int i = 1; i <= pathSteps; ++i) {
-            auto p = ToScreen(track.Point(i * (2. * std::numbers::pi / pathSteps)));
-            Line(previous, p, color);
-            previous = p;
+        auto origin = ToScreen(track.center);
+        for (auto const& edge : outline) {
+            gg.Quad().Draw(dot, dot.uvRect, origin + edge.pos * trackScale, {0, .5f},
+                XY{edge.distance * trackScale, 1} / dot.Size(), edge.radians, 1, color);
         }
     }
 

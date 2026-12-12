@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <numbers>
 #include <vector>
+#include "xx_curvemovepath.h"
 
 // The renderer and the motion model share source-pixel anchors: blue is (-56, 0),
 // red is (+56, 0), in a centered 192 x 128 sprite whose forward direction is +X.
@@ -31,6 +32,8 @@ namespace snake {
     // Drawing and movement use the same curve. Centers may overlap freely.
     struct Track {
         static constexpr double HalfWidth = 300, HalfHeight = 120;
+        static constexpr float CacheStep = .25f;
+        static constexpr std::size_t DrawSteps = 240;
         Vec2 center;
 
         Vec2 Point(double phase) const {
@@ -39,6 +42,65 @@ namespace snake {
 
         Vec2 Tangent(double phase) const {
             return { HalfWidth * std::cos(phase), 2 * HalfHeight * std::cos(2 * phase) };
+        }
+
+        // Every translated track shares one local path and its arc-distance cache.
+        static xx::MovePathCache& PathCache() {
+            static auto cache = [] {
+                constexpr std::size_t samples = 8192;
+                std::array<xx::XY, samples> positions;
+                for (std::size_t i = 0; i < samples; ++i) {
+                    auto point = Track{}.Point(Tau * i / samples);
+                    positions[i] = { float(point.x), float(point.y) };
+                }
+                xx::MovePath path;
+                path.Fill(positions.data(), positions.size(), true);
+                // Avoid summation drift at the closing interval of the float path.
+                double length = 0;
+                for (auto const& point : path.points) length += point.distance;
+                path.totalDistance = float(length);
+                xx::MovePathCache result;
+                result.Init(path, CacheStep);
+                return result;
+            }();
+            return cache;
+        }
+
+        // Interpolate inside a lap so even travel smaller than CacheStep stays smooth.
+        static Segment Sample(double distance, xx::MovePathCachePoint const* point = nullptr) {
+            auto& cache = PathCache();
+            assert(distance >= 0.f && distance < cache.totalDistance);
+            if (!point) {
+                auto index = static_cast<std::size_t>(distance / cache.stepDistance);
+                point = &cache.points[std::min(index, cache.points.size() - 1)];
+            }
+            auto index = static_cast<std::size_t>(point - cache.points.data());
+            auto const& next = index + 1 < cache.points.size() ? cache.points[index + 1] : cache.points.front();
+            auto start = double(index) * cache.stepDistance;
+            auto span = index + 1 < cache.points.size() ? double(cache.stepDistance) : cache.totalDistance - start;
+            auto fraction = std::clamp((distance - start) / span, 0.0, 1.0);
+            auto turn = double(next.radians) - point->radians;
+            if (turn > Pi) turn -= Tau;
+            else if (turn < -Pi) turn += Tau;
+            return { { point->pos.x + (double(next.pos.x) - point->pos.x) * fraction,
+                       point->pos.y + (double(next.pos.y) - point->pos.y) * fraction },
+                     point->radians + turn * fraction };
+        }
+
+        // Cache the outline's positions, lengths and rotations once, including its closing edge.
+        static xx::MovePath const& DrawPath() {
+            static auto path = [] {
+                std::array<xx::XY, DrawSteps> positions;
+                auto length = PathCache().totalDistance;
+                for (std::size_t i = 0; i < DrawSteps; ++i) {
+                    auto point = Sample(double(length) * i / DrawSteps).position;
+                    positions[i] = { float(point.x), float(point.y) };
+                }
+                xx::MovePath result;
+                result.Fill(positions.data(), positions.size(), true);
+                return result;
+            }();
+            return path;
         }
     };
 
@@ -62,7 +124,7 @@ namespace snake {
 
         void Reset() {
             Sanitize();
-            distance = WrapDistance(startFraction * Path().distances.back());
+            distance = WrapDistance(startFraction * Track::PathCache().totalDistance);
             WarmUp();
         }
 
@@ -108,46 +170,22 @@ namespace snake {
             if (!std::isfinite(travel) || travel <= 0) return;
             int count = std::max(1, static_cast<int>(std::ceil(travel / step)));
             auto increment = travel / count;
+            auto& cache = Track::PathCache();
             for (int i = 0; i < count; ++i) {
-                distance = WrapDistance(distance + increment);
-                SetHead(distance);
+                auto const* point = cache.MoveForward(distance, increment);
+                SetHead(distance, point);
                 PoseChildren();
             }
         }
 
     private:
-        static constexpr std::size_t PathSamples = 8192;
-        struct PathTable {
-            std::array<double, PathSamples + 1> distances{};
-            PathTable() {
-                Vec2 previous = Track{}.Point(0);
-                for (std::size_t i = 1; i <= PathSamples; ++i) {
-                    auto point = Track{}.Point(Tau * i / PathSamples);
-                    distances[i] = distances[i - 1] + std::hypot(point.x - previous.x, point.y - previous.y);
-                    previous = point;
-                }
-            }
-        };
-
-        double distance{};
-
-        static PathTable const& Path() {
-            static PathTable const path;
-            return path;
-        }
+        double distance{}; // Per-snake distance inside the shared cache's physical lap.
 
         static double WrapDistance(double value) {
-            auto length = Path().distances.back();
+            auto length = Track::PathCache().totalDistance;
             value = std::fmod(value, length);
-            return value < 0 ? value + length : value;
-        }
-
-        static double Phase(double pathDistance) {
-            auto const& samples = Path().distances;
-            auto found = std::lower_bound(samples.begin() + 1, samples.end(), WrapDistance(pathDistance));
-            auto index = static_cast<std::size_t>(found - samples.begin());
-            auto fraction = (WrapDistance(pathDistance) - samples[index - 1]) / (samples[index] - samples[index - 1]);
-            return Tau * (index - 1 + fraction) / PathSamples;
+            if (value < 0) value += length;
+            return value;
         }
 
         void Sanitize() {
@@ -176,13 +214,11 @@ namespace snake {
             return std::abs(WrapAngle(relative - lo)) <= std::abs(WrapAngle(relative - hi)) ? lo : hi;
         }
 
-        void SetHead(double pathDistance) {
-            auto phase = Phase(pathDistance);
+        void SetHead(double pathDistance, xx::MovePathCachePoint const* point = nullptr) {
+            auto sample = Track::Sample(pathDistance, point);
             auto& head = segments.front();
-            head.position = track.Point(phase);
-            auto direction = track.Tangent(phase);
-            auto tangent = std::atan2(direction.y, direction.x);
-            head.angle += WrapAngle(tangent - head.angle);
+            head.position = track.center + sample.position;
+            head.angle += WrapAngle(sample.angle - head.angle);
         }
 
         void PoseChildren() {
@@ -204,9 +240,10 @@ namespace snake {
             // Start before the current phase and let each red anchor follow its blue
             // socket. Long snakes therefore start with a settled trail instead of a
             // straight line stretching off screen; no head teleport occurs on resize.
-            auto warmDistance = AnchorOffset * 2 * scale * (bodyCount + 1) * 2 + Path().distances.back();
-            auto start = distance - warmDistance;
-            SetHead(start);
+            auto& cache = Track::PathCache();
+            auto warmDistance = AnchorOffset * 2 * scale * (bodyCount + 1) * 2 + cache.totalDistance;
+            auto warmCursor = WrapDistance(distance - warmDistance);
+            SetHead(warmCursor);
             for (std::size_t i = 1; i < segments.size(); ++i) {
                 auto const& parent = segments[i - 1];
                 auto& child = segments[i];
@@ -215,8 +252,10 @@ namespace snake {
             }
             auto step = MaximumStep();
             auto count = std::max(1, static_cast<int>(std::ceil(warmDistance / step)));
-            for (int i = 1; i <= count; ++i) {
-                SetHead(start + warmDistance * i / count);
+            auto increment = warmDistance / count;
+            for (int i = 0; i < count; ++i) {
+                auto const* point = cache.MoveForward(warmCursor, increment);
+                SetHead(warmCursor, point);
                 PoseChildren();
             }
             SetHead(distance);

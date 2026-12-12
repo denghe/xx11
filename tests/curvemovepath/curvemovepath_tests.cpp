@@ -184,6 +184,59 @@ namespace {
             "query just before rounded loop endpoint remains on path");
         At(loop.Move(20.f), 0.f, "rounded loop endpoint still wraps exactly to origin");
     }
+
+    void DoubleCursorProgress() {
+        auto cache = LineCache(500.f, true, .25f);
+        double first = 490., second = 750.;
+        auto const secondBefore = second;
+        constexpr double tinyStep = .001 / 240;
+        for (int i = 0; i < 2400; ++i) {
+            auto before = first;
+            auto const* point = cache.MoveForward(first, tinyStep);
+            Check(first > before, "double cursor preserves increments below float resolution");
+            At(point, 490.f, "sub-sample double motion retains the correct cached segment");
+        }
+        Check(std::abs(first - 490.01) < 1e-9,
+            "double cursor accumulates the physical ten-second distance accurately");
+        Check(second == secondBefore, "double cursors sharing a cache advance independently");
+        At(cache.MoveForward(second, 1000.), 250.f, "double full-lap increment preserves phase");
+        Check(second == 750., "double full-lap increment preserves cursor exactly");
+        At(cache.MoveForward(second, 4250.), 0.f, "double multi-lap increment preserves physical remainder");
+        Check(second == 0., "double multi-lap increment wraps cursor to true origin");
+
+        double seam = 999.999999;
+        auto* beforeSeam = cache.MoveForward(seam, .0000005);
+        At(beforeSeam, .25f, "double cursor just before seam retains last cached segment");
+        Check(seam < 1000. && seam > 999.999999,
+            "double movement near seam retains sub-float position");
+        At(cache.MoveForward(seam, .000001), 0.f, "double cursor crossing physical seam reaches first sample");
+        Check(std::abs(seam - .0000005) < 1e-10,
+            "double seam crossing retains small positive remainder");
+        auto zeroBefore = seam;
+        At(cache.MoveForward(seam, 0.), 0.f, "double zero increment keeps current sample");
+        Check(seam == zeroBefore, "double zero increment keeps cursor exactly");
+
+        auto fractional = LineCache(10.f, true, 6.f);
+        double distance = 19.;
+        At(fractional.MoveForward(distance, 2.), 0.f,
+            "double cursor uses physical length when last interval is short");
+        Check(distance == 1., "double cursor ignores cache sample count when wrapping");
+        At(fractional.MoveForward(distance, 85.), 6.f,
+            "double multi-lap query preserves original nonintegral sampling grid");
+        Check(distance == 6., "double multi-lap query retains correct physical phase");
+
+        auto open = LineCache(10.f, false, 3.f);
+        double endpoint = 9.999999;
+        At(open.MoveForward(endpoint, .0000005), 9.f,
+            "double open cursor below endpoint stays on last regular segment");
+        Check(endpoint < 10., "double open cursor does not round early to float endpoint");
+        At(open.MoveForward(endpoint, 10. - endpoint), 10.f,
+            "double open cursor returns exact endpoint when reached");
+        Check(endpoint == 10., "double open cursor stores endpoint exactly");
+        Check(open.MoveForward(endpoint, .0000001) == nullptr,
+            "double open cursor terminates on a sub-float overshoot");
+        Check(endpoint == 10., "double open cursor clamps after sub-float overshoot");
+    }
 }
 
 int main() {
@@ -194,6 +247,7 @@ int main() {
         OpenEndpoints();
         NonBinarySampling();
         RoundedEndpoints();
+        DoubleCursorProgress();
         std::printf("curvemovepath: %d checks passed\n", checks);
         return 0;
     } catch (std::exception const& e) {
