@@ -143,12 +143,88 @@ namespace snake {
                 throw std::runtime_error("Snake GPU offscreen rendering differs from CPU reference");
         }
 
+        // Exercise the marker mesh against the original line-based reference:
+        // mixed body counts, source scales, angle seams and degenerate/full arcs.
+        // Projected lane positions stay visible even at the smallest camera zoom.
+        constexpr float pi = std::numbers::pi_v<float>;
+        constexpr std::array<int, 6> markerBodies{0, 5, 100, 100, 5, 0};
+        constexpr std::array<float, 6> markerScales{.15f, .55f, 1.5f, .15f, .55f, 1.5f};
+        constexpr std::array<std::array<float, 2>, 6> markerLimits{{
+            {-pi / 6, pi / 6}, {0, 0}, {-pi, pi}, {-pi, -pi}, {pi, pi}, {-pi, 0}
+        }};
+        struct MarkerCase { float scale; XY origin; };
+        for (auto const& test : std::array<MarkerCase, 4>{{
+                 {.05f, {-23, 17}}, {.15f, {41, -31}}, {.9f, {-53, 29}}, {4.f, {19, -47}}}}) {
+            worldScale = test.scale;
+            origin = test.origin;
+            inputs.assign(markerBodies.size(), {});
+            upload.assign(markerBodies.size() * GpuSolver::MaxParts, {});
+            for (size_t s = 0; s < inputs.size(); ++s) {
+                auto& input = inputs[s];
+                input.partCount = uint32_t(markerBodies[s] + 2);
+                input.operation = 2;
+                input.scale = markerScales[s];
+                input.minRadians = markerLimits[s][0];
+                input.maxRadians = markerLimits[s][1];
+                input.centerX = (-570.f + float(s) * 228.f) / worldScale;
+                input.centerY = (s % 2 ? 166.f : -166.f) / worldScale;
+                for (uint32_t p = 0; p < input.partCount; ++p) {
+                    auto phase = float(p) * .43f;
+                    // Near-coincident sockets also expose circle/dot painter order.
+                    upload[s * GpuSolver::MaxParts + p] = {
+                        37.f * std::cos(phase) / worldScale,
+                        29.f * std::sin(phase) / worldScale,
+                        (s % 2 ? -pi + .00001f : pi - .00001f) + (p % 3 ? .17f : 0.f), 0};
+                }
+            }
+            solver.UploadState(upload);
+            auto render = [&](bool gpu) {
+                game.ShaderEnd();
+                xx::BindGLFrameBufferTexture(framebuffer, target);
+                float clear[4]{};
+                xx::DX11GetContext()->ClearRenderTargetView(framebuffer.view.Get(), clear);
+                xx::DX11SetScissorEnabled(true);
+                xx::DX11SetScissorRect(31, 47, int(game.windowSize.x) - 62, int(game.windowSize.y) - 94);
+                auto before = game.drawCall;
+                if (gpu) solver.Draw(inputs, game.snakeHead, game.snakeBody, game.snakeTail,
+                    game.tp_base.ui_dot, origin, worldScale, true);
+                else cpu(true);
+                game.ShaderEnd();
+                if (gpu && game.drawCall - before != 2)
+                    throw std::runtime_error("Snake GPU markers must retain one marker draw for all joints");
+                xx::Data image;
+                xx::GLFrameBufferSaveTo(image, target, 0, 0, int(game.windowSize.x), int(game.windowSize.y));
+                return image;
+            };
+            auto reference = render(false), actual = render(true);
+            uint64_t error{}, different{}, covered{}, outside{};
+            for (size_t p = 0; p < reference.len; p += 4) {
+                int maximum{};
+                for (size_t c = 0; c < 4; ++c) {
+                    auto delta = std::abs(int(reference.buf[p+c]) - int(actual.buf[p+c]));
+                    error += delta; maximum = std::max(maximum, delta);
+                }
+                different += maximum > 4;
+                covered += reference.buf[p+3] != 0;
+                auto x = int((p / 4) % size_t(game.windowSize.x));
+                auto y = int((p / 4) / size_t(game.windowSize.x));
+                if (x < 31 || x >= int(game.windowSize.x) - 31
+                    || y < 47 || y >= int(game.windowSize.y) - 47)
+                    outside += actual.buf[p+3] != 0;
+            }
+            auto mean = double(error) / reference.len;
+            game.CoutN(std::format("Snake GPU marker smoke: zoom={} covered={} differentPixels={} meanChannelError={:.6f} outsideScissor={}",
+                worldScale, covered, different, mean, outside));
+            if (covered < 100 || different > 100 || mean > .04 || outside)
+                throw std::runtime_error("Snake GPU attachment markers differ from CPU reference");
+        }
+
         // Include every cached edge, including the closing edge, and the palette
         // wrap in an independent Quad reference. Reuse the GPU solver while the
         // instance count grows, shrinks and grows again, with camera-only edits.
         struct OutlineCase { int count; float scale; XY origin; };
-        for (auto const& test : std::array<OutlineCase, 6>{{
-                 {9, .9f, {47, -23}}, {10, .05f, {-71, 39}}, {10, 4.f, {113, -67}},
+        for (auto const& test : std::array<OutlineCase, 7>{{
+                 {1, .9f, {17, -13}}, {9, .9f, {47, -23}}, {10, .05f, {-71, 39}}, {10, 4.f, {113, -67}},
                  {1000, .05f, {37, -11}}, {2, .9f, {-89, 53}}, {1000, .05f, {-43, 29}}}}) {
             TrackSet layout(test.count, true);
             inputs.assign(size_t(test.count), {});

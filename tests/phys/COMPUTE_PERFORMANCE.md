@@ -6,6 +6,32 @@ The GPU renderer also draws all track outlines in one instanced draw. The shared
 
 Frame updates, drawing and benchmark frames perform no body-state readback. Reset and body-count changes use bounded warm-up dispatches of at most 32 movement substeps. Scale/angle edits first repose the chain in place before advancing. Explicit Fit view operations, including track-count changes, read back bounds once. Interactive initialization failures log the cause and fall back to CPU; benchmarks and GPU validation fail explicitly. --snake-backend cpu preserves the reference solver and renderer.
 
+## Current attachment marker optimization
+
+Attachment circles and dots now read 17 × 4 precomputed float4 corners from an immutable buffer in the existing vertex shader. Indexed quads share their two diagonal corners, reducing vertex transformations from six to four per quad: 10.506 million to 7.004 million marker vertices per frame in the stress case. Circles retain 16 edges, dots and head angle arcs retain their geometry, line widths and painter order, and all markers still use one draw call.
+
+Hardware is Intel Core i7-14700K / AMD Radeon RX 9070, MSVC Release. Both variants use the GPU backend, 1000 snakes with 100 bodies plus head/tail, speed 600 and snake scale .15. The 12 runs use three repetitions per variant and marker setting, alternating before/after order, 60 warm-up and 180 measured frames, fixed dt=1/60, the same camera, 1280x800, SDR and VSync off. All execute sequentially on invisible Win32 desktops and return complete query samples with zero skipped/disjoint queries. The following values are medians across repetitions of each run's p50, in milliseconds.
+
+| Markers | GPU draw before | GPU draw after | GPU draw reduction | Frame before | Frame after | Frame reduction |
+|:---:|---:|---:|---:|---:|---:|---:|
+| off (control) | 0.268500 | 0.267680 | 0.31% | 0.537700 | 0.538300 | -0.11% |
+| on | 1.434600 | 1.052240 | 26.65% | 1.751200 | 1.346200 | 23.13% |
+
+With markers enabled, frame speedup is 1.30×; CPU scene submission remains approximately .022 ms and GPU compute approximately .223 ms. The preserved baseline build/phys/Release/examples_phys_before_markers.exe has SHA-256 086ba146005cacadf30149a5c6b97f38a80925efdb6c6d47cf1213f8d47b9009. The latest measured optimized examples_phys.exe has SHA-256 21db1a054abd4dcaf28224712719af6febf061db3c42b006ae3238ea87840ad3. Full mean/p50/p95, hashes, commands and application/isolation logs are in build/phys/marker-benchmark/results.json and results.md.
+
+Reproduction from the repository root, using the preserved baseline beside the shared res directory:
+
+```powershell
+cmake --build build/phys --config Release --target examples_phys --parallel 4
+python tests/phys/benchmark_outlines.py --before-exe build/phys/Release/examples_phys_before_markers.exe --output build/phys/marker-benchmark --title 'Snake attachment marker benchmark' --frames 180 --repetitions 3
+python tests/phys/run_silent.py --log build/phys/marker-gpu-smoke.log --timeout 120 -- --snake-gpu-smoke --sdr
+python tests/phys/run_silent.py --log build/phys/marker-ui-smoke.log --timeout 120 -- --snake-smoke --sdr
+```
+
+## Earlier instanced outline comparison
+
+The following comparison predates the marker optimization above.
+
 Hardware: Intel Core i7-14700K / AMD Radeon RX 9070; MSVC Release. The outline comparison uses both executables' GPU backend: 1000 snakes, 100 bodies plus head/tail, speed 600 and snake scale .15, with attachment markers off/on. There are 12 sequential isolated processes, three repetitions per variant and marker setting, with alternating before/after order. Each run uses 60 warm-up and 180 measured frames, fixed dt=1/60, the same camera, 1280x800, SDR and VSync off. All runs returned 180 complete GPU query samples and 179 frame intervals, with zero skipped/disjoint queries.
 
 Values below are the median across repetitions of each run's p50, in milliseconds. CPU draw covers complete scene submission; frame time includes Present and the remaining loop work.
@@ -15,7 +41,7 @@ Values below are the median across repetitions of each run's p50, in millisecond
 | off | 2.615500 | 0.020350 | 99.22% | 2.952000 | 0.531900 | 5.55× |
 | on | 3.907450 | 0.023450 | 99.40% | 4.295900 | 1.707500 | 2.52× |
 
-Actual GPU compute remains approximately .222 ms. GPU drawing intervals fall from .360795 to .261400 ms without markers, and from 1.570875 to 1.424580 ms with markers; these elapsed intervals include command-submission gaps. The preserved baseline is build/phys/Release/examples_phys_before_outlines.exe, SHA-256 4c12c28f31e514aae0c90483ac3c00ade2ab984ffccc3331b7cf1aca0a9ee33c. The measured optimized EXE SHA-256 is 086ba146005cacadf30149a5c6b97f38a80925efdb6c6d47cf1213f8d47b9009.
+Actual GPU compute was approximately .222 ms. GPU drawing intervals fell from .360795 to .261400 ms without markers, and from 1.570875 to 1.424580 ms with markers; these elapsed intervals include command-submission gaps. The preserved baseline is build/phys/Release/examples_phys_before_outlines.exe, SHA-256 4c12c28f31e514aae0c90483ac3c00ade2ab984ffccc3331b7cf1aca0a9ee33c. The optimized EXE measured in this earlier comparison had SHA-256 086ba146005cacadf30149a5c6b97f38a80925efdb6c6d47cf1213f8d47b9009, now preserved as the marker baseline above.
 
 Reproduction from the repository root (invisible desktops only):
 
@@ -28,9 +54,11 @@ python tests/phys/run_silent.py --log build/phys/outline-ui-smoke.log --timeout 
 
 The baseline EXE must be preserved from the preceding implementation before rebuilding; both EXEs share the adjacent res directory. Raw means/p50/p95, executable hashes, exact commands and isolation logs are in build/phys/outline-benchmark/results.json and results.md. benchmark_outlines.py compares GPU before/after; benchmark_compute.py instead compares CPU and GPU backends.
 
+## Correctness and measurement
+
 Float GPU poses are not bitwise identical to the CPU double solver. Correctness assertions require head error <= .001 world pixel, attachment gap <= .005 world pixel, and angle tolerance .0002 rad. Normal-angle body drift must stay below one source sprite pixel multiplied by snake scale. Extreme antipodal limits check finiteness, attachment and angular constraints, because circular endpoint selection is sensitive to rounding. The stress case's maximum observed body error is .055952 world pixel; the full scenario set's maximum is .709565 at scale 1.5. Maximum observed attachment gap is .000283. Offscreen CPU/GPU drawing from identical poses produces zero different pixels with markers off and on. Independent CPU motion validation passes 2,594,647 checks. The GPU solver suite passes 500,757 checks, and real GPU scene controls pass 1,246,322 checks, including moving edits, pause, 0/100 bodies, reset, 1/3/1000/2/1000 track reflow, actual-body Fit view and offscreen rendering at camera zoom .05. The existing CPU/UI regression suite passes 13,820 checks. All tests run on invisible private desktops with timeouts and cleanup.
 
-The new outline validation compares 12 offscreen CPU-reference/GPU image pairs at camera scales .05, .9 and 4, translated views, palette wrap, and track-count grow/shrink/regrow through 1000 tracks, with markers off/on. Every pair has zero differing pixels, zero mean channel error and zero pixels outside the scissor. It also asserts exactly one outline draw for all tracks. The GPU solver, GPU controls and CPU/UI suites above were rerun successfully after the outline change; logs are build/phys/outline-gpu-smoke.log and outline-ui-smoke.log.
+The latest validation compares four marker image pairs at camera scales .05, .15, .9 and 4, fourteen outline image pairs covering one instance, 1000 tracks, translated views, palette wrap and count grow/shrink/regrow, and the two original sprite/marker pairs. All twenty offscreen CPU-reference/GPU pairs have zero differing pixels and zero mean channel error; scissor checks also report zero outside pixels. Draw-count assertions retain one outline draw and one optional marker draw, including the single-instance indexed path. The GPU solver (500,757 checks), GPU controls (1,246,322 checks) and CPU/UI suite (13,820 checks) were rerun successfully after the marker change. Logs are build/phys/marker-gpu-smoke.log and marker-ui-smoke.log.
 
 GPU timestamps retire asynchronously; only the final drain waits. Initialization and shader compilation are excluded. Results describe this hardware and configuration.
 

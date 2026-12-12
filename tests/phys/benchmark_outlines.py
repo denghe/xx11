@@ -1,6 +1,7 @@
-"""Compare GPU snake rendering before/after instanced track outlines, silently.
+"""Compare GPU snake rendering before/after an optimization, silently.
 
     python tests/phys/benchmark_outlines.py --before-exe build/phys/Release/examples_phys_before.exe
+    python tests/phys/benchmark_outlines.py --before-exe build/phys/Release/examples_phys_before_markers.exe --output build/phys/marker-benchmark --title "Snake attachment marker benchmark"
 
 Both executables use the GPU solver and the same stress scene: 1000 snakes,
 100 body segments, speed 600, snake scale .15, attachment markers off/on.
@@ -81,7 +82,7 @@ def summarize(runs):
 def write_report(path, document):
     adapters = sorted({run["adapter"] for run in document["runs"]})
     lines = [
-        "# Snake track outline benchmark", "",
+        f"# {document.get('title', 'Snake track outline benchmark')}", "",
         f"UTC: {document['created_utc']}. GPU: {', '.join(adapters)}.", "",
         "Both variants use --snake-backend gpu: 1000 snakes, 100 body segments "
         "plus head/tail, speed 600, snake scale .15. Attachment markers are tested off/on. "
@@ -120,9 +121,10 @@ def write_report(path, document):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--before-exe", type=Path, required=True, help="Preserved EXE with CPU-submitted track outlines")
+    parser.add_argument("--before-exe", type=Path, required=True, help="Preserved baseline EXE before the optimization")
     parser.add_argument("--exe", type=Path, default=ROOT / "build/phys/Release/examples_phys.exe")
     parser.add_argument("--output", type=Path, default=ROOT / "build/phys/outline-benchmark")
+    parser.add_argument("--title", default="Snake track outline benchmark", help="Title for the generated report")
     parser.add_argument("--frames", type=int, default=180)
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--timeout", type=float, default=180)
@@ -148,6 +150,7 @@ def main():
             for variant, executable in executables.items()
         },
         "frames": args.frames, "repetitions": args.repetitions, "runs": [], "summary": [],
+        "title": args.title,
     }
     for markers in (False, True):
         for repetition in range(args.repetitions):

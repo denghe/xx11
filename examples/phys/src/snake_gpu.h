@@ -64,6 +64,8 @@ namespace snake {
         ComPtr<ID3D11Buffer> outlineEdges;
         ComPtr<ID3D11ShaderResourceView> outlineView;
         uint32_t outlineEdgeCount{};
+        ComPtr<ID3D11Buffer> markerCorners;
+        ComPtr<ID3D11ShaderResourceView> markerCornerView;
         Upload descriptors, samples;
         xx::DX11Pipeline drawing;
         uint32_t activeCount{};

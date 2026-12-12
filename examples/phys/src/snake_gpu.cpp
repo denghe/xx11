@@ -91,6 +91,8 @@ StructuredBuffer<float4> poses : register(t1);
 StructuredBuffer<Input> inputs : register(t2);
 // Immutable local edges (position, length, angle), including the closing edge.
 StructuredBuffer<float4> outlineEdges : register(t3);
+// Circle/dot corners: world-scaled offset followed by screen-pixel offset.
+StructuredBuffer<float4> markerCorners : register(t4);
 cbuffer View : register(b0) {
     float2 cxy, origin;
     float worldScale; uint snakeCount, maxParts, drawPass;
@@ -100,9 +102,11 @@ cbuffer View : register(b0) {
 };
 Texture2D atlas : register(t0);
 static const float pi = 3.14159265358979323846;
-static const float tau = 6.28318530717958647692;
 static const float2 corners[6] = {
     float2(0,0),float2(0,1),float2(1,0),float2(1,0),float2(0,1),float2(1,1)
+};
+static const float2 indexedCorners[4] = {
+    float2(0,0),float2(0,1),float2(1,0),float2(1,1)
 };
 struct O { float4 position : SV_POSITION; float2 uv : TEXCOORD0; nointerpolation float4 color : COLOR0; };
 float2 forward(float a) { float s,c; sincos(a,s,c); return float2(c,s); }
@@ -111,8 +115,9 @@ O main(uint vertex : SV_VertexID, uint snake : SV_InstanceID) {
     O o;
     o.position = float4(2,2,0,1); o.uv = 0; o.color = 0;
     Input input = inputs[snake];
-    uint quad = vertex / 6;
-    float2 corner = corners[vertex % 6];
+    uint quad = drawPass == 1 ? vertex / 4 : vertex / 6;
+    uint cornerIndex = vertex % 4;
+    float2 corner = drawPass == 1 ? indexedCorners[cornerIndex] : corners[vertex % 6];
     float2 position, size, anchor;
     float angle;
     uint kind;
@@ -145,25 +150,27 @@ O main(uint vertex : SV_VertexID, uint snake : SV_InstanceID) {
         float2 socket = screen(pose.xy - forward(pose.z) * (56 * input.scale), input);
         kind = 3;
         o.color = float4(96,165,255,255) / 255.0;
-        if (!arc && edge == 16) {
-            position = socket; size = float2(4,4) * worldScale;
-            anchor = float2(.5,.5); angle = 0;
-            o.color = float4(255,114,127,255) / 255.0;
+        if (!arc) {
+            // Identical 16-edge circles and centered red squares, without
+            // per-vertex endpoint trig, length, atan2 and rotation trig.
+            float4 geometry = markerCorners[edge * 4 + cornerIndex];
+            float2 p = socket + geometry.xy * worldScale + geometry.zw;
+            o.position = float4(p * cxy,0,1);
+            if (edge == 16) o.color = float4(255,114,127,255) / 255.0;
+            uint w,h; atlas.GetDimensions(w,h);
+            float4 rect = rectangles[kind];
+            o.uv = float2(rect.x+corner.x*rect.z,rect.y+rect.w-corner.y*rect.w)/float2(w,h);
+            return o;
         } else {
             float2 from, to;
-            if (arc) {
-                float minimum = input.minimum + pi, maximum = input.maximum + pi;
-                float radius = 48 * input.scale * worldScale;
-                if (edge < 32) {
-                    from = socket + forward(pose.z + minimum + (maximum-minimum) * (edge / 32.0)) * radius;
-                    to = socket + forward(pose.z + minimum + (maximum-minimum) * ((edge+1) / 32.0)) * radius;
-                } else {
-                    from = socket;
-                    to = socket + forward(pose.z + (edge == 32 ? minimum : maximum)) * radius;
-                }
+            float minimum = input.minimum + pi, maximum = input.maximum + pi;
+            float radius = 48 * input.scale * worldScale;
+            if (edge < 32) {
+                from = socket + forward(pose.z + minimum + (maximum-minimum) * (edge / 32.0)) * radius;
+                to = socket + forward(pose.z + minimum + (maximum-minimum) * ((edge+1) / 32.0)) * radius;
             } else {
-                from = socket + forward(tau * (edge / 16.0)) * (5.5 * worldScale);
-                to = socket + forward(tau * ((edge+1) / 16.0)) * (5.5 * worldScale);
+                from = socket;
+                to = socket + forward(pose.z + (edge == 32 ? minimum : maximum)) * radius;
             }
             float2 delta = to - from;
             position = from; size = float2(length(delta),1);
@@ -262,6 +269,38 @@ void GpuSolver::Init() {
     D3D11_SUBRESOURCE_DATA initial{edges.data()};
     Check(device->CreateBuffer(&description, &initial, &outlineEdges), "create immutable outline edges");
     Check(device->CreateShaderResourceView(outlineEdges.Get(), nullptr, &outlineView), "create outline view");
+
+    std::array<GpuHead, 17 * 4> markerGeometry{};
+    constexpr xx::XY corners[4]{{0,0}, {0,1}, {1,0}, {1,1}};
+    for (size_t edge = 0; edge < 16; ++edge) {
+        auto from = xx::XY{std::cos(float(Tau) * (float(edge) / 16)), std::sin(float(Tau) * (float(edge) / 16))} * 5.5f;
+        auto to = xx::XY{std::cos(float(Tau) * (float(edge + 1) / 16)), std::sin(float(Tau) * (float(edge + 1) / 16))} * 5.5f;
+        auto delta = to - from;
+        auto angle = std::atan2(delta.y, delta.x);
+        auto sine = std::sin(angle), cosine = std::cos(angle);
+        for (size_t corner = 0; corner < 4; ++corner) {
+            auto c = corners[corner];
+            auto offset = from + delta * c.x;
+            auto normal = xx::XY{-sine,cosine} * (c.y - .5f);
+            markerGeometry[edge * 4 + corner] = {offset.x, offset.y, normal.x, normal.y};
+        }
+    }
+    for (size_t corner = 0; corner < 4; ++corner) {
+        auto offset = (corners[corner] - xx::XY{.5f,.5f}) * 4;
+        markerGeometry[16 * 4 + corner] = {offset.x, offset.y, 0, 0};
+    }
+    description.ByteWidth = sizeof(markerGeometry);
+    initial.pSysMem = markerGeometry.data();
+    Check(device->CreateBuffer(&description, &initial, &markerCorners), "create immutable marker corners");
+    Check(device->CreateShaderResourceView(markerCorners.Get(), nullptr, &markerCornerView), "create marker corner view");
+    // Indexed quads share their diagonal corners; at most 7004 vertices/snake.
+    constexpr uint16_t maxMarkerQuads = 17 * (MaxParts - 1) + 34;
+    static_assert(maxMarkerQuads * 4 <= UINT16_MAX);
+    std::vector<uint16_t> indices;
+    indices.reserve(maxMarkerQuads * 6);
+    for (uint16_t quad = 0; quad < maxMarkerQuads; ++quad)
+        for (uint16_t corner : {0, 1, 2, 2, 1, 3}) indices.push_back(quad * 4 + corner);
+    drawing.UpdateIndices(indices.data(), UINT(indices.size()));
 }
 
 void GpuSolver::Dispatch(std::span<GpuInput const> inputs, std::span<GpuHead const> heads,
@@ -316,8 +355,8 @@ void GpuSolver::Draw(std::span<GpuInput const> inputs, xx::Frame& head, xx::Fram
     if (head.tex.pointer != body.tex.pointer || head.tex.pointer != tail.tex.pointer || head.tex.pointer != dot.tex.pointer)
         throw std::invalid_argument("Snake GPU frames must share the packed atlas");
     auto context = xx::DX11GetContext();
-    ID3D11ShaderResourceView* nullViews[4]{};
-    context->VSSetShaderResources(0, 4, nullViews);
+    ID3D11ShaderResourceView* nullViews[5]{};
+    context->VSSetShaderResources(0, 5, nullViews);
     descriptors.Set(inputs.data(), UINT(inputs.size()), sizeof(GpuInput));
     struct Constants {
         float cxy[2], origin[2], scale;
@@ -352,8 +391,8 @@ void GpuSolver::Draw(std::span<GpuInput const> inputs, xx::Frame& head, xx::Fram
     }
     drawing.Bind(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     xx::DX11BindShaderResource(0, head.tex->srv.Get(), head.tex->sampler.Get());
-    ID3D11ShaderResourceView* views[]{stateView.Get(), descriptors.view.Get(), outlineView.Get()};
-    context->VSSetShaderResources(1, 3, views);
+    ID3D11ShaderResourceView* views[]{stateView.Get(), descriptors.view.Get(), outlineView.Get(), markerCornerView.Get()};
+    context->VSSetShaderResources(1, 4, views);
     if (outlines) {
         constants.pass = 2;
         drawing.SetConstants(0, &constants, sizeof(constants));
@@ -369,12 +408,12 @@ void GpuSolver::Draw(std::span<GpuInput const> inputs, xx::Frame& head, xx::Fram
     if (attachments) {
         constants.pass = 1;
         drawing.SetConstants(0, &constants, sizeof(constants));
-        drawing.Draw((17 * (constants.maxParts - 1) + 34) * 6, constants.snakeCount);
+        drawing.DrawIndexed((17 * (constants.maxParts - 1) + 34) * 6, constants.snakeCount);
         ++game->drawCall;
         game->drawVerts += int32_t(markerCount * 6);
     }
-    context->VSSetShaderResources(0, 4, nullViews);
-    context->PSSetShaderResources(0, 4, nullViews);
+    context->VSSetShaderResources(0, 5, nullViews);
+    context->PSSetShaderResources(0, 5, nullViews);
 }
 
 void GpuSolver::UploadState(std::span<GpuHead const> snakeMajorState) {
