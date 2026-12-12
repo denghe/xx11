@@ -66,6 +66,27 @@ namespace window_smoke {
         {
             auto root = xx::MakeShared<xx::Node>();
             root->InitRoot(1);
+            auto window = root->Make<xx::Window>();
+            window->Init(100, { -120, -60 }, 0, { 240, 1 }, "Empty window");
+            auto& content = window->RefContent();
+            auto startsEmpty = close(content.size.y, 32) && content.children[0]->children.Empty();
+            auto tallerSkin = xx::MakeShared<Skin>(*skin);
+            tallerSkin->window.titleHeight = 64;
+            tallerSkin->window.borderWidth = 6;
+            window->SetSkin(tallerSkin);
+            auto keepsMinimum = close(content.size.y, 32);
+            window->Minimize();
+            auto minimized = window->IsMinimized() && !content.visible;
+            window->Restore();
+            check(startsEmpty && keepsMinimum && minimized && content.visible
+                && close(content.size.y, 32) && content.children[0]->children.Empty(),
+                "an empty Window keeps a 32-unit minimum content height across chrome changes and minimize/restore");
+            root->Clear();
+        }
+
+        {
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
             auto lower = root->Make<xx::Window>();
             lower->Init(100, { -300, -180 }, 0, { 360, 300 }, "Window A");
             auto exposed = lower->MakeContent<xx::Button>();
@@ -256,6 +277,199 @@ namespace window_smoke {
             check(same(backView.children[0]->position, beforeBack)
                 && frontView.children[0]->position.y < beforeFront.y,
                 "the front view still scrolls when the pointer is over its child button");
+            root->Clear();
+        }
+        {
+            game.uiHandler.Reset();
+            game.SetUIKeyboardHandler({});
+            game.uiAutoUpdates.Clear();
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            auto window = root->Make<xx::Window>();
+            window->SetChromeButtonsVisible(false, true, false);
+            window->Init(100, { -300, -180 }, 0, { 360, 300 }, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+            auto& minimize = window->RefMinimizeButton();
+            auto& maximize = window->RefMaximizeButton();
+            auto& closeButton = window->RefCloseButton();
+            auto rightEdge = [&] { return window->worldMaxXY.x - skin->window.borderWidth; };
+            check(!minimize.visible && maximize.visible && !closeButton.visible
+                && close(maximize.worldMaxXY.x, rightEdge()),
+                "Window accepts chrome visibility before Init and right-aligns the remaining button");
+
+            std::array<xx::Window::ChromeButton*, 3> buttons{ &minimize, &maximize, &closeButton };
+            int clicks{};
+            for (auto button : buttons) button->onClicked = [&] { ++clicks; };
+            bool combinationsFit = true, hiddenExcluded = true;
+            std::array<size_t, 4> titleLengths{};
+            for (int mask = 0; mask < 8; ++mask) {
+                window->SetChromeButtonsVisible(mask & 1, mask & 2, mask & 4);
+                xx::List<xx::ZNode> drawn;
+                xx::FillZNodes(drawn, window.pointer, false);
+                auto nextEdge = rightEdge();
+                int visibleCount{};
+                for (int i = 2; i >= 0; --i) {
+                    auto button = buttons[i];
+                    auto expectedVisible = bool(mask & (1 << i));
+                    combinationsFit &= button->visible == expectedVisible;
+                    bool appears{};
+                    for (auto const& entry : drawn) appears |= entry.n == button;
+                    hiddenExcluded &= appears == expectedVisible
+                        && game.IsUIInputAllowed(button) == expectedVisible;
+                    if (!expectedVisible) continue;
+                    combinationsFit &= close(button->worldMaxXY.x, nextEdge);
+                    nextEdge = button->worldMinXY.x;
+                    ++visibleCount;
+                }
+                combinationsFit &= window->RefTitle().worldMaxXY.x < nextEdge;
+                titleLengths[visibleCount] = window->RefTitle().text.size();
+            }
+            check(combinationsFit && titleLengths[0] > titleLengths[1]
+                && titleLengths[1] > titleLengths[2] && titleLengths[2] > titleLengths[3],
+                "all chrome visibility combinations compact at the right and return freed space to the title");
+            check(hiddenExcluded, "hidden Window chrome is excluded from drawing and UI input");
+
+            auto oldCloseCenter = center(closeButton);
+            game.HandleMouseMove(oldCloseCenter);
+            game.BaseUpdate();
+            auto wasFocused = closeButton.focused && game.uiHandler.TryGetPointer() == &closeButton;
+            closeButton.hovered = true;
+            window->SetChromeButtonsVisible(false, false, false);
+            auto focusReleased = !closeButton.focused && !closeButton.hovered
+                && game.uiHandler.TryGetPointer() != &closeButton;
+            click(oldCloseCenter);
+            check(wasFocused && focusReleased && !clicks,
+                "hiding focused chrome releases hover capture and prevents clicks at its previous bounds");
+
+            window->SetChromeButtonsVisible();
+            maximize.visible = false;
+            window->RefreshLayout();
+            check(minimize.visible && !maximize.visible && closeButton.visible
+                && close(minimize.worldMaxXY.x, closeButton.worldMinXY.x),
+                "direct chrome visibility changes compact after RefreshLayout");
+            auto visibilityKept = [&] { return minimize.visible && !maximize.visible && closeButton.visible; };
+            window->Maximize();
+            bool kept = visibilityKept();
+            window->Minimize();
+            kept &= visibilityKept();
+            window->Restore();
+            kept &= visibilityKept();
+            window->Restore();
+            auto replacementSkin = xx::MakeShared<Skin>(*skin);
+            replacementSkin->window.buttonWidth = 52;
+            window->SetSkin(replacementSkin);
+            check(kept && visibilityKept()
+                && close(minimize.worldMaxXY.x, closeButton.worldMinXY.x)
+                && close(closeButton.size.x, 52),
+                "Window state transitions and skin replacement preserve chrome visibility");
+            root->Clear();
+        }
+        {
+            game.uiHandler.Reset();
+            game.SetUIKeyboardHandler({});
+            game.uiAutoUpdates.Clear();
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            auto window = root->Make<xx::Window>();
+            auto frameSkin = xx::MakeShared<Skin>(*skin);
+            auto texture = xx::MakeShared<xx::GLTexture>();
+            auto& cfg = frameSkin->window;
+            cfg.textColor = { 40, 80, 120, 160 };
+            cfg.minimizeFrame = xx::Frame(texture, 10, 20, 16, 10);
+            cfg.maximizeFrame = xx::Frame(texture, 30, 20, 15, 15);
+            cfg.restoreFrame = xx::Frame(texture, 50, 20, 12, 12);
+            cfg.closeFrame = xx::Frame(texture, 70, 20, 72, 24);
+            window->SetSkin(frameSkin);
+            window->Init(100, { -300, -180 }, 0, { 360, 300 }, "Frame chrome");
+            auto& minimize = window->RefMinimizeButton();
+            auto& maximize = window->RefMaximizeButton();
+            auto& closeButton = window->RefCloseButton();
+
+            // Inspect submissions only. A shared texture avoids committing a GPU batch.
+            auto previousRect = game.uiTextInputRect;
+            auto previousShader = game.shader;
+            auto& quad = game.shaderQuad;
+            auto previousCount = quad.count;
+            auto previousTexture = quad.lastTexture;
+            game.uiTextInputRect = xx::Frame(texture, 0, 0, 2, 2);
+            game.shader = &quad;
+            auto capture = [&](xx::Window::ChromeButton& button) {
+                quad.count = 0;
+                quad.lastTexture = nullptr;
+                button.Draw();
+                return std::vector<xx::Shader_QuadData>(quad.data.get(), quad.data.get() + quad.count);
+            };
+            auto uses = [](auto const& submissions, xx::Frame const& frame) {
+                return submissions.size() == 1 && submissions[0].texRect.data == frame.uvRect.data;
+            };
+            auto solidOnly = [&](auto const& submissions, size_t count) {
+                if (submissions.size() != count) return false;
+                for (auto const& item : submissions)
+                    if (item.texRect.data != game.uiTextInputRect.uvRect.data) return false;
+                return true;
+            };
+            check(uses(capture(minimize), cfg.minimizeFrame)
+                && uses(capture(maximize), cfg.maximizeFrame)
+                && uses(capture(closeButton), cfg.closeFrame),
+                "normal Window chrome replaces each procedural icon with its configured Frame");
+            window->Minimize();
+            auto minimizedIcon = capture(minimize);
+            window->Restore();
+            window->Maximize();
+            auto maximizedIcon = capture(maximize);
+            window->Restore();
+            check(uses(minimizedIcon, cfg.restoreFrame) && uses(maximizedIcon, cfg.restoreFrame)
+                && uses(capture(maximize), cfg.maximizeFrame),
+                "minimized and maximized chrome select restoreFrame and restore the normal icon afterward");
+
+            cfg.restoreFrame = xx::Frame{};
+            cfg.closeFrame = xx::Frame{};
+            window->Minimize();
+            minimizedIcon = capture(minimize);
+            window->Restore();
+            window->Maximize();
+            maximizedIcon = capture(maximize);
+            window->Restore();
+            check(solidOnly(minimizedIcon, 2) && solidOnly(maximizedIcon, 8)
+                && solidOnly(capture(closeButton), 2) && uses(capture(minimize), cfg.minimizeFrame),
+                "missing state Frames use their original symbols independently of other configured Frames");
+            cfg.maximizeFrame.uvRect.w = 0;
+            auto zeroWidthIcon = capture(maximize);
+            cfg.maximizeFrame.uvRect.w = 15;
+            cfg.maximizeFrame.uvRect.h = 0;
+            check(solidOnly(zeroWidthIcon, 4) && solidOnly(capture(maximize), 4),
+                "zero-width and zero-height chrome Frames fall back to the original drawing");
+
+            root->scale = { 2, 3 };
+            root->FillTransRecursive();
+            minimize.alpha = .5f;
+            auto icon = capture(minimize);
+            auto centered = [&](xx::Shader_QuadData const& item, xx::Node const& button) {
+                auto dimensions = xx::XY{ float(item.texRect.w), float(item.texRect.h) } * item.scale;
+                return same(item.pos + (xx::XY{ .5f, .5f } - item.anchor) * dimensions, center(button));
+            };
+            check(uses(icon, cfg.minimizeFrame) && same(icon[0].scale, minimize.worldScale)
+                && centered(icon[0], minimize) && icon[0].color == xx::RGBA8{ 127, 127, 127, 127 },
+                "small chrome Frames remain at their natural size, center under parent scaling and preserve image colors and alpha");
+            minimize.enabled = false;
+            icon = capture(minimize);
+            check(uses(icon, cfg.minimizeFrame) && icon[0].color == xx::RGBA8{ 38, 38, 38, 38 },
+                "disabled chrome Frames keep the existing dimmed alpha");
+            cfg.closeFrame = xx::Frame(texture, 70, 20, 72, 24);
+            icon = capture(closeButton);
+            check(uses(icon, cfg.closeFrame) && centered(icon[0], closeButton)
+                && close(icon[0].scale.x / closeButton.worldScale.x, .5f)
+                && close(icon[0].scale.y / closeButton.worldScale.y, .5f),
+                "oversized chrome Frames shrink uniformly into the button's inset area");
+            closeButton.hovered = true;
+            icon = capture(closeButton);
+            check(icon.size() == 2 && icon[0].texRect.data == game.uiTextInputRect.uvRect.data
+                && icon[0].color == cfg.closeHoverColor && icon[1].texRect.data == cfg.closeFrame.uvRect.data,
+                "custom chrome Frames retain the existing close-button hover background");
+
+            game.uiTextInputRect = std::move(previousRect);
+            quad.count = previousCount;
+            quad.lastTexture = previousTexture;
+            game.shader = previousShader;
             root->Clear();
         }
         game.uiHandler.Reset();

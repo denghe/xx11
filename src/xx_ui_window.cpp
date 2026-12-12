@@ -49,6 +49,7 @@ namespace xx {
             auto button = Make<ChromeButton>();
             button->SetSkin(skin);
             button->action = i;
+            button->visible = chromeButtonsVisible[i];
             button->Init(z + 4, {}, {}, { skin->window.buttonWidth, skin->window.titleHeight });
             auto weak = WeakFromThis(this);
             button->onClicked = [weak, i] {
@@ -90,6 +91,24 @@ namespace xx {
     Window& Window::SetIcon(Frame icon_) {
         icon = std::move(icon_);
         if (auto bar = taskBar.Lock()) bar->NotifyWindowChanged(this);
+        return *this;
+    }
+
+    Window& Window::SetChromeButtonsVisible(bool minimize_, bool maximize_, bool close_) {
+        chromeButtonsVisible = { minimize_, maximize_, close_ };
+        if (!initialized) return *this;
+        auto& g = *GameBase::instance;
+        for (int32_t i = 0; i < 3; ++i) {
+            auto& button = At<ChromeButton>(2 + i);
+            button.visible = chromeButtonsVisible[i];
+            if (!button.visible) {
+                button.LostFocus();
+                button.SetToUIHandler(false);
+                button.hovered = button.pressedInScissor = false;
+                if (button.Owns(g.uiKeyboardHandler.TryGetPointer())) g.SetUIKeyboardHandler({});
+            }
+        }
+        RefreshLayout();
         return *this;
     }
 
@@ -154,6 +173,9 @@ namespace xx {
         auto& cfg = skin->window;
         auto height = std::max(24.f, cfg.titleHeight);
         auto width = std::max(24.f, cfg.buttonWidth);
+        auto border = std::max(0.f, cfg.borderWidth);
+        int32_t buttonCount{};
+        for (int32_t i = 2; i < 5; ++i) if (children[i]->visible) ++buttonCount;
         if (state == State::Maximized) {
             auto& g = *GameBase::instance;
             auto worldMin = g.worldMinXY, worldMax = g.worldMaxXY;
@@ -168,10 +190,9 @@ namespace xx {
             position = min + size * scale * anchor;
         }
         else {
-            size.x = std::max(size.x, width * 3 + 100.f);
-            size.y = state == State::Minimized ? height : std::max(size.y, height + 60.f);
+            size.x = std::max(size.x, width * buttonCount + 100.f);
+            size.y = state == State::Minimized ? height : std::max(size.y, height + border + 32.f);
         }
-        auto border = std::max(0.f, cfg.borderWidth);
         auto& content = RefContent();
         content.visible = state != State::Minimized;
         content.position = { border, border };
@@ -192,12 +213,16 @@ namespace xx {
         label.Init(z + 3, { 14.f, size.y - height * .5f }, { 0, .5f },
             std::max(1.f, cfg.fontSize), cfg.textColor, 1.f, skin->font);
         auto text = StringU8ToU32(title);
-        auto available = std::max(0.f, size.x - width * 3 - 28.f);
+        auto available = std::max(0.f, size.x - width * buttonCount - 28.f);
         auto count = Label::Calc(cfg.fontSize, available, text, skin->font).len;
         label.SetText(std::u32string_view(text).substr(0, count));
-        for (int32_t i = 0; i < 3; ++i) {
+        auto right = size.x - border;
+        for (int32_t i = 2; i >= 0; --i) {
             auto& button = At<ChromeButton>(2 + i);
-            button.position = { size.x - border - width * (3 - i), size.y - height };
+            if (button.visible) {
+                right -= width;
+                button.position = { right, size.y - height };
+            }
             button.size = { width, height - border };
             button.z = z + 4;
         }
@@ -414,6 +439,16 @@ namespace xx {
             action == 2 ? cfg.closeHoverColor : cfg.buttonHoverColor, alpha);
         auto color = cfg.textColor;
         auto opacity = enabled ? alpha : alpha * .3f;
+        auto const& frame = action == 0 ? (window.IsMinimized() ? cfg.restoreFrame : cfg.minimizeFrame)
+            : action == 1 ? (window.IsMaximized() ? cfg.restoreFrame : cfg.maximizeFrame) : cfg.closeFrame;
+        if (frame.tex && frame.uvRect.w > 0 && frame.uvRect.h > 0) {
+            auto extent = frame.Size();
+            auto factor = std::max(0.f, std::min({ 1.f, (size.x - 8.f) / extent.x, (size.y - 8.f) / extent.y }));
+            auto tint = uint8_t(255 * std::clamp(opacity, 0.f, 1.f));
+            GameBase::instance->Quad().Draw(*frame.tex, frame.uvRect, trans()(size * .5f), .5f,
+                worldScale * factor, 0.f, 1.f, RGBA8{ tint, tint, tint, tint });
+            return;
+        }
         auto rect = [&](XY pos, XY size, float angle = 0.f, XY anchor = XY{}) {
             UIWindowRect(trans()(pos), size * worldScale, color, opacity, angle, anchor);
         };

@@ -13,9 +13,27 @@ window->BringToFront();
 // 渲染：gg.DrawNode(root);
 ```
 
-内容使用 `ScrollView` 裁剪，坐标原点在内容左下。通过 `RefContent()` 设置滚动范围、滚动条等；内容控件的 z 以 `RefContent().z` 为基准。构建内容后调用 `BringToFront()`，会把所有子节点纳入窗口的 z 区间。窗口应作为同一个根节点的直接子节点。
+内容使用 `ScrollView` 裁剪，坐标原点在内容左下。普通窗口的内容区最小高度为 32 个本地单位，标题栏和边框高度另计。通过 `RefContent()` 设置滚动范围、滚动条等；内容控件的 z 以 `RefContent().z` 为基准。构建内容后调用 `BringToFront()`，会把所有子节点纳入窗口的 z 区间。窗口应作为同一个根节点的直接子节点。
 
 未挂靠任务栏的窗口保持原有用法：`Minimize()` 保留标题栏，`Restore()` 恢复原有位置、大小和内容状态。`Maximize()` 覆盖实际 UI 视口，`root->Resize(scale)` 或 `window->RefreshLayout()` 会重新计算最大化区域。`SetTitle()` 更新标题，过长的文字自动截断。外观参数在 `Skin::window`。
+
+通过 `SetChromeButtonsVisible(minimize, maximize, close)` 分别设置右上角三个按钮是否可见，默认全部显示。可以在 `Init()` 前配置，也可以在初始化后调用，立即更新布局。隐藏的按钮不绘制、不接收输入，其余按钮向右收拢，标题使用空出的宽度；`Minimize()`、`Maximize()`、`Restore()` 和 `Close()` 仍可由代码调用。
+
+```cpp
+window->SetChromeButtonsVisible(false, true, true); // 隐藏最小化按钮
+window->SetChromeButtonsVisible(false, false, false); // 隐藏整个按钮群
+window->SetChromeButtonsVisible(); // 恢复全部显示
+
+// 复制皮肤，只修改这个窗口的按钮图标。
+auto windowSkin = xx::MakeShared<xx::Skin>(*window->skin);
+windowSkin->window.minimizeFrame = gg.tp_base.ui_window_min;
+windowSkin->window.maximizeFrame = gg.tp_base.ui_window_max;
+windowSkin->window.restoreFrame = gg.tp_base.ui_window_restore;
+windowSkin->window.closeFrame = gg.tp_base.ui_window_close;
+window->SetSkin(windowSkin);
+```
+
+每种按钮状态独立选择 Frame：普通最小化、最大化、关闭按钮分别使用 `minimizeFrame`、`maximizeFrame`、`closeFrame`；已最小化窗口的最小化按钮，以及已最大化窗口的最大化按钮，使用 `restoreFrame`。对应 Frame 为空时继续使用原有线条绘制，可以只配置其中几个；例如 `windowSkin->window.closeFrame.Clear()` 会恢复关闭按钮的默认绘制。Frame 在按钮中居中，保持图片原尺寸和宽高比，过大时缩小，悬停背景和禁用时的透明度效果仍然生效。
 
 `xx::TaskBar` 模拟 Windows 11 靠左排列的任务栏，自动贴住实际 UI 视口底部。左侧 Start 图标仅占位，其后显示挂靠窗口的任务项；暂不包含 Start 菜单、系统托盘和时钟。它只管理 `xx::Window`，不操作系统窗口。
 
@@ -37,7 +55,9 @@ window->SetIcon(gg.tp_base.ui_gear); // 可选；不设置时使用通用窗口�
 
 `SetModal(true)` 自动最大化，并阻止其他 UI 接收鼠标、键盘焦点和滚轮。模态窗口的最小化按钮禁用；`Close()` 关闭并解除模态，嵌套模态按栈恢复。`SetModal(false)` 解除输入限制，`Restore()` 可恢复普通尺寸。`onResized` 可重排测试场景，`onClosed` 可响应关闭。
 
-示例主菜单选择 **Window**，或运行 `examples_window.exe --ui-window`。测试 scene 默认打开两个挂靠任务栏的重叠窗口，各自带计数器、暂停复选框和动画。工具栏的 **New window** 新建挂靠窗口，**Standalone** 新建不挂靠的窗口，**Modal window** 打开模态窗口。可对比两种最小化行为；Esc 关闭最上层可见窗口。
+示例主菜单选择 **Window**，或运行 `examples_window.exe --ui-window`。测试 scene 默认打开两个挂靠任务栏的重叠窗口，各自带计数器、暂停复选框和动画。每个测试窗口内有 **Min**、**Max**、**Close** 三个复选框，分别控制右上角对应按钮的显示／隐藏；**Frame icons** 在图集 Frame 和默认线条绘制之间切换，只影响当前窗口，模态窗口也能切换。初始奇数编号窗口使用线条按钮，偶数编号窗口使用 Frame。
+
+工具栏的 **New window** 新建挂靠窗口，**Standalone** 新建不挂靠的窗口，**Modal window** 打开模态窗口。**Empty window** 每次创建带随机标题的挂靠窗口，内容区不添加控件，初始内容高度为最小值 32（缩放为 1 时是 32px），可验证标题、最小化／最大化和关闭；**Reset** 同时清理普通及空窗口，重新打开两个测试窗口。Esc 关闭最上层可见窗口。
 
 从仓库根目录静默验证：
 

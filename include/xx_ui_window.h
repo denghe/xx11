@@ -25,6 +25,8 @@ namespace xx {
         std::string_view GetTitle() const { return title; }
         Window& SetIcon(Frame icon_ = {});
         Frame const& GetIcon() const { return icon; }
+        // Hidden buttons leave room for the title; works before or after Init.
+        Window& SetChromeButtonsVisible(bool minimize_ = true, bool maximize_ = true, bool close_ = true);
         // Independent controls: both sides keep weak references, without reparenting.
         Window& SetTaskBar(Weak<TaskBar> taskBar_ = {});
         Weak<TaskBar> const& GetTaskBar() const { return taskBar; }
@@ -69,6 +71,7 @@ namespace xx {
         std::string title;
         Frame icon;
         Weak<TaskBar> taskBar;
+        std::array<bool, 3> chromeButtonsVisible{ true, true, true };
         bool modal{}, dragging{}, initialized{}, closed{}, taskBarMinimized{}, taskBarLayoutPending{};
         void DetachDestroyedTaskBar(TaskBar* taskBar_);
         void SaveNormalBounds();

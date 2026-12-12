@@ -10,6 +10,15 @@ namespace {
 		std::pair{ xx::TaskBar::DockEdge::Left, std::string_view{ "Left" } },
 		std::pair{ xx::TaskBar::DockEdge::Right, std::string_view{ "Right" } }
 	};
+	void SetWindowFrames(xx::Window& window, bool enabled) {
+		auto skin = xx::MakeShared<xx::Skin>(*window.skin);
+		auto& cfg = skin->window;
+		cfg.minimizeFrame = enabled ? gg.tp_base.ui_window_min : xx::Frame{};
+		cfg.maximizeFrame = enabled ? gg.tp_base.ui_window_max : xx::Frame{};
+		cfg.restoreFrame = enabled ? gg.tp_base.ui_window_restore : xx::Frame{};
+		cfg.closeFrame = enabled ? gg.tp_base.ui_window_close : xx::Frame{};
+		window.SetSkin(skin);
+	}
 }
 
 void SceneUIWindow::Demo::Layout() {
@@ -21,7 +30,7 @@ void SceneUIWindow::Demo::Layout() {
 	if (!w || !b || !a || !v || !s) return;
 	auto available = w->RefContent().size;
 	b->position = { 0, available.y };
-	v->size = { std::max(260.f, available.x - 40.f), std::max(90.f, available.y - 208.f) };
+	v->size = { std::max(260.f, available.x - 40.f), std::max(90.f, available.y - 258.f) };
 	auto contentSize = v->size + XY{ 128, 96 };
 	v->InitContentSize(contentSize);
 	s->position = { 0, contentSize.y };
@@ -68,6 +77,7 @@ void SceneUIWindow::Init() {
 	for (auto const& item : std::initializer_list<std::pair<std::string_view, std::function<void()>>>{
 		{ "New window", [this] { AddWindow(); } },
 		{ "Standalone", [this] { AddWindow(false, false); } },
+		{ "Empty window", [this] { AddEmptyWindow(); } },
 		{ "Modal window", [this] { AddWindow(true); } },
 		{ "Reset", [this] { ResetWindows(); } },
 		{ "Back", [] { gg.SwitchScene<SceneMenu>(); } }
@@ -105,6 +115,7 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 	auto stagger = float((id - 1) % 5);
 	w->Init(100 + id * 200, { -550.f + stagger * 210.f, 232.f - stagger * 100.f }, gg.a7,
 		{ 620, 430 }, std::format("Test scene {}{}", id, modal ? " / modal" : docked ? "" : " / standalone"));
+	if (id % 2 == 0) SetWindowFrames(*w, true);
 	if (docked) w->SetTaskBar(taskBar);
 	if (id % 3 == 1) w->SetIcon(gg.tp_base.ui_gear);
 	else if (id % 3 == 2) w->SetIcon(gg.tp_base.ui_heart);
@@ -143,10 +154,32 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 	pause->Init(z + 10, { 338, -118 }, gg.a7, { 232, 42 }, false).SetText("Pause scene");
 	pause->onValueChanged = [demo](int32_t value) { demo->paused = value != 0; };
 	pause->FillTransRecursive();
-	text({ 20, -170 }, "Nested scene view / scroll or drag to explore", 16, accent);
+	auto toggleSkin = CompactSkin();
+	for (auto* state : { &toggleSkin->checkBox.normal, &toggleSkin->checkBox.highlight, &toggleSkin->checkBox.dark })
+		state->paddings = { 10, 10, 10, 10 };
+	float toggleX = 20;
+	for (int32_t i = 0; i < 4; ++i) {
+		constexpr std::array<std::string_view, 4> names{ "Min", "Max", "Close", "Frame icons" };
+		auto toggle = body->Make<xx::CheckBox>();
+		toggle->SetSkin(toggleSkin);
+		auto width = i == 3 ? 176.f : 122.f;
+		toggle->Init(z + 10, { toggleX, -166 }, gg.a7, { width, 42 }, i < 3 || id % 2 == 0).SetText(names[i]);
+		toggle->onValueChanged = [demo, i](int32_t value) {
+			if (auto window = demo->window.Lock()) {
+				if (i == 3) SetWindowFrames(*window, value != 0);
+				else window->SetChromeButtonsVisible(
+					i == 0 ? value != 0 : window->RefMinimizeButton().visible,
+					i == 1 ? value != 0 : window->RefMaximizeButton().visible,
+					i == 2 ? value != 0 : window->RefCloseButton().visible);
+			}
+		};
+		toggle->FillTransRecursive();
+		toggleX += width + 8;
+	}
+	text({ 20, -220 }, "Nested scene view / scroll or drag to explore", 16, accent);
 	auto viewport = body->Make<xx::ScrollView>();
 	viewport->SetSkin(CompactSkin());
-	viewport->Init(z + 4, { 20, -196 }, gg.a7, 1, { 560, 160 }, { 688, 256 });
+	viewport->Init(z + 4, { 20, -246 }, gg.a7, 1, { 560, 126 }, { 688, 222 });
 	viewport->SetHorizontalScrollBarEnabled(true, 12);
 	viewport->SetVerticalScrollBarEnabled(true, 12);
 	demo->viewport = viewport;
@@ -177,6 +210,21 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 		w->SetModal(true);
 	}
 	SetStatus(std::format("Opened scene {}{}", id, modal ? " as modal" : docked ? " / attached to TaskBar" : " / standalone"));
+}
+
+void SceneUIWindow::AddEmptyWindow() {
+	auto id = ++nextId;
+	auto window = ui->Make<xx::Window>();
+	auto stagger = float((id - 1) % 5);
+	window->Init(100 + id * 200, { -500.f + stagger * 160.f, 210.f - stagger * 80.f }, gg.a7,
+		{ 360, 1 }, std::format("Empty {} / {}", id, rnd.NextWord(10)));
+	window->SetTaskBar(taskBar);
+	window->onClosed = [this, id] { SetStatus(std::format("Closed empty window {}", id)); };
+	auto demo = std::make_shared<Demo>();
+	demo->window = window;
+	demos.push_back(demo);
+	window->BringToFront();
+	SetStatus(std::format("Opened {} / content height {:.0f}px", window->GetTitle(), window->RefContent().size.y));
 }
 
 void SceneUIWindow::ResetWindows() {

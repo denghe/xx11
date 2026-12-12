@@ -29,6 +29,9 @@ namespace xx {
 		RGBA8 closeHoverColor{ 195, 57, 67, 255 };
 		RGBA8 modalShadeColor{ 0, 0, 0, 150 };
 		float titleHeight{ 44.f }, buttonWidth{ 44.f }, fontSize{ 24.f }, borderWidth{ 2.f };
+		// Optional button glyphs. Missing frames keep the built-in drawing for that state.
+		// restoreFrame is used when either the minimize or maximize button restores the window.
+		Frame minimizeFrame{}, maximizeFrame{}, restoreFrame{}, closeFrame{};
 	};
 
 	struct UITaskBarSkin {
