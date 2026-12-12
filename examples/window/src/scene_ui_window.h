@@ -3,7 +3,7 @@
 
 struct SceneUIWindow : xx::SceneBase {
 	struct Demo {
-		xx::Weak<xx::UIWindow> window;
+		xx::Weak<xx::Window> window;
 		xx::Weak<xx::Node> body, stage;
 		xx::Weak<xx::ScrollView> viewport;
 		xx::Weak<xx::Image> arena, marker;

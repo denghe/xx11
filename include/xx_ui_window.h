@@ -6,7 +6,7 @@
 namespace xx {
 
     // An in-app window. Add sibling windows to an InitRoot node.
-    struct UIWindow : MouseEventHandlerNode {
+    struct Window : MouseEventHandlerNode {
         static constexpr uint32_t cTypeId{ 0x00000811 };
         enum class State { Normal, Minimized, Maximized };
 
@@ -19,9 +19,9 @@ namespace xx {
         std::function<void()> onResized = [] {};
         std::function<void()> onClosed = [] {};
 
-        UIWindow& Init(int32_t z_, XY position_, XY anchor_, XY size_, std::string_view title_);
-        UIWindow& SetTitle(std::string_view title_);
-        UIWindow& SetModal(bool modal_ = true);
+        Window& Init(int32_t z_, XY position_, XY anchor_, XY size_, std::string_view title_);
+        Window& SetTitle(std::string_view title_);
+        Window& SetModal(bool modal_ = true);
         void BringToFront();
         void Minimize();
         void Maximize();
@@ -50,7 +50,7 @@ namespace xx {
         int32_t OnMouseUp(int32_t btnId_) override;
         int32_t Update() override;
         void HandleESC() override;
-        ~UIWindow() override;
+        ~Window() override;
 
     private:
         State state{ State::Normal }, beforeMinimize{ State::Normal };

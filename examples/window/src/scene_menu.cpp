@@ -46,7 +46,7 @@ void SceneMenu::Init() {
 	ui->Make<xx::LabelButton>()->Init(2, { 290, -190 }, gg.a5, 30).SetTextFTR("ColorPicker").onClicked = [] {
 		gg.SwitchScene<SceneColorPicker>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { 0, -270 }, gg.a5, 24).SetTextFTR("UIWindow").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { 0, -270 }, gg.a5, 24).SetTextFTR("Window").onClicked = [] {
 		gg.SwitchScene<SceneUIWindow>();
 	};
 	ui->Make<xx::Label>()->Init(1, { 0, -350 }, gg.a5, 17).SetText("Esc: Back to main menu / Exit from main menu");

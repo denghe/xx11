@@ -156,7 +156,7 @@ static int32_t RunApp(int argc, char** argv) {
 	}
 	gg.CoutN(std::format("Output request={} vsync={} white={:.0f} nits start={} seconds={:.2f}",
 		xx::DX11OutputModeName(gg.outputConfig.mode), gg.outputConfig.vsync ? "on" : "off",
-		gg.outputConfig.paperWhiteNits, gg.startWithUIWindow ? "UIWindow" : gg.startWithChat ? "chat" : gg.startWithSpreadsheet ? "spreadsheet" : gg.startWithModelViewer ? "model viewer" : gg.startWithGpuFrames ? "GPU FBX frames" : gg.startWithFrames ? "FBX frames" : gg.startWithUI ? "UI" : gg.startWithColorPicker ? "colorpicker" : gg.startWithHDR ? "HDR" : "menu", gg.runSeconds));
+		gg.outputConfig.paperWhiteNits, gg.startWithUIWindow ? "Window" : gg.startWithChat ? "chat" : gg.startWithSpreadsheet ? "spreadsheet" : gg.startWithModelViewer ? "model viewer" : gg.startWithGpuFrames ? "GPU FBX frames" : gg.startWithFrames ? "FBX frames" : gg.startWithUI ? "UI" : gg.startWithColorPicker ? "colorpicker" : gg.startWithHDR ? "HDR" : "menu", gg.runSeconds));
 	return gg.Run();
 }
 

@@ -18,7 +18,7 @@ namespace xx {
 	struct Slider;
 	struct TextInput;
 	struct ColorPicker;
-	struct UIWindow;
+	struct Window;
 
 	struct UIWindowSkin {
 		RGBA8 backgroundColor{ 25, 35, 49, 255 };

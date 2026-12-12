@@ -125,8 +125,8 @@ namespace xx {
 	}
 
 	void Skin::SkinUpdate(Node* node) {
-		if (node->IsBaseOf<UIWindow>()) {
-			static_cast<UIWindow*>(node)->ApplyLayout();
+		if (node->IsBaseOf<Window>()) {
+			static_cast<Window*>(node)->ApplyLayout();
 			return;
 		}
 		// Concrete overloads skip controls whose children are not initialized yet.

@@ -41,7 +41,7 @@ void SceneUIWindow::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
 	ui->Make<xx::Image>()->Init(-10, { -640, 400 }, gg.a7, gg.tp_base.ui_dot, { 1280, 800 }, false,
 		xx::ImageRadians::Zero, { 15, 22, 33, 255 });
-	Text(*ui, { -610, 378 }, "UIWindow", 30, xx::RGBA8_White);
+	Text(*ui, { -610, 378 }, "Window", 30, xx::RGBA8_White);
 	Text(*ui, { -610, 335 }, "Drag a title bar. Click a window to bring it forward. Minimize keeps its title bar.", 17);
 	float x = -610;
 	for (auto const& item : std::initializer_list<std::pair<std::string_view, std::function<void()>>>{
@@ -60,13 +60,13 @@ void SceneUIWindow::Init() {
 
 void SceneUIWindow::SetStatus(std::string_view text) {
 	if (auto label = status.TryGetPointer()) label->SetText(text);
-	gg.CoutN(std::format("UIWindow: {}", text));
+	gg.CoutN(std::format("Window: {}", text));
 }
 
 void SceneUIWindow::AddWindow(bool modal) {
 	using namespace scene_ui;
 	auto id = ++nextId;
-	auto w = ui->Make<xx::UIWindow>();
+	auto w = ui->Make<xx::Window>();
 	auto stagger = float((id - 1) % 5);
 	w->Init(100 + id * 200, { -550.f + stagger * 210.f, 232.f - stagger * 100.f }, gg.a7,
 		{ 620, 430 }, std::format("Test scene {}{}", id, modal ? " / modal" : ""));

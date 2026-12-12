@@ -23,7 +23,7 @@ namespace xx {
         }
     }
 
-    UIWindow& UIWindow::Init(int32_t z_, XY position_, XY anchor_, XY size_, std::string_view title_) {
+    Window& Window::Init(int32_t z_, XY position_, XY anchor_, XY size_, std::string_view title_) {
         assert(children.Empty());
         z = z_;
         position = position_;
@@ -64,7 +64,7 @@ namespace xx {
         return *this;
     }
 
-    void UIWindow::SetSkin(Shared<Skin> skin_) {
+    void Window::SetSkin(Shared<Skin> skin_) {
         Node::SetSkin(std::move(skin_));
         if (!initialized) return;
         RefTitle().SetSkin(skin);
@@ -78,19 +78,19 @@ namespace xx {
         RefreshLayout();
     }
 
-    UIWindow& UIWindow::SetTitle(std::string_view title_) {
+    Window& Window::SetTitle(std::string_view title_) {
         title = title_;
         RefreshLayout();
         return *this;
     }
 
-    void UIWindow::SaveNormalBounds() {
+    void Window::SaveNormalBounds() {
         normalPosition = position;
         normalAnchor = anchor;
         normalSize = size;
     }
 
-    void UIWindow::ApplyLayout() {
+    void Window::ApplyLayout() {
         if (!initialized) return;
         auto& cfg = skin->window;
         auto height = std::max(24.f, cfg.titleHeight);
@@ -139,7 +139,7 @@ namespace xx {
         RefMinimizeButton().enabled = !modal;
     }
 
-    void UIWindow::TransUpdate() {
+    void Window::TransUpdate() {
         MouseEventHandlerNode::TransUpdate();
         if (initialized && lastContentSize != RefContent().size) {
             lastContentSize = RefContent().size;
@@ -147,13 +147,13 @@ namespace xx {
         }
     }
 
-    void UIWindow::RefreshLayout() { FillTransRecursive(); }
+    void Window::RefreshLayout() { FillTransRecursive(); }
 
-    void UIWindow::BringToFront() {
+    void Window::BringToFront() {
         if (!parent || !GameBase::instance->IsUIInputAllowed(this)) return;
-        std::vector<UIWindow*> windows;
+        std::vector<Window*> windows;
         for (auto& child : parent->children) {
-            if (child->IsBaseOf<UIWindow>()) windows.push_back(static_cast<UIWindow*>(child.pointer));
+            if (child->IsBaseOf<Window>()) windows.push_back(static_cast<Window*>(child.pointer));
         }
         std::sort(windows.begin(), windows.end(), [](auto a, auto b) { return a->z < b->z; });
         auto it = std::find(windows.begin(), windows.end(), this);
@@ -172,7 +172,7 @@ namespace xx {
         }
     }
 
-    void UIWindow::ReleaseInput() {
+    void Window::ReleaseInput() {
         auto& g = *GameBase::instance;
         if (Owns(g.uiKeyboardHandler.TryGetPointer())) g.SetUIKeyboardHandler({});
         if (auto handler = g.uiHandler.Lock(); Owns(handler.pointer)) {
@@ -182,7 +182,7 @@ namespace xx {
         dragging = false;
     }
 
-    void UIWindow::Minimize() {
+    void Window::Minimize() {
         if (modal || IsMinimized()) return;
         ReleaseInput();
         beforeMinimize = state;
@@ -194,7 +194,7 @@ namespace xx {
         BringToFront();
     }
 
-    void UIWindow::Maximize() {
+    void Window::Maximize() {
         if (IsMaximized()) return;
         ReleaseInput();
         if (state == State::Normal) SaveNormalBounds();
@@ -203,7 +203,7 @@ namespace xx {
         RefreshLayout();
     }
 
-    void UIWindow::Restore() {
+    void Window::Restore() {
         if (state == State::Normal) return;
         ReleaseInput();
         state = IsMinimized() ? beforeMinimize : State::Normal;
@@ -216,7 +216,7 @@ namespace xx {
         BringToFront();
     }
 
-    UIWindow& UIWindow::SetModal(bool modal_) {
+    Window& Window::SetModal(bool modal_) {
         if (modal == modal_) return *this;
         auto& g = *GameBase::instance;
         modal = modal_;
@@ -232,7 +232,7 @@ namespace xx {
         return *this;
     }
 
-    void UIWindow::Close() {
+    void Window::Close() {
         if (closed) return;
         closed = true;
         auto keepAlive = WeakFromThis(this).Lock();
@@ -247,9 +247,9 @@ namespace xx {
         onClosed();
     }
 
-    void UIWindow::OnDescendantMouseDown() { BringToFront(); }
+    void Window::OnDescendantMouseDown() { BringToFront(); }
 
-    int32_t UIWindow::OnMouseDown(int32_t btnId_) {
+    int32_t Window::OnMouseDown(int32_t btnId_) {
         if (!enabled || !visible) return 0;
         BringToFront();
         if (btnId_ == GLFW_MOUSE_BUTTON_LEFT && state != State::Maximized && !modal) {
@@ -267,9 +267,9 @@ namespace xx {
         return 1;
     }
 
-    int32_t UIWindow::OnMouseMove() { return 1; }
+    int32_t Window::OnMouseMove() { return 1; }
 
-    int32_t UIWindow::OnMouseUp(int32_t btnId_) {
+    int32_t Window::OnMouseUp(int32_t btnId_) {
         if (btnId_ == GLFW_MOUSE_BUTTON_LEFT && dragging) {
             // Apply the final pointer position even if there was no intervening update.
             auto nextPosition = dragPosition + ToParentLocalPos(GameBase::instance->mousePos) - dragMouse;
@@ -282,7 +282,7 @@ namespace xx {
         return 1;
     }
 
-    int32_t UIWindow::Update() {
+    int32_t Window::Update() {
         if (!dragging) return 1;
         auto& g = *GameBase::instance;
         if (!g.mouse[GLFW_MOUSE_BUTTON_LEFT] || g.uiHandler.TryGetPointer() != this) {
@@ -297,10 +297,10 @@ namespace xx {
         return 0;
     }
 
-    void UIWindow::HandleESC() { Close(); }
-    UIWindow::~UIWindow() { GameBase::instance->RemoveUIModal(this); }
+    void Window::HandleESC() { Close(); }
+    Window::~Window() { GameBase::instance->RemoveUIModal(this); }
 
-    void UIWindow::Draw() {
+    void Window::Draw() {
         auto const& cfg = skin->window;
         auto& g = *GameBase::instance;
         if (modal) UIWindowRect(g.worldMinXY, g.windowSize, cfg.modalShadeColor, alpha);
@@ -311,8 +311,8 @@ namespace xx {
             XY{ size.x - border * 2, cfg.titleHeight - border } * worldScale, cfg.titleColor, alpha);
     }
 
-    void UIWindow::ChromeButton::Draw() {
-        auto& window = *static_cast<UIWindow*>(parent.GetPointer());
+    void Window::ChromeButton::Draw() {
+        auto& window = *static_cast<Window*>(parent.GetPointer());
         auto const& cfg = skin->window;
         if (focused || hovered) UIWindowRect(worldMinXY, worldSize,
             action == 2 ? cfg.closeHoverColor : cfg.buttonHoverColor, alpha);
