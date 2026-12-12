@@ -12,10 +12,6 @@ namespace {
     constexpr xx::RGBA8 blue{96, 165, 255, 255}, red{255, 114, 127, 255};
     constexpr XY stageCenter{152, -8};
     constexpr XY stageMin{-304, -300}, stageMax{620, 284};
-    constexpr std::array<xx::RGBA8, 8> trackColors{{
-        {114, 207, 181, 255}, {242, 139, 151, 255}, {130, 178, 244, 255}, {234, 195, 116, 255},
-        {185, 155, 236, 255}, {113, 199, 217, 255}, {224, 158, 112, 255}, {185, 212, 127, 255}
-    }};
 
     void Line(XY from, XY to, xx::RGBA8 color) {
         // One screen-pixel wide; share the sprite/UI atlas and keep painter order.
@@ -501,26 +497,23 @@ void SceneSnake::DrawStage() {
     for (double y = std::ceil((viewMin.y - gridOrigin.y) / 64.) * 64 + gridOrigin.y;
          y <= viewMax.y; y += 64)
         Line(ToScreen({viewMin.x, y}), ToScreen({viewMax.x, y}), {28, 42, 54, 255});
+    if (useGpu) {
+        gpu.Draw(gpuInputs, gg.snakeHead, gg.snakeBody, gg.snakeTail, gg.tp_base.ui_dot,
+            (stageCenter + viewOffset) * gg.scale, viewZoom * gg.scale, showAttachments, true);
+        return;
+    }
+
     auto const& outline = snake::Track::DrawPath().points;
     auto& dot = gg.tp_base.ui_dot;
     auto trackScale = viewZoom * gg.scale;
     for (size_t trackIndex = 0; trackIndex < tracks.motions.size(); ++trackIndex) {
         auto const& track = tracks.motions[trackIndex].track;
-        auto color = trackColors[trackIndex % trackColors.size()];
-        color.r = uint8_t(color.r * .65f);
-        color.g = uint8_t(color.g * .65f);
-        color.b = uint8_t(color.b * .65f);
+        auto color = snake::TrackColor(trackIndex);
         auto origin = ToScreen(track.center);
         for (auto const& edge : outline) {
             gg.Quad().Draw(dot, dot.uvRect, origin + edge.pos * trackScale, {0, .5f},
                 XY{edge.distance * trackScale, 1} / dot.Size(), edge.radians, 1, color);
         }
-    }
-
-    if (useGpu) {
-        gpu.Draw(gpuInputs, gg.snakeHead, gg.snakeBody, gg.snakeTail, gg.tp_base.ui_dot,
-            (stageCenter + viewOffset) * gg.scale, viewZoom * gg.scale, showAttachments);
-        return;
     }
 
     // Draw from tail to head so each parent covers the overlapping neck of its child.

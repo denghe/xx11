@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "snake_gpu.h"
+#include "snake_motion.h"
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
@@ -88,11 +89,14 @@ struct Input {
 };
 StructuredBuffer<float4> poses : register(t1);
 StructuredBuffer<Input> inputs : register(t2);
+// Immutable local edges (position, length, angle), including the closing edge.
+StructuredBuffer<float4> outlineEdges : register(t3);
 cbuffer View : register(b0) {
     float2 cxy, origin;
     float worldScale; uint snakeCount, maxParts, drawPass;
     float4 rectangles[4];
     float4 anchors[4];
+    float4 trackColors[8];
 };
 Texture2D atlas : register(t0);
 static const float pi = 3.14159265358979323846;
@@ -113,7 +117,15 @@ O main(uint vertex : SV_VertexID, uint snake : SV_InstanceID) {
     float angle;
     uint kind;
     o.color = 1;
-    if (drawPass == 0) {
+    if (drawPass == 2) {
+        float4 edge = outlineEdges[quad];
+        kind = 3;
+        position = screen(0, input) + edge.xy * worldScale;
+        size = float2(edge.z * worldScale, 1);
+        anchor = float2(0,.5);
+        angle = edge.w;
+        o.color = trackColors[snake % 8];
+    } else if (drawPass == 0) {
         if (quad >= input.partCount) return o;
         uint part = input.partCount - 1 - quad;
         float4 pose = poses[part * 1000 + snake];
@@ -235,6 +247,21 @@ void GpuSolver::Init() {
     description.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     Check(device->CreateBuffer(&description, nullptr, &dispatchConstants), "create dispatch constants");
     drawing.Init(vertexSource, pixelSource);
+    // Every track is a translation of the same path. Upload its 240 edges once;
+    // camera changes and track reflow only change view/instance data.
+    std::vector<GpuHead> edges;
+    for (auto const& edge : Track::DrawPath().points)
+        edges.push_back({edge.pos.x, edge.pos.y, edge.distance, edge.radians});
+    outlineEdgeCount = UINT(edges.size());
+    description = {};
+    description.ByteWidth = outlineEdgeCount * sizeof(GpuHead);
+    description.Usage = D3D11_USAGE_IMMUTABLE;
+    description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    description.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+    description.StructureByteStride = sizeof(GpuHead);
+    D3D11_SUBRESOURCE_DATA initial{edges.data()};
+    Check(device->CreateBuffer(&description, &initial, &outlineEdges), "create immutable outline edges");
+    Check(device->CreateShaderResourceView(outlineEdges.Get(), nullptr, &outlineView), "create outline view");
 }
 
 void GpuSolver::Dispatch(std::span<GpuInput const> inputs, std::span<GpuHead const> heads,
@@ -281,7 +308,7 @@ void GpuSolver::Dispatch(std::span<GpuInput const> inputs, std::span<GpuHead con
 }
 
 void GpuSolver::Draw(std::span<GpuInput const> inputs, xx::Frame& head, xx::Frame& body,
-    xx::Frame& tail, xx::Frame& dot, xx::XY screenOrigin, float worldScale, bool attachments) {
+    xx::Frame& tail, xx::Frame& dot, xx::XY screenOrigin, float worldScale, bool attachments, bool outlines) {
     if (inputs.empty()) return;
     if (inputs.size() > MaxSnakes) throw std::invalid_argument("Snake GPU draw track count exceeds 1000");
     auto game = xx::GameBase::instance;
@@ -289,13 +316,13 @@ void GpuSolver::Draw(std::span<GpuInput const> inputs, xx::Frame& head, xx::Fram
     if (head.tex.pointer != body.tex.pointer || head.tex.pointer != tail.tex.pointer || head.tex.pointer != dot.tex.pointer)
         throw std::invalid_argument("Snake GPU frames must share the packed atlas");
     auto context = xx::DX11GetContext();
-    ID3D11ShaderResourceView* nullViews[3]{};
-    context->VSSetShaderResources(0, 3, nullViews);
+    ID3D11ShaderResourceView* nullViews[4]{};
+    context->VSSetShaderResources(0, 4, nullViews);
     descriptors.Set(inputs.data(), UINT(inputs.size()), sizeof(GpuInput));
     struct Constants {
         float cxy[2], origin[2], scale;
         uint32_t snakeCount, maxParts, pass;
-        float rectangles[4][4], anchors[4][4];
+        float rectangles[4][4], anchors[4][4], trackColors[8][4];
     } constants{};
     constants.cxy[0] = 2.f / game->windowSize.x;
     constants.cxy[1] = 2.f / game->windowSize.y * game->flipY;
@@ -316,10 +343,25 @@ void GpuSolver::Draw(std::span<GpuInput const> inputs, xx::Frame& head, xx::Fram
         constants.rectangles[i][2] = float(frame.uvRect.w); constants.rectangles[i][3] = float(frame.uvRect.h);
         constants.anchors[i][0] = frame.anchor.x; constants.anchors[i][1] = frame.anchor.y;
     }
+    for (size_t i = 0; i < 8; ++i) {
+        auto color = TrackColor(i);
+        constants.trackColors[i][0] = color.r / 255.f;
+        constants.trackColors[i][1] = color.g / 255.f;
+        constants.trackColors[i][2] = color.b / 255.f;
+        constants.trackColors[i][3] = color.a / 255.f;
+    }
     drawing.Bind(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     xx::DX11BindShaderResource(0, head.tex->srv.Get(), head.tex->sampler.Get());
-    ID3D11ShaderResourceView* views[]{stateView.Get(), descriptors.view.Get()};
-    context->VSSetShaderResources(1, 2, views);
+    ID3D11ShaderResourceView* views[]{stateView.Get(), descriptors.view.Get(), outlineView.Get()};
+    context->VSSetShaderResources(1, 3, views);
+    if (outlines) {
+        constants.pass = 2;
+        drawing.SetConstants(0, &constants, sizeof(constants));
+        drawing.Draw(outlineEdgeCount * 6, constants.snakeCount);
+        ++game->drawCall;
+        game->drawVerts += int32_t(outlineEdgeCount * 6 * constants.snakeCount);
+        constants.pass = 0;
+    }
     drawing.SetConstants(0, &constants, sizeof(constants));
     drawing.Draw(constants.maxParts * 6, constants.snakeCount);
     ++game->drawCall;
@@ -331,8 +373,8 @@ void GpuSolver::Draw(std::span<GpuInput const> inputs, xx::Frame& head, xx::Fram
         ++game->drawCall;
         game->drawVerts += int32_t(markerCount * 6);
     }
-    context->VSSetShaderResources(0, 3, nullViews);
-    context->PSSetShaderResources(0, 3, nullViews);
+    context->VSSetShaderResources(0, 4, nullViews);
+    context->PSSetShaderResources(0, 4, nullViews);
 }
 
 void GpuSolver::UploadState(std::span<GpuHead const> snakeMajorState) {

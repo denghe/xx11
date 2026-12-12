@@ -2,26 +2,41 @@
 
 CPU retains an independent double lap distance for each snake and uploads local head poses for every motion substep. Compute assigns one thread to each snake, preserving the original sequential substeps and head-to-tail joint solver. Body poses stay in a part-major structured UAV. The vertex shader directly reads the poses for tail-to-head sprites and attachment markers.
 
+The GPU renderer also draws all track outlines in one instanced draw. The shared path's 240 local edges, including the closing edge, are uploaded once to an immutable structured buffer. Each track instance reads its center from the existing snake descriptors; the vertex shader applies the camera and the repeating eight-color palette while preserving one screen-pixel line width. This replaces 240,000 CPU Quad submissions per frame at 1000 tracks. Outlines precede sprites and markers, and retain the stage scissor. The CPU backend keeps its independent Quad reference.
+
 Frame updates, drawing and benchmark frames perform no body-state readback. Reset and body-count changes use bounded warm-up dispatches of at most 32 movement substeps. Scale/angle edits first repose the chain in place before advancing. Explicit Fit view operations, including track-count changes, read back bounds once. Interactive initialization failures log the cause and fall back to CPU; benchmarks and GPU validation fail explicitly. --snake-backend cpu preserves the reference solver and renderer.
 
-Hardware: Intel Core i7-14700K / AMD Radeon RX 9070; MSVC Release. There are 60 sequential isolated processes: three CPU and three GPU runs for each of ten configurations. Each run uses 60 warm-up and 180 measured frames, fixed simulation dt=1/60, the same camera, 1280x800, SDR and VSync off. Run order alternates. All 60 runs returned 180 complete GPU query samples, with zero skipped/disjoint samples.
+Hardware: Intel Core i7-14700K / AMD Radeon RX 9070; MSVC Release. The outline comparison uses both executables' GPU backend: 1000 snakes, 100 bodies plus head/tail, speed 600 and snake scale .15, with attachment markers off/on. There are 12 sequential isolated processes, three repetitions per variant and marker setting, with alternating before/after order. Each run uses 60 warm-up and 180 measured frames, fixed dt=1/60, the same camera, 1280x800, SDR and VSync off. All runs returned 180 complete GPU query samples and 179 frame intervals, with zero skipped/disjoint queries.
+
+Values below are the median across repetitions of each run's p50, in milliseconds. CPU draw covers complete scene submission; frame time includes Present and the remaining loop work.
+
+| Markers | CPU draw before | CPU draw after | Submission reduction | Frame before | Frame after | Frame speedup |
+|:---:|---:|---:|---:|---:|---:|---:|
+| off | 2.615500 | 0.020350 | 99.22% | 2.952000 | 0.531900 | 5.55× |
+| on | 3.907450 | 0.023450 | 99.40% | 4.295900 | 1.707500 | 2.52× |
+
+Actual GPU compute remains approximately .222 ms. GPU drawing intervals fall from .360795 to .261400 ms without markers, and from 1.570875 to 1.424580 ms with markers; these elapsed intervals include command-submission gaps. The preserved baseline is build/phys/Release/examples_phys_before_outlines.exe, SHA-256 4c12c28f31e514aae0c90483ac3c00ade2ab984ffccc3331b7cf1aca0a9ee33c. The measured optimized EXE SHA-256 is 086ba146005cacadf30149a5c6b97f38a80925efdb6c6d47cf1213f8d47b9009.
 
 Reproduction from the repository root (invisible desktops only):
 
 ```powershell
 cmake --build build/phys --config Release --target examples_phys --parallel 4
-python tests/phys/benchmark_compute.py --frames 180 --repetitions 3
-python tests/phys/run_silent.py --log build/phys/compute-smoke.log --timeout 120 -- --snake-gpu-smoke --sdr
-python tests/phys/run_silent.py --log build/phys/compute-ui.log --timeout 120 -- --snake-smoke --sdr
+python tests/phys/benchmark_outlines.py --before-exe build/phys/Release/examples_phys_before_outlines.exe --frames 180 --repetitions 3
+python tests/phys/run_silent.py --log build/phys/outline-gpu-smoke.log --timeout 120 -- --snake-gpu-smoke --sdr
+python tests/phys/run_silent.py --log build/phys/outline-ui-smoke.log --timeout 120 -- --snake-smoke --sdr
 ```
 
-For 1000 snakes with 100 bodies (plus head/tail), speed 600 and snake scale .15, median frame time falls from 29.029 to 2.959 ms without markers (9.81x), and from 96.199 to 4.149 ms with markers (23.19x). Reference CPU solve is about 25.1 ms; GPU-path CPU preparation/submission is about .126 ms and actual GPU compute is .224 ms. Submission time and GPU execution are measured separately. The fixed track outlines still cost about 2.6 ms to submit on the CPU and dominate the optimized scene without markers.
+The baseline EXE must be preserved from the preceding implementation before rebuilding; both EXEs share the adjacent res directory. Raw means/p50/p95, executable hashes, exact commands and isolation logs are in build/phys/outline-benchmark/results.json and results.md. benchmark_outlines.py compares GPU before/after; benchmark_compute.py instead compares CPU and GPU backends.
 
 Float GPU poses are not bitwise identical to the CPU double solver. Correctness assertions require head error <= .001 world pixel, attachment gap <= .005 world pixel, and angle tolerance .0002 rad. Normal-angle body drift must stay below one source sprite pixel multiplied by snake scale. Extreme antipodal limits check finiteness, attachment and angular constraints, because circular endpoint selection is sensitive to rounding. The stress case's maximum observed body error is .055952 world pixel; the full scenario set's maximum is .709565 at scale 1.5. Maximum observed attachment gap is .000283. Offscreen CPU/GPU drawing from identical poses produces zero different pixels with markers off and on. Independent CPU motion validation passes 2,594,647 checks. The GPU solver suite passes 500,757 checks, and real GPU scene controls pass 1,246,322 checks, including moving edits, pause, 0/100 bodies, reset, 1/3/1000/2/1000 track reflow, actual-body Fit view and offscreen rendering at camera zoom .05. The existing CPU/UI regression suite passes 13,820 checks. All tests run on invisible private desktops with timeouts and cleanup.
 
-Raw per-run means/p50/p95, GPU drawing intervals, adapter details and exact commands are in build/phys/compute-benchmark/results.json. Application and desktop-isolation logs are beside it. GPU timestamps are retired asynchronously; only the final drain waits. The GPU drawing interval includes command-submission gaps. Frame time includes Present and the remaining loop work. Initialization and shader compilation are excluded. Results describe this hardware and configuration.
+The new outline validation compares 12 offscreen CPU-reference/GPU image pairs at camera scales .05, .9 and 4, translated views, palette wrap, and track-count grow/shrink/regrow through 1000 tracks, with markers off/on. Every pair has zero differing pixels, zero mean channel error and zero pixels outside the scissor. It also asserts exactly one outline draw for all tracks. The GPU solver, GPU controls and CPU/UI suites above were rerun successfully after the outline change; logs are build/phys/outline-gpu-smoke.log and outline-ui-smoke.log.
 
-# Snake compute benchmark
+GPU timestamps retire asynchronously; only the final drain waits. Initialization and shader compilation are excluded. Results describe this hardware and configuration.
+
+# Historical CPU versus GPU compute benchmark
+
+The following report predates instanced outlines. It compares CPU and GPU backends across ten configurations, with three runs per backend (60 isolated processes); all returned complete timestamp samples with zero skipped/disjoint queries. For the stress case, GPU frame p50 was 2.959 ms without markers and 4.149 ms with markers. Both backends still submitted track outlines on the CPU then. Raw results remain in build/phys/compute-benchmark/results.json; reproduce the backend comparison with python tests/phys/benchmark_compute.py --frames 180 --repetitions 3, which now measures the current implementation.
 
 UTC: 2026-12-12T22:30:19.256015+00:00. GPU: AMD Radeon RX 9070.
 

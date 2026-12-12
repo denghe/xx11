@@ -5,6 +5,18 @@
 #include <vector>
 
 namespace snake {
+    inline constexpr xx::RGBA8 TrackColor(size_t index) {
+        constexpr std::array<xx::RGBA8, 8> colors{{
+            {114, 207, 181, 255}, {242, 139, 151, 255}, {130, 178, 244, 255}, {234, 195, 116, 255},
+            {185, 155, 236, 255}, {113, 199, 217, 255}, {224, 158, 112, 255}, {185, 212, 127, 255}
+        }};
+        auto color = colors[index % colors.size()];
+        color.r = uint8_t(color.r * .65f);
+        color.g = uint8_t(color.g * .65f);
+        color.b = uint8_t(color.b * .65f);
+        return color;
+    }
+
     struct GpuHead {
         float x{}, y{}, angle{}, pad{};
     };
@@ -29,7 +41,8 @@ namespace snake {
         void Dispatch(std::span<GpuInput const> inputs, std::span<GpuHead const> heads,
             std::function<void()> const& beforeDispatch = {});
         void Draw(std::span<GpuInput const> inputs, xx::Frame& head, xx::Frame& body,
-            xx::Frame& tail, xx::Frame& dot, xx::XY screenOrigin, float worldScale, bool attachments);
+            xx::Frame& tail, xx::Frame& dot, xx::XY screenOrigin, float worldScale, bool attachments,
+            bool outlines = false);
         void UploadState(std::span<GpuHead const> snakeMajorState);
         // Explicit Fit view or validation only; never used by frame updates/drawing.
         // Returns snake-major data, including the unused slots of the 102 stride.
@@ -48,6 +61,9 @@ namespace snake {
         ComPtr<ID3D11ShaderResourceView> stateView;
         ComPtr<ID3D11UnorderedAccessView> stateWrite;
         ComPtr<ID3D11Buffer> dispatchConstants;
+        ComPtr<ID3D11Buffer> outlineEdges;
+        ComPtr<ID3D11ShaderResourceView> outlineView;
+        uint32_t outlineEdgeCount{};
         Upload descriptors, samples;
         xx::DX11Pipeline drawing;
         uint32_t activeCount{};

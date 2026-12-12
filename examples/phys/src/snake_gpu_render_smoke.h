@@ -50,7 +50,7 @@ namespace snake {
             }
         } restore{game};
         auto origin = XY{};
-        constexpr float worldScale = .9f;
+        float worldScale = .9f;
         auto screen = [&](XY point, GpuInput const& input) {
             return origin + (point + XY{input.centerX, input.centerY}) * worldScale;
         };
@@ -62,7 +62,18 @@ namespace snake {
         };
         auto forward = [](float angle) { return XY{std::cos(angle), std::sin(angle)}; };
         constexpr xx::RGBA8 blue{96,165,255,255}, red{255,114,127,255};
-        auto cpu = [&](bool markers) {
+        auto cpu = [&](bool markers, bool outlines = false) {
+            if (outlines) {
+                auto& dot = game.tp_base.ui_dot;
+                for (size_t s = 0; s < inputs.size(); ++s) {
+                    auto const& input = inputs[s];
+                    auto center = origin + XY{input.centerX, input.centerY} * worldScale;
+                    for (auto const& edge : Track::DrawPath().points) {
+                        game.Quad().Draw(dot, dot.uvRect, center + edge.pos * worldScale, {0, .5f},
+                            XY{edge.distance * worldScale, 1} / dot.Size(), edge.radians, 1, TrackColor(s));
+                    }
+                }
+            }
             for (size_t s = 0; s < inputs.size(); ++s) {
                 auto const& input = inputs[s];
                 for (uint32_t p = input.partCount; p-- > 0;) {
@@ -130,6 +141,74 @@ namespace snake {
                 markers, covered, different, mean));
             if (covered < 1000 || different > 100 || mean > .04)
                 throw std::runtime_error("Snake GPU offscreen rendering differs from CPU reference");
+        }
+
+        // Include every cached edge, including the closing edge, and the palette
+        // wrap in an independent Quad reference. Reuse the GPU solver while the
+        // instance count grows, shrinks and grows again, with camera-only edits.
+        struct OutlineCase { int count; float scale; XY origin; };
+        for (auto const& test : std::array<OutlineCase, 6>{{
+                 {9, .9f, {47, -23}}, {10, .05f, {-71, 39}}, {10, 4.f, {113, -67}},
+                 {1000, .05f, {37, -11}}, {2, .9f, {-89, 53}}, {1000, .05f, {-43, 29}}}}) {
+            TrackSet layout(test.count, true);
+            inputs.assign(size_t(test.count), {});
+            upload.assign(size_t(test.count) * GpuSolver::MaxParts, {});
+            for (size_t s = 0; s < inputs.size(); ++s) {
+                auto& input = inputs[s];
+                input.partCount = 2;
+                input.operation = 2;
+                input.scale = .15f;
+                input.minRadians = -std::numbers::pi_v<float> / 6;
+                input.maxRadians = std::numbers::pi_v<float> / 6;
+                input.centerX = float(layout.motions[s].track.center.x);
+                input.centerY = float(layout.motions[s].track.center.y);
+                upload[s * GpuSolver::MaxParts] = {70, 30, 0, 0};
+                upload[s * GpuSolver::MaxParts + 1] = {53.2f, 30, 0, 0};
+            }
+            solver.UploadState(upload);
+            worldScale = test.scale;
+            origin = test.origin;
+            for (bool markers : {false, true}) {
+                auto render = [&](bool gpu) {
+                    game.ShaderEnd();
+                    xx::BindGLFrameBufferTexture(framebuffer, target);
+                    float clear[4]{};
+                    xx::DX11GetContext()->ClearRenderTargetView(framebuffer.view.Get(), clear);
+                    xx::DX11SetScissorEnabled(true);
+                    xx::DX11SetScissorRect(31, 47, int(game.windowSize.x) - 62, int(game.windowSize.y) - 94);
+                    auto before = game.drawCall;
+                    if (gpu) solver.Draw(inputs, game.snakeHead, game.snakeBody, game.snakeTail,
+                        game.tp_base.ui_dot, origin, worldScale, markers, true);
+                    else cpu(markers, true);
+                    game.ShaderEnd();
+                    if (gpu && game.drawCall - before != (markers ? 3 : 2))
+                        throw std::runtime_error("Snake GPU outlines must use one draw call for all tracks");
+                    xx::Data image;
+                    xx::GLFrameBufferSaveTo(image, target, 0, 0, int(game.windowSize.x), int(game.windowSize.y));
+                    return image;
+                };
+                auto reference = render(false), actual = render(true);
+                uint64_t error{}, different{}, covered{}, outside{};
+                for (size_t p = 0; p < reference.len; p += 4) {
+                    int maximum{};
+                    for (size_t c = 0; c < 4; ++c) {
+                        auto delta = std::abs(int(reference.buf[p+c]) - int(actual.buf[p+c]));
+                        error += delta; maximum = std::max(maximum, delta);
+                    }
+                    different += maximum > 4;
+                    covered += reference.buf[p+3] != 0;
+                    auto x = int((p / 4) % size_t(game.windowSize.x));
+                    auto y = int((p / 4) / size_t(game.windowSize.x));
+                    if (x < 31 || x >= int(game.windowSize.x) - 31
+                        || y < 47 || y >= int(game.windowSize.y) - 47)
+                        outside += actual.buf[p+3] != 0;
+                }
+                auto mean = double(error) / reference.len;
+                game.CoutN(std::format("Snake GPU outline smoke: tracks={} zoom={} markers={} covered={} differentPixels={} meanChannelError={:.6f} outsideScissor={}",
+                    test.count, worldScale, markers, covered, different, mean, outside));
+                if (covered < 100 || different > 100 || mean > .04 || outside)
+                    throw std::runtime_error("Snake GPU instanced outlines differ from CPU reference");
+            }
         }
     }
 }
