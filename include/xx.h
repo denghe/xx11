@@ -56,4 +56,5 @@
 #include "xx_ui_layouter.h"
 #include "xx_ui_logview.h"
 #include "xx_ui_window.h"
+#include "xx_ui_taskbar.h"
 #include "xx_console.h"

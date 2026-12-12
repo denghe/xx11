@@ -75,5 +75,6 @@
 #include "xx_ui_colorpicker.cpp"
 #include "xx_ui_textinput.cpp"
 #include "xx_ui_window.cpp"
+#include "xx_ui_taskbar.cpp"
 #include "xx_console.cpp"
 

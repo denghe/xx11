@@ -31,6 +31,17 @@ namespace xx {
 		float titleHeight{ 44.f }, buttonWidth{ 44.f }, fontSize{ 24.f }, borderWidth{ 2.f };
 	};
 
+	struct UITaskBarSkin {
+		RGBA8 backgroundColor{ 28, 32, 40, 248 };
+		RGBA8 borderColor{ 65, 72, 84, 255 };
+		RGBA8 hoverColor{ 255, 255, 255, 20 };
+		RGBA8 activeColor{ 255, 255, 255, 30 };
+		RGBA8 accentColor{ 96, 180, 255, 255 };
+		RGBA8 inactiveIndicatorColor{ 145, 151, 162, 255 };
+		RGBA8 iconColor{ 205, 222, 242, 255 };
+		float height{ 48.f }, buttonSize{ 40.f }, spacing{ 4.f }, padding{ 8.f }, iconSize{ 24.f };
+	};
+
 	// Drawing inputs only. Each control owns its layout and appearance values.
 	struct S9Cfg {
 		Frame frame{};
@@ -165,6 +176,7 @@ namespace xx {
 		Shared<BMFont> font{};
 		InteractionSkin<LabelButtonSkin> labelButton{};
 		UIWindowSkin window{};
+		UITaskBarSkin taskBar{};
 		InteractionSkin<LinkSkin> link{};
 		InteractionSkin<ImageButtonSkin> imageButton{};
 		InteractionSkin<ImageLabelButtonSkin> imageLabelButton{};

@@ -41,20 +41,24 @@ void SceneUIWindow::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
 	ui->Make<xx::Image>()->Init(-10, { -640, 400 }, gg.a7, gg.tp_base.ui_dot, { 1280, 800 }, false,
 		xx::ImageRadians::Zero, { 15, 22, 33, 255 });
-	Text(*ui, { -610, 378 }, "Window", 30, xx::RGBA8_White);
-	Text(*ui, { -610, 335 }, "Drag a title bar. Click a window to bring it forward. Minimize keeps its title bar.", 17);
+	auto bar = ui->Make<xx::TaskBar>();
+	bar->Init(10000);
+	taskBar = bar;
+	Text(*ui, { -610, 378 }, "Window / TaskBar", 30, xx::RGBA8_White);
+	Text(*ui, { -610, 335 }, "Taskbar icons: switch or restore a window; click the active icon to minimize it.", 17);
 	float x = -610;
 	for (auto const& item : std::initializer_list<std::pair<std::string_view, std::function<void()>>>{
 		{ "New window", [this] { AddWindow(); } },
-		{ "Fullscreen modal", [this] { AddWindow(true); } },
+		{ "Standalone", [this] { AddWindow(false, false); } },
+		{ "Modal window", [this] { AddWindow(true); } },
 		{ "Reset", [this] { ResetWindows(); } },
 		{ "Back", [] { gg.SwitchScene<SceneMenu>(); } }
 	}) {
 		auto button = Action(*ui, { x, 298 }, item.first, item.second);
 		x += button->size.x + 12;
 	}
-	status = Text(*ui, { -610, -350 }, "", 17, accent);
-	Text(*ui, { -610, -378 }, "Each window contains its own test scene. Esc: close the top window, then return to menu.", 16);
+	status = Text(*ui, { -610, -306 }, "", 17, accent);
+	Text(*ui, { -610, -332 }, "Start is a placeholder. Standalone windows keep their title bar when minimized. Esc closes the top window.", 16);
 	ResetWindows();
 }
 
@@ -63,13 +67,16 @@ void SceneUIWindow::SetStatus(std::string_view text) {
 	gg.CoutN(std::format("Window: {}", text));
 }
 
-void SceneUIWindow::AddWindow(bool modal) {
+void SceneUIWindow::AddWindow(bool modal, bool docked) {
 	using namespace scene_ui;
 	auto id = ++nextId;
 	auto w = ui->Make<xx::Window>();
 	auto stagger = float((id - 1) % 5);
 	w->Init(100 + id * 200, { -550.f + stagger * 210.f, 232.f - stagger * 100.f }, gg.a7,
-		{ 620, 430 }, std::format("Test scene {}{}", id, modal ? " / modal" : ""));
+		{ 620, 430 }, std::format("Test scene {}{}", id, modal ? " / modal" : docked ? "" : " / standalone"));
+	if (docked) w->SetTaskBar(taskBar);
+	if (id % 3 == 1) w->SetIcon(gg.tp_base.ui_gear);
+	else if (id % 3 == 2) w->SetIcon(gg.tp_base.ui_heart);
 	auto demo = std::make_shared<Demo>();
 	demo->window = w;
 	demo->phase = id * -.4f;
@@ -138,7 +145,7 @@ void SceneUIWindow::AddWindow(bool modal) {
 		w->Maximize();
 		w->SetModal(true);
 	}
-	SetStatus(std::format("Opened scene {}{}", id, modal ? " as fullscreen modal" : ""));
+	SetStatus(std::format("Opened scene {}{}", id, modal ? " as modal" : docked ? " / attached to TaskBar" : " / standalone"));
 }
 
 void SceneUIWindow::ResetWindows() {
@@ -149,7 +156,7 @@ void SceneUIWindow::ResetWindows() {
 	nextId = 0;
 	AddWindow();
 	AddWindow();
-	SetStatus("Two overlapping test scenes are ready.");
+	SetStatus("Two overlapping test scenes are attached to the taskbar.");
 }
 
 void SceneUIWindow::Update() {
@@ -168,6 +175,7 @@ void SceneUIWindow::Draw() {
 void SceneUIWindow::OnResize(bool) {
 	if (!ui) return;
 	ui->Resize(gg.scale);
+	if (taskBar) taskBar->RefreshLayout();
 	for (auto const& demo : demos) {
 		if (auto w = demo->window.TryGetPointer(); w && w->parent) w->RefreshLayout();
 	}

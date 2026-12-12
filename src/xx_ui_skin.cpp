@@ -13,6 +13,7 @@
 #include "xx_ui_scrollview.h"
 #include "xx_ui_image.h"
 #include "xx_ui_window.h"
+#include "xx_ui_taskbar.h"
 
 namespace xx {
 
@@ -125,6 +126,10 @@ namespace xx {
 	}
 
 	void Skin::SkinUpdate(Node* node) {
+		if (node->IsBaseOf<TaskBar>()) {
+			static_cast<TaskBar*>(node)->ApplyLayout();
+			return;
+		}
 		if (node->IsBaseOf<Window>()) {
 			static_cast<Window*>(node)->ApplyLayout();
 			return;

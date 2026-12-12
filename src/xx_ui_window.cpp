@@ -1,4 +1,5 @@
 #include "xx_ui_window.h"
+#include "xx_ui_taskbar.h"
 #include "xx_gamebase.h"
 #include "xx_string.h"
 
@@ -61,6 +62,7 @@ namespace xx {
         initialized = true;
         SaveNormalBounds();
         RefreshLayout();
+        if (auto bar = taskBar.Lock()) bar->RegisterWindow(this);
         return *this;
     }
 
@@ -81,7 +83,64 @@ namespace xx {
     Window& Window::SetTitle(std::string_view title_) {
         title = title_;
         RefreshLayout();
+        if (auto bar = taskBar.Lock()) bar->NotifyWindowChanged(this);
         return *this;
+    }
+
+    Window& Window::SetIcon(Frame icon_) {
+        icon = std::move(icon_);
+        if (auto bar = taskBar.Lock()) bar->NotifyWindowChanged(this);
+        return *this;
+    }
+
+    Window& Window::SetTaskBar(Weak<TaskBar> taskBar_) {
+        if (closed || taskBar.h == taskBar_.h) return *this;
+        auto previous = taskBar.Lock();
+        taskBar = std::move(taskBar_);
+        if (previous) previous->UnregisterWindow(this);
+        if (IsMinimized()) {
+            if (taskBar) {
+                ReleaseInput();
+                visible = false;
+                taskBarMinimized = true;
+            }
+            else if (taskBarMinimized) {
+                visible = true;
+                taskBarMinimized = false;
+            }
+        }
+        if (initialized) {
+            if (auto bar = taskBar.Lock()) bar->RegisterWindow(this);
+            RefreshLayout();
+        }
+        return *this;
+    }
+
+    bool Window::IsActive() const {
+        if (closed || IsMinimized() || !parent || !GameBase::instance->IsUIInputAllowed(this)) return false;
+        for (auto& child : parent->children) {
+            if (child && child.pointer != this && child->IsBaseOf<Window>()) {
+                auto window = static_cast<Window*>(child.pointer);
+                if (!window->closed && !window->IsMinimized() && window->z > z
+                    && GameBase::instance->IsUIInputAllowed(window)) return false;
+            }
+        }
+        return true;
+    }
+
+    void Window::DetachDestroyedTaskBar(TaskBar* taskBar_) {
+        if (taskBar.TryGetPointer() != taskBar_) return;
+        taskBar.Reset();
+        if (taskBarMinimized) {
+            visible = true;
+            taskBarMinimized = false;
+        }
+        // Destruction may be walking the root's children. User resize callbacks
+        // must run on the next normal update, after that walk has finished.
+        if (initialized && IsMaximized() && !closed) {
+            taskBarLayoutPending = true;
+            TryRegisterAutoUpdate();
+        }
     }
 
     void Window::SaveNormalBounds() {
@@ -97,8 +156,14 @@ namespace xx {
         auto width = std::max(24.f, cfg.buttonWidth);
         if (state == State::Maximized) {
             auto& g = *GameBase::instance;
-            auto min = parent ? parent->ToLocalPos(g.worldMinXY) : g.worldMinXY;
-            auto max = parent ? parent->ToLocalPos(g.worldMaxXY) : g.worldMaxXY;
+            auto worldMin = g.worldMinXY, worldMax = g.worldMaxXY;
+            if (auto bar = taskBar.Lock()) {
+                auto area = bar->GetWorkAreaWorld();
+                worldMin = area.first;
+                worldMax = area.second;
+            }
+            auto min = parent ? parent->ToLocalPos(worldMin) : worldMin;
+            auto max = parent ? parent->ToLocalPos(worldMax) : worldMax;
             size = (max - min) / scale;
             position = min + size * scale * anchor;
         }
@@ -170,6 +235,12 @@ namespace xx {
             next = max + delta + 16;
             window->FillTransRecursive();
         }
+        // Task bars remain usable even when windows and their content raise their z range.
+        for (auto& child : parent->children) {
+            if (child->IsBaseOf<TaskBar>()) static_cast<TaskBar*>(child.pointer)->RefreshLayout();
+        }
+        if (auto bar = taskBar.Lock(); bar && bar->parent.TryGetPointer() != parent.TryGetPointer())
+            bar->RefreshLayout();
     }
 
     void Window::ReleaseInput() {
@@ -183,30 +254,44 @@ namespace xx {
     }
 
     void Window::Minimize() {
-        if (modal || IsMinimized()) return;
+        if (closed || modal || IsMinimized()) return;
         ReleaseInput();
         beforeMinimize = state;
         if (state == State::Normal) SaveNormalBounds();
         // The title bar stays at the same world position.
         position.y += (size.y - skin->window.titleHeight) * scale.y * (1.f - anchor.y);
         state = State::Minimized;
+        if (taskBar) {
+            visible = false;
+            taskBarMinimized = true;
+        }
         RefreshLayout();
-        BringToFront();
+        if (auto bar = taskBar.Lock()) bar->NotifyWindowChanged(this);
+        else BringToFront();
     }
 
     void Window::Maximize() {
-        if (IsMaximized()) return;
+        if (closed || IsMaximized()) return;
         ReleaseInput();
         if (state == State::Normal) SaveNormalBounds();
         state = State::Maximized;
+        if (taskBarMinimized) {
+            visible = true;
+            taskBarMinimized = false;
+        }
         BringToFront();
         RefreshLayout();
+        if (auto bar = taskBar.Lock()) bar->NotifyWindowChanged(this);
     }
 
     void Window::Restore() {
-        if (state == State::Normal) return;
+        if (closed || state == State::Normal) return;
         ReleaseInput();
         state = IsMinimized() ? beforeMinimize : State::Normal;
+        if (taskBarMinimized) {
+            visible = true;
+            taskBarMinimized = false;
+        }
         if (state == State::Normal) {
             position = normalPosition;
             anchor = normalAnchor;
@@ -214,10 +299,11 @@ namespace xx {
         }
         RefreshLayout();
         BringToFront();
+        if (auto bar = taskBar.Lock()) bar->NotifyWindowChanged(this);
     }
 
     Window& Window::SetModal(bool modal_) {
-        if (modal == modal_) return *this;
+        if (closed || modal == modal_) return *this;
         auto& g = *GameBase::instance;
         modal = modal_;
         if (modal) {
@@ -243,6 +329,8 @@ namespace xx {
         }
         visible = false;
         escHandler = false;
+        if (auto bar = taskBar.Lock()) bar->UnregisterWindow(this);
+        taskBar.Reset();
         if (parent) SwapRemove();
         onClosed();
     }
@@ -283,6 +371,10 @@ namespace xx {
     }
 
     int32_t Window::Update() {
+        if (taskBarLayoutPending) {
+            taskBarLayoutPending = false;
+            RefreshLayout();
+        }
         if (!dragging) return 1;
         auto& g = *GameBase::instance;
         if (!g.mouse[GLFW_MOUSE_BUTTON_LEFT] || g.uiHandler.TryGetPointer() != this) {
@@ -298,7 +390,11 @@ namespace xx {
     }
 
     void Window::HandleESC() { Close(); }
-    Window::~Window() { GameBase::instance->RemoveUIModal(this); }
+    Window::~Window() {
+        closed = true;
+        if (auto bar = taskBar.Lock()) bar->UnregisterWindow(this);
+        GameBase::instance->RemoveUIModal(this);
+    }
 
     void Window::Draw() {
         auto const& cfg = skin->window;

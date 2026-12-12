@@ -2,6 +2,7 @@
 #include "xx_ui_label.h"
 #include "xx_ui_button.h"
 #include "xx_ui_scrollview.h"
+#include "xx_ui_taskbar.h"
 
 namespace xx {
 
@@ -21,6 +22,12 @@ namespace xx {
 
         Window& Init(int32_t z_, XY position_, XY anchor_, XY size_, std::string_view title_);
         Window& SetTitle(std::string_view title_);
+        std::string_view GetTitle() const { return title; }
+        Window& SetIcon(Frame icon_ = {});
+        Frame const& GetIcon() const { return icon; }
+        // Independent controls: both sides keep weak references, without reparenting.
+        Window& SetTaskBar(Weak<TaskBar> taskBar_ = {});
+        Weak<TaskBar> const& GetTaskBar() const { return taskBar; }
         Window& SetModal(bool modal_ = true);
         void BringToFront();
         void Minimize();
@@ -30,6 +37,8 @@ namespace xx {
         bool IsModal() const { return modal; }
         bool IsMinimized() const { return state == State::Minimized; }
         bool IsMaximized() const { return state == State::Maximized; }
+        bool IsClosed() const { return closed; }
+        bool IsActive() const;
         void RefreshLayout();
         void SetSkin(Shared<Skin> skin_ = {}) override;
 
@@ -53,11 +62,15 @@ namespace xx {
         ~Window() override;
 
     private:
+        friend struct TaskBar;
         State state{ State::Normal }, beforeMinimize{ State::Normal };
         XY normalPosition{}, normalAnchor{}, normalSize{}, lastContentSize{};
         XY dragMouse{}, dragPosition{};
         std::string title;
-        bool modal{}, dragging{}, initialized{}, closed{};
+        Frame icon;
+        Weak<TaskBar> taskBar;
+        bool modal{}, dragging{}, initialized{}, closed{}, taskBarMinimized{}, taskBarLayoutPending{};
+        void DetachDestroyedTaskBar(TaskBar* taskBar_);
         void SaveNormalBounds();
         void ReleaseInput();
     };

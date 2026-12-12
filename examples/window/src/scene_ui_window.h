@@ -16,6 +16,7 @@ struct SceneUIWindow : xx::SceneBase {
 	};
 
 	xx::Shared<xx::Node> ui;
+	xx::Weak<xx::TaskBar> taskBar;
 	xx::Weak<xx::Label> status;
 	std::vector<std::shared_ptr<Demo>> demos;
 	int32_t nextId{};
@@ -25,7 +26,7 @@ struct SceneUIWindow : xx::SceneBase {
 	void Draw() override;
 	void OnResize(bool modeChanged_) override;
 	bool HandleESC();
-	void AddWindow(bool modal = false);
+	void AddWindow(bool modal = false, bool docked = true);
 	void ResetWindows();
 	void SetStatus(std::string_view text);
 };
