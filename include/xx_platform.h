@@ -9,14 +9,14 @@
 
 namespace xx {
 
-    enum class WindowMode { Windowed, Fullscreen, Borderless };
+    enum class SystemWindowMode { Windowed, Fullscreen, Borderless };
 
-    struct WindowSize {
+    struct SystemWindowSize {
         int width{};
         int height{};
     };
 
-    struct WindowDesc {
+    struct SystemWindowDesc {
         int width{1280};
         int height{720};
         int minWidth{};
@@ -26,7 +26,7 @@ namespace xx {
         bool disableIME{};
     };
 
-    struct WindowCallbacks {
+    struct SystemWindowCallbacks {
         std::function<void(bool)> focus;
         // Physical client pixels. A minimized/zero-size window reports (0, 0).
         std::function<void(int, int)> resize;
@@ -59,23 +59,23 @@ namespace xx {
     // May Destroy/Create again, but must outlive any callback currently executing.
     // Callbacks may throw: exceptions are rethrown by Create/SetMode/PollEvents,
     // never unwound through the native Windows message dispatcher.
-    class Window {
+    class SystemWindow {
     public:
-        Window();
-        ~Window();
-        Window(Window const&) = delete;
-        Window& operator=(Window const&) = delete;
-        Window(Window&&) = delete;
-        Window& operator=(Window&&) = delete;
+        SystemWindow();
+        ~SystemWindow();
+        SystemWindow(SystemWindow const&) = delete;
+        SystemWindow& operator=(SystemWindow const&) = delete;
+        SystemWindow(SystemWindow&&) = delete;
+        SystemWindow& operator=(SystemWindow&&) = delete;
 
-        bool Create(WindowDesc const& desc, WindowCallbacks callbacks = {});
+        bool Create(SystemWindowDesc const& desc, SystemWindowCallbacks callbacks = {});
         void Destroy() noexcept;
         // Drains the calling thread's queue, including WM_QUIT. Do not call from
         // a frame/refresh callback; nested pumping is intentionally ignored.
         void PollEvents();
 
         void* NativeHandle() const noexcept;
-        WindowSize ClientSize() const noexcept;
+        SystemWindowSize ClientSize() const noexcept;
         bool Focused() const noexcept;
         bool Minimized() const noexcept;
         bool ShouldClose() const noexcept;
@@ -83,17 +83,17 @@ namespace xx {
         bool SetClipboardText(std::string_view text);
         std::string GetClipboardText() const;
 
-        void SetCallbacks(WindowCallbacks callbacks);
+        void SetCallbacks(SystemWindowCallbacks callbacks);
         void SetNativeMessageHook(NativeMessageHook hook);
         void SetMinimumClientSize(int width, int height);
         void SetCursorVisible(bool visible);
         // Windowed: centered on primary work area; omitted size uses the last
         // windowed size. Fullscreen: primary display mode switch (0 uses desktop).
         // Borderless: primary monitor bounds, no display mode switch.
-        // Only one Window may own an exclusive fullscreen display at a time.
-        bool SetMode(WindowMode mode, int width = 0, int height = 0);
-        WindowMode Mode() const noexcept;
-        static WindowSize PrimaryMonitorSize() noexcept;
+        // Only one SystemWindow may own an exclusive fullscreen display at a time.
+        bool SetMode(SystemWindowMode mode, int width = 0, int height = 0);
+        SystemWindowMode Mode() const noexcept;
+        static SystemWindowSize PrimaryMonitorSize() noexcept;
         // Win32 error code from the most recent failed Create/SetMode (0 on success).
         unsigned long LastError() const noexcept;
 

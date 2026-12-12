@@ -55,8 +55,8 @@ inline std::array<float, 4> ReadOutputPixel(int x, int y) {
 
 inline int RunRenderSmoke(char const* readbackPath, unsigned frameLimit,
     xx::DX11OutputMode outputMode = xx::DX11OutputMode::Auto, bool vsync = false, bool hdrPattern = false) {
-    xx::Window window;
-    xx::WindowDesc desc;
+    xx::SystemWindow window;
+    xx::SystemWindowDesc desc;
     desc.width = 960;
     desc.height = 600;
     desc.title = "examples_window - DX11 triangle";

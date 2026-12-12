@@ -190,9 +190,9 @@ namespace xx {
         };
     }
 
-    struct Window::Impl {
+    struct SystemWindow::Impl {
         HWND hwnd{};
-        WindowCallbacks callbacks;
+        SystemWindowCallbacks callbacks;
         NativeMessageHook hook;
         std::exception_ptr exception;
         std::array<bool, GLFW_KEY_LAST + 1> keys{};
@@ -200,10 +200,10 @@ namespace xx {
         std::array<bool, GLFW_MOUSE_BUTTON_LAST + 1> buttons{};
         char16_t highSurrogate{};
         bool composing{};
-        WindowSize size{};
-        WindowSize windowedSize{};
+        SystemWindowSize size{};
+        SystemWindowSize windowedSize{};
         int minWidth{}, minHeight{};
-        WindowMode mode{WindowMode::Windowed};
+        SystemWindowMode mode{SystemWindowMode::Windowed};
         bool close{}, focused{}, minimized{}, cursorVisible{true};
         bool creating{}, destroying{}, changing{}, pumping{}, refreshing{};
         unsigned callbackDepth{}, modalDepth{};
@@ -233,7 +233,7 @@ namespace xx {
         }
         void Resize(bool iconified, bool force = false) {
             RECT rect{};
-            auto next = WindowSize{};
+            auto next = SystemWindowSize{};
             if (!iconified && hwnd && GetClientRect(hwnd, &rect)) {
                 next = {rect.right - rect.left, rect.bottom - rect.top};
             }
@@ -241,7 +241,7 @@ namespace xx {
             if (minimized) next = {};
             bool changed = next.width != size.width || next.height != size.height;
             size = next;
-            if (!minimized && mode == WindowMode::Windowed && !changing && !IsZoomed(hwnd))
+            if (!minimized && mode == SystemWindowMode::Windowed && !changing && !IsZoomed(hwnd))
                 windowedSize = size;
             if (!changing && (changed || force)) Notify(callbacks.resize, size.width, size.height);
         }
@@ -350,7 +350,7 @@ namespace xx {
                 return 0;
             case WM_SETFOCUS:
                 focused = true;
-                if (mode == WindowMode::Fullscreen && !changing && fullscreenOwner == this) {
+                if (mode == SystemWindowMode::Fullscreen && !changing && fullscreenOwner == this) {
                     changing = true;
                     if (ApplyDisplay(fullscreenMode)) {
                         auto monitor = PrimaryMonitor();
@@ -367,7 +367,7 @@ namespace xx {
                 focused = false;
                 Notify(callbacks.focus, false);
                 ReleaseInput();
-                if (hwnd && mode == WindowMode::Fullscreen && !changing) {
+                if (hwnd && mode == SystemWindowMode::Fullscreen && !changing) {
                     changing = true;
                     RestoreDisplay(false);
                     ShowWindow(handle, SW_MINIMIZE);
@@ -379,7 +379,7 @@ namespace xx {
                 Resize(wp == SIZE_MINIMIZED);
                 return 0;
             case WM_GETMINMAXINFO:
-                if (mode == WindowMode::Windowed) {
+                if (mode == SystemWindowMode::Windowed) {
                     auto info = reinterpret_cast<MINMAXINFO*>(lp);
                     auto rect = OuterRect(minWidth, minHeight,
                         static_cast<DWORD>(GetWindowLongPtrW(handle, GWL_STYLE)),
@@ -389,7 +389,7 @@ namespace xx {
                 }
                 return 0;
             case WM_DPICHANGED: {
-                if (mode == WindowMode::Windowed) {
+                if (mode == SystemWindowMode::Windowed) {
                     auto rect = reinterpret_cast<RECT*>(lp);
                     SetWindowPos(handle, nullptr, rect->left, rect->top,
                         rect->right - rect->left, rect->bottom - rect->top, SWP_NOZORDER | SWP_NOACTIVATE);
@@ -503,7 +503,7 @@ namespace xx {
                 return 0;
             case WM_SYSCOMMAND:
                 if ((wp & 0xfff0) == SC_KEYMENU) return 0;
-                if (mode != WindowMode::Windowed && ((wp & 0xfff0) == SC_SCREENSAVE || (wp & 0xfff0) == SC_MONITORPOWER)) return 0;
+                if (mode != SystemWindowMode::Windowed && ((wp & 0xfff0) == SC_SCREENSAVE || (wp & 0xfff0) == SC_MONITORPOWER)) return 0;
                 break;
             case WM_PAINT: {
                 PAINTSTRUCT paint{};
@@ -535,12 +535,12 @@ namespace xx {
         }
     };
 
-    Window::Impl* Window::Impl::fullscreenOwner{};
+    SystemWindow::Impl* SystemWindow::Impl::fullscreenOwner{};
 
-    Window::Window() : impl(std::make_unique<Impl>()) {}
-    Window::~Window() { Destroy(); }
+    SystemWindow::SystemWindow() : impl(std::make_unique<Impl>()) {}
+    SystemWindow::~SystemWindow() { Destroy(); }
 
-    bool Window::Create(WindowDesc const& desc, WindowCallbacks callbacks) {
+    bool SystemWindow::Create(SystemWindowDesc const& desc, SystemWindowCallbacks callbacks) {
         auto& state = *impl;
         state.error = 0;
         if (state.hwnd || state.callbackDepth || state.pumping) { state.error = ERROR_BUSY; return false; }
@@ -571,7 +571,7 @@ namespace xx {
         state.callbacks = std::move(callbacks);
         state.exception = {};
         state.close = state.focused = state.minimized = false;
-        state.mode = WindowMode::Windowed;
+        state.mode = SystemWindowMode::Windowed;
         state.keys.fill(false);
         state.buttons.fill(false);
         state.highSurrogate = {};
@@ -600,7 +600,7 @@ namespace xx {
         return true;
     }
 
-    void Window::Destroy() noexcept {
+    void SystemWindow::Destroy() noexcept {
         auto& state = *impl;
         if (state.destroying) return;
         state.destroying = true;
@@ -620,7 +620,7 @@ namespace xx {
         state.destroying = false;
     }
 
-    void Window::PollEvents() {
+    void SystemWindow::PollEvents() {
         auto& state = *impl;
         if (state.pumping || state.callbackDepth) return;
         state.pumping = true;
@@ -628,7 +628,7 @@ namespace xx {
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) {
                 state.close = true;
-                // Preserve the thread-wide quit for another Window/host pump.
+                // Preserve the thread-wide quit for another SystemWindow/host pump.
                 PostQuitMessage(static_cast<int>(msg.wParam));
                 break;
             }
@@ -646,14 +646,14 @@ namespace xx {
         state.RethrowException();
     }
 
-    void* Window::NativeHandle() const noexcept { return impl->hwnd; }
-    WindowSize Window::ClientSize() const noexcept { return impl->size; }
-    bool Window::Focused() const noexcept { return impl->focused; }
-    bool Window::Minimized() const noexcept { return impl->minimized; }
-    bool Window::ShouldClose() const noexcept { return impl->close; }
-    void Window::SetShouldClose(bool value) noexcept { impl->close = value; }
+    void* SystemWindow::NativeHandle() const noexcept { return impl->hwnd; }
+    SystemWindowSize SystemWindow::ClientSize() const noexcept { return impl->size; }
+    bool SystemWindow::Focused() const noexcept { return impl->focused; }
+    bool SystemWindow::Minimized() const noexcept { return impl->minimized; }
+    bool SystemWindow::ShouldClose() const noexcept { return impl->close; }
+    void SystemWindow::SetShouldClose(bool value) noexcept { impl->close = value; }
 
-    bool Window::SetClipboardText(std::string_view text) {
+    bool SystemWindow::SetClipboardText(std::string_view text) {
         if (!impl->hwnd || text.size() > static_cast<std::size_t>((std::numeric_limits<int>::max)())) return false;
         auto count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), static_cast<int>(text.size()), nullptr, 0);
         if (!count && !text.empty()) return false;
@@ -677,7 +677,7 @@ namespace xx {
         return true; // The clipboard owns memory after SetClipboardData succeeds.
     }
 
-    std::string Window::GetClipboardText() const {
+    std::string SystemWindow::GetClipboardText() const {
         if (!impl->hwnd) return {};
         ClipboardScope clipboard(impl->hwnd);
         if (!clipboard.opened) return {};
@@ -695,14 +695,14 @@ namespace xx {
         if (count) WideCharToMultiByte(CP_UTF8, 0, data, static_cast<int>(length), text.data(), count, nullptr, nullptr);
         return text;
     }
-    void Window::SetCallbacks(WindowCallbacks callbacks) { impl->callbacks = std::move(callbacks); }
-    void Window::SetNativeMessageHook(NativeMessageHook hook) { impl->hook = std::move(hook); }
-    void Window::SetMinimumClientSize(int width, int height) {
+    void SystemWindow::SetCallbacks(SystemWindowCallbacks callbacks) { impl->callbacks = std::move(callbacks); }
+    void SystemWindow::SetNativeMessageHook(NativeMessageHook hook) { impl->hook = std::move(hook); }
+    void SystemWindow::SetMinimumClientSize(int width, int height) {
         constexpr auto limit = (std::numeric_limits<int>::max)() / 4 - 1;
         impl->minWidth = std::clamp(width, 0, limit);
         impl->minHeight = std::clamp(height, 0, limit);
     }
-    void Window::SetCursorVisible(bool visible) {
+    void SystemWindow::SetCursorVisible(bool visible) {
         impl->cursorVisible = visible;
         if (!impl->hwnd) return;
         POINT point{};
@@ -714,15 +714,15 @@ namespace xx {
         }
     }
 
-    bool Window::SetMode(WindowMode mode, int width, int height) {
+    bool SystemWindow::SetMode(SystemWindowMode mode, int width, int height) {
         auto& state = *impl;
         state.error = 0;
         if (!state.hwnd) { state.error = ERROR_INVALID_WINDOW_HANDLE; return false; }
         if (state.changing || state.destroying) { state.error = ERROR_BUSY; return false; }
-        if (mode != WindowMode::Windowed && mode != WindowMode::Fullscreen && mode != WindowMode::Borderless) {
+        if (mode != SystemWindowMode::Windowed && mode != SystemWindowMode::Fullscreen && mode != SystemWindowMode::Borderless) {
             state.error = ERROR_INVALID_PARAMETER; return false;
         }
-        if (mode == WindowMode::Fullscreen && Impl::fullscreenOwner && Impl::fullscreenOwner != &state) {
+        if (mode == SystemWindowMode::Fullscreen && Impl::fullscreenOwner && Impl::fullscreenOwner != &state) {
             state.error = ERROR_BUSY; return false;
         }
         auto oldMode = state.mode;
@@ -736,21 +736,21 @@ namespace xx {
         auto wasDisplayChanged = state.displayChanged;
         auto monitor = PrimaryMonitor();
         DEVMODEW requested{};
-        if (mode == WindowMode::Fullscreen) {
+        if (mode == SystemWindowMode::Fullscreen) {
             requested.dmSize = sizeof(requested);
-            if (oldMode == WindowMode::Fullscreen) requested = state.desktopMode;
+            if (oldMode == SystemWindowMode::Fullscreen) requested = state.desktopMode;
             else if (!EnumDisplaySettingsExW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &requested, 0)) {
                 state.error = GetLastError(); if (!state.error) state.error = ERROR_NOT_SUPPORTED; return false;
             }
             if (width <= 0 || height <= 0) { width = static_cast<int>(requested.dmPelsWidth); height = static_cast<int>(requested.dmPelsHeight); }
-        } else if (mode == WindowMode::Windowed) {
+        } else if (mode == SystemWindowMode::Windowed) {
             if (width <= 0 || height <= 0) { width = state.windowedSize.width; height = state.windowedSize.height; }
             width = (std::max)(width, state.minWidth); height = (std::max)(height, state.minHeight);
         } else { width = monitor.rcMonitor.right - monitor.rcMonitor.left; height = monitor.rcMonitor.bottom - monitor.rcMonitor.top; }
         if (!ValidSize(width, height)) { state.error = ERROR_INVALID_PARAMETER; return false; }
         state.changing = true;
-        if (mode == WindowMode::Fullscreen) {
-            if (oldMode != WindowMode::Fullscreen) {
+        if (mode == SystemWindowMode::Fullscreen) {
+            if (oldMode != SystemWindowMode::Fullscreen) {
                 state.desktopMode = requested;
                 state.displayName = monitor.szDevice;
             }
@@ -763,26 +763,26 @@ namespace xx {
         } else {
             state.RestoreDisplay(true);
             monitor = PrimaryMonitor();
-            if (mode == WindowMode::Borderless) {
+            if (mode == SystemWindowMode::Borderless) {
                 width = static_cast<int>(monitor.rcMonitor.right - monitor.rcMonitor.left);
                 height = static_cast<int>(monitor.rcMonitor.bottom - monitor.rcMonitor.top);
             }
         }
         state.mode = mode;
         if (IsIconic(state.hwnd) || IsZoomed(state.hwnd)) ShowWindow(state.hwnd, SW_RESTORE);
-        DWORD style = mode == WindowMode::Windowed ? WindowStyle : PopupStyle;
+        DWORD style = mode == SystemWindowMode::Windowed ? WindowStyle : PopupStyle;
         DWORD exStyle = WS_EX_APPWINDOW;
         auto rect = OuterRect(width, height, style, exStyle, WindowDpi(state.hwnd));
-        int outerWidth = mode == WindowMode::Windowed ? rect.right - rect.left : width;
-        int outerHeight = mode == WindowMode::Windowed ? rect.bottom - rect.top : height;
+        int outerWidth = mode == SystemWindowMode::Windowed ? rect.right - rect.left : width;
+        int outerHeight = mode == SystemWindowMode::Windowed ? rect.bottom - rect.top : height;
         int x = monitor.rcMonitor.left, y = monitor.rcMonitor.top;
-        if (mode == WindowMode::Windowed) {
+        if (mode == SystemWindowMode::Windowed) {
             x = monitor.rcWork.left + (std::max)(0L, (monitor.rcWork.right - monitor.rcWork.left - outerWidth) / 2);
             y = monitor.rcWork.top + (std::max)(0L, (monitor.rcWork.bottom - monitor.rcWork.top - outerHeight) / 2);
         }
         bool success = SetStyle(state.hwnd, GWL_STYLE, style | (oldStyle & WS_VISIBLE))
             && SetStyle(state.hwnd, GWL_EXSTYLE, exStyle)
-            && SetWindowPos(state.hwnd, mode == WindowMode::Windowed ? HWND_NOTOPMOST : HWND_TOP,
+            && SetWindowPos(state.hwnd, mode == SystemWindowMode::Windowed ? HWND_NOTOPMOST : HWND_TOP,
                 x, y, outerWidth, outerHeight, SWP_FRAMECHANGED | SWP_NOACTIVATE);
         if (!success) {
             auto failure = GetLastError();
@@ -791,7 +791,7 @@ namespace xx {
             state.fullscreenMode = oldFullscreen;
             state.displayName = std::move(oldDisplay);
             state.mode = oldMode;
-            if (oldMode == WindowMode::Fullscreen) {
+            if (oldMode == SystemWindowMode::Fullscreen) {
                 Impl::fullscreenOwner = &state;
                 if (wasDisplayChanged) state.ApplyDisplay(state.fullscreenMode);
             }
@@ -807,13 +807,13 @@ namespace xx {
         return success;
     }
 
-    WindowMode Window::Mode() const noexcept { return impl->mode; }
-    WindowSize Window::PrimaryMonitorSize() noexcept {
+    SystemWindowMode SystemWindow::Mode() const noexcept { return impl->mode; }
+    SystemWindowSize SystemWindow::PrimaryMonitorSize() noexcept {
         auto info = PrimaryMonitor();
         return {static_cast<int>(info.rcMonitor.right - info.rcMonitor.left),
             static_cast<int>(info.rcMonitor.bottom - info.rcMonitor.top)};
     }
-    unsigned long Window::LastError() const noexcept { return impl->error; }
+    unsigned long SystemWindow::LastError() const noexcept { return impl->error; }
     double PlatformTime() {
         auto origin = TimeOrigin().load(std::memory_order_relaxed);
         return NowSteadyEpochSeconds() - origin;

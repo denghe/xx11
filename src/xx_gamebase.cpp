@@ -288,9 +288,9 @@ namespace xx {
         if (size_.x == 0 || size_.y == 0) size_ = designSize;
         wnd->SetMinimumClientSize((int)size_.x, (int)size_.y);
         auto client = wnd->ClientSize();
-        if (wnd->Mode() == WindowMode::Windowed
+        if (wnd->Mode() == SystemWindowMode::Windowed
             && (client.width < size_.x || client.height < size_.y)) {
-            wnd->SetMode(WindowMode::Windowed,
+            wnd->SetMode(SystemWindowMode::Windowed,
                 std::max(client.width, (int)size_.x), std::max(client.height, (int)size_.y));
         }
     }
@@ -298,8 +298,8 @@ namespace xx {
 	void GameBase::SetFullScreenMode(XY size_) {
         if (!wnd) return;
         auto size = size_.x > 0 && size_.y > 0
-            ? size_ : XY{ (float)Window::PrimaryMonitorSize().width, (float)Window::PrimaryMonitorSize().height };
-        if (wnd->SetMode(WindowMode::Fullscreen, (int)size.x, (int)size.y)) {
+            ? size_ : XY{ (float)SystemWindow::PrimaryMonitorSize().width, (float)SystemWindow::PrimaryMonitorSize().height };
+        if (wnd->SetMode(SystemWindowMode::Fullscreen, (int)size.x, (int)size.y)) {
             isFullScreen = true;
             isBorderless = false;
             pendingModeChange = true;
@@ -309,7 +309,7 @@ namespace xx {
 	void GameBase::SetWindowMode(XY size_) {
         if (!wnd) return;
         if (size_.x == 0 || size_.y == 0) size_ = designSize;
-        if (wnd->SetMode(WindowMode::Windowed, (int)size_.x, (int)size_.y)) {
+        if (wnd->SetMode(SystemWindowMode::Windowed, (int)size_.x, (int)size_.y)) {
             isFullScreen = false;
             isBorderless = false;
             pendingModeChange = true;
@@ -319,7 +319,7 @@ namespace xx {
 	void GameBase::SetBorderlessMode(bool b) {
         if (!wnd) return;
         if (b) {
-            if (wnd->SetMode(WindowMode::Borderless)) {
+            if (wnd->SetMode(SystemWindowMode::Borderless)) {
                 isFullScreen = true;
                 isBorderless = true;
                 pendingModeChange = true;
@@ -866,7 +866,7 @@ namespace xx {
 
 		Init();	// Call the user-provided function.
 
-		WindowCallbacks callbacks;
+		SystemWindowCallbacks callbacks;
 		callbacks.focus = [this](bool focused_) {
 			focused = focused_;
 			if (!focused) SetUIKeyboardHandler({});
@@ -904,8 +904,8 @@ namespace xx {
 		};
 		callbacks.deviceChange = [] { GamepadDeviceChanged(); };
 
-		wnd = new Window();
-		WindowDesc desc;
+		wnd = new SystemWindow();
+		SystemWindowDesc desc;
 		desc.width = (int)windowSize.x;
 		desc.height = (int)windowSize.y;
 		desc.minWidth = (int)minSize.x;
@@ -918,7 +918,7 @@ namespace xx {
 			wnd = {};
 			return __LINE__;
 		}
-		// Window creation suppresses callbacks, including the initial focus event.
+		// SystemWindow creation suppresses callbacks, including the initial focus event.
 		focused = wnd->Focused();
 		callbacksReady = true;
 		if (imeDisabled) DisablePlatformIME();

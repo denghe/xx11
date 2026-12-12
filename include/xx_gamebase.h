@@ -144,7 +144,7 @@ namespace xx {
 
         List<std::function<void()>> delayUpdates;		    // Callbacks to run after Update and ShaderEnd().
 
-        Window* wnd{};
+        SystemWindow* wnd{};
         bool rendererReady{}, callbacksReady{}, inLoop{};
         bool pendingResize{}, pendingModeChange{}, timerPeriodActive{};
         int pendingWidth{}, pendingHeight{};

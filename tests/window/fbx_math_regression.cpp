@@ -174,8 +174,8 @@ int main(int argc, char** argv) try {
     Check(!std::filesystem::exists(output / "manifest.json"),
         "Output already contains a manifest; choose a fresh directory to preserve the baseline");
     WriteTransparencyFixture(output);
-    xx::Window window;
-    xx::WindowDesc desc;
+    xx::SystemWindow window;
+    xx::SystemWindowDesc desc;
     desc.width = desc.height = 256; desc.visible = false;
     desc.title = "FBX deterministic regression";
     Check(window.Create(desc), "Cannot create hidden regression window");

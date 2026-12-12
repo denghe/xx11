@@ -182,7 +182,7 @@ namespace {
         }
         if (FAILED(hr)) return hr;
 
-        // Window handles Alt+Enter itself; keep DXGI from also entering exclusive fullscreen.
+        // SystemWindow handles Alt+Enter itself; keep DXGI from also entering exclusive fullscreen.
         hr = g.factory->MakeWindowAssociation(g.hwnd, DXGI_MWA_NO_ALT_ENTER);
         if (FAILED(hr)) return hr;
 

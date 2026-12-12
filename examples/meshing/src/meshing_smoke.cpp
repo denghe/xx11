@@ -455,8 +455,8 @@ struct DeviceCleanup {
 int RunMeshingSmoke(xx::GameBase& game, std::filesystem::path const& outputDir) {
     try {
         std::filesystem::create_directories(outputDir);
-        xx::Window window;
-        xx::WindowDesc desc;
+        xx::SystemWindow window;
+        xx::SystemWindowDesc desc;
         desc.width = 640;
         desc.height = 400;
         desc.title = "meshing GPU smoke";
@@ -587,8 +587,8 @@ int RunMeshingLoadBenchmark(xx::GameBase& game, std::filesystem::path const& out
             return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
         };
         std::filesystem::create_directories(outputDir);
-        xx::Window window;
-        xx::WindowDesc desc;
+        xx::SystemWindow window;
+        xx::SystemWindowDesc desc;
         desc.width = 640; desc.height = 400;
         desc.title = "meshing load benchmark";
         desc.visible = false; desc.disableIME = true;
