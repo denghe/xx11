@@ -173,6 +173,30 @@
         </struct>
         <key>individualSpriteSettings</key>
         <map type="IndividualSpriteSettingsMap">
+            <key type="filename">flag/english.png</key>
+            <key type="filename">flag/french.png</key>
+            <key type="filename">flag/german.png</key>
+            <key type="filename">flag/japanese.png</key>
+            <key type="filename">flag/korean.png</key>
+            <key type="filename">flag/polish.png</key>
+            <key type="filename">flag/portuguese_brazil.png</key>
+            <key type="filename">flag/russian.png</key>
+            <key type="filename">flag/simplified_chinese.png</key>
+            <key type="filename">flag/spanish.png</key>
+            <struct type="IndividualSpriteSettings">
+                <key>pivotPoint</key>
+                <point_f>0.5,0.5</point_f>
+                <key>spriteScale</key>
+                <double>1</double>
+                <key>scale9Enabled</key>
+                <false/>
+                <key>scale9Borders</key>
+                <rect>16,16,32,32</rect>
+                <key>scale9Paddings</key>
+                <rect>16,16,32,32</rect>
+                <key>scale9FromFile</key>
+                <false/>
+            </struct>
             <key type="filename">font0/100.png</key>
             <key type="filename">font0/101.png</key>
             <key type="filename">font0/102.png</key>
@@ -4201,8 +4225,6 @@
             <key type="filename">font0/65281.png</key>
             <key type="filename">font0/65292.png</key>
             <key type="filename">font0/65311.png</key>
-            <key type="filename">ui/flags_0.png</key>
-            <key type="filename">ui/flags_1.png</key>
             <struct type="IndividualSpriteSettings">
                 <key>pivotPoint</key>
                 <point_f>0.5,0.5</point_f>
@@ -8329,6 +8351,24 @@
                 <key>scale9FromFile</key>
                 <false/>
             </struct>
+            <key type="filename">ui/window_close.png</key>
+            <key type="filename">ui/window_max.png</key>
+            <key type="filename">ui/window_min.png</key>
+            <key type="filename">ui/window_restore.png</key>
+            <struct type="IndividualSpriteSettings">
+                <key>pivotPoint</key>
+                <point_f>0.5,0.5</point_f>
+                <key>spriteScale</key>
+                <double>1</double>
+                <key>scale9Enabled</key>
+                <false/>
+                <key>scale9Borders</key>
+                <rect>4,4,7,7</rect>
+                <key>scale9Paddings</key>
+                <rect>4,4,7,7</rect>
+                <key>scale9FromFile</key>
+                <false/>
+            </struct>
         </map>
         <key>fileLists</key>
         <map type="SpriteSheetMap">
@@ -8339,6 +8379,7 @@
                     <filename>font0</filename>
                     <filename>font2</filename>
                     <filename>ui</filename>
+                    <filename>flag</filename>
                 </array>
             </struct>
         </map>

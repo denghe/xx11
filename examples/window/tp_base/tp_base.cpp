@@ -5,6 +5,16 @@ xx::Shared<xx::GLTexture> Tp_base::Load(std::filesystem::path const& rootPath_, 
 	auto t = xx::GameBase::instance->LoadTexture(xx::U8AsString((rootPath_ / "tp_base.png").u8string()), pngAutoPremultiplyAlpla_);
 	if (generateMipmap_) t->TryGenerateMipmap();
 
+	this->flag_brazil.Fill(t, _data_flag_brazil);
+	this->flag_chinese.Fill(t, _data_flag_chinese);
+	this->flag_english.Fill(t, _data_flag_english);
+	this->flag_french.Fill(t, _data_flag_french);
+	this->flag_german.Fill(t, _data_flag_german);
+	this->flag_japanese.Fill(t, _data_flag_japanese);
+	this->flag_korean.Fill(t, _data_flag_korean);
+	this->flag_polish.Fill(t, _data_flag_polish);
+	this->flag_russian.Fill(t, _data_flag_russian);
+	this->flag_spanish.Fill(t, _data_flag_spanish);
 	this->ui_button_n.Fill(t, _data_ui_button_n);
 	this->ui_cursor_arrow.Fill(t, _data_ui_cursor_arrow);
 	this->ui_cursor_hand.Fill(t, _data_ui_cursor_hand);
@@ -17,6 +27,10 @@ xx::Shared<xx::GLTexture> Tp_base::Load(std::filesystem::path const& rootPath_, 
 	this->ui_s9.Fill(t, _data_ui_s9);
 	this->ui_slider_bar.Fill(t, _data_ui_slider_bar);
 	this->ui_slider_block.Fill(t, _data_ui_slider_block);
+	this->ui_window_close.Fill(t, _data_ui_window_close);
+	this->ui_window_max.Fill(t, _data_ui_window_max);
+	this->ui_window_min.Fill(t, _data_ui_window_min);
+	this->ui_window_restore.Fill(t, _data_ui_window_restore);
 	((xx::Frame*)&this->font0_)[0].Fill(t, _data_font0_32);
 	((xx::Frame*)&this->font0_)[1].Fill(t, _data_font0_33);
 	((xx::Frame*)&this->font0_)[2].Fill(t, _data_font0_34);
@@ -8047,7 +8061,5 @@ xx::Shared<xx::GLTexture> Tp_base::Load(std::filesystem::path const& rootPath_, 
 	((xx::Frame*)&this->font2_)[4013].Fill(t, _data_font2_65311);
 	((xx::Frame*)&this->ui_checkbox_)[0].Fill(t, _data_ui_checkbox_0);
 	((xx::Frame*)&this->ui_checkbox_)[1].Fill(t, _data_ui_checkbox_1);
-	((xx::Frame*)&this->ui_flags_)[0].Fill(t, _data_ui_flags_0);
-	((xx::Frame*)&this->ui_flags_)[1].Fill(t, _data_ui_flags_1);
 	return t;
 };
