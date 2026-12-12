@@ -82,6 +82,11 @@ namespace xx {
 		return *this;
 	}
 
+	ScrollView& ScrollView::SetScissorEnabled(bool enabled_) {
+		scissorEnabled = enabled_;
+		return *this;
+	}
+
 	void ScrollView::StopInertia() {
 		inertiaVelocity = {};
 		dragSamples.clear();
@@ -356,7 +361,7 @@ namespace xx {
 	void ScrollView::Draw() {
 		if (scrollBarsDirty) UpdateScrollBars();
 		if (auto bg = background.TryGetPointer(); bg && bg->visible) bg->Draw();
-		DirectDrawTo(worldMinXY, worldSize, [&] {
+		auto drawContent = [&] {
 			FillZNodes(tmpZNodes, children[0], false);
 			OrderByZDrawAndClear(tmpZNodes);
 			for (auto& bar : scrollBars) {
@@ -364,7 +369,9 @@ namespace xx {
 				if (bar && bar->visible) FillZNodes(tmpZNodes, bar.GetPointer(), false);
 			}
 			if (!tmpZNodes.Empty()) OrderByZDrawAndClear(tmpZNodes);
-		});
+		};
+		if (scissorEnabled) DirectDrawTo(worldMinXY, worldSize, drawContent);
+		else drawContent();
 	};
 
 	int32_t ScrollView::OnMouseDown(int32_t btnId_) {

@@ -49,6 +49,7 @@ namespace xx {
         ChromeButton& RefMinimizeButton() { return At<ChromeButton>(2); }
         ChromeButton& RefMaximizeButton() { return At<ChromeButton>(3); }
         ChromeButton& RefCloseButton() { return At<ChromeButton>(4); }
+        Scale9& RefBackground() { return At<Scale9>(5); }
         template<typename T> Shared<T>& MakeContent() { return RefContent().MakeContent<T>(); }
 
         // Called by Skin before computing world transforms.

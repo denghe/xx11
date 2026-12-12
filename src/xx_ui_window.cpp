@@ -60,6 +60,9 @@ namespace xx {
                 }
             };
         }
+        auto background = Make<Scale9>();
+        background->SetSkin(skin);
+        background->Init(z + 1, {}, {}, size, skin->window.background, skin->window.colorplus);
         initialized = true;
         SaveNormalBounds();
         RefreshLayout();
@@ -72,6 +75,7 @@ namespace xx {
         if (!initialized) return;
         RefTitle().SetSkin(skin);
         for (int32_t i = 2; i < 5; ++i) children[i]->SetSkin(skin);
+        RefBackground().SetSkin(skin);
         auto contentSkin = MakeShared<Skin>(*skin);
         for (auto* cfg : { &contentSkin->scrollView.normal, &contentSkin->scrollView.highlight, &contentSkin->scrollView.dark }) {
             cfg->background = {};
@@ -173,7 +177,16 @@ namespace xx {
         auto& cfg = skin->window;
         auto height = std::max(24.f, cfg.titleHeight);
         auto width = std::max(24.f, cfg.buttonWidth);
-        auto border = std::max(0.f, cfg.borderWidth);
+        auto paddings = cfg.contentPaddings;
+        paddings.top = std::max(0.f, paddings.top);
+        paddings.right = std::max(0.f, paddings.right);
+        paddings.bottom = std::max(0.f, paddings.bottom);
+        paddings.left = std::max(0.f, paddings.left);
+        auto titlePaddings = cfg.titlePaddings;
+        titlePaddings.top = std::clamp(titlePaddings.top, 0.f, height - 1.f);
+        titlePaddings.right = std::max(0.f, titlePaddings.right);
+        titlePaddings.bottom = std::clamp(titlePaddings.bottom, 0.f, height - titlePaddings.top - 1.f);
+        titlePaddings.left = std::max(0.f, titlePaddings.left);
         int32_t buttonCount{};
         for (int32_t i = 2; i < 5; ++i) if (children[i]->visible) ++buttonCount;
         if (state == State::Maximized) {
@@ -190,17 +203,24 @@ namespace xx {
             position = min + size * scale * anchor;
         }
         else {
-            size.x = std::max(size.x, width * buttonCount + 100.f);
-            size.y = state == State::Minimized ? height : std::max(size.y, height + border + 32.f);
+            size.x = std::max({ size.x, width * buttonCount + std::max(100.f, titlePaddings.LeftRight() + 1.f),
+                paddings.LeftRight() + 1.f });
+            size.y = state == State::Minimized ? height : std::max(size.y, height + paddings.TopBottom() + 32.f);
         }
+        auto& background = RefBackground();
+        background.Set(cfg.background, cfg.colorplus);
+        background.z = z + 1;
+        background.size = size;
+        background.alpha = alpha;
         auto& content = RefContent();
         content.visible = state != State::Minimized;
-        content.position = { border, border };
+        content.position = paddings.LeftBottom();
         auto oldViewport = content.size;
         auto fitContent = content.children[0]->size == oldViewport;
         if (state != State::Minimized)
-            content.size = { std::max(1.f, size.x - border * 2), std::max(1.f, size.y - height - border) };
-        content.z = z + 1;
+            content.size = { std::max(1.f, size.x - paddings.LeftRight()),
+                std::max(1.f, size.y - height - paddings.TopBottom()) };
+        content.z = z + 2;
         // Keep user controls and their individual visibility / enabled states intact.
         if (content.size != oldViewport) {
             if (fitContent) content.InitContentSize(content.size);
@@ -210,20 +230,22 @@ namespace xx {
             }
         }
         auto& label = RefTitle();
-        label.Init(z + 3, { 14.f, size.y - height * .5f }, { 0, .5f },
+        auto titleBottom = size.y - height + titlePaddings.bottom;
+        auto titleInnerHeight = height - titlePaddings.TopBottom();
+        label.Init(z + 3, { titlePaddings.left, titleBottom + titleInnerHeight * .5f }, { 0, .5f },
             std::max(1.f, cfg.fontSize), cfg.textColor, 1.f, skin->font);
         auto text = StringU8ToU32(title);
-        auto available = std::max(0.f, size.x - width * buttonCount - 28.f);
+        auto available = std::max(0.f, size.x - width * buttonCount - titlePaddings.LeftRight() - 12.f);
         auto count = Label::Calc(cfg.fontSize, available, text, skin->font).len;
         label.SetText(std::u32string_view(text).substr(0, count));
-        auto right = size.x - border;
+        auto right = size.x - titlePaddings.right;
         for (int32_t i = 2; i >= 0; --i) {
             auto& button = At<ChromeButton>(2 + i);
             if (button.visible) {
                 right -= width;
-                button.position = { right, size.y - height };
+                button.position = { right, titleBottom };
             }
-            button.size = { width, height - border };
+            button.size = { width, titleInnerHeight };
             button.z = z + 4;
         }
         RefMinimizeButton().enabled = !modal;
@@ -284,7 +306,7 @@ namespace xx {
         beforeMinimize = state;
         if (state == State::Normal) SaveNormalBounds();
         // The title bar stays at the same world position.
-        position.y += (size.y - skin->window.titleHeight) * scale.y * (1.f - anchor.y);
+        position.y += (size.y - std::max(24.f, skin->window.titleHeight)) * scale.y * (1.f - anchor.y);
         state = State::Minimized;
         if (taskBar) {
             visible = false;
@@ -367,7 +389,7 @@ namespace xx {
         BringToFront();
         if (btnId_ == GLFW_MOUSE_BUTTON_LEFT && state != State::Maximized && !modal) {
             auto& g = *GameBase::instance;
-            if (ToLocalPos(g.mousePos).y >= size.y - skin->window.titleHeight) {
+            if (ToLocalPos(g.mousePos).y >= size.y - std::max(24.f, skin->window.titleHeight)) {
                 if (auto h = g.uiHandler.Lock(); h && h->IsBaseOf<InteractionNode>())
                     static_cast<InteractionNode*>(h.pointer)->LostFocus();
                 dragging = true;
@@ -425,11 +447,6 @@ namespace xx {
         auto const& cfg = skin->window;
         auto& g = *GameBase::instance;
         if (modal) UIWindowRect(g.worldMinXY, g.windowSize, cfg.modalShadeColor, alpha);
-        UIWindowRect(worldMinXY, worldSize, cfg.borderColor, alpha);
-        auto border = std::max(0.f, cfg.borderWidth);
-        UIWindowRect(trans()({ border, border }), (size - border * 2) * worldScale, cfg.backgroundColor, alpha);
-        UIWindowRect(trans()({ border, size.y - cfg.titleHeight }),
-            XY{ size.x - border * 2, cfg.titleHeight - border } * worldScale, cfg.titleColor, alpha);
     }
 
     void Window::ChromeButton::Draw() {

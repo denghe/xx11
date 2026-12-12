@@ -29,6 +29,10 @@ namespace xx {
 		// Release velocity is averaged over cDragSampleWindow seconds.
 		bool inertiaEnabled{ true };
 		ScrollView& SetInertiaEnabled(bool enabled_ = true);
+		// Disable GPU clipping only when the caller guarantees rendering stays inside the viewport.
+		// Hit testing and ancestor / nested clips are preserved. Init keeps this setting.
+		ScrollView& SetScissorEnabled(bool enabled_ = true);
+		bool IsScissorEnabled() const { return scissorEnabled; }
 
 		struct ScrollBar : MouseEventHandlerNode {
 			static constexpr uint32_t cTypeId{ 0x00000511 };
@@ -90,6 +94,7 @@ namespace xx {
 		virtual int32_t Update() override;
 
 	private:
+		bool scissorEnabled{ true };
 		struct DragSample {
 			XY movement;
 			double duration;

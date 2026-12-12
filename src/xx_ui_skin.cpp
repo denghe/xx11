@@ -50,6 +50,10 @@ namespace xx {
 		init(scrollView);
 
 		// per control parts
+		window.background = panel;
+		window.colorplus = normalColorplus;
+		window.textColor = fontColor;
+
 		link.normal.textColor = linkTextColor;
 		link.normal.underlineThickness = linkUnderlineThickness;
 

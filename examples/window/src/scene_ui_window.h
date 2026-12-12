@@ -19,7 +19,7 @@ struct SceneUIWindow : xx::SceneBase {
 	xx::Weak<xx::TaskBar> taskBar;
 	std::array<xx::Weak<xx::LabelButton>, 4> dockButtons;
 	xx::Weak<xx::Label> status;
-	std::vector<std::shared_ptr<Demo>> demos;
+	xx::List<xx::Shared<Demo>> demos;
 	int32_t nextId{};
 	xx::Rnd rnd;
 

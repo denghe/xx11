@@ -20,20 +20,6 @@ namespace xx {
 	struct ColorPicker;
 	struct Window;
 
-	struct UIWindowSkin {
-		RGBA8 backgroundColor{ 25, 35, 49, 255 };
-		RGBA8 borderColor{ 77, 111, 145, 255 };
-		RGBA8 titleColor{ 37, 61, 85, 255 };
-		RGBA8 textColor{ RGBA8_White };
-		RGBA8 buttonHoverColor{ 68, 99, 130, 255 };
-		RGBA8 closeHoverColor{ 195, 57, 67, 255 };
-		RGBA8 modalShadeColor{ 0, 0, 0, 150 };
-		float titleHeight{ 44.f }, buttonWidth{ 44.f }, fontSize{ 24.f }, borderWidth{ 2.f };
-		// Optional button glyphs. Missing frames keep the built-in drawing for that state.
-		// restoreFrame is used when either the minimize or maximize button restores the window.
-		Frame minimizeFrame{}, maximizeFrame{}, restoreFrame{}, closeFrame{};
-	};
-
 	struct UITaskBarSkin {
 		RGBA8 backgroundColor{ 28, 32, 40, 248 };
 		RGBA8 borderColor{ 65, 72, 84, 255 };
@@ -57,6 +43,24 @@ namespace xx {
 		RGBA8 borderColor{ RGBA8_White };
 		// Border thickness ratio (0 ~ n): 1 keeps the source thickness, 0 hides the ring.
 		float borderThickness{ 1.f };
+	};
+
+	struct UIWindowSkin {
+		// One nine-slice image supplies the frame, title bar and content background.
+		S9Cfg background{};
+		float colorplus{ 1.f };
+		// Layout in local units, independent of the image's nine-slice cuts.
+		// Top content padding starts below the title bar. Order: top, right, bottom, left.
+		Paddings contentPaddings{ 0, 2, 2, 2 };
+		Paddings titlePaddings{ 2, 2, 0, 14 };
+		float titleHeight{ 44.f }, buttonWidth{ 44.f }, fontSize{ 24.f };
+		RGBA8 textColor{ RGBA8_White };
+		RGBA8 buttonHoverColor{ 68, 99, 130, 255 };
+		RGBA8 closeHoverColor{ 195, 57, 67, 255 };
+		RGBA8 modalShadeColor{ 0, 0, 0, 150 };
+		// Optional button glyphs. Missing frames keep the built-in drawing for that state.
+		// restoreFrame is used when either the minimize or maximize button restores the window.
+		Frame minimizeFrame{}, maximizeFrame{}, restoreFrame{}, closeFrame{};
 	};
 
 	struct LabelButtonSkin {

@@ -6,6 +6,22 @@ namespace window_smoke {
         void OnFocus(xx::InteractionNode*) override {}
     };
 
+    struct ScissorShader : xx::Shader {
+        int ends{};
+        void Begin() override {}
+        void End() override { ++ends; }
+    };
+
+    struct ScissorDrawNode : xx::Node {
+        xx::List<int32_t>* order{};
+        xx::Shader* shader{};
+        int32_t id{};
+        void Draw() override {
+            order->Add(id);
+            xx::GameBase::instance->shader = shader;
+        }
+    };
+
     template<typename Check>
     void Run(xx::GameBase& game, Check&& check) {
         auto previousSkin = game.defaultSkin;
@@ -64,6 +80,78 @@ namespace window_smoke {
         };
 
         {
+            auto previousShader = game.shader;
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            auto window = root->Make<xx::Window>();
+            window->Init(100, { -160, -80 }, 0, { 320, 240 }, "Scissor policy");
+            auto& content = window->RefContent();
+            ScissorShader shader;
+            xx::List<int32_t> order;
+            auto makeDrawNode = [&](xx::ScrollView& view, int32_t id, int32_t z) {
+                auto node = view.MakeContent<ScissorDrawNode>();
+                node->order = &order;
+                node->shader = &shader;
+                node->id = id;
+                node->Init(z, { 10, 10 }, 0, 1, { 20, 20 });
+                return node;
+            };
+            makeDrawNode(content, 2, content.z + 2);
+            auto first = makeDrawNode(content, 1, content.z + 1);
+            auto draw = [&] {
+                order.Clear();
+                shader.ends = 0;
+                game.shader = &shader;
+                game.DrawNode(&content);
+                return shader.ends;
+            };
+            auto drawsOnceInOrder = [&] { return order.len == 2 && order[0] == 1 && order[1] == 2; };
+            check(content.IsScissorEnabled() && draw() == 2 && !game.shader && drawsOnceInOrder(),
+                "Window content clips by default and ends batches before and after drawing its children once in z order");
+            content.SetScissorEnabled(false);
+            check(draw() == 0 && game.shader == &shader && drawsOnceInOrder(),
+                "explicitly disabling content scissor keeps the batch open without changing draw order or duplicating children");
+            check(content.children[0]->scissor.TryGetPointer() == &content
+                && first->scissor.TryGetPointer() == &content
+                && first->PosInScissor(center(*first))
+                && !first->PosInScissor(content.worldMaxXY + xx::XY{ 1, 1 }),
+                "disabling GPU scissor preserves content ownership and viewport input boundaries");
+            content.SetScissorEnabled();
+            check(draw() == 2 && !game.shader && drawsOnceInOrder(),
+                "reenabling content scissor restores both batch boundaries");
+
+            content.SetScissorEnabled(false);
+            auto inner = content.MakeContent<xx::ScrollView>();
+            inner->Init(content.z + 3, { 10, 40 }, 0, 1, { 60, 60 }, { 60, 60 });
+            makeDrawNode(*inner, 3, inner->z + 1);
+            check(inner->IsScissorEnabled() && draw() == 2 && !game.shader
+                && order.len == 3 && order[0] == 1 && order[1] == 2 && order[2] == 3,
+                "a nested ScrollView retains its own scissor inside content that skips GPU clipping");
+            inner->SetScissorEnabled(false);
+            check(draw() == 0 && game.shader == &shader && order.len == 3,
+                "nested ScrollViews can independently keep the same batch open");
+            content.SetScissorEnabled();
+            check(draw() == 2 && !game.shader && !inner->IsScissorEnabled() && order.len == 3,
+                "an inner opt-out preserves the outer ScrollView batch boundaries");
+
+            content.SetScissorEnabled(false);
+            window->SetSkin(xx::MakeShared<Skin>(*skin));
+            root->Resize(1.25f);
+            window->RefreshLayout();
+            window->Minimize();
+            window->Restore();
+            window->Maximize();
+            window->Restore();
+            check(!content.IsScissorEnabled() && !inner->IsScissorEnabled(),
+                "Window skin, resize and state changes preserve each ScrollView scissor choice");
+            inner->Init(content.z + 3, { 10, 40 }, 0, 1, { 60, 60 }, { 60, 60 });
+            check(!inner->IsScissorEnabled(),
+                "ScrollView reinitialization preserves an explicit scissor opt-out");
+            game.shader = previousShader;
+            root->Clear();
+        }
+
+        {
             auto root = xx::MakeShared<xx::Node>();
             root->InitRoot(1);
             auto window = root->Make<xx::Window>();
@@ -72,7 +160,7 @@ namespace window_smoke {
             auto startsEmpty = close(content.size.y, 32) && content.children[0]->children.Empty();
             auto tallerSkin = xx::MakeShared<Skin>(*skin);
             tallerSkin->window.titleHeight = 64;
-            tallerSkin->window.borderWidth = 6;
+            tallerSkin->window.contentPaddings = { 6, 6, 6, 6 };
             window->SetSkin(tallerSkin);
             auto keepsMinimum = close(content.size.y, 32);
             window->Minimize();
@@ -81,6 +169,105 @@ namespace window_smoke {
             check(startsEmpty && keepsMinimum && minimized && content.visible
                 && close(content.size.y, 32) && content.children[0]->children.Empty(),
                 "an empty Window keeps a 32-unit minimum content height across chrome changes and minimize/restore");
+            root->Clear();
+        }
+
+        {
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            auto texture = xx::MakeShared<xx::GLTexture>();
+            auto windowSkin = xx::MakeShared<Skin>(*skin);
+            auto& cfg = windowSkin->window;
+            cfg.background = { xx::Frame(texture, 20, 40, 80, 96), 1, { 16, 52, 8, 8 }, { 80, 120, 160, 200 } };
+            cfg.background.borderFrame = xx::Frame(texture, 10, 30, 100, 116);
+            cfg.colorplus = .75f;
+            cfg.titleHeight = 52;
+            cfg.titlePaddings = { 4, 6, 3, 19 };
+            cfg.contentPaddings = { 7, 11, 13, 17 };
+            auto window = root->Make<xx::Window>();
+            window->SetSkin(windowSkin);
+            window->Init(100, { -200, 100 }, { .25f, .75f }, { 360, 300 }, "Skinned");
+            auto& backgroundNode = window->RefBackground();
+            auto& content = window->RefContent();
+            int backgroundCount{};
+            for (auto const& child : window->children) backgroundCount += child->IsBaseOf<xx::Scale9>();
+            check(backgroundCount == 1 && backgroundNode.s9.cacheValid && backgroundNode.s9.borderCacheValid
+                && same(backgroundNode.worldMinXY, window->worldMinXY)
+                && same(backgroundNode.worldMaxXY, window->worldMaxXY)
+                && same(content.position, { 17, 13 }) && same(content.size, { 332, 228 })
+                && !content.RefBackground().s9.frame.tex
+                && close(backgroundNode.s9.cachedQuads[4].colorplus, .75f)
+                && backgroundNode.s9.cachedQuads[4].color == cfg.background.color
+                && window->RefTitle().text == U"Skinned"
+                && window->z < backgroundNode.z && backgroundNode.z < content.z
+                && backgroundNode.z < window->RefTitle().z && backgroundNode.z < window->RefCloseButton().z,
+                "one Scale9 covers the Window while independent title, buttons and padded content sit above it");
+
+            auto titlePosition = window->RefTitle().position;
+            auto closePosition = window->RefCloseButton().position;
+            auto replacementSkin = xx::MakeShared<Skin>(*windowSkin);
+            auto& replacement = replacementSkin->window;
+            replacement.background.frame = xx::Frame(texture, 200, 100, 100, 120);
+            replacement.background.center = { 12, 55, 20, 12 };
+            replacement.background.borderFrame = xx::Frame{};
+            replacement.colorplus = .5f;
+            window->SetSkin(replacementSkin);
+            check(backgroundNode.s9.frame.uvRect.data == replacement.background.frame.uvRect.data
+                && backgroundNode.s9.center.data == replacement.background.center.data
+                && !backgroundNode.s9.borderFrame.tex && !backgroundNode.s9.borderCacheValid
+                && close(backgroundNode.s9.cachedQuads[4].colorplus, .5f)
+                && backgroundNode.s9.cachedQuads[4].color == replacement.background.color
+                && same(content.position, { 17, 13 }) && same(content.size, { 332, 228 })
+                && same(window->RefTitle().position, titlePosition)
+                && same(window->RefCloseButton().position, closePosition),
+                "replacing the nine-slice artwork and cuts clears the old border without changing Window layout");
+
+            replacement.contentPaddings = { 19, 23, 29, 31 };
+            window->RefreshLayout();
+            check(same(content.position, { 31, 29 }) && same(content.size, { 306, 200 })
+                && same(window->RefTitle().position, titlePosition)
+                && same(window->RefCloseButton().position, closePosition),
+                "asymmetric content paddings resize the viewport independently of title and button placement");
+
+            window->alpha = .5f;
+            root->Resize({ 2, 3 });
+            window->RefreshLayout();
+            window->RefreshLayout();
+            bool alphaStable = backgroundNode.s9.color.a == 200;
+            for (auto const& quad : backgroundNode.s9.cachedQuads)
+                alphaStable &= quad.color == xx::RGBA8{ 80, 120, 160, 100 } && close(quad.colorplus, .5f);
+            check(alphaStable && same(backgroundNode.worldMinXY, window->worldMinXY)
+                && same(backgroundNode.worldMaxXY, window->worldMaxXY),
+                "Window background follows parent scaling and preserves tint, brightness and alpha across repeated refreshes");
+
+            auto normalPosition = window->position;
+            auto normalSize = window->size;
+            auto titleTop = window->worldMaxXY.y;
+            window->Minimize();
+            auto fitsMinimized = same(backgroundNode.worldMinXY, window->worldMinXY)
+                && same(backgroundNode.worldMaxXY, window->worldMaxXY)
+                && close(window->size.y, 52) && close(window->worldMaxXY.y, titleTop) && !content.visible;
+            window->Restore();
+            auto restores = same(window->position, normalPosition) && same(window->size, normalSize)
+                && same(backgroundNode.worldMaxXY, window->worldMaxXY) && content.visible;
+            window->Maximize();
+            auto fitsMaximized = same(backgroundNode.worldMinXY, game.worldMinXY)
+                && same(backgroundNode.worldMaxXY, game.worldMaxXY);
+            window->Restore();
+            check(fitsMinimized && restores && fitsMaximized
+                && same(backgroundNode.worldMinXY, window->worldMinXY)
+                && same(backgroundNode.worldMaxXY, window->worldMaxXY)
+                && same(window->size, normalSize),
+                "the same Window background tracks minimized, maximized and restored bounds under parent scaling");
+            replacement.titleHeight = 1;
+            window->RefreshLayout();
+            auto usesMinimumTitleHeight = close(content.size.y, 228);
+            titleTop = window->worldMaxXY.y;
+            window->Minimize();
+            check(usesMinimumTitleHeight && close(window->size.y, 24)
+                && close(window->worldMaxXY.y, titleTop)
+                && same(backgroundNode.worldMaxXY, window->worldMaxXY),
+                "an undersized titleHeight uses the same minimum for content layout and minimized title placement");
             root->Clear();
         }
 
@@ -112,7 +299,7 @@ namespace window_smoke {
                 && lower->RefTitle().worldMinXY.x < minButton.worldMinXY.x
                 && minButton.worldMinXY.x < maxButton.worldMinXY.x
                 && maxButton.worldMinXY.x < closeButton.worldMinXY.x
-                && close(closeButton.worldMaxXY.x, lower->worldMaxXY.x - skin->window.borderWidth),
+                && close(closeButton.worldMaxXY.x, lower->worldMaxXY.x - skin->window.titlePaddings.right),
                 "Window places its title at the left and minimize, maximize, close at the right");
 
             click(center(*covered));
@@ -291,7 +478,7 @@ namespace window_smoke {
             auto& minimize = window->RefMinimizeButton();
             auto& maximize = window->RefMaximizeButton();
             auto& closeButton = window->RefCloseButton();
-            auto rightEdge = [&] { return window->worldMaxXY.x - skin->window.borderWidth; };
+            auto rightEdge = [&] { return window->worldMaxXY.x - skin->window.titlePaddings.right; };
             check(!minimize.visible && maximize.visible && !closeButton.visible
                 && close(maximize.worldMaxXY.x, rightEdge()),
                 "Window accepts chrome visibility before Init and right-aligns the remaining button");
@@ -373,6 +560,7 @@ namespace window_smoke {
             auto frameSkin = xx::MakeShared<Skin>(*skin);
             auto texture = xx::MakeShared<xx::GLTexture>();
             auto& cfg = frameSkin->window;
+            cfg.background = { xx::Frame(texture, 100, 100, 80, 96), 1, { 16, 52, 8, 8 } };
             cfg.textColor = { 40, 80, 120, 160 };
             cfg.minimizeFrame = xx::Frame(texture, 10, 20, 16, 10);
             cfg.maximizeFrame = xx::Frame(texture, 30, 20, 15, 15);
@@ -392,10 +580,10 @@ namespace window_smoke {
             auto previousTexture = quad.lastTexture;
             game.uiTextInputRect = xx::Frame(texture, 0, 0, 2, 2);
             game.shader = &quad;
-            auto capture = [&](xx::Window::ChromeButton& button) {
+            auto capture = [&](xx::Node& node) {
                 quad.count = 0;
                 quad.lastTexture = nullptr;
-                button.Draw();
+                node.Draw();
                 return std::vector<xx::Shader_QuadData>(quad.data.get(), quad.data.get() + quad.count);
             };
             auto uses = [](auto const& submissions, xx::Frame const& frame) {
@@ -407,6 +595,11 @@ namespace window_smoke {
                     if (item.texRect.data != game.uiTextInputRect.uvRect.data) return false;
                 return true;
             };
+            auto backgroundSubmissions = capture(window->RefBackground());
+            check(backgroundSubmissions.size() == 9
+                && backgroundSubmissions[4].texRect.data == xx::UVRect{ 116, 152, 8, 8 }.data
+                && capture(*window).empty() && capture(window->RefContent().RefBackground()).empty(),
+                "Window submits only its single nine-slice background and leaves content and chrome drawing independent");
             check(uses(capture(minimize), cfg.minimizeFrame)
                 && uses(capture(maximize), cfg.maximizeFrame)
                 && uses(capture(closeButton), cfg.closeFrame),

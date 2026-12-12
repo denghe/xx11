@@ -119,10 +119,10 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 	if (docked) w->SetTaskBar(taskBar);
 	if (id % 3 == 1) w->SetIcon(gg.tp_base.ui_gear);
 	else if (id % 3 == 2) w->SetIcon(gg.tp_base.ui_heart);
-	auto demo = std::make_shared<Demo>();
+	auto demo = xx::MakeShared<Demo>();
 	demo->window = w;
 	demo->phase = id * -.4f;
-	demos.push_back(demo);
+	demos.Add(demo);
 	auto body = w->MakeContent<xx::Node>();
 	body->Init(w->RefContent().z + 1);
 	demo->body = body;
@@ -220,9 +220,10 @@ void SceneUIWindow::AddEmptyWindow() {
 		{ 360, 1 }, std::format("Empty {} / {}", id, rnd.NextWord(10)));
 	window->SetTaskBar(taskBar);
 	window->onClosed = [this, id] { SetStatus(std::format("Closed empty window {}", id)); };
-	auto demo = std::make_shared<Demo>();
+	window->RefContent().SetScissorEnabled(false);	// for test draw call optimize
+	auto demo = xx::MakeShared<Demo>();
 	demo->window = window;
-	demos.push_back(demo);
+	demos.Add(demo);
 	window->BringToFront();
 	SetStatus(std::format("Opened {} / content height {:.0f}px", window->GetTitle(), window->RefContent().size.y));
 }
@@ -231,7 +232,7 @@ void SceneUIWindow::ResetWindows() {
 	for (auto const& demo : demos) {
 		if (auto w = demo->window.TryGetPointer(); w && w->parent) w->Close();
 	}
-	demos.clear();
+	demos.Clear();
 	nextId = 0;
 	AddWindow();
 	AddWindow();
@@ -241,10 +242,10 @@ void SceneUIWindow::ResetWindows() {
 void SceneUIWindow::Update() {
 	auto delta = std::min(gg.delta, .1f);
 	for (auto const& demo : demos) demo->Update(delta);
-	std::erase_if(demos, [](auto const& demo) {
-		auto w = demo->window.TryGetPointer();
-		return !w || !w->parent;
-	});
+	for (int32_t i = demos.len - 1; i >= 0; --i) {
+		auto w = demos[i]->window.TryGetPointer();
+		if (!w || !w->parent) demos.RemoveAt(i);
+	}
 }
 
 void SceneUIWindow::Draw() {

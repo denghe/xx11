@@ -13,9 +13,39 @@ window->BringToFront();
 // 渲染：gg.DrawNode(root);
 ```
 
-内容使用 `ScrollView` 裁剪，坐标原点在内容左下。普通窗口的内容区最小高度为 32 个本地单位，标题栏和边框高度另计。通过 `RefContent()` 设置滚动范围、滚动条等；内容控件的 z 以 `RefContent().z` 为基准。构建内容后调用 `BringToFront()`，会把所有子节点纳入窗口的 z 区间。窗口应作为同一个根节点的直接子节点。
+内容使用 `ScrollView` 裁剪，坐标原点在内容左下。普通窗口的内容区最小高度为 32 个本地单位，标题栏和内容内边距另计。通过 `RefContent()` 设置滚动范围、滚动条等；内容控件的 z 以 `RefContent().z` 为基准。构建内容后调用 `BringToFront()`，会把所有子节点纳入窗口的 z 区间。窗口应作为同一个根节点的直接子节点。
+
+调用方确认所有绘制内容始终位于视口内时，可通过内容视口关闭 GPU 剪刀，省去该视口裁剪前后的强制提交批次和裁剪状态切换：
+
+```cpp
+window->RefContent().SetScissorEnabled(false);
+// 恢复默认裁剪：window->RefContent().SetScissorEnabled();
+```
+
+`ScrollView` 默认启用剪刀；独立视口也使用同一接口，可通过 `IsScissorEnabled()` 查询。开关立即生效，`Init()`、换肤和窗口尺寸变化均保留设置。关闭后仍保留输入的视口边界检查、节点可见性剔除、绘制顺序和滚动条；已有祖先剪刀仍生效，嵌套 `ScrollView` 按自身开关裁剪。调用方需确保滚动、缩放、布局变化后，内容连同描边等绘制范围仍不越界；此接口不会检测越界或自动重新开启剪刀。
 
 未挂靠任务栏的窗口保持原有用法：`Minimize()` 保留标题栏，`Restore()` 恢复原有位置、大小和内容状态。`Maximize()` 覆盖实际 UI 视口，`root->Resize(scale)` 或 `window->RefreshLayout()` 会重新计算最大化区域。`SetTitle()` 更新标题，过长的文字自动截断。外观参数在 `Skin::window`。
+
+窗口外框、标题栏背景和内容区背景由一个 `Scale9` 绘制，配置为 `window.background`（`S9Cfg`），可通过 `RefBackground()` 取得背景节点。标题文字、窗口按钮和内容控件独立绘制在背景上。`Skin::FillSettings()` 默认使用传入的 `panel` 作为窗口背景；背景 Frame 为空时不绘制背景。内容 `ScrollView` 不再重复绘制底板。
+
+`titleHeight` 是从窗口顶边起算的标题栏高度，最小为 24 个本地单位。`contentPaddings` 按上、右、下、左配置，上边距从标题栏下沿起算，其余三边从窗口边缘起算；负值按 0 处理。内容区尺寸为 `{窗口宽 - 左 - 右, 窗口高 - 标题栏高 - 上 - 下}`。`titlePaddings` 单独控制标题栏内部的留白，左侧留白定位标题文字，右侧留白定位按钮组。所有布局数值均为本地单位，与九宫格的切割和 `textureScale` 无关。
+
+```cpp
+auto windowSkin = xx::MakeShared<xx::Skin>(*window->skin);
+auto& cfg = windowSkin->window;
+// 示例：128×128 的皮肤图。顶部 56px 包含标题栏与内容框上沿，底部保留 16px。
+cfg.background = xx::S9Cfg{ windowFrame, 1, { 16, 56, 96, 56 } };
+cfg.background.color = { 180, 210, 255, 255 }; // 背景着色与透明度。
+cfg.colorplus = 1.2f; // 背景亮度，默认 1；不影响标题文字和按钮。
+cfg.titleHeight = 44;
+cfg.contentPaddings = { 12, 16, 16, 16 };
+cfg.titlePaddings = { 4, 8, 4, 16 };
+window->SetSkin(windowSkin); // 初始化前后均可设置；已初始化时立即刷新布局。
+```
+
+皮肤图的中间拉伸行应位于内容区中段，使标题栏与内容框上下圆角保留在固定区域。独立窗口最小化时，仍使用同一背景，缩小到标题栏高度；固定上下区域之和大于目标高度时，九宫格会压缩这些区域。旧的 `backgroundColor`、`borderColor`、`titleColor` 和 `borderWidth` 配置已由背景图片及上述布局参数替代。
+
+Window 示例使用 `tp_base.ui_window_background_s9` 及图集导出的 `_scale9_ui_window_background_s9`，`textureScale = 1`、`titleHeight = 64`、`contentPaddings = {8, 24, 24, 24}`。该测试图的内部透明，背景场景会透出来。
 
 通过 `SetChromeButtonsVisible(minimize, maximize, close)` 分别设置右上角三个按钮是否可见，默认全部显示。可以在 `Init()` 前配置，也可以在初始化后调用，立即更新布局。隐藏的按钮不绘制、不接收输入，其余按钮向右收拢，标题使用空出的宽度；`Minimize()`、`Maximize()`、`Restore()` 和 `Close()` 仍可由代码调用。
 
