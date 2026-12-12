@@ -7,7 +7,7 @@
 #include <windows.h>
 #endif
 
-// Windowed build: no console window is created. Output goes to the in-game console (press ~)
+// Windowed build: no console window is created. Output goes to the in-game console (press Ctrl+Shift+Tab)
 // and to inherited stdout / stderr handles when the process was started with them.
 static int32_t RunApp(int argc, char** argv) {
 	for (int i = 1; i < argc; ++i) {
@@ -144,7 +144,7 @@ static int32_t RunApp(int argc, char** argv) {
 				"--chat opens a chat demo with timestamped messages and automatic text wrapping.\n"
 				"The last --test/--ui/--ui-window/--colorpicker/--frames/--gpu-frames/--model-viewer/--spreadsheet/--chat option wins.\n"
 				"Esc closes an open UI popup or cancels cell editing, otherwise returns to the main menu; Esc in the menu exits.\n"
-				"~ shows or hides the in-game console.\n"
+				"Ctrl+Shift+Tab shows or hides the in-game console.\n"
 				"--triangle forwards all arguments to RunRenderSmoke.\n"
 				"--ui-input-smoke checks UI hover priority and capture without creating a window.");
 			return 0;

@@ -707,15 +707,19 @@ namespace xx {
 		if (key_ < 0 || key_ > GLFW_KEY_LAST) return;
 		UpdateUILayout();
 		if (consoleToggleKey && key_ == consoleToggleKey) {
-			// The toggle key never reaches the game or the console input.
-			if (action_ == GLFW_PRESS) {
-				consoleToggleDown = true;
-				ToggleConsole();
+			constexpr int32_t modifierMask{ GLFW_MOD_CONTROL | GLFW_MOD_SHIFT | GLFW_MOD_ALT | GLFW_MOD_SUPER };
+			bool matchesMods = (mods_ & modifierMask) == consoleToggleMods;
+			if (consoleToggleDown || (action_ == GLFW_PRESS && matchesMods)) {
+				// Consume the entire shortcut, even if its modifiers are released first.
+				if (action_ == GLFW_PRESS && !consoleToggleDown) {
+					consoleToggleDown = true;
+					ToggleConsole();
+				}
+				else if (action_ == GLFW_RELEASE) {
+					consoleToggleDown = false;
+				}
+				return;
 			}
-			else if (action_ == GLFW_RELEASE) {
-				consoleToggleDown = false;
-			}
-			return;
 		}
 		auto handler = GetUIKeyboardHandler();
 		bool handled = handler && handler->OnKey(key_, action_, mods_);

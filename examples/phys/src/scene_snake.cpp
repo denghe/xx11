@@ -139,7 +139,7 @@ void SceneSnake::Init() {
 
     button({20, -675}, {116, 38}, "Restart", [this] { motion.Reset(); });
     button({148, -675}, {116, 38}, "Menu", [] { gg.SwitchScene<SceneMenu>(); });
-    label({20, -731}, "Esc: menu   |   ~: console", 14);
+    label({20, -731}, "Esc: menu   |   Ctrl+Shift+Tab: console", 14);
 
     ui->Make<xx::Label>()->Init(10, {-294, 352}, gg.a7, 26, accent).SetText("snake");
     ui->Make<xx::Label>()->Init(10, {-294, 315}, gg.a7, 16, muted)

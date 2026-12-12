@@ -5,7 +5,7 @@
 #include <windows.h>
 #endif
 
-// Windowed build: no console window is created. Output goes to the in-game console (press ~)
+// Windowed build: no console window is created. Output goes to the in-game console (press Ctrl+Shift+Tab)
 // and to inherited stdout / stderr handles when the process was started with them.
 static int32_t RunApp(int argc, char** argv) {
     try {
@@ -46,7 +46,7 @@ static int32_t RunApp(int argc, char** argv) {
                     "Starts at the menu unless --scene is given. Esc returns to the menu, Esc in the menu exits.\n"
                     "Editor: drag labels/connector points, edit text, Ctrl+S saves, Esc returns.\n"
                     "Changes save automatically.\n"
-                    "~ shows or hides the in-game console.");
+                    "Ctrl+Shift+Tab shows or hides the in-game console.");
                 return 0;
             }
             else throw std::invalid_argument(std::format("Unknown option: {} (use --help)", arg));

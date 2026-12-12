@@ -20,7 +20,7 @@ file(GLOB sources CONFIGURE_DEPENDS
 )
 
 add_executable(${name} ${sources})
-# Windowed startup: no console window; press ~ in the app for the in-game console.
+# Windowed startup: no console window; press Ctrl+Shift+Tab in the app for the in-game console.
 if(WIN32)
 	set_target_properties(${name} PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()

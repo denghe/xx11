@@ -23,7 +23,7 @@ namespace xx {
     };
 
     // In-game console overlay. The instance lives in GameBase::console and is drawn
-    // on top of the current scene; GameBase toggles it with the ~ key (consoleToggleKey).
+    // on top of the current scene; GameBase toggles it with Ctrl+Shift+Tab (consoleToggleKey / consoleToggleMods).
     // Configure its appearance through GameBase::defaultConsoleSkin before first showing it.
     //
     // Output: GameBase::Cout / CoutN / CoutFormat / CoutNFormat, the global xx::Cout

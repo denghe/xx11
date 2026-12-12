@@ -6,7 +6,7 @@
 #include <windows.h>
 #endif
 
-// Windowed build: no console window is created. Output goes to the in-game console (press ~)
+// Windowed build: no console window is created. Output goes to the in-game console (press Ctrl+Shift+Tab)
 // and to inherited stdout / stderr handles when the process was started with them.
 static int32_t RunApp(int argc, char** argv) {
     try {
@@ -42,7 +42,7 @@ static int32_t RunApp(int argc, char** argv) {
                     "T toggles the center seam tower; F or the Auto edit button toggles continuous edits.\n"
                     "Terrain is 4096 x 512 x 4096; Tasks/Pending chunks/Discarded(total) show meshing progress.\n"
                     "Esc returns to menu/exits.\n"
-                    "~ shows or hides the in-game console.\n"
+                    "Ctrl+Shift+Tab shows or hides the in-game console.\n"
                     "--smoke DIRECTORY runs hidden GPU checks and saves readback images.\n"
                     "--load-benchmark DIRECTORY measures full-map initialization and meshing in a hidden window.");
                 return 0;

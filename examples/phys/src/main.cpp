@@ -5,7 +5,7 @@
 #include <windows.h>
 #endif
 
-// Windowed build: no console window is created. Output goes to the in-game console (press ~)
+// Windowed build: no console window is created. Output goes to the in-game console (press Ctrl+Shift+Tab)
 // and to inherited stdout / stderr handles when the process was started with them.
 static int32_t RunApp(int argc, char** argv) {
     try {
@@ -51,7 +51,7 @@ static int32_t RunApp(int argc, char** argv) {
                 gg.CoutN("examples_phys [--auto|--sdr|--hdr] [--vsync] [--snake] [--snake-smoke] [--seconds N]\n"
                     "--snake opens the snake scene directly. Esc: menu / exit from menu.\n"
                     "--snake-smoke checks snake UI bindings internally, then exits.\n"
-                    "~ shows or hides the in-game console.");
+                    "Ctrl+Shift+Tab shows or hides the in-game console.");
                 return 0;
             }
             else throw std::invalid_argument(std::format("Unknown option: {} (use --help)", arg));

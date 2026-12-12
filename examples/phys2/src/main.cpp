@@ -5,7 +5,7 @@
 #include <windows.h>
 #endif
 
-// Windowed build: no console window is created. Output goes to the in-game console (press ~)
+// Windowed build: no console window is created. Output goes to the in-game console (press Ctrl+Shift+Tab)
 // and to inherited stdout / stderr handles when the process was started with them.
 static int32_t RunApp(int argc, char** argv) {
     try {
@@ -28,7 +28,7 @@ static int32_t RunApp(int argc, char** argv) {
             else if (arg == "--help") {
                 gg.CoutN("examples_phys2 [--auto|--sdr|--hdr] [--vsync] [--hidden] [--seconds N]\n"
                     "Starts at the menu; Esc exits.\n"
-                    "~ shows or hides the in-game console.\n"
+                    "Ctrl+Shift+Tab shows or hides the in-game console.\n"
                     "--hidden creates the main window without showing it; pair it with --seconds N for a silent run.");
                 return 0;
             }

@@ -24,7 +24,7 @@ cmake --build build/phys --config Release --target examples_phys --parallel 4
 三张透明 PNG 位于 `res/snake_head.png`、`res/snake_body.png`、`res/snake_tail.png`，尺寸都是 192×128。蓝点图片坐标为 (40,64)，红点为 (152,64)，中心点间距为 112 像素。头只有蓝点，身体有蓝/红点，尾只有红点。标记由场景叠加，可通过 `Show attachments` 开关显示；蓝色圆环与红色中心点重合表示连接，蛇头的蓝色弧线表示限制范围。
 可运行 `powershell -File examples/phys/tools/generate_snake_assets.ps1` 重新生成图片。
 
-`Esc` 从场景返回菜单、从菜单退出，`~` 打开/关闭控制台，`Alt+Enter` 切换窗口/无边框模式。
+`Esc` 从场景返回菜单、从菜单退出，`Ctrl+Shift+Tab` 打开/关闭控制台，`Alt+Enter` 切换窗口/无边框模式。
 支持 `--snake`、`--snake-smoke`、`--auto`、`--sdr`、`--hdr`、`--vsync`、`--seconds N` 和 `--help`。
 
 EXE 自动测试使用独立且不可见的 Win32 桌面，避免弹窗、抢焦点或影响当前桌面的输入。启动器不切换桌面，输出写入日志，超时会终止本次启动的测试进程：

@@ -179,11 +179,12 @@ namespace xx {
 
 
         // In-game console overlay, drawn above the current scene.
-        // Press consoleToggleKey (~) to show / hide it; assign console->onCommand to handle input lines.
+        // Press Ctrl+Shift+Tab to show / hide it; assign console->onCommand to handle input lines.
         // GameBase::Cout*, the global xx::Cout family and xx::LogError all write into it.
         Shared<Console> console;
-        int32_t consoleToggleKey{ GLFW_KEY_GRAVE_ACCENT };     // 0 disables the toggle key
-        bool consoleToggleDown{};                              // the toggle key is currently held
+        int32_t consoleToggleKey{ GLFW_KEY_TAB };              // 0 disables the shortcut
+        int32_t consoleToggleMods{ GLFW_MOD_CONTROL | GLFW_MOD_SHIFT };
+        bool consoleToggleDown{};                              // the shortcut key is currently held
 
         void ShowConsole();
         void HideConsole();
