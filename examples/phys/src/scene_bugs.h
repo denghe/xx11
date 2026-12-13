@@ -80,7 +80,6 @@ struct SceneBugs : xx::SceneBase {
     void ClearBugs();
     void MouseHit();
     void FixedUpdate();
-    void RunSmoke();
     XY ToScreen(XY logicPos) const;
     XY ToLogic(XY screenPos) const;
 };

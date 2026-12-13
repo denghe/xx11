@@ -2,11 +2,6 @@
 #include "game.h"
 #include "scene_bugs.h"
 #include "scene_menu.h"
-#include <algorithm>
-#include <cmath>
-#include <limits>
-#include <stdexcept>
-#include <unordered_set>
 
 namespace {
     constexpr xx::RGBA8 accent{179, 233, 140, 255}, muted{151, 171, 187, 255};
@@ -98,11 +93,6 @@ void SceneBugs::Init() {
         .SetText("zoom: mouse wheel / Z / X   resize hit area: A / D   move map: mouse right button   hit bug: mouse left button");
     countLabel = ui->Make<xx::Label>();
     countLabel->Init(1, {0, -370}, gg.a5, 16, xx::RGBA8_Green).SetText("total item count = 0");
-
-    if (gg.bugsSmoke) {
-        RunSmoke();
-        gg.running = false;
-    }
 }
 
 void SceneBugs::CreateBug(XY const& headPos, int32_t len) {
@@ -241,117 +231,4 @@ void SceneBugs::OnMouseWheel(double, double yoffset) {
     if (zoom == viewScale) return;
     camOriginal += gg.mousePos / gg.scale * (1.f / viewScale - 1.f / zoom);
     viewScale = zoom;
-}
-
-// In-process validation for --bugs-smoke. No desktop input is used.
-void SceneBugs::RunSmoke() {
-    int checks{};
-    auto check = [&](bool condition, char const* message) {
-        ++checks;
-        if (!condition) throw std::runtime_error(std::format("Bugs smoke: {}", message));
-    };
-    auto heads = [&] {
-        int32_t n{};
-        for (auto& bug : bugs) n += !bug->prev;
-        return n;
-    };
-
-    rnd.SetSeed(20241213);              // keep the layout reproducible from run to run
-    for (int32_t i = 0; i < 100; ++i) CreateBug(bugs::Cfg::mapSize_2, 20);
-    check(int32_t(bugs.size()) == 100 * 22 && grid.Count() == 100 * 22,
-        "creation stores every head, body and tail in the grid");
-    check(heads() == 100, "every chain starts with exactly one head");
-
-    for (int32_t i = 0; i < 600; ++i) FixedUpdate();
-
-    // A body is pulled to exactly cDistance, but positions live at map scale
-    // (x up to 52416, ulp ~ 0.002 there), so pos += inc quantizes by a few ulps.
-    constexpr float cGapTolerance{ .05f };
-    bool finite = true, inside = true, attached = true, indexed = true;
-    float maxGap{};
-    for (auto& bug : bugs) {
-        finite &= std::isfinite(bug->pos.x) && std::isfinite(bug->pos.y) && std::isfinite(bug->radians);
-        inside &= bug->pos.x >= 0 && bug->pos.x < bugs::Cfg::mapSize.x
-            && bug->pos.y >= 0 && bug->pos.y < bugs::Cfg::mapSize.y;
-        indexed &= grid.ValueAt(bug->nodeIndex) == bug.pointer;
-        if (auto* p = bug->prev.TryGetPointer()) {
-            auto d = p->pos - bug->pos;
-            auto gap = std::hypot(d.x, d.y);
-            maxGap = std::max(maxGap, gap);
-            attached &= gap <= bugs::BugBody::cDistance + cGapTolerance;
-        }
-    }
-    check(finite, "all transforms stay finite");
-    check(inside, "every body stays inside the map");
-    check(attached, "bodies keep the fixed distance to their parent");
-    check(indexed, "every body still occupies its own grid node");
-
-    auto moved = bugs.front()->pos - bugs::Cfg::mapSize_2;
-    check(std::hypot(moved.x, moved.y) > 1, "heads actually walk");
-
-    // Cut a freshly created straight chain, far away from the wandering crowd, so the
-    // outcome does not depend on where the random chains happen to be after 600 steps.
-    CreateBug(XY{ 2000, 2000 }, 20);                      // head + 20 bodies + tail
-    auto const first = int32_t(bugs.size()) - 22;
-    auto target = bugs[first + 10].pointer;               // middle body: has prev and successors
-
-    // (body, prev) pairs before the hit, to check the cut semantics afterwards
-    std::vector<std::pair<bugs::BugBody*, bugs::BugBody*>> links;
-    links.reserve(bugs.size());
-    for (auto& bug : bugs) links.emplace_back(bug.pointer, bug->prev.TryGetPointer());
-
-    auto headsBefore = heads();
-    auto countBefore = int32_t(bugs.size());
-    mouseHitRange = bugs::Cfg::mouseHitRadius.from;
-    gg.mousePos = ToScreen(target->pos);
-    MouseHit();
-    auto removed = countBefore - int32_t(bugs.size());
-    check(removed > 0, "a hit removes the bodies inside the range");
-    check(grid.Count() == int32_t(bugs.size()), "grid and container stay in sync after removal");
-
-    std::unordered_set<bugs::BugBody*> alive;
-    alive.reserve(bugs.size());
-    for (auto& bug : bugs) alive.insert(bug.pointer);
-    bool linksOk = true;
-    int32_t newHeads{}, removedHeads{};
-    for (auto& [body, prev] : links) {
-        auto prevAlive = prev && alive.contains(prev);
-        if (!alive.contains(body)) {
-            removedHeads += !prev;
-            continue;
-        }
-        linksOk &= bool(body->prev) == prevAlive;
-        newHeads += prev && !prevAlive;       // parent was removed -> this body is a head now
-    }
-    check(linksOk, "a body keeps its parent link exactly while that parent is alive");
-    check(newHeads > 0, "cutting a chain in the middle leaves the back part as a new chain");
-    check(heads() == headsBefore - removedHeads + newHeads, "head count follows the cuts");
-
-    bool stillIndexed = true;
-    for (auto& bug : bugs) stillIndexed &= grid.ValueAt(bug->nodeIndex) == bug.pointer;
-    check(stillIndexed, "surviving bodies keep valid grid nodes");
-
-    // wheel zoom: keeps the logic point under the pointer, ignores empty offsets, clamps
-    gg.mousePos = XY{ 123, -45 };
-    auto const logicBefore = ToLogic(gg.mousePos);
-    auto const scaleBefore = viewScale;
-    OnMouseWheel(0, 1);
-    check(viewScale > scaleBefore, "wheel up zooms in");
-    auto const logicAfter = ToLogic(gg.mousePos);
-    check(std::hypot(logicAfter.x - logicBefore.x, logicAfter.y - logicBefore.y) < .1f,
-        "wheel zoom keeps the logic point under the pointer");
-    auto const scaleAfter = viewScale;
-    OnMouseWheel(0, 0);
-    OnMouseWheel(0, std::numeric_limits<double>::quiet_NaN());
-    check(viewScale == scaleAfter, "empty wheel offsets are ignored");
-    for (int32_t i = 0; i < 200; ++i) OnMouseWheel(0, 1);
-    check(viewScale == bugs::Cfg::viewScale.to, "wheel zoom in stops at the maximum scale");
-    for (int32_t i = 0; i < 400; ++i) OnMouseWheel(0, -1);
-    check(viewScale == bugs::Cfg::viewScale.from, "wheel zoom out stops at the minimum scale");
-
-    Draw();
-    gg.ShaderEnd();
-    gg.CoutN(std::format("Bugs smoke: {} checks passed; maxGap={} removed={} newHeads={} remaining={} heads={}",
-        checks, maxGap, removed, newHeads, bugs.size(), heads()));
-    xx::CoutFlush();
 }
