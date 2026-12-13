@@ -2,6 +2,7 @@
 #include "game.h"
 #include "scene_menu.h"
 #include "scene_snake.h"
+#include "scene_snake_cpu.h"
 #include <tp_base_font0_chars.h>
 
 Game gg;
@@ -55,7 +56,8 @@ void Game::GLInit() {
 	*defaultSkin = *defaultConsoleSkin;
 
 	// init entry scene
-	if (startWithSnake) SwitchScene<SceneSnake>();
+	if (startWithSnakeCpu) SwitchScene<SceneSnakeCpu>();
+	else if (startWithSnake) SwitchScene<SceneSnake>();
 	else SwitchScene<SceneMenu>();
 }
 

@@ -2,6 +2,7 @@
 #include "game.h"
 #include "scene_snake.h"
 #include "scene_menu.h"
+#include "snake_backend_badge.h"
 #include "snake_ui_smoke.h"
 #include "snake_gpu_smoke.h"
 #include "snake_gpu_render_smoke.h"
@@ -54,6 +55,7 @@ void SceneSnake::Init() {
         snake::RunGpuSmoke();
         snake::RunGpuRenderSmoke(gg, *this);
     }
+    bool fallback{};
     useGpu = gg.snakeBackend == "gpu" && !gg.snakeSmoke;
     if (useGpu) {
         try { gpu.Init(); }
@@ -61,11 +63,13 @@ void SceneSnake::Init() {
             if (gg.snakeBenchmarkFrames || gg.snakeGpuSmoke) throw;
             gg.CoutN(std::format("Snake compute unavailable, using CPU: {}", error.what()));
             useGpu = false;
+            fallback = true;
         }
         catch (std::string const& error) {
             if (gg.snakeBenchmarkFrames || gg.snakeGpuSmoke) throw;
             gg.CoutN(std::format("Snake compute unavailable, using CPU: {}", error));
             useGpu = false;
+            fallback = true;
         }
     }
     tracks.headOnly = useGpu;
@@ -86,6 +90,12 @@ void SceneSnake::Init() {
     FitView();
 
     ui.Emplace()->InitRoot(gg.scale);
+    snake::MakeBackendBadge(*ui, gg.tp_base.ui_dot, useGpu ? "GPU" : "CPU",
+        useGpu ? std::string_view("compute solver + instanced draw")
+            : fallback ? std::string_view("compute unavailable: CPU fallback")
+            : gg.snakeBackend == "gpu" ? std::string_view("reference solver (smoke test)")
+            : std::string_view("reference solver (forced)"),
+        useGpu ? snake::GpuBadgeColor : snake::CpuBadgeColor);
     panel = ui->Make<xx::Node>();
     panel->Init(100, {-620, 380});
     panel->Make<xx::Image>()->Init(100, {}, gg.a7, gg.tp_base.ui_dot, {284, 760},

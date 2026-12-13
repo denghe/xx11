@@ -1,6 +1,7 @@
 # Phys 场景示例
 
-入口菜单位于 `src/scene_menu.cpp`，点击 `snake` 打开蛇场景，也可用 `--snake` 直接启动。
+入口菜单位于 `src/scene_menu.cpp`，点击 `snake (GPU)` 打开 compute 场景，点击 `snake (CPU)` 打开纯 CPU 参考场景；也可以用 `--snake` 或 `--snake-cpu` 直接启动。
+`snake (CPU)` 是从 GPU 化之前（`14afa35^`）提取的独立场景，保留当时的 CPU 求解与 Quad 绘制代码。两个场景右上角都有显眼的 `GPU` / `CPU` 标题和一行说明，便于并排对比。
 默认显示 8 条横向舒展的八字赛道，每条赛道各有一条蛇，起点错开。赛道错位重叠并密集排列，数量增加时自动换行，使整组布局保持紧凑，避免一直向单一方向拉长。蛇头沿各自赛道匀速移动，身体和蛇尾通过受角度限制的挂接点跟随；赛道和蛇之间允许交叉穿过。
 
 在仓库根目录构建（Windows、MSVC C++23、CMake 4.0+）：
@@ -31,7 +32,7 @@ cmake --build build/phys --config Release --target examples_phys --parallel 4
 可运行 `powershell -File examples/phys/tools/generate_snake_assets.ps1` 重新生成图片。
 
 `Esc` 从场景返回菜单、从菜单退出，`Ctrl+Shift+Tab` 打开/关闭控制台，`Alt+Enter` 切换窗口/无边框模式。
-支持 `--snake`、`--tracks N`（1～1000 的整数，默认 8）、`--snake-smoke`、`--auto`、`--sdr`、`--hdr`、`--vsync`、`--seconds N` 和 `--help`。`--tracks N` 会直接打开蛇场景。
+支持 `--snake`、`--snake-cpu`、`--tracks N`（1～1000 的整数，默认 8）、`--snake-smoke`、`--auto`、`--sdr`、`--hdr`、`--vsync`、`--seconds N` 和 `--help`。`--tracks N` 会直接打开蛇场景；`--snake-cpu` 直接打开纯 CPU 参考场景（优先于 `--snake`），并同样接受 `--bodies`、`--speed`、`--snake-scale`、`--markers` 和 `--tracks`。
 
 EXE 自动测试使用独立且不可见的 Win32 桌面，避免弹窗、抢焦点或影响当前桌面的输入。启动器不切换桌面，输出写入日志，超时会终止本次启动的测试进程：
 
