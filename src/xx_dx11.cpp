@@ -24,6 +24,14 @@ namespace {
         ComPtr<ID3D11SamplerState> compositorSampler;
         DX11Pipeline compositor;
         ID3D11RenderTargetView* currentTarget{};
+        // Depth pass state, created lazily by the first DX11DepthTestBegin.
+        ComPtr<ID3D11Texture2D> depthBuffer;
+        ComPtr<ID3D11DepthStencilView> depthView;
+        ComPtr<ID3D11DepthStencilState> depthTestState;
+        ComPtr<ID3D11DepthStencilState> depthRestoreState;
+        DXGI_FORMAT depthFormat{ DXGI_FORMAT_UNKNOWN };
+        int depthWidth{};
+        int depthHeight{};
         HWND hwnd{};
         int backBufferWidth{};
         int backBufferHeight{};
@@ -571,6 +579,12 @@ void DX11Shutdown() {
     g.sceneSRV.Reset();
     g.sceneSRVLinear.Reset();
     g.sceneBuffer.Reset();
+    g.depthView.Reset();
+    g.depthBuffer.Reset();
+    g.depthTestState.Reset();
+    g.depthRestoreState.Reset();
+    g.depthFormat = DXGI_FORMAT_UNKNOWN;
+    g.depthWidth = g.depthHeight = 0;
     g.compositorSampler.Reset();
     g.compositor.Reset();
     g.blendState.Reset();
@@ -664,6 +678,93 @@ void DX11SetScissorRect(int x, int y, int width, int height) {
     rect.right = x + std::max(width, 0);
     rect.bottom = y + std::max(height, 0);
     g.context->RSSetScissorRects(1, &rect);
+}
+
+namespace {
+
+    // D32_FLOAT keeps the per-sprite depth order exact at millions of slots;
+    // D24_UNORM_S8_UINT is the fallback when the device rejects it.
+    DXGI_FORMAT PickDepthFormat() {
+        constexpr DXGI_FORMAT candidates[]{ DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_D24_UNORM_S8_UINT };
+        for (auto format : candidates) {
+            UINT support{};
+            if (SUCCEEDED(g.device->CheckFormatSupport(format, &support))
+                && (support & D3D11_FORMAT_SUPPORT_DEPTH_STENCIL)) return format;
+        }
+        return DXGI_FORMAT_UNKNOWN;
+    }
+
+    void EnsureDepthTarget() {
+        if (!g.device || !g.context || g.targetWidth <= 0 || g.targetHeight <= 0) return;
+        if (g.depthView && g.depthWidth == g.targetWidth && g.depthHeight == g.targetHeight) return;
+        g.depthBuffer.Reset();
+        g.depthView.Reset();
+        if (g.depthFormat == DXGI_FORMAT_UNKNOWN) g.depthFormat = PickDepthFormat();
+        if (g.depthFormat == DXGI_FORMAT_UNKNOWN) return;
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = static_cast<UINT>(g.targetWidth);
+        desc.Height = static_cast<UINT>(g.targetHeight);
+        desc.MipLevels = 1;
+        desc.ArraySize = 1;
+        desc.Format = g.depthFormat;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+        auto hr = g.device->CreateTexture2D(&desc, nullptr, &g.depthBuffer);
+        if (FAILED(hr)) return;
+        hr = g.device->CreateDepthStencilView(g.depthBuffer.Get(), nullptr, &g.depthView);
+        if (FAILED(hr)) {
+            g.depthBuffer.Reset();
+            return;
+        }
+        g.depthWidth = g.targetWidth;
+        g.depthHeight = g.targetHeight;
+    }
+
+    void EnsureDepthStates() {
+        if (g.depthTestState) return;
+        D3D11_DEPTH_STENCIL_DESC desc{};
+        desc.DepthEnable = TRUE;
+        desc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+        desc.DepthFunc = D3D11_COMPARISON_LESS;
+        desc.StencilEnable = FALSE;
+        if (FAILED(g.device->CreateDepthStencilState(&desc, &g.depthTestState))) {
+            g.depthTestState.Reset();
+            return;
+        }
+        desc.DepthEnable = FALSE;
+        desc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+        if (FAILED(g.device->CreateDepthStencilState(&desc, &g.depthRestoreState))) g.depthRestoreState.Reset();
+    }
+
+}
+
+bool DX11DepthTestSupported() {
+    if (!g.device) return false;
+    if (g.depthFormat == DXGI_FORMAT_UNKNOWN) g.depthFormat = PickDepthFormat();
+    return g.depthFormat != DXGI_FORMAT_UNKNOWN;
+}
+
+bool DX11DepthTestBegin(float clearDepth) {
+    if (!g.context || !g.currentTarget) return false;
+    EnsureDepthStates();
+    EnsureDepthTarget();
+    if (!g.depthView || !g.depthTestState) return false;
+    auto target = g.currentTarget;
+    g.context->OMSetRenderTargets(1, &target, g.depthView.Get());
+    g.context->ClearDepthStencilView(g.depthView.Get(), D3D11_CLEAR_DEPTH, std::clamp(clearDepth, 0.f, 1.f), 0);
+    g.context->OMSetDepthStencilState(g.depthTestState.Get(), 0);
+    return true;
+}
+
+void DX11DepthTestEnd() {
+    if (!g.context) return;
+    g.context->OMSetDepthStencilState(g.depthRestoreState ? g.depthRestoreState.Get() : nullptr, 0);
+    if (g.currentTarget) {
+        auto target = g.currentTarget;
+        g.context->OMSetRenderTargets(1, &target, nullptr);
+    }
+    else g.context->OMSetRenderTargets(0, nullptr, nullptr);
 }
 
 void DX11BindShaderResource(UINT slot, ID3D11ShaderResourceView* resource, ID3D11SamplerState* sampler) {

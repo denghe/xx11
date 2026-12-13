@@ -9,6 +9,7 @@
 struct SceneBugsGpu : xx::SceneBase {
     xx::Shared<xx::Node> ui;
     xx::Shared<xx::Label> countLabel;
+    xx::Shared<xx::CheckBox> depthCheck;
     bugs_gpu::Solver solver;
     xx::Rnd rnd;
 
@@ -23,6 +24,7 @@ struct SceneBugsGpu : xx::SceneBase {
 
     double timePool{};
     bool dragging{}, lastRightDown{};
+    bool reclaimTried{};                      // at most one slot compaction per frame
     bool bodiesDirty{}, structureDirty{};
     bool capacityReached{}, capacityLogged{};
     XY dragCamStart{}, dragMouseStart{};   // press-time anchors for the right-button map drag
@@ -42,4 +44,6 @@ struct SceneBugsGpu : xx::SceneBase {
     void ClearBugs();
     void ApplyCuts(std::vector<uint32_t> const& slots);
     void FlushStructure();
+    void CompactSlots();                      // hands the slots of cut bodies back
+    void SetDepthCull(bool enabled);          // applied by the "depth cull" checkbox
 };

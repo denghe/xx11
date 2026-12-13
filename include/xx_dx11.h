@@ -68,6 +68,16 @@ namespace xx {
     void DX11GetRenderTargetSize(int& width, int& height);
     void DX11SetScissorEnabled(bool enabled);
     void DX11SetScissorRect(int x, int y, int width, int height);
+
+    // Optional depth-stencil pass: buffers and states are created on the first
+    // Begin, so a frame that never asks for depth pays nothing. Supported() reports
+    // whether the device offers a usable depth format.
+    bool DX11DepthTestSupported();
+    // Bind a depth buffer sized like the active render target, clear it to
+    // clearDepth and enable the LESS test with depth writes.
+    bool DX11DepthTestBegin(float clearDepth = 1.f);
+    // Restore the active render target without depth and disable the test.
+    void DX11DepthTestEnd();
     void DX11BindShaderResource(UINT slot, ID3D11ShaderResourceView* resource, ID3D11SamplerState* sampler = nullptr);
     void DX11UnbindShaderResources();
     void DX11GenerateMips(ID3D11ShaderResourceView* resource);

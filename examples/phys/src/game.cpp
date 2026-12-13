@@ -17,6 +17,9 @@ void Game::Init() {
 
 void Game::GLInit() {
 	SetMinimumWindowSize({640, 400});
+	// Depth rejection is the default for the GPU bugs scene: overlapping sprites are
+	// only shaded once, which is worth several times the frame rate at high chain counts.
+	bugsDepth = true;
 
 	snakeHead = LoadTexture("res/snake_head.png");
 	snakeBody = LoadTexture("res/snake_body.png");

@@ -25,14 +25,16 @@ void SceneBugsGpu::Init() {
         return;
     }
     solver.Init();
+    solver.opaqueDraw = gg.bugsNoBlend;
+    solver.depthCull = gg.bugsDepth;
     camOriginal = bugs::Cfg::mapSize_2;
-    viewScale = 1.f;
+    viewScale = std::clamp(float(gg.bugsZoom), bugs::Cfg::viewScale.from, bugs::Cfg::viewScale.to);
     mouseHitRange = 50;
     lastCount = -1;
     kinds.reserve(1 << 16);
     runs.reserve(1024);
     gg.CoutN(std::format("Bugs GPU scene: compute solver, {} body slots, {} chains, one instanced draw call",
-        bugs_gpu::MaxBodies, bugs_gpu::MaxRuns));
+        bugs_gpu::MaxBodies, bugs_gpu::InitialRuns));
 
     ui.Emplace()->InitRoot(gg.scale);
     ui->Make<xx::Label>()->Init(1, {-540, 350}, gg.a5, 27, accent).SetText("BUGS (GPU)");
@@ -49,6 +51,20 @@ void SceneBugsGpu::Init() {
     button({-540, 150}, "+1000", [this] {
         for (int32_t i = 0; i < 1000; ++i) CreateBug(bugs::Cfg::mapSize_2, rnd.Next<int32_t>(10, 200));
     });
+    button({-540, 100}, "+10000", [this] {
+        for (int32_t i = 0; i < 10000; ++i) CreateBug(bugs::Cfg::mapSize_2, rnd.Next<int32_t>(10, 200));
+    });
+    // Depth rejection is a look-and-speed trade, so it gets a checkbox next to the
+    // spawn buttons: overlapping sprites are shaded once, and the sprite drawn
+    // first wins where two of them cover the same pixel.
+    // CheckBox derives its text size from the box height minus the skin padding, so
+    // the height has to carry that padding on top of the wanted font size.
+    auto checkPadding = gg.defaultSkin->checkBox.normal.paddings.TopBottom();
+    depthCheck = ui->Make<xx::CheckBox>();
+    depthCheck->Init(2, {-500, 40}, gg.a5, {200, 22 + checkPadding}, solver.depthCull).SetText("depth cull");
+    depthCheck->onValueChanged = [this](int32_t value) { SetDepthCull(value != 0); };
+    SetDepthCull(solver.depthCull);
+
     button({-540, -330}, "Menu", [] { gg.SwitchScene<SceneMenu>(); });
 
     ui->Make<xx::Label>()->Init(1, {0, 365}, gg.a5, 16, muted)
@@ -61,11 +77,36 @@ void SceneBugsGpu::Init() {
     FlushStructure();
 }
 
+void SceneBugsGpu::SetDepthCull(bool enabled) {
+    auto supported = xx::DX11DepthTestSupported();
+    solver.depthCull = enabled && supported;
+    if (!supported) {
+        // The widget is created checked or unchecked once, so leave it visibly off
+        // and disabled instead of pretending it can be switched.
+        depthCheck->value = false;
+        depthCheck->enabled = false;
+        depthCheck->SetText("depth cull (unavailable)");
+        gg.CoutN("Bugs GPU scene: no usable depth format on this device, depth culling unavailable");
+    }
+    else gg.CoutN(solver.depthCull ? "Bugs GPU scene: depth culling on, each pixel is shaded once"
+        : "Bugs GPU scene: depth culling off, sprites blend in draw order");
+}
+
 bool SceneBugsGpu::CreateBug(XY const& headPos, int32_t len) {
     auto count = uint32_t(std::max(len, 0) + 2);
-    if (bodyCount + count > bugs_gpu::MaxBodies || runs.size() + 1 > bugs_gpu::MaxRuns) {
-        capacityReached = true;
-        return false;
+    if (bodyCount + count > bugs_gpu::MaxBodies) {
+        // Cut bodies leave their slots behind, so a long session fills the buffer
+        // while only a fraction of it is alive. Pull the alive chains down once per
+        // frame and retry before declaring the scene full.
+        constexpr uint32_t cMinReclaim = 1u << 16;
+        if (!reclaimTried && bodyCount - aliveBodies >= cMinReclaim && aliveBodies + count <= bugs_gpu::MaxBodies) {
+            reclaimTried = true;
+            CompactSlots();
+        }
+        if (bodyCount + count > bugs_gpu::MaxBodies) {
+            capacityReached = true;
+            return false;
+        }
     }
     auto start = bodyCount;
     auto first = pending.size();
@@ -96,6 +137,23 @@ void SceneBugsGpu::ClearBugs() {
     FlushStructure();
 }
 
+// Compaction reads the whole used state range back in chunks and re-uploads only
+// the alive bodies, so bodyCount follows the live count again. Called at most once
+// per frame, and only when it frees a meaningful number of slots.
+void SceneBugsGpu::CompactSlots() {
+    if (!bodyCount || aliveBodies >= bodyCount) return;
+    FlushStructure();                       // pending creates must reach the GPU first
+    auto compacted = solver.Compact(runs, kinds);
+    runs = std::move(compacted.runs);
+    kinds = std::move(compacted.kinds);
+    bodyCount = compacted.bodyCount;
+    pending.clear();
+    pendingStart = bodyCount;
+    bodiesDirty = structureDirty = false;
+    capacityReached = capacityLogged = lastCapacity = false;
+    gg.CoutN(std::format("Bugs GPU scene: compacted slots down to {} live bodies", bodyCount));
+}
+
 void SceneBugsGpu::FlushStructure() {
     if (bodiesDirty) {
         solver.UploadBodies(pendingStart, pending);
@@ -112,43 +170,55 @@ void SceneBugsGpu::FlushStructure() {
 
 // Mirrors SceneBugs::MouseHit: the hit body disappears, its predecessor becomes
 // a tail and its successor loses prev, so it starts wandering as a new head.
+//
+// A readback can carry up to MaxHits cuts, so the batch is applied in one sweep:
+// every chain is split by the (sorted, unique) cuts that fall inside it. Doing an
+// insert per hit would cost O(runs) each and stall the frame on dense clusters.
 void SceneBugsGpu::ApplyCuts(std::vector<uint32_t> const& slots) {
-    if (runs.size() >= bugs_gpu::MaxRuns) return;
+    if (slots.empty() || runs.empty()) return;
+    // A hit readback is one fixed step old, so the same slot can appear twice.
+    std::vector<uint32_t> cuts = slots;
+    std::sort(cuts.begin(), cuts.end());
+    cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
+
+    std::vector<bugs_gpu::Run> merged;
+    merged.reserve(runs.size() + cuts.size());
+    size_t next = 0;
     bool changed{};
-    for (auto slot : slots) {
-        auto it = std::upper_bound(runs.begin(), runs.end(), slot,
-            [](uint32_t value, bugs_gpu::Run const& run) { return value < run.start; });
-        if (it == runs.begin()) continue;
-        auto index = size_t(it - runs.begin() - 1);
-        auto& run = runs[index];
-        if (slot < run.start || slot >= run.start + run.count) continue;
-        if (kinds[slot] == 3) continue;
-        auto front = slot - run.start;
-        auto back = run.count - front - 1;
-        kinds[slot] = 3;
-        --aliveBodies;
-        if (!front && !back) {
-            runs.erase(runs.begin() + index);
-        } else if (!front) {
-            run.start = slot + 1;
-            run.count = back;
-            kinds[run.start] = 0;
-        } else if (!back) {
-            run.count = front;
-            kinds[slot - 1] = 2;
-        } else {
-            run.count = front;
-            kinds[slot - 1] = 2;
-            runs.insert(runs.begin() + index + 1, {slot + 1, back});
-            kinds[slot + 1] = 0;
+    for (auto const& run : runs) {
+        auto end = run.start + run.count;
+        while (next < cuts.size() && cuts[next] < run.start) ++next;
+        auto firstCut = next;
+        while (next < cuts.size() && cuts[next] < end) ++next;
+        if (firstCut == next) {                 // chain untouched
+            merged.push_back(run);
+            continue;
         }
         changed = true;
+        auto segmentStart = run.start;
+        for (auto i = firstCut; i < next; ++i) {
+            auto cut = cuts[i];
+            kinds[cut] = 3;
+            --aliveBodies;
+            if (cut > segmentStart) {
+                merged.push_back({segmentStart, cut - segmentStart});
+                // A one-body piece stays a head when it sits behind a cut; only a
+                // piece that starts at the chain start keeps the tail sprite.
+                if (cut - segmentStart > 1 || segmentStart == run.start) kinds[cut - 1] = 2;
+            }
+            segmentStart = cut + 1;
+            if (segmentStart < end) kinds[segmentStart] = 0;
+        }
+        if (segmentStart < end) merged.push_back({segmentStart, end - segmentStart});
     }
-    if (changed) structureDirty = true;
+    if (!changed) return;
+    runs = std::move(merged);
+    structureDirty = true;
 }
 
 void SceneBugsGpu::Update() {
     if (!ui) return;
+    reclaimTried = false;
     if (gg.keyboard[GLFW_KEY_Z](0.02f)) {
         viewScale = std::min(viewScale + .1f, bugs::Cfg::viewScale.to);
     } else if (gg.keyboard[GLFW_KEY_X](0.02f)) {
@@ -225,8 +295,8 @@ void SceneBugsGpu::Draw() {
             : std::format("total item count = {}", count));
         if (capacityReached && !capacityLogged) {
             capacityLogged = true;
-            gg.CoutN(std::format("Bugs GPU scene: body capacity reached ({} slots, {} chains); "
-                "clear the scene to keep adding", bugs_gpu::MaxBodies, bugs_gpu::MaxRuns));
+            gg.CoutN(std::format("Bugs GPU scene: body capacity reached ({} slots); "
+                "compaction could not free enough, clear the scene to keep adding", bugs_gpu::MaxBodies));
         }
     }
     gg.DrawNode(ui);

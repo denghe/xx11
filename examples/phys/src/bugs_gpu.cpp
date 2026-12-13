@@ -36,7 +36,7 @@ cbuffer Params : register(b0) {
     float pad1;
 };
 
-#define MAX_HITS 2048
+#define MAX_HITS 100000
 
 static const float PI = 3.14159265358979323846;
 static const float TAU = 6.28318530717958647692;
@@ -165,8 +165,17 @@ cbuffer View : register(b0) {
     float2 cxy;
     float2 origin;
     float worldScale;
+    float atlasWidth;
+    float atlasHeight;
     float pad0;
-    float2 pad1;
+};
+
+// One instance per sprite, so SV_InstanceID is also the draw order: writing it as
+// depth lets the output merger drop the pixels an earlier sprite already covered,
+// instead of shading every overlapping sprite again.
+cbuffer DepthOrder : register(b1) {
+    float depthScale;
+    float depthOn;
 };
 
 static const float2 corners[6] = {
@@ -189,19 +198,47 @@ O main(uint vertex : SV_VertexID, uint instance : SV_InstanceID) {
     sincos(body.angle, sine, cosine);
     float2 position = origin + body.pos * worldScale
         + float2(delta.x * cosine - delta.y * sine, delta.x * sine + delta.y * cosine);
-    o.position = float4(position * cxy, 0, 1);
-    uint width, height;
-    atlas.GetDimensions(width, height);
-    o.uv = float2(rect.x + corner.x * rect.z, rect.y + rect.w - corner.y * rect.w) / float2(width, height);
+    o.position = float4(position * cxy, depthOn > .5 ? float(instance + 1) * depthScale : 0, 1);
+    // View culling, derived only from constants the sprite math already uses: a quad
+    // whose centre plus its circumscribed radius lies entirely outside the viewport
+    // is dropped before rasterization. Slots still cost one vertex invocation, but no
+    // fill, and nothing pops because the radius covers rotation.
+    float2 reach = abs(cxy) * (.5 * length(rect.zw) * worldScale);
+    if (abs(o.position.x) > 1.0 + reach.x || abs(o.position.y) > 1.0 + reach.y) return o;
+    o.uv = float2(rect.x + corner.x * rect.z, rect.y + rect.w - corner.y * rect.w)
+        / float2(atlasWidth, atlasHeight);
     return o;
 })";
 
     constexpr std::string_view pixelSource = R"(
 Texture2D atlas : register(t0);
 SamplerState sampler0 : register(s0);
+
+// Must mirror DrawConstants: only the trailing flag is used here.
+cbuffer View : register(b0) {
+    float4 rectangles[3];
+    float4 anchors[3];
+    float2 cxy;
+    float2 origin;
+    float worldScale;
+    float atlasWidth;
+    float atlasHeight;
+    float opaque;
+}
+
+cbuffer DepthOrder : register(b1) {
+    float depthScale;
+    float depthOn;
+};
+
 struct I { float4 position : SV_POSITION; float2 uv : TEXCOORD0; };
 float4 main(I i) : SV_TARGET {
     float4 color = atlas.Sample(sampler0, i.uv);
+    // Opaque mode replaces the blend unit entirely. Depth mode needs the same cut:
+    // a transparent texel would otherwise claim the pixel's depth and hide the
+    // sprite drawn after it.
+    if (depthOn > 0.5 || opaque > 0.5) clip(color.a - 0.5);
+    if (opaque > 0.5) return float4(color.rgb + 0.00001, 1.0);
     return float4(color.rgb + 0.00001, color.a);
 })";
 
@@ -215,9 +252,15 @@ float4 main(I i) : SV_TARGET {
         float rectangles[3][4];
         float anchors[3][4];
         float cxy[2], origin[2];
-        float worldScale, pad0, pad1[2];
+        float worldScale, atlasWidth, atlasHeight, pad0;
     };
     static_assert(sizeof(DrawConstants) == 128);
+
+    // cbuffer DepthOrder : register(b1)
+    struct DepthOrder {
+        float scale, on;
+    };
+    static_assert(sizeof(DepthOrder) == 8);
 }
 
 void Solver::Init() {
@@ -248,7 +291,7 @@ void Solver::Init() {
     Check(device->CreateUnorderedAccessView(state.Get(), nullptr, &stateWrite), "create state write view");
 
     description = {};
-    description.ByteWidth = MaxRuns * sizeof(Run);
+    description.ByteWidth = InitialRuns * sizeof(Run);
     description.Usage = D3D11_USAGE_DYNAMIC;
     description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     description.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -256,6 +299,7 @@ void Solver::Init() {
     description.StructureByteStride = sizeof(Run);
     Check(device->CreateBuffer(&description, nullptr, &runs), "create run buffer");
     Check(device->CreateShaderResourceView(runs.Get(), nullptr, &runsView), "create run view");
+    runCapacity = InitialRuns;
 
     description.StructureByteStride = sizeof(uint32_t);
     description.ByteWidth = MaxBodies * sizeof(uint32_t);
@@ -298,8 +342,32 @@ void Solver::UploadBodies(uint32_t first, std::span<Body const> bodies) {
     xx::DX11GetContext()->UpdateSubresource(state.Get(), 0, &box, bodies.data(), 0, 0);
 }
 
+// Cutting turns one chain into two pieces, so the run count grows with use. The
+// buffer is recreated (rounded up to a power of two) instead of capping the scene.
+void Solver::EnsureRunCapacity(uint32_t needed) {
+    if (needed <= runCapacity) return;
+    auto capacity = runCapacity ? runCapacity : InitialRuns;
+    while (capacity < needed) capacity *= 2;
+
+    auto device = xx::DX11GetDevice();
+    xx::GameBase::instance->ShaderEnd();
+    ID3D11ShaderResourceView* none[1]{};
+    xx::DX11GetContext()->CSSetShaderResources(0, 1, none);   // detach before the old buffer dies
+    D3D11_BUFFER_DESC description{};
+    description.ByteWidth = capacity * sizeof(Run);
+    description.Usage = D3D11_USAGE_DYNAMIC;
+    description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    description.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    description.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+    description.StructureByteStride = sizeof(Run);
+    runs.Reset();
+    runsView.Reset();
+    Check(device->CreateBuffer(&description, nullptr, &runs), "grow run buffer");
+    Check(device->CreateShaderResourceView(runs.Get(), nullptr, &runsView), "grow run view");
+    runCapacity = capacity;
+}
+
 void Solver::SetRuns(std::span<Run const> newRuns) {
-    if (newRuns.size() > MaxRuns) throw std::out_of_range("Bugs GPU run count exceeds storage");
     for (size_t i = 1; i < newRuns.size(); ++i) {
         if (!newRuns[i].count) throw std::invalid_argument("Bugs GPU run must own at least one body");
         if (newRuns[i - 1].start + newRuns[i - 1].count > newRuns[i].start)
@@ -307,6 +375,7 @@ void Solver::SetRuns(std::span<Run const> newRuns) {
     }
     if (!newRuns.empty() && newRuns.back().start + newRuns.back().count > MaxBodies)
         throw std::out_of_range("Bugs GPU run exceeds body storage");
+    EnsureRunCapacity(uint32_t(newRuns.size()));
     auto context = xx::DX11GetContext();
     D3D11_MAPPED_SUBRESOURCE mapped{};
     Check(context->Map(runs.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped), "map run buffer");
@@ -381,6 +450,51 @@ std::vector<uint32_t> Solver::TakeHits() {
     return result;
 }
 
+Solver::Compacted Solver::Compact(std::span<Run const> current, std::span<uint32_t const> kinds) {
+    Compacted result;
+    result.runs.reserve(current.size());
+    std::vector<uint32_t> offsets(current.size());
+    uint32_t total{};
+    for (size_t i = 0; i < current.size(); ++i) {
+        offsets[i] = total;
+        result.runs.push_back({total, current[i].count});
+        total += current[i].count;
+    }
+    result.bodyCount = total;
+    result.kinds.resize(total);
+    if (!total) {
+        SetRuns(result.runs);
+        return result;
+    }
+
+    std::vector<Body> compacted(total);
+    constexpr uint32_t chunk = 1u << 20;          // 32 MB of state per readback
+    auto used = current.back().start + current.back().count;
+    for (uint32_t first = 0; first < used; first += chunk) {
+        auto count = std::min(chunk, used - first);
+        auto last = first + count;
+        auto states = ReadbackRange(first, count);
+        auto index = size_t(std::upper_bound(current.begin(), current.end(), first,
+            [](uint32_t value, Run const& run) { return value < run.start; }) - current.begin());
+        if (index) --index;                        // the run straddling this chunk start
+        for (; index < current.size() && current[index].start < last; ++index) {
+            auto const& run = current[index];
+            auto lo = std::max(run.start, first);
+            auto hi = std::min(run.start + run.count, last);
+            if (lo >= hi) continue;
+            auto destination = offsets[index] + (lo - run.start);
+            std::memcpy(compacted.data() + destination, states.data() + (lo - first),
+                size_t(hi - lo) * sizeof(Body));
+            std::memcpy(result.kinds.data() + destination, kinds.data() + lo,
+                size_t(hi - lo) * sizeof(uint32_t));
+        }
+    }
+    UploadBodies(0, compacted);
+    SetRuns(result.runs);
+    SetKinds(result.kinds);
+    return result;
+}
+
 void Solver::Draw(uint32_t bodyCount, xx::Frame const& head, xx::Frame const& body, xx::Frame const& tail,
     XY screenOrigin, float worldScale) {
     if (!bodyCount) return;
@@ -400,6 +514,9 @@ void Solver::Draw(uint32_t bodyCount, xx::Frame const& head, xx::Frame const& bo
     constants.origin[0] = screenOrigin.x;
     constants.origin[1] = screenOrigin.y;
     constants.worldScale = worldScale;
+    constants.atlasWidth = head.tex->size.x;
+    constants.atlasHeight = head.tex->size.y;
+    constants.pad0 = opaqueDraw ? 1.f : 0.f;
     xx::Frame const* frames[]{ &head, &body, &tail };
     for (int i = 0; i < 3; ++i) {
         auto& frame = *frames[i];
@@ -411,22 +528,37 @@ void Solver::Draw(uint32_t bodyCount, xx::Frame const& head, xx::Frame const& bo
         constants.anchors[i][1] = frame.anchor.y;
     }
 
+    // The depth buffer has to be bound before the constants are pushed, because the
+    // vertex shader only writes depth when this pass really started.
+    DepthOrder order{ 1.f / float(bodyCount + 1), 0.f };
+    if (depthCull && xx::DX11DepthTestBegin(1.f)) order.on = 1.f;
+    if (opaqueDraw) xx::DX11SetBlend({ xx::GL_ONE, xx::GL_ZERO, xx::GL_FUNC_ADD });
     drawing.Bind(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     xx::DX11BindShaderResource(0, head.tex->srv.Get(), head.tex->sampler.Get());
     ID3D11ShaderResourceView* views[]{ stateView.Get(), kindsView.Get() };
     context->VSSetShaderResources(1, 2, views);
     drawing.SetConstants(0, &constants, sizeof(constants));
+    drawing.SetConstants(1, &order, sizeof(order));
     drawing.Draw(6, bodyCount);
+    if (order.on > 0.f) xx::DX11DepthTestEnd();
     ++game->drawCall;
     game->drawVerts += int32_t(6 * bodyCount);
 
     context->VSSetShaderResources(0, 3, nullViews);
     context->PSSetShaderResources(0, 3, nullViews);
+    if (opaqueDraw) xx::DX11SetBlend(game->blend);
 }
 
 std::vector<Body> Solver::Readback(uint32_t count) {
+    return ReadbackRange(0, count);
+}
+
+// Chunked variant: Compact pulls up to MaxBodies slots through this, so the
+// staging buffer holds one chunk instead of the whole 320 MB state buffer.
+std::vector<Body> Solver::ReadbackRange(uint32_t first, uint32_t count) {
     if (!count) return {};
-    if (count > MaxBodies) throw std::out_of_range("Bugs GPU readback exceeds body storage");
+    if (first > MaxBodies || count > MaxBodies - first)
+        throw std::out_of_range("Bugs GPU readback exceeds body storage");
     auto bytes = count * uint32_t(sizeof(Body));
     auto device = xx::DX11GetDevice();
     if (!readback || readbackBytes < bytes) {
@@ -442,7 +574,8 @@ std::vector<Body> Solver::Readback(uint32_t count) {
     }
     auto context = xx::DX11GetContext();
     D3D11_BOX box{};
-    box.left = 0; box.right = bytes;
+    box.left = first * uint32_t(sizeof(Body));
+    box.right = box.left + bytes;
     box.top = 0; box.bottom = 1; box.front = 0; box.back = 1;
     context->CopySubresourceRegion(readback.Get(), 0, 0, 0, 0, state.Get(), 0, &box);
     D3D11_MAPPED_SUBRESOURCE mapped{};
