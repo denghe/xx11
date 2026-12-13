@@ -66,7 +66,7 @@ struct SceneBugs : xx::SceneBase {
 
     float timePool{};
     bool dragging{}, lastRightDown{};
-    XY mouseOffset{}, lastMousePos{};
+    XY dragCamStart{}, dragMouseStart{};   // press-time anchors for the right-button map drag
     int32_t lastCount{ -1 };
 
     void Init();
