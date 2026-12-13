@@ -30,7 +30,7 @@ cbuffer Params : register(b0) {
     uint runCount;
     uint tick;
     uint hitEnabled;
-    uint pad0;
+    uint rowStride;
     float2 mouse;
     float hitRadius;
     float pad1;
@@ -110,7 +110,7 @@ void Collect(uint slot, float2 position) {
 
 [numthreads(64,1,1)]
 void main(uint3 id : SV_DispatchThreadID) {
-    uint runIndex = id.x;
+    uint runIndex = id.x + id.y * rowStride;
     if (runIndex >= runCount) return;
     Run run = runs[runIndex];
     if (run.count == 0) return;
@@ -186,25 +186,28 @@ struct O { float4 position : SV_POSITION; float2 uv : TEXCOORD0; };
 
 O main(uint vertex : SV_VertexID, uint instance : SV_InstanceID) {
     O o;
-    o.position = float4(2, 2, 0, 1);   // clipped for dead slots
+    o.position = float4(2, 2, 0, 1);   // clipped for dead or offscreen slots
     o.uv = 0;
     uint kind = kinds[instance];
     if (kind > 2) return o;
     Body body = bodies[instance];
-    float2 corner = corners[vertex % 6];
     float4 rect = rectangles[kind];
-    float2 delta = (corner - anchors[kind].xy) * (rect.zw * worldScale);
+    float2 size = rect.zw * worldScale;
     float sine, cosine;
     sincos(body.angle, sine, cosine);
-    float2 position = origin + body.pos * worldScale
-        + float2(delta.x * cosine - delta.y * sine, delta.x * sine + delta.y * cosine);
+    float2 axisX = float2(cosine, sine) * size.x;
+    float2 axisY = float2(-sine, cosine) * size.y;
+
+    // All six vertices test the same rotated bounds, even for an off-centre anchor.
+    // Partially visible triangles need valid UVs at their offscreen corners too.
+    float2 toCenter = 0.5 - anchors[kind].xy;
+    float2 center = origin + body.pos * worldScale + toCenter.x * axisX + toCenter.y * axisY;
+    float2 halfExtent = 0.5 * (abs(axisX) + abs(axisY));
+    if (any(abs(center * cxy) > 1.0 + halfExtent * abs(cxy))) return o;
+
+    float2 corner = corners[vertex % 6];
+    float2 position = center + ((corner.x - 0.5) * axisX + (corner.y - 0.5) * axisY);
     o.position = float4(position * cxy, depthOn > .5 ? float(instance + 1) * depthScale : 0, 1);
-    // View culling, derived only from constants the sprite math already uses: a quad
-    // whose centre plus its circumscribed radius lies entirely outside the viewport
-    // is dropped before rasterization. Slots still cost one vertex invocation, but no
-    // fill, and nothing pops because the radius covers rotation.
-    float2 reach = abs(cxy) * (.5 * length(rect.zw) * worldScale);
-    if (abs(o.position.x) > 1.0 + reach.x || abs(o.position.y) > 1.0 + reach.y) return o;
     o.uv = float2(rect.x + corner.x * rect.z, rect.y + rect.w - corner.y * rect.w)
         / float2(atlasWidth, atlasHeight);
     return o;
@@ -243,7 +246,7 @@ float4 main(I i) : SV_TARGET {
 })";
 
     struct StepParams {
-        uint32_t runCount, tick, hitEnabled, pad0;
+        uint32_t runCount, tick, hitEnabled, rowStride;
         float mouse[2], hitRadius, pad1;
     };
     static_assert(sizeof(StepParams) == 32);
@@ -411,10 +414,18 @@ void Solver::Step(XY mouse, float hitRadius) {
         hitPending = true;
     } else hitPending = false;
 
+    // Use the fewest rows allowed by D3D11, then divide the groups evenly across them.
+    constexpr uint32_t threadsPerGroup = 64;  // matches numthreads above
+    constexpr uint32_t maxGroups = D3D11_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION;
+    auto groups = (runCount + threadsPerGroup - 1) / threadsPerGroup;
+    auto groupsY = (groups + maxGroups - 1) / maxGroups;
+    auto groupsX = (groups + groupsY - 1) / groupsY;
+
     StepParams values{};
     values.runCount = runCount;
     values.tick = tick;
     values.hitEnabled = hitRadius > 0 ? 1u : 0u;
+    values.rowStride = groupsX * threadsPerGroup;
     values.mouse[0] = mouse.x;
     values.mouse[1] = mouse.y;
     values.hitRadius = hitRadius;
@@ -430,7 +441,7 @@ void Solver::Step(XY mouse, float hitRadius) {
     ID3D11UnorderedAccessView* writes[]{ stateWrite.Get(), hitsWrite.Get() };
     context->CSSetUnorderedAccessViews(0, 2, writes, nullptr);
     context->CSSetShader(solver.Get(), nullptr, 0);
-    context->Dispatch((runCount + 63) / 64, 1, 1);
+    context->Dispatch(groupsX, groupsY, 1);
     context->CSSetUnorderedAccessViews(0, 2, nullWrites, nullptr);
     context->CSSetShaderResources(0, 2, nullViews);
     context->CSSetShader(nullptr, nullptr, 0);

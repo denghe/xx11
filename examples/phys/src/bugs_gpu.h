@@ -81,14 +81,14 @@ public:
     void Draw(uint32_t bodyCount, xx::Frame const& head, xx::Frame const& body, xx::Frame const& tail,
         XY screenOrigin, float worldScale);
 
-    // Smoke test only: blocks until the GPU finishes and copies `count` states back.
+    // Blocking readback for smoke tests. Use bounded ranges for large scenes.
     std::vector<Body> Readback(uint32_t count);
+    std::vector<Body> ReadbackRange(uint32_t first, uint32_t count);
 
 private:
     template<typename T> using ComPtr = Microsoft::WRL::ComPtr<T>;
 
     void EnsureRunCapacity(uint32_t needed);
-    std::vector<Body> ReadbackRange(uint32_t first, uint32_t count);
 
     ComPtr<ID3D11ComputeShader> solver;
     ComPtr<ID3D11Buffer> state, runs, kinds, hits, hitStaging, params;

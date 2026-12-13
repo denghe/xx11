@@ -82,14 +82,16 @@ namespace bugs {
         }
 
         // 2. Same seed, same steps: the hash-based head targets are reproducible.
-        bugs_gpu::Solver replay;
-        setup(replay);
-        auto first = advance(replay, 60);
-        for (size_t i = 0; i < first.size(); ++i) {
-            auto& a = previous[i];
-            auto& b = first[i];
-            check(a.x == b.x && a.y == b.y && a.angle == b.angle && a.hasTarget == b.hasTarget,
-                std::format("deterministic replay at slot {}", i));
+        {
+            bugs_gpu::Solver replay;
+            setup(replay);
+            auto first = advance(replay, 60);
+            for (size_t i = 0; i < first.size(); ++i) {
+                auto& a = previous[i];
+                auto& b = first[i];
+                check(a.x == b.x && a.y == b.y && a.angle == b.angle && a.hasTarget == b.hasTarget,
+                    std::format("deterministic replay at slot {}", i));
+            }
         }
 
         // 3. A hit at a known body is reported, and only bodies in the circle.
@@ -305,33 +307,31 @@ namespace bugs {
             for (size_t pixel = 0; pixel + 3 < away.len; pixel += 4) if (away.buf[pixel + 3]) ++awayCovered;
             check(awayCovered == 0, std::format("culled draw still covered {} pixels", awayCovered));
 
-            // Culling may only drop what the viewport would clip anyway: shift the
-            // camera until half the chains sit outside the view and require the
-            // instanced path to reproduce the quad renderer pixel for pixel.
+            // Culling may only drop what the viewport would clip anyway.
             {
-                auto edgeOrigin = origin + XY{ -600.f, -200.f };
-                auto render = [&](bool instanced) {
+                auto render = [&](auto draw) {
                     game.ShaderEnd();
                     xx::BindGLFrameBufferTexture(framebuffer, target);
                     xx::DX11GetContext()->ClearRenderTargetView(framebuffer.view.Get(), clear);
-                    if (instanced) {
-                        solver.Draw(bodyCount, gg.bugHead, gg.bugBody, gg.bugTail, edgeOrigin, worldScale);
-                    } else {
-                        for (uint32_t slot = 0; slot < bodyCount; ++slot) {
-                            auto kind = kinds[slot];
-                            auto& frame = kind == 0 ? gg.bugHead : kind == 2 ? gg.bugTail : gg.bugBody;
-                            XY position = edgeOrigin + XY{longRun[slot].x, longRun[slot].y} * worldScale;
-                            gg.Quad().DrawFrame(frame, position, worldScale, longRun[slot].angle);
-                        }
-                    }
+                    draw();
                     game.ShaderEnd();
                     xx::Data data;
                     xx::GLFrameBufferSaveTo(data, target, 0, 0, width, height);
                     xx::UnbindGLFrameBuffer();
                     return data;
                 };
-                auto instancedEdge = render(true);
-                auto quadEdge = render(false);
+                auto edgeOrigin = origin + XY{ -600.f, -200.f };
+                auto instancedEdge = render([&] {
+                    solver.Draw(bodyCount, gg.bugHead, gg.bugBody, gg.bugTail, edgeOrigin, worldScale);
+                });
+                auto quadEdge = render([&] {
+                    for (uint32_t slot = 0; slot < bodyCount; ++slot) {
+                        auto kind = kinds[slot];
+                        auto& frame = kind == 0 ? gg.bugHead : kind == 2 ? gg.bugTail : gg.bugBody;
+                        XY position = edgeOrigin + XY{longRun[slot].x, longRun[slot].y} * worldScale;
+                        gg.Quad().DrawFrame(frame, position, worldScale, longRun[slot].angle);
+                    }
+                });
                 int64_t differing{};
                 auto edgePixels = std::min(instancedEdge.len, quadEdge.len) / 4;
                 for (size_t pixel = 0; pixel < edgePixels; ++pixel)
@@ -340,6 +340,23 @@ namespace bugs {
                 check(differing == 0, std::format("culling dropped {} viewport channel values", differing));
                 game.CoutN(std::format("Bugs GPU smoke culling: {} differing channel values with half the scene off screen",
                     differing));
+
+                // The top-left anchor lies beyond the half-diagonal and the centre
+                // is off screen, but the visible tip still interpolates that corner's UV.
+                auto tilted = gg.bugHead;
+                tilted.anchor = {0.f, 1.f};
+                bugs_gpu::Body sprite{};
+                sprite.angle = .5f;
+                solver.UploadBodies(0, {&sprite, 1});
+                XY anchorPos{-width * .5f - 48.f, 0.f};
+                auto tip = render([&] { solver.Draw(1, tilted, tilted, tilted, anchorPos, 2.f); });
+                auto expected = render([&] { gg.Quad().DrawFrame(tilted, anchorPos, 2.f, sprite.angle); });
+                int visible{};
+                for (size_t i = 3; i < expected.len; i += 4) visible += expected.buf[i] != 0;
+                check(visible > 0, "rotated reference sprite must cross the left viewport edge");
+                check(tip.len == expected.len && std::equal(expected.buf, expected.buf + expected.len, tip.buf),
+                    "partially visible rotated sprite preserves all UVs");
+                game.CoutN(std::format("Bugs GPU smoke culling: {} visible pixels match on the rotated sprite", visible));
             }
 
             game.CoutN(std::format("Bugs GPU smoke render: {} pixels, bounds {},{} - {},{} mean_error={:.5f}",
@@ -403,7 +420,33 @@ namespace bugs {
             game.CoutN(std::format("Bugs GPU smoke runs: {} single-body runs stored", pieces));
         }
 
-        // 8. Compaction gives the slots of cut bodies back to the body budget.
+        // 8. One, two and three dispatch rows. Every head starts facing its target
+        //    so a skipped or repeated update is visible in its displacement.
+        {
+            constexpr uint32_t oneRow = 64u * D3D11_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION;
+            constexpr uint32_t chunk = 1u << 20;
+            std::vector<bugs_gpu::Run> singletons(bugs_gpu::MaxBodies);
+            for (uint32_t i = 0; i < singletons.size(); ++i) singletons[i] = {i, 1};
+            bugs_gpu::Body start{1024.f, 1024.f, 0.f, 1.f, 2048.f, 1024.f};
+            std::vector<bugs_gpu::Body> initial(chunk, start);
+            for (auto count : {oneRow, oneRow + 1, bugs_gpu::MaxBodies}) {
+                for (uint32_t i = 0; i < count; i += chunk)
+                    solver.UploadBodies(i, {initial.data(), std::min(chunk, count - i)});
+                solver.SetRuns({singletons.data(), count});
+                solver.Step({}, 0.f);
+                for (uint32_t i = 0; i < count; i += chunk) {
+                    auto states = solver.ReadbackRange(i, std::min(chunk, count - i));
+                    auto bad = std::find_if(states.begin(), states.end(), [&](auto const& body) {
+                        return body.x != start.x + BugBody::cSpeed || body.y != start.y;
+                    });
+                    check(bad == states.end(), std::format("run {} of {} did not advance once",
+                        i + (bad - states.begin()), count));
+                }
+                game.CoutN(std::format("Bugs GPU smoke dispatch: {} runs advanced once", count));
+            }
+        }
+
+        // 9. Compaction gives the slots of cut bodies back to the body budget.
         {
             std::vector<bugs_gpu::Body> layout;
             std::vector<uint32_t> layoutKinds;
