@@ -360,6 +360,9 @@ namespace xx {
 
     private:
         bool updatingUILayout{};
+        friend struct Node;
+        List<Weak<Node>> uiWindowParents;
+        void CancelUIMouseHandler();
         friend struct ScrollView;
         bool IsUIScrollViewHoverAllowed(Node const* node_);
         bool QueryUIHover(Node const* node_, bool reuse) const;

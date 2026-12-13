@@ -120,7 +120,7 @@ namespace xx {
 		if (IsOpen() || items.Empty() || children.len < 3) return;
 		Node* root = this;
 		for (Node* node = this; node; node = node->parent.TryGetPointer()) {
-			if (!node->enabled || !node->visible) return;
+			if (!node->enabled || !node->IsShown()) return;
 			root = node;
 		}
 		if (worldScale.x <= 0 || worldScale.y <= 0 || size.x <= 0 || size.y <= 0) return;
@@ -133,7 +133,18 @@ namespace xx {
 		};
 		findMaxZ(findMaxZ, root);
 		popupZ = std::min(popupZ, std::numeric_limits<int64_t>::max() - 4);
-		auto layer = root->Make<Node>();
+		// This layer lives outside its owner's subtree, so it must follow
+		// culling explicitly, even before the next automatic input update.
+		struct PopupLayer : Node {
+			Weak<DropDownList2> owner;
+			void UpdateLayout() override {
+				if (auto control = owner.Lock(); control && control->popupLayer.TryGetPointer() == this
+					&& control->IsCulledInTree()) control->CloseList();
+			}
+		};
+		auto layer = root->Make<PopupLayer>();
+		layer->owner = WeakFromThis(this);
+		layer->TryRegisterLayoutUpdate();
 		layer->scissor.Reset();
 		layer->inParentArea = false;
 		layer->Init();
@@ -271,7 +282,7 @@ namespace xx {
 			Node* root = this;
 			bool active = true;
 			for (Node* node = this; node; node = node->parent.TryGetPointer()) {
-				active &= node->enabled && node->visible;
+				active &= node->enabled && node->IsShown();
 				root = node;
 			}
 			if (!active || !popupLayoutValid || root != popupLayer->parent.TryGetPointer()) CloseList();

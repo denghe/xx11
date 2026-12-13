@@ -3,6 +3,7 @@
 
 struct SceneSettings : xx::SceneBase {
 	xx::Frame background;
+	xx::Shared<xx::BMFont> font;
 	xx::Shared<xx::Node> ui, dialog;
 	xx::Shared<xx::Label> fps;
 

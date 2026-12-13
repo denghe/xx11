@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "game.h"
 #include "scene_ui_window.h"
+#include <charconv>
 #include <chrono>
 #include <fstream>
 
@@ -75,8 +76,33 @@ struct FilteredUpdates {
     }
     ~FilteredUpdates() { Restore(); }
 };
-void Measure(SceneUIWindow& scene, int count, Mode const& mode, std::ostream& csv) {
+// Check outside the timed regions, without another layout pass that could mask a late update.
+uint32_t VerifyWindows(SceneUIWindow& scene, uint32_t count, uint32_t limit) {
+    if (scene.ui->GetWindowLimit() != limit)
+        throw std::runtime_error("The window parent did not retain its requested limit");
     auto bar = scene.taskBar.Lock();
+    if (scene.demos.len != count || !bar || bar->GetWindowCount() != count)
+        throw std::runtime_error(std::format("Expected {} windows in both the scene and taskbar", count));
+    // AddEmptyWindow raises each new window. Verify that order too, so a correct
+    // total cannot hide a stale window left active after the next batch.
+    auto firstActive = limit && limit < count ? count - limit : 0u;
+    uint32_t culled{};
+    int64_t previousZ{};
+    for (uint32_t i = 0; i < count; ++i) {
+        auto window = scene.demos[i]->window.TryGetPointer();
+        if (!window || window->IsClosed() || window->parent.TryGetPointer() != scene.ui.pointer
+            || window->GetTaskBar().TryGetPointer() != bar.pointer)
+            throw std::runtime_error(std::format("Window {} was closed, destroyed or detached", i));
+        if (i && window->z <= previousZ)
+            throw std::runtime_error(std::format("Window {} is out of stacking order", i));
+        previousZ = window->z;
+        if (window->culled != (i < firstActive))
+            throw std::runtime_error(std::format("Window {} of {} has culled={} with limit={}", i, count, window->culled, limit));
+        if (window->culled) ++culled;
+    }
+    return culled;
+}
+void Measure(SceneUIWindow& scene, int count, uint32_t limit, Mode const& mode, std::ostream& csv) {
     for (auto const& demo : scene.demos) {
         auto window = demo->window.Lock();
         window->RefBackground().visible = !mode.hideBackground;
@@ -131,6 +157,7 @@ void Measure(SceneUIWindow& scene, int count, Mode const& mode, std::ostream& cs
         nodes.Clear();
     }
     filteredUpdates.Restore();
+    auto culled = VerifyWindows(scene, count, limit);
     auto point = gg.uiGrid.worldSize * .5f + mode.pointer;
     auto cell = (point * gg.uiGrid._1_cellSize).As<int32_t>();
     size_t candidates{};
@@ -139,10 +166,10 @@ void Measure(SceneUIWindow& scene, int count, Mode const& mode, std::ostream& cs
     int viewsAtPointer{};
     for (auto const& weak : gg.uiAutoUpdates)
         if (auto node = weak.TryGetPointer(); node && node->IsBaseOf<xx::ScrollView>() && node->PosInArea(mode.pointer)) ++viewsAtPointer;
-    auto row = std::format("{},{},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{},{},{},{},{},{}\n",
+    auto row = std::format("{},{},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{},{},{},{},{},{},{},{}\n",
         count, mode.name, update / frames, sceneUpdate / frames, gather / frames, sort / frames,
         submit / frames, validGPU ? gpu / validGPU : -1., wall / frames,
-        draws / frames, verts / frames, nodeCount / frames, gg.uiAutoUpdates.len, viewsAtPointer, candidates);
+        draws / frames, verts / frames, nodeCount / frames, gg.uiAutoUpdates.len, viewsAtPointer, candidates, limit, culled);
     csv << row << std::flush;
     std::cout << "BENCH " << row << std::flush;
 }
@@ -150,14 +177,23 @@ void Measure(SceneUIWindow& scene, int count, Mode const& mode, std::ostream& cs
 
 int main(int argc, char** argv) try {
     VerifyDesktop();
-    if (argc < 3) throw std::runtime_error("ui_window_benchmark <resources-dir> <output.csv> [max-windows]");
+    if (argc < 3 || argc > 5)
+        throw std::runtime_error("ui_window_benchmark <resources-dir> <output.csv> [max-windows] [window-limit (default 100, 0 disables)]");
     auto output = std::filesystem::absolute(argv[2]);
     auto maxCount = argc > 3 ? std::stoi(argv[3]) : 3000;
     if (maxCount < 100 || maxCount > 5000) throw std::runtime_error("max-windows must be between 100 and 5000");
+    uint32_t limit = xx::Node::defaultWindowLimit;
+    if (argc > 4) {
+        std::string_view arg = argv[4];
+        auto end = arg.data() + arg.size();
+        auto result = std::from_chars(arg.data(), end, limit);
+        if (result.ec != std::errc{} || result.ptr != end)
+            throw std::runtime_error("window-limit must be an unsigned 32-bit integer (0 disables)");
+    }
     std::filesystem::current_path(std::filesystem::absolute(argv[1]));
     std::ofstream csv(output);
     if (!csv) throw std::runtime_error("Cannot write CSV");
-    csv << "windows,mode,ui_update_ms,scene_update_ms,gather_ms,sort_ms,submit_ms,gpu_ms,serial_frame_ms,draw_calls,vertices,draw_nodes,auto_updates,views_at_pointer,cell_candidates\n";
+    csv << "windows,mode,ui_update_ms,scene_update_ms,gather_ms,sort_ms,submit_ms,gpu_ms,serial_frame_ms,draw_calls,vertices,draw_nodes,auto_updates,views_at_pointer,cell_candidates,window_limit,culled\n";
     gg.outputConfig.mode = xx::DX11OutputMode::SDR;
     gg.hiddenWindow = true;
     bool complete{};
@@ -175,6 +211,7 @@ int main(int argc, char** argv) try {
         auto& scene = *created;
         for (auto const& demo : scene.demos) if (auto w = demo->window.Lock()) { w->onClosed = [] {}; w->Close(); }
         scene.demos.Clear();
+        scene.ui->SetWindowLimit(limit);
         scene.nextId = 0;
         scene.rnd.SetSeed(123456);
         int count{};
@@ -182,9 +219,12 @@ int main(int argc, char** argv) try {
             if (target > maxCount) break;
             auto start = Clock::now();
             for (; count < target; ++count) scene.AddEmptyWindow();
-            std::cout << std::format("CREATE windows={} batch_ms={:.3f} content_size={}x{} window_size={}x{}\n", target, Millis(start),
+            auto batchMs = Millis(start);
+            gg.UpdateUILayout();
+            auto culled = VerifyWindows(scene, target, limit);
+            std::cout << std::format("CREATE windows={} batch_ms={:.3f} content_size={}x{} window_size={}x{} window_limit={} culled={}\n", target, batchMs,
                 scene.demos.Back()->window->RefContent().size.x, scene.demos.Back()->window->RefContent().size.y,
-                scene.demos.Back()->window->size.x, scene.demos.Back()->window->size.y) << std::flush;
+                scene.demos.Back()->window->size.x, scene.demos.Back()->window->size.y, limit, culled) << std::flush;
             for (auto const& mode : {
                 Mode{ "baseline", { -120, -60 } },
                 Mode{ "pointer_outside", { 600, 260 } },
@@ -192,7 +232,7 @@ int main(int argc, char** argv) try {
                 Mode{ "skip_taskbar_update", { -120, -60 }, false, true },
                 Mode{ "hide_background", { -120, -60 }, false, false, true },
                 Mode{ "hide_title", { -120, -60 }, false, false, false, true }
-            }) Measure(scene, target, mode, csv);
+            }) Measure(scene, target, limit, mode, csv);
             for (auto const& demo : scene.demos) {
                 demo->window->RefBackground().visible = true;
                 demo->window->RefTitle().visible = true;
@@ -202,11 +242,12 @@ int main(int argc, char** argv) try {
             // Invoke the scene's real button callback without OS input. Include
             // its status/log work, then time the next UI update separately so
             // deferred task-bar work remains visible in the comparison.
-            std::function<void()> addEmptyWindows;
+            std::function<void()> addEmptyWindows, toggleLimit;
             for (auto const& child : scene.ui->children) {
                 if (child && child->IsBaseOf<xx::LabelButton>()) {
                     auto& button = *static_cast<xx::LabelButton*>(child.pointer);
                     if (button.RefText().text == U"Empty windows") addEmptyWindows = button.onClicked;
+                    if (button.RefText().text.starts_with(U"Window limit")) toggleLimit = button.onClicked;
                 }
             }
             if (!addEmptyWindows) throw std::runtime_error("Cannot find Empty windows callback");
@@ -217,16 +258,26 @@ int main(int argc, char** argv) try {
             gg.UpdateUI();
             auto firstUpdateMs = Millis(start);
             auto added = scene.demos.len - count;
-            if (added != 100 || scene.taskBar->GetWindowCount() != size_t(count + added))
-                throw std::runtime_error("Empty windows callback did not register exactly 100 windows");
-            std::cout << std::format("EMPTY_WINDOWS windows_before={} added={} callback_ms={:.4f} per_window_ms={:.4f} first_ui_update_ms={:.4f}\n",
-                count, added, callbackMs, callbackMs / added, firstUpdateMs) << std::flush;
+            if (added != 100) throw std::runtime_error("Empty windows callback did not add exactly 100 windows");
+            auto culled = VerifyWindows(scene, count + added, limit);
+            std::cout << std::format("EMPTY_WINDOWS windows_before={} added={} callback_ms={:.4f} per_window_ms={:.4f} first_ui_update_ms={:.4f} window_limit={} culled={}\n",
+                count, added, callbackMs, callbackMs / added, firstUpdateMs, limit, culled) << std::flush;
             auto creationOutput = output;
             creationOutput.replace_extension(".creation.csv");
             std::ofstream creation(creationOutput);
             if (!creation) throw std::runtime_error("Cannot write creation CSV");
-            creation << "windows_before,added,callback_ms,per_window_ms,first_ui_update_ms\n"
-                << std::format("{},{},{:.4f},{:.4f},{:.4f}\n", count, added, callbackMs, callbackMs / added, firstUpdateMs);
+            creation << "windows_before,added,callback_ms,per_window_ms,first_ui_update_ms,window_limit,culled\n"
+                << std::format("{},{},{:.4f},{:.4f},{:.4f},{},{}\n", count, added, callbackMs, callbackMs / added, firstUpdateMs, limit, culled);
+            // Exercise the actual example toggle after all timed samples.
+            if (!toggleLimit) throw std::runtime_error("Cannot find Window limit callback");
+            auto expected = limit;
+            for (int i = 0; i < 2; ++i) {
+                toggleLimit();
+                gg.UpdateUI();
+                expected = expected ? 0u : xx::Node::defaultWindowLimit;
+                VerifyWindows(scene, count + added, expected);
+            }
+            std::cout << "Window limit toggle passed\n" << std::flush;
         }
         complete = true;
         gg.running = false;

@@ -84,6 +84,181 @@ namespace window_smoke {
         };
 
         constexpr int64_t wideZ = int64_t{ 1 } << 40;
+        {
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            auto branch = root->Make<xx::Node>();
+            branch->Init(1, { -350, 220 }, 0, 1, { 60, 40 });
+            auto button = branch->Make<xx::Button>();
+            button->Init(2, {}, 0, branch->size);
+            button->escHandler = true;
+            int clicks{};
+            button->onClicked = [&] { ++clicks; };
+            auto point = center(*button);
+            branch->culled = true;
+            click(point);
+            xx::List<xx::ZNode> drawn;
+            xx::FillZNodes(drawn, root.pointer);
+            check(drawn.Empty() && branch->visible && !branch->IsVisible() && !clicks
+                && !game.IsUIInputAllowed(button.pointer) && !root->FindTopESCHandler(),
+                "culling a Node excludes its branch from drawing, clicks and ESC without changing visibility");
+            branch->culled = false;
+            click(point);
+            xx::FillZNodes(drawn, root.pointer);
+            check(drawn.len == 2 && clicks == 1 && game.IsUIInputAllowed(button.pointer)
+                && root->FindTopESCHandler() == button.pointer,
+                "clearing the culling flag restores the same nodes and callbacks");
+            if (!button->focused) button->SetFocus();
+            button->pressedInScissor = true;
+            game.SetUIKeyboardHandler(button);
+            branch->culled = true;
+            game.UpdateUILayout();
+            check(!game.uiHandler && !game.uiKeyboardHandler && !button->pressedInScissor && !button->focused,
+                "culling an ancestor cancels pointer capture, pending clicks and keyboard focus");
+            root->Clear();
+        }
+
+        auto makeWindow = [](xx::Node& parent, int64_t z) {
+            auto w = parent.Make<xx::Window>();
+            w->Init(z, { -300, -120 }, 0, { 320, 240 }, "Limit");
+            return w;
+        };
+        {
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            for (int i = 0; i < 101; ++i) makeWindow(*root, wideZ + i * 16);
+            auto drawnWindows = [&] {
+                game.UpdateUILayout();
+                xx::List<xx::ZNode> drawn;
+                xx::FillZNodes(drawn, root.pointer);
+                int count{};
+                for (auto const& item : drawn) if (item.n->IsBaseOf<xx::Window>()) ++count;
+                return count;
+            };
+            check(root->GetWindowLimit() == 100 && drawnWindows() == 100
+                && root->At<xx::Window>(0).culled && !root->At<xx::Window>(1).culled,
+                "the default limit draws the highest 100 of 101 standalone Windows");
+            root->SetWindowLimit(2);
+            check(drawnWindows() == 2 && !root->At<xx::Window>(99).culled && !root->At<xx::Window>(100).culled,
+                "reducing the limit culls older Windows without removing their nodes");
+            root->SetWindowLimit(0);
+            check(root->GetWindowLimit() == 0 && drawnWindows() == 101,
+                "a zero limit restores all eligible Windows");
+            root->Clear();
+        }
+        {
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            root->SetWindowLimit(1);
+            auto first = makeWindow(*root, 100);
+            auto second = makeWindow(*root, 100);
+            auto otherRoot = xx::MakeShared<xx::Node>();
+            otherRoot->InitRoot(1);
+            auto unrelated = makeWindow(*otherRoot, -wideZ);
+            game.UpdateUILayout();
+            check(first->culled && !second->culled && !unrelated->culled && otherRoot->GetWindowLimit() == 100
+                && first->visible && !game.IsUIInputAllowed(&first->RefCloseButton())
+                && root->FindTopESCHandler() == second.pointer,
+                "equal z favors the later sibling and another UI root keeps its own limit");
+            auto scope = first->MakeContent<xx::Node>();
+            scope->Init(500);
+            game.PushUIModal(scope);
+            game.UpdateUILayout();
+            check(!first->culled && !second->culled && game.IsUIInputAllowed(scope.pointer)
+                && !game.IsUIInputAllowed(second.pointer),
+                "a nested modal scope keeps its containing Window shown and blocks background input");
+            game.RemoveUIModal(scope.pointer);
+            game.UpdateUILayout();
+            check(first->culled && game.IsUIInputAllowed(second.pointer),
+                "closing a nested modal scope returns its Window to the ordinary limit");
+            first->z = 200;
+            game.UpdateUILayout();
+            check(!first->culled && second->culled, "direct z edits update Window priority before Draw");
+            first->visible = false;
+            game.UpdateUILayout();
+            check(!first->visible && !second->culled, "a hidden Window frees its slot");
+            auto third = makeWindow(*root, 300);
+            game.UpdateUILayout();
+            check(!first->visible && second->culled && !third->culled,
+                "adding a Window respects existing visibility and recomputes the limit");
+            second->visible = false;
+            root->SetWindowLimit(0);
+            game.UpdateUILayout();
+            check(!second->visible && !second->culled && !game.IsUIInputAllowed(second.pointer),
+                "turning off the limit preserves a manual hide made while the Window was culled");
+            root->SetWindowLimit(1);
+            second->visible = true;
+            third->Close();
+            game.UpdateUILayout();
+            check(!first->visible && !second->culled && !third->parent,
+                "closing a Window restores the next eligible sibling without showing hidden Windows");
+            first->visible = true;
+            game.UpdateUILayout();
+            check(!first->culled && second->culled, "showing a Window restores its original priority");
+            first->Minimize();
+            game.UpdateUILayout();
+            check(first->IsMinimized() && first->IsVisible() && !second->culled,
+                "a minimized standalone title remains visible outside the Window limit");
+            first->Restore();
+            game.UpdateUILayout();
+            check(!first->culled && second->culled, "a restored standalone Window consumes a slot again");
+            second->SwapRemove();
+            otherRoot->Add(second);
+            second->RefreshLayout();
+            game.UpdateUILayout();
+            check(!first->culled && !second->culled && !unrelated->culled,
+                "reparenting a culled Window applies the destination limit");
+            root->Clear();
+            otherRoot->Clear();
+        }
+
+        {
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            root->SetWindowLimit(1);
+            auto bar = root->Make<xx::TaskBar>();
+            bar->Init();
+            auto first = makeWindow(*root, 100);
+            first->SetTaskBar(bar);
+            auto second = makeWindow(*root, 300);
+            second->SetTaskBar(bar);
+            root->FillTransRecursive();
+            game.UpdateUILayout();
+            auto task = bar->FindButton(first.pointer);
+            check(first->culled && !first->IsMinimized() && bar->GetWindowCount() == 2
+                && task && game.IsUIInputAllowed(task),
+                "a culled Window retains its state and clickable task");
+            if (task) click(center(*task));
+            check(!first->culled && first->IsActive() && second->culled && first->z > second->z,
+                "a task click raises a culled Window and frees the previous top slot");
+            first->Minimize();
+            game.UpdateUILayout();
+            check(!first->visible && !second->culled && bar->GetWindowCount() == 2,
+                "minimizing to the task bar frees a slot and preserves both tasks");
+            first->Restore();
+            game.UpdateUILayout();
+            auto modal = makeWindow(*root, 500);
+            modal->SetModal();
+            game.UpdateUILayout();
+            check(!modal->culled && game.IsUIInputAllowed(modal.pointer) && !game.IsUIInputAllowed(first.pointer)
+                && !first->culled && second->culled,
+                "a modal Window blocks input while leaving the regular Window limit intact");
+            modal->Close();
+            game.UpdateUILayout();
+            auto title = first->trans()({ 20, first->size.y - 12 });
+            game.HandleMouseMove(title);
+            game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+            second->z = first->z + 100;
+            game.UpdateUILayout();
+            check(game.uiHandler.TryGetPointer() == first.pointer && !first->culled && !second->culled,
+                "a dragged Window keeps capture outside the limit when a sibling overtakes it");
+            game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+            game.UpdateUILayout();
+            check(first->culled && !second->culled && game.uiHandler.TryGetPointer() != first.pointer,
+                "ending a drag returns the Window to ordinary z priority");
+            root->Clear();
+        }
+
         for (auto baseZ : { -wideZ, wideZ }) {
             auto root = xx::MakeShared<xx::Node>();
             root->InitRoot(1);

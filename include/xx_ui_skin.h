@@ -80,7 +80,7 @@ namespace xx {
 		float colorplus{ 1.f };
 	};
 
-	struct CheckBoxSkin {
+	struct CheckBoxDefaults {
 		S9Cfg background{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
@@ -88,6 +88,7 @@ namespace xx {
 		Frame icon0{}, icon1{};
 		float colorplus{ 1.f };
 	};
+	using CheckBoxSkin = CheckBoxDefaults;
 
 	struct DropDownListSkin {
 		S9Cfg background{}, popup{};
@@ -175,7 +176,7 @@ namespace xx {
 		InteractionSkin<LinkSkin> link{};
 		InteractionSkin<ImageButtonSkin> imageButton{};
 		InteractionSkin<ImageLabelButtonSkin> imageLabelButton{};
-		InteractionSkin<CheckBoxSkin> checkBox{};
+		InteractionSkin<CheckBoxDefaults> checkBox{};
 		InteractionSkin<DropDownListSkin> dropDownList{};
 		InteractionSkin<DropDownListItemSkin> dropDownListItem{};
 		InteractionSkin<SliderDefaults> slider{};

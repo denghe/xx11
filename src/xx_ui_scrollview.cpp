@@ -369,7 +369,7 @@ namespace xx {
 	}
 
 	void ScrollView::Draw() {
-		if (auto bg = background.TryGetPointer(); bg && bg->visible) bg->Draw();
+		if (auto bg = background.TryGetPointer(); bg && bg->IsShown()) bg->Draw();
 		auto drawContent = [&] {
 			FillZNodes(tmpZNodes, children[0], false);
 			OrderByZDrawAndClear(tmpZNodes);
@@ -445,7 +445,7 @@ namespace xx {
 		auto leftDown = bool(eb.mouse[GLFW_MOUSE_BUTTON_LEFT]);
 		bool active = true;
 		for (Node* node = this; node; node = node->parent.TryGetPointer()) {
-			if (!node->enabled || !node->visible) {
+			if (!node->enabled || !node->IsShown()) {
 				active = false;
 				break;
 			}

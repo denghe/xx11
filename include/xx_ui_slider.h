@@ -55,6 +55,7 @@ namespace xx {
 
 		void DragEnd();
         void MousePos2Value();
+		void SetFocus() override;
 		virtual int32_t OnMouseDown(int32_t btnId_) override;
 		int32_t OnMouseMove() override;
 		int32_t Update() override;

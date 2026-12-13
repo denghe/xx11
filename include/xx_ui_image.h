@@ -29,6 +29,8 @@ namespace xx {
 			, RGBA8 color_ = RGBA8_White
 			, float colorplus_ = 1);
 
+		// Refit the current frame to size without resetting other node properties.
+		void RebuildScale(bool keepAspect_ = true);
 		void Draw() override;
 	};
 

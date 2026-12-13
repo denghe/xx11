@@ -32,7 +32,7 @@ namespace xx {
         }
         bool UITaskBarAttached(Node const* node) {
             for (; node; node = node->parent.TryGetPointer()) {
-                if (!node->visible || !node->enabled) return false;
+                if (!node->IsShown() || !node->enabled) return false;
                 if (node->isUIRoot) return true;
             }
             return false;
@@ -182,7 +182,7 @@ namespace xx {
         auto keepAlive = WeakFromThis(window_).Lock();
         if (window_->IsMinimized()) window_->Restore();
         else if (window_->IsActive()) window_->Minimize();
-        else if (GameBase::instance->IsUIInputAllowed(window_)) window_->BringToFront();
+        else window_->BringToFront();
         EnsureLayout();
     }
 
@@ -203,7 +203,7 @@ namespace xx {
         auto maxZ = std::numeric_limits<int64_t>::min();
         bool hasWindow{};
         auto scan = [&](auto&& walk, Node const* node) -> void {
-            if (!node) return;
+            if (!node || node->culled) return;
             hasWindow = true;
             maxZ = std::max(maxZ, node->z);
             for (auto const& child : node->children) if (child) walk(walk, child.pointer);
@@ -240,8 +240,8 @@ namespace xx {
     std::pair<XY, XY> TaskBar::GetWorkAreaWorld() const {
         auto& g = *GameBase::instance;
         auto min = g.worldMinXY, max = g.worldMaxXY;
-        if (!initialized || !visible || !parent) return { min, max };
-        for (auto p = parent.TryGetPointer(); p; p = p->parent.TryGetPointer()) if (!p->visible) return { min, max };
+        if (!initialized || !IsShown() || !parent) return { min, max };
+        for (auto p = parent.TryGetPointer(); p; p = p->parent.TryGetPointer()) if (!p->IsShown()) return { min, max };
         // Compute from the parent's current transform: a Window may be resized
         // before this bar is visited by FillTransRecursive.
         auto axisScale = IsVertical() ? std::abs(scale.x * parent->worldScale.x)

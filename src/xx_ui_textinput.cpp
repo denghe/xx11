@@ -333,7 +333,7 @@ namespace xx {
 	bool TextInput::CanInput() const {
 		if (!parent) return false;
 		for (auto n = (Node const*)this; n; n = n->parent.TryGetPointer()) {
-			if (!n->enabled || !n->visible) return false;
+			if (!n->enabled || !n->IsShown()) return false;
 			if (n->parent.h && !n->parent) return false;
 			if (auto p = n->parent.TryGetPointer()) {
 				auto i = n->indexAtParentChildren;

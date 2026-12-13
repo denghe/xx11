@@ -2,6 +2,8 @@
 #include "xx_ui_taskbar.h"
 #include "xx_gamebase.h"
 #include "xx_string.h"
+#include <algorithm>
+#include <utility>
 
 namespace xx {
     namespace {
@@ -23,6 +25,60 @@ namespace xx {
             node.z = std::bit_cast<int64_t>(uint64_t(node.z) + delta);
             for (auto& c : node.children) UIWindowShiftZ(*c, delta);
         }
+    }
+
+    void Node::RegisterWindowParent() {
+        auto& parents = GameBase::instance->uiWindowParents;
+        for (auto& p : parents) if (p.TryGetPointer() == this) return;
+        parents.Emplace(WeakFromThis(this));
+    }
+
+    bool Node::UpdateWindowCulling() {
+        auto higher = [](Window const* a, Window const* b) {
+            return a->z != b->z ? a->z > b->z : a->indexAtParentChildren > b->indexAtParentChildren;
+        };
+        auto& modals = GameBase::instance->uiModalStack;
+        auto eligible = [&](Window const* w) {
+            if (!w->visible || w->closed || w->IsMinimized() || w->modal || w->dragging) return false;
+            // Culling a modal's ancestor would silently lift the modal input restriction.
+            for (auto& scope : modals) {
+                if (auto node = scope.TryGetPointer(); node && node->visible && node->enabled && w->Owns(node)) return false;
+            }
+            return true;
+        };
+        // Public z and visible can change without a notification. Check the two
+        // sides of the cutoff in one pass, allocating only when it needs repair.
+        Window* lowestShown{};
+        Window* highestCulled{};
+        uint32_t shown{};
+        bool hasWindows{};
+        for (auto& child : children) {
+            if (!child || !child->IsBaseOf<Window>()) continue;
+            hasWindows = true;
+            auto w = static_cast<Window*>(child.pointer);
+            if (!windowLimit || !eligible(w)) {
+                w->culled = false;
+            } else if (w->culled) {
+                if (!highestCulled || higher(w, highestCulled)) highestCulled = w;
+            } else {
+                ++shown;
+                if (!lowestShown || higher(lowestShown, w)) lowestShown = w;
+            }
+        }
+        auto needsPromotion = highestCulled && (shown < windowLimit || higher(highestCulled, lowestShown));
+        if (shown > windowLimit || needsPromotion) {
+            std::vector<Window*> windows;
+            windows.reserve(children.len);
+            for (auto& child : children) {
+                if (!child || !child->IsBaseOf<Window>()) continue;
+                auto w = static_cast<Window*>(child.pointer);
+                if (eligible(w)) windows.push_back(w);
+            }
+            if (windows.size() > windowLimit)
+                std::nth_element(windows.begin(), windows.begin() + windowLimit, windows.end(), higher);
+            for (size_t i = 0; i < windows.size(); ++i) windows[i]->culled = i >= windowLimit;
+        }
+        return hasWindows;
     }
 
     Window& Window::Init(int64_t z_, XY position_, XY anchor_, XY size_, std::string_view title_) {
@@ -263,7 +319,14 @@ namespace xx {
     void Window::RefreshLayout() { FillTransRecursive(); }
 
     void Window::BringToFront() {
-        if (!parent || !GameBase::instance->IsUIInputAllowed(this)) return;
+        if (!parent || closed) return;
+        // Only lift this window's culling. Hidden or disabled ancestors and
+        // modal input restrictions still apply when activating a task.
+        auto wasCulled = std::exchange(culled, false);
+        if (!GameBase::instance->IsUIInputAllowed(this)) {
+            culled = wasCulled;
+            return;
+        }
         auto min = z, max = z;
         UIWindowZRange(*this, min, max);
         int64_t otherMax = std::numeric_limits<int64_t>::min();
@@ -450,7 +513,7 @@ namespace xx {
     void Window::OnDescendantMouseDown() { BringToFront(); }
 
     int32_t Window::OnMouseDown(int32_t btnId_) {
-        if (!enabled || !visible) return 0;
+        if (!enabled || !IsShown()) return 0;
         BringToFront();
         if (btnId_ == GLFW_MOUSE_BUTTON_LEFT && state != State::Maximized && !modal) {
             auto& g = *GameBase::instance;

@@ -44,9 +44,10 @@ void SceneUIWindow::Demo::Layout() {
 
 void SceneUIWindow::Demo::Update(float delta) {
 	auto w = window.TryGetPointer();
+	if (!w || !w->parent || !w->IsShown() || w->IsMinimized()) return;
 	auto a = arena.TryGetPointer();
 	auto m = marker.TryGetPointer();
-	if (!w || !w->parent || !a || !m || w->IsMinimized()) return;
+	if (!a || !m) return;
 	if (!paused) phase += delta;
 	auto x = (std::sin(phase * 1.3f) * .5f + .5f) * std::max(0.f, a->size.x - 38.f);
 	auto y = (std::sin(phase * 1.9f) * .5f + .5f) * std::max(0.f, a->size.y - 38.f);
@@ -73,6 +74,15 @@ void SceneUIWindow::Init() {
 		dockButtons[i] = button;
 		x += button->size.x + 12;
 	}
+	auto limitText = [this] {
+		auto limit = ui->GetWindowLimit();
+		return limit ? std::format("Window limit: {}", limit) : std::string("Window limit: Off");
+	};
+	auto limitButton = Action(*ui, { x + 12, 344 }, limitText(), {});
+	limitButton->onClicked = [this, button = limitButton.pointer, limitText] {
+		ui->SetWindowLimit(ui->GetWindowLimit() ? 0u : xx::Node::defaultWindowLimit);
+		button->SetTextFTR(limitText());
+	};
 	x = -570;
 	for (auto const& item : std::initializer_list<std::pair<std::string_view, std::function<void()>>>{
 		{ "New window", [this] { AddWindow(); } },
@@ -87,7 +97,7 @@ void SceneUIWindow::Init() {
 		x += button->size.x + 12;
 	}
 	status = Text(*ui, { -570, -306 }, "", 17, accent);
-	Text(*ui, { -570, -332 }, "Task icons: switch/restore; click active to minimize. Start is a placeholder. Esc closes the top window.", 16);
+	Text(*ui, { -570, -332 }, "Click Empty windows to add 100. Toggle the limit to show all. Task icons switch, restore or minimize. Esc closes the top window.", 16);
 	ResetWindows();
 }
 

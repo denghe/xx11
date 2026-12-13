@@ -272,7 +272,7 @@ namespace xx {
 		auto& g = *GameBase::instance;
 		bool active = true;
 		for (Node* node = this; node; node = node->parent.TryGetPointer()) {
-			if (!node->enabled || !node->visible) {
+			if (!node->enabled || !node->IsShown()) {
 				active = false;
 				break;
 			}

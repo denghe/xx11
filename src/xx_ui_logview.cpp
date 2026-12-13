@@ -523,7 +523,7 @@ namespace xx {
 
 	bool LogView::IsActive() const {
 		for (Node const* node = this; node; node = node->parent.TryGetPointer()) {
-			if (!node->visible || !node->enabled) return false;
+			if (!node->IsShown() || !node->enabled) return false;
 		}
 		return true;
 	}
@@ -689,11 +689,11 @@ namespace xx {
 	void LogView::Draw() {
 		auto self = WeakFromThis(this).Lock();
 		if (dirty || children.len < 3) return;
-		if (RefBackground().visible) RefBackground().Draw();
+		if (RefBackground().IsShown()) RefBackground().Draw();
 		DirectDrawTo(worldMinXY, worldSize, [&] {
 			FillZNodes(tmpZNodes, &RefContent(), false);
 			OrderByZDrawAndClear(tmpZNodes);
-			if (RefScrollBar().visible) {
+			if (RefScrollBar().IsShown()) {
 				FillZNodes(tmpZNodes, &RefScrollBar(), false);
 				OrderByZDrawAndClear(tmpZNodes);
 			}

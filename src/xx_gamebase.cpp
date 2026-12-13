@@ -412,7 +412,7 @@ namespace xx {
 		bool IsAttachedUIBranch(Node const* node) {
 			if (!node) return false;
 			for (;;) {
-				if (!node->visible || !node->enabled) return false;
+				if (!node->IsShown() || !node->enabled) return false;
 				auto parent = node->parent.TryGetPointer();
 				if (!parent) return !node->parent.h && node->isUIRoot;
 				auto index = node->indexAtParentChildren;
@@ -484,17 +484,21 @@ namespace xx {
 		return !top || node_->Owns(top);
 	}
 
+	void GameBase::CancelUIMouseHandler() {
+		if (auto handler = uiHandler.Lock()) {
+			if (handler->IsBaseOf<MouseEventHandlerNode>()) static_cast<MouseEventHandlerNode*>(handler.pointer)->pressedInScissor = false;
+			handler->hovered = false;
+			if (handler->IsBaseOf<InteractionNode>()) static_cast<InteractionNode*>(handler.pointer)->LostFocus();
+			if (uiHandler.TryGetPointer() == handler.pointer) uiHandler.Reset();
+		}
+	}
+
 	void GameBase::PushUIModal(Weak<Node> node_) {
 		auto node = node_.Lock();
 		if (!node) return;
 		RemoveUIModal(node.pointer);
 		uiModalStack.Emplace(std::move(node_));
-		if (auto handler = uiHandler.Lock(); handler && !IsUIInputAllowed(handler.pointer)) {
-			if (handler->IsBaseOf<InteractionNode>()) static_cast<InteractionNode*>(handler.pointer)->LostFocus();
-			if (handler->IsBaseOf<MouseEventHandlerNode>()) static_cast<MouseEventHandlerNode*>(handler.pointer)->pressedInScissor = false;
-			handler->hovered = false;
-			if (uiHandler.TryGetPointer() == handler.pointer) uiHandler.Reset();
-		}
+		if (uiHandler && !IsUIInputAllowed(uiHandler.TryGetPointer())) CancelUIMouseHandler();
 		GetUIKeyboardHandler();
 	}
 
@@ -666,7 +670,7 @@ namespace xx {
 		bool valid = bool(handler->parent) && bool(uiKeyboardRoot) && IsUIInputAllowed(handler.pointer);
 		Shared<Node> current = handler;
 		while (valid) {
-			if (!current->visible || !current->enabled) {
+			if (!current->IsShown() || !current->enabled) {
 				valid = false;
 				break;
 			}
@@ -757,10 +761,20 @@ namespace xx {
 
 	void GameBase::UpdateUILayout() {
 		// Layout callbacks may dispatch input or recursively request synchronization.
-		if (updatingUILayout || uiLayoutUpdates.Empty()) return;
+		if (updatingUILayout) return;
+		if (uiLayoutUpdates.Empty() && uiWindowParents.Empty() && !uiHandler && !uiKeyboardHandler) return;
 		updatingUILayout = true;
 		auto guard = MakeScopeGuard([&] { updatingUILayout = false; });
 		UIHoverCacheSuspension hoverScope(*this);
+		// Resolve the cutoff before descendants synchronize their own layout,
+		// including virtualized log rows and popups attached outside the window.
+		for (auto i = uiWindowParents.len - 1; i >= 0; --i) {
+			auto parent = uiWindowParents[i].TryGetPointer();
+			if (!parent || !parent->UpdateWindowCulling()) uiWindowParents.SwapRemoveAt(i);
+		}
+		if (uiHandler && uiHandler->IsCulledInTree()) CancelUIMouseHandler();
+		if (uiKeyboardHandler && uiKeyboardHandler->IsCulledInTree()) SetUIKeyboardHandler({});
+		if (uiLayoutUpdates.Empty()) return;
 		// Keep weak references alive, but verify the live slot before each callback:
 		// a preceding LogView refresh may suspend a whole subtree or reuse its slots.
 		auto pending = uiLayoutUpdates.Clone();

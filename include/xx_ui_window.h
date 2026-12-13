@@ -65,6 +65,7 @@ namespace xx {
 
     private:
         friend struct TaskBar;
+        friend struct Node;
         State state{ State::Normal }, beforeMinimize{ State::Normal };
         XY normalPosition{}, normalAnchor{}, normalSize{}, lastContentSize{};
         XY dragMouse{}, dragPosition{};

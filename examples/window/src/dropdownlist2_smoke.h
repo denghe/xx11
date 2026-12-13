@@ -357,6 +357,17 @@ namespace dropdownlist2_smoke {
             check(root->children.Empty(),
                 "DropDownList2 root-only owner removal defers sibling layer removal until root mutation is finished");
 
+            auto branch = root->Make<xx::Node>();
+            branch->Init();
+            auto field = make(*branch, { -100, 100 }, { 200, 40 }, 2);
+            field->PopList();
+            auto culledPopup = xx::WeakFromThis(&field->RefPopupScrollView());
+            branch->culled = true;
+            game.UpdateUILayout();
+            field->PopList();
+            check(!field->IsOpen() && !culledPopup && !root->FindTopESCHandler(),
+                "culling the field closes its root popup before input and prevents reopening");
+            branch->SwapRemove();
             auto empty = make(*root, { -100, 100 }, { 200, 40 }, 0);
             empty->PopList();
             empty->SetSelectedIndex(0);

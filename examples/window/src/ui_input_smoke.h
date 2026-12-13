@@ -322,75 +322,86 @@ namespace ui_input_smoke {
             game.defaultSkin = hoverSkin;
             auto hoverRoot = xx::MakeShared<xx::Node>();
             hoverRoot->InitRoot(1);
+            auto previousUpdates = std::move(game.uiAutoUpdates);
             auto hoveredSlider = hoverRoot->Make<xx::Slider>();
             hoveredSlider->Init(20, { 600, 100 }, 0, 80, 20, 160, 20, 0.25);
             int changes{};
             hoveredSlider->onChanged = [&](double) { ++changes; };
             auto normal = [&] { return hoveredSlider->RefBackground().s9.color == xx::RGBA8_Red; };
             auto highlighted = [&] { return hoveredSlider->RefBackground().s9.color == xx::RGBA8_Green; };
+            auto scheduled = [&] {
+                int count{};
+                for (auto& slot : game.uiAutoUpdates) if (slot.TryGetPointer() == hoveredSlider.pointer) ++count;
+                return count;
+            };
 
+            check(scheduled() == 0, "idle slider starts outside the automatic update list");
             game.HandleMouseMove({ 650, 140 });
-            hoveredSlider->Update();
-            hoveredSlider->Update();
-            check(owns(hoveredSlider) && hoveredSlider->focused && highlighted()
+            game.HandleMouseMove({ 655, 140 });
+            game.UpdateUI();
+            game.UpdateUI();
+            check(scheduled() == 1 && owns(hoveredSlider) && hoveredSlider->focused && highlighted()
                 && !hoveredSlider->blockMoving && hoveredSlider->value == 0.25 && changes == 0,
-                "slider mouse hover highlights across idle frames without changing its value or firing callbacks");
+                "slider hover schedules one update per frame and highlights without changing its value or firing callbacks");
             game.HandleMouseMove({ 950, 50 });
-            hoveredSlider->Update();
-            check(!owns(hoveredSlider) && !hoveredSlider->focused && normal() && changes == 0,
-                "slider mouse leave restores normal appearance without a click");
+            game.UpdateUI();
+            check(scheduled() == 0 && !owns(hoveredSlider) && !hoveredSlider->focused && normal() && changes == 0,
+                "slider mouse leave unregisters updates and restores normal appearance without a click");
 
-            game.HandleMouseMove({ 650, 140 });
+            // Press directly, without a preceding hover event.
+            game.mousePos = { 650, 140 };
             game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
-            hoveredSlider->Update();
+            check(scheduled() == 1 && hoveredSlider->blockMoving,
+                "pressing a slider without prior hover registers its drag for updates");
+            game.UpdateUI();
             game.HandleMouseMove({ 950, 50 });
-            hoveredSlider->Update();
-            check(owns(hoveredSlider) && hoveredSlider->focused && highlighted()
+            game.UpdateUI();
+            check(scheduled() == 1 && owns(hoveredSlider) && hoveredSlider->focused && highlighted()
                 && hoveredSlider->blockMoving && hoveredSlider->value == 1 && changes == 0,
                 "slider drag outside its bounds retains capture and highlight until release");
             game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
-            hoveredSlider->Update();
-            hoveredSlider->Update();
-            check(!owns(hoveredSlider) && !hoveredSlider->focused && normal()
+            game.UpdateUI();
+            game.UpdateUI();
+            check(scheduled() == 0 && !owns(hoveredSlider) && !hoveredSlider->focused && normal()
                 && !hoveredSlider->blockMoving && changes == 1,
-                "slider release outside restores normal appearance and commits exactly once");
+                "slider release outside unregisters updates, restores normal appearance and commits exactly once");
 
             game.HandleMouseMove({ 650, 140 });
             game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
-            hoveredSlider->Update();
+            game.UpdateUI();
             game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
-            hoveredSlider->Update();
-            hoveredSlider->Update();
-            check(owns(hoveredSlider) && hoveredSlider->focused && highlighted()
+            game.UpdateUI();
+            game.UpdateUI();
+            check(scheduled() == 1 && owns(hoveredSlider) && hoveredSlider->focused && highlighted()
                 && !hoveredSlider->blockMoving && changes == 2,
                 "slider release inside commits exactly once and keeps ordinary hover highlighted");
 
             hoveredSlider->callbackWhenBlockMoving = true;
             game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
-            hoveredSlider->Update();
+            game.UpdateUI();
             auto beforeLive = changes;
             game.HandleMouseMove({ 740, 140 });
-            hoveredSlider->Update();
+            game.UpdateUI();
             auto liveValue = hoveredSlider->value;
             game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
-            hoveredSlider->Update();
+            game.UpdateUI();
             check(changes == beforeLive + 1 && liveValue > 0.7 && hoveredSlider->focused
                 && !hoveredSlider->blockMoving && highlighted(),
                 "slider live drag callback is not repeated when releasing into hover");
 
             hoveredSlider->SetEnabledRecursive(false);
             hoveredSlider->FillTransRecursive();
-            hoveredSlider->Update();
+            game.UpdateUI();
             game.HandleMouseMove({ 650, 140 });
-            check(!hoveredSlider->focused && !owns(hoveredSlider) && normal(),
+            check(scheduled() == 0 && !hoveredSlider->focused && !owns(hoveredSlider) && normal(),
                 "disabled slider releases its hover and cannot highlight again");
             hoveredSlider->SetEnabledRecursive(true);
             hoveredSlider->FillTransRecursive();
             game.HandleMouseMove({ 650, 140 });
             hoveredSlider->SetVisibleRecursive(false);
-            hoveredSlider->Update();
+            game.UpdateUI();
             game.HandleMouseMove({ 650, 140 });
-            check(!hoveredSlider->focused && !owns(hoveredSlider) && normal(),
+            check(scheduled() == 0 && !hoveredSlider->focused && !owns(hoveredSlider) && normal(),
                 "hidden slider releases its hover and cannot highlight again");
             hoveredSlider->SetVisibleRecursive(true);
 
@@ -408,22 +419,23 @@ namespace ui_input_smoke {
             check(owns(hoveredSlider) && hoveredSlider->focused && !lowerButton->focused && highlighted(),
                 "higher slider takes ordinary hover from an overlapping lower button");
             game.HandleMouseMove({ 750, 160 });
-            check(owns(higherButton) && !hoveredSlider->focused && higherButton->focused && normal(),
+            game.UpdateUI();
+            check(scheduled() == 0 && owns(higherButton) && !hoveredSlider->focused && higherButton->focused && normal(),
                 "higher button takes ordinary hover from an overlapping lower slider");
             game.HandleMouseMove({ 950, 50 });
-            higherButton->Update();
+            game.UpdateUI();
             game.HandleMouseMove({ 650, 130 });
             game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
             game.HandleMouseMove({ 750, 160 });
-            hoveredSlider->Update();
+            game.UpdateUI();
             check(owns(hoveredSlider) && hoveredSlider->blockMoving && hoveredSlider->focused
                 && !higherButton->focused && highlighted(),
                 "higher overlapping button cannot steal an active slider drag");
             game.HandleMouseMove({ 950, 50 });
             game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
-            hoveredSlider->Update();
+            game.UpdateUI();
             game.uiHandler.Reset();
-            game.uiAutoUpdates.Clear();
+            game.uiAutoUpdates = std::move(previousUpdates);
             game.defaultSkin = std::move(previousSkin);
         }
 
@@ -1796,6 +1808,71 @@ namespace ui_input_smoke {
             imageLabelButton->Init(1, 0, 0, 20).SetIcon(icon, { 16, 16 }, { 12, 12 }).SetText("A");
             auto checkbox = configRoot->Make<xx::CheckBox>();
             checkbox->Init(1, 0, 0, { 200, 100 }, false).SetText("A");
+            {
+                auto local = configRoot->Make<xx::CheckBox>();
+                local->BeginInit(4, 0, 0, { 120, 20 }, false);
+                local->icon0.uvRect = { 0, 0, 8, 8 };
+                local->icon1.uvRect = { 8, 0, 8, 16 };
+                auto& mark = local->RefCheckMark();
+                mark.position.x -= 2;
+                mark.size = { 16, 12 };
+                mark.color = xx::RGBA8_Green;
+                mark.z = 9;
+                auto& label = local->RefText();
+                label.bmf = makeFont(24);
+                label.fontSize = 12;
+                label.text = U"A";
+                label.z = 10;
+                auto& bg = local->RefBackground();
+                bg.Set(makeAppearance(1, xx::RGBA8_Blue));
+                bg.visible = false;
+                local->onFocusChanged = [](xx::CheckBox& box) {
+                    box.RefBackground().visible = box.focused;
+                    box.RefText().colorplus += 1;
+                };
+                int changes{};
+                local->onValueChanged = [&](int32_t) { ++changes; };
+                check(local->indexAtUiGrid == -1 && label.chars.Empty(),
+                    "BeginInit exposes checkbox parts before layout and hit registration");
+                local->Commit();
+                check(local->indexAtUiGrid != -1 && changes == 0 && !bg.visible && bg.z == 4
+                    && label.chars.len == 1 && label.baseScale == .5f && mark.fixedScale == xx::XY{ 1.5f, 1.5f },
+                    "checkbox Commit prepares text and fits the unchecked frame without firing callbacks");
+                local->SetFocus();
+                configRoot->FillTransRecursive();
+                local->onClicked();
+                check(local->value && changes == 1 && mark.frame.uvRect.x == 8
+                    && mark.fixedScale == xx::XY{ .75f, .75f } && bg.visible && label.colorplus == 2,
+                    "checking changes the frame and scale without repeating the focus callback");
+                local->LostFocus();
+                local->Resize(1.5f);
+                local->SetEnabledRecursive(false);
+                local->onClicked();
+                check(local->value && changes == 1 && !bg.visible && bg.s9.color == xx::RGBA8_Blue
+                    && label.colorplus == 3 && label.z == 10 && mark.z == 9 && mark.color == xx::RGBA8_Green
+                    && mark.position == xx::XY{ 118, 0 } && mark.worldSize == xx::XY{ 24, 18 },
+                    "checkbox preserves local styling through focus loss, resize and a disabled click");
+                local->SetEnabledRecursive(true);
+                local->onClicked();
+                check(!local->value && changes == 2 && mark.frame.uvRect.x == 0 && mark.fixedScale.x == 1.5f,
+                    "unchecking restores the local icon and emits one change");
+                local->SwapRemove();
+            }
+            {
+                auto local = configRoot->Make<xx::CheckBox>();
+                auto preset = firstSkin->checkBox.normal;
+                local->BeginInit(4, 0, 0, { 200, 100 }, true).SetDefaults(preset);
+                local->RefCheckMark().z = 22;
+                local->Commit();
+                preset.icon1.uvRect.x = 42;
+                local->SetSkin(secondSkin);
+                local->FillTransRecursive();
+                check(local->RefCheckMark().z == 22 && local->RefCheckMark().frame.uvRect.x == 0
+                    && local->RefText().bmf == preset.font && local->RefText().position == xx::XY{ 9, 7 }
+                    && local->RefBackground().s9.color == xx::RGBA8_Green,
+                    "checkbox SetDefaults copies one preset and preserves subsequent local overrides");
+                local->SwapRemove();
+            }
             auto styledSlider = configRoot->Make<xx::Slider>();
             styledSlider->Init(1, 0, 0, 100, 20, 100, 20, 0);
             check(styledSlider->RefFill().size.x == 5,

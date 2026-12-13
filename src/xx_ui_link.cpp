@@ -47,7 +47,7 @@ namespace xx {
 		if (!parent || !focused || g.uiHandler.TryGetPointer() != this) return 0;
 		Node* root{};
 		for (Node* node = this; node; node = node->parent.TryGetPointer()) {
-			if (!node->enabled || !node->visible) return 0;
+			if (!node->enabled || !node->IsShown()) return 0;
 			root = node;
 		}
 		if (root == hoverRoot.TryGetPointer() && g.uiCursor_hand.tex) {
@@ -61,7 +61,7 @@ namespace xx {
 		auto& cfg = skin->link.Get(this);
 		if (cfg.underlineThickness <= 0) return;
 		auto& label = RefText();
-		if (!label.visible || label.chars.Empty()) return;
+		if (!label.IsShown() || label.chars.Empty()) return;
 		auto& g = *GameBase::instance;
 		auto& frame = g.uiTextInputRect;
 		if (!frame) return;

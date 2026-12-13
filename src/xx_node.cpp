@@ -43,10 +43,17 @@ namespace xx {
 	}
 
 	bool Node::IsVisible() const {
-		if (!visible) return false;
+		if (!IsShown()) return false;
 		if (scissor && !IsIntersect_BoxBoxF(worldMinXY, worldMaxXY, scissor->worldMinXY, scissor->worldMaxXY)) return false;
 		if (inParentArea && parent) return IsIntersect_BoxBoxF(worldMinXY, worldMaxXY, parent->worldMinXY, parent->worldMaxXY);
 		return IsIntersect_BoxBoxF(worldMinXY, worldMaxXY, GameBase::instance->worldMinXY, GameBase::instance->worldMaxXY);
+	}
+
+	bool Node::IsCulledInTree() const {
+		for (auto node = this; node; node = node->parent.TryGetPointer()) {
+			if (node->culled) return true;
+		}
+		return false;
 	}
 
 	bool Node::PosInArea(XY pos_) const {
@@ -147,7 +154,7 @@ namespace xx {
 	}
 
 	void Node::FindTopESCHandler(Node*& out, int64_t& minZ) {
-		if (!visible || !enabled) return;
+		if (!IsShown() || !enabled) return;
 		if (escHandler && (z > minZ || (!out && z == minZ))) {
 			out = this;
 			minZ = z;
@@ -258,7 +265,7 @@ namespace xx {
 
 	void FillZNodes(List<ZNode>& zns, Node* n, bool skipScissorContent) {
 		assert(n);
-		if (!n->visible) return;
+		if (!n->IsShown()) return;
 		if (skipScissorContent) {
 			if (n->scissor && n->scissor == n->parent) return;
 		}

@@ -59,8 +59,9 @@ namespace {
 		}
 	};
 
-	void Label(xx::Node& root, XY pos, Text text, float size = 11, XY anchor = gg.a4, xx::RGBA8 color = lavender) {
-		root.Make<PanelLabel>()->Init(textLayer, pos, anchor, size, color, 1, root.skin->font).SetText(text);
+	void Label(xx::Node& root, xx::Shared<xx::BMFont> const& font, XY pos, Text text,
+		float size = 11, XY anchor = gg.a4, xx::RGBA8 color = lavender) {
+		root.Make<PanelLabel>()->Init(textLayer, pos, anchor, size, color, 1, font).SetText(text);
 	}
 
 	struct Action : xx::Button {
@@ -80,26 +81,13 @@ namespace {
 		return { p.pics_settings_button, 1, p._scale9_pics_settings_button };
 	}
 
-	void Footer(xx::Node& root, float x, float y, float width, Text text, Face face, std::function<void()> click) {
+	void Footer(xx::Node& root, xx::Shared<xx::BMFont> const& font, float x, float y, float width,
+		Text text, Face face, std::function<void()> click) {
 		auto pos = At(x, y);
 		root.Make<xx::Scale9>()->Init(3, pos, gg.a7, { width, 37 }, ButtonFace(face));
 		auto button = root.Make<Action>();
 		button->Init(6, pos, gg.a7, { width, 34 }).onClicked = std::move(click);
-		Label(root, pos + XY{ width / 2, -15 }, text, 16, gg.a5, cream);
-	}
-
-	xx::Shared<xx::UIDefaults> SettingsDefaults() {
-		auto d = xx::MakeShared<xx::UIDefaults>(*gg.defaultSkin);
-		auto const& p = gg.tp_skin1;
-		d->font = PanelFont();
-		auto& box = d->checkBox.normal;
-		box.background = {};
-		box.paddings = { 0, 2, 0, 0 };
-		box.icon0 = p.pics_settings_checkbox_off;
-		box.icon1 = p.pics_settings_checkbox_on;
-		d->checkBox.highlight = box;
-		d->checkBox.highlight.background = { p.pics_s9w, .25f, p._scale9_pics_s9w, { 55, 45, 93, 255 } };
-		return d;
+		Label(root, font, pos + XY{ width / 2, -15 }, text, 16, gg.a5, cream);
 	}
 
 	struct Choice : xx::Node {
@@ -122,19 +110,18 @@ namespace {
 void SceneSettings::Init() {
 	gg.SetUIKeyboardHandler({});
 	background = gg.LoadTexture("res/settings_bg.png");
+	font = PanelFont();
 	ui.Emplace()->InitRoot(PanelScale());
-	ui->SetSkin(SettingsDefaults());
 	BuildPanel();
 }
 
 void SceneSettings::BuildPanel() {
 	// All preview values live in the controls. Rebuild only this tree on reset.
 	ui->Clear();
-	auto& skin = ui->skin;
 	auto const& p = gg.tp_skin1;
 	ui->Make<xx::Scale9>()->Init(1, At(0, 0), gg.a7, { 648, 484 },
 		p.pics_settings_panel, p._scale9_pics_settings_panel);
-	Label(*ui, At(29, 28), U"设置", 23, gg.a4, cream);
+	Label(*ui, font, At(29, 28), U"设置", 23, gg.a4, cream);
 	for (auto y : { 49, 51 }) {
 		ui->Make<xx::Image>()->Init(3, At(18, y), gg.a7, gg.tp_base.ui_dot,
 			{ 612, 1 }, false, {}, { 106, 94, 158, 255 });
@@ -142,18 +129,27 @@ void SceneSettings::BuildPanel() {
 	auto group = [&](float x, float y, float height, Text text) {
 		ui->Make<xx::Scale9>()->Init(2, At(x, y), gg.a7, { columnWidth, height },
 			p.pics_settings_group, p._scale9_pics_settings_group);
-		Label(*ui, At(x + 11, y + 15), text, 16, gg.a4, cream);
+		Label(*ui, font, At(x + 11, y + 15), text, 16, gg.a4, cream);
 	};
 	auto check = [&](float x, float y, Text text, bool value) {
-		Label(*ui, At(x + 11, y), text);
+		Label(*ui, font, At(x + 11, y), text);
 		auto box = ui->Make<xx::CheckBox>();
-		box->SetSkin(skin);
-		box->Init(4, At(x + 6, y), gg.a4, { columnWidth - 12, 20 }, value);
+		box->BeginInit(4, At(x + 6, y), gg.a4, { columnWidth - 12, 20 }, value);
+		box->icon0 = p.pics_settings_checkbox_off;
+		box->icon1 = p.pics_settings_checkbox_on;
+		box->RefCheckMark().position.x -= 2;
+		auto& bg = box->RefBackground();
+		bg.Set(p.pics_s9w, p._scale9_pics_s9w, .25f, { 55, 45, 93, 255 });
+		bg.visible = false;
+		box->onFocusChanged = [](xx::CheckBox& b) {
+			b.RefBackground().visible = b.focused;
+		};
 		box->onValueChanged = [](int32_t) {};
+		box->Commit();
 		return box;
 	};
 	auto slider = [&](float x, float y, Text text, double value, SliderType type) {
-		Label(*ui, At(x + 11, y), text);
+		Label(*ui, font, At(x + 11, y), text);
 		auto s = ui->Make<xx::Slider>();
 		s->BeginInit(4, At(x + 135, y), gg.a4, 20, 5, 92, 45, value);
 		auto& track = s->RefBackground();
@@ -170,7 +166,7 @@ void SceneSettings::BuildPanel() {
 		thumb.size = 12;
 		auto& label = s->RefValueText();
 		label.z = textLayer;
-		label.bmf = skin->font;
+		label.bmf = font;
 		label.fontSize = 12;
 		label.color = cream;
 		label.colorplus = 1.15f;
@@ -207,11 +203,11 @@ void SceneSettings::BuildPanel() {
 			direction > 0 ? p.pics_settings_arrow_right : p.pics_settings_arrow_left);
 	};
 	auto choice = [&](float y, Text text, std::vector<Text> options, int index) {
-		Label(*ui, At(right + 11, y), text);
+		Label(*ui, font, At(right + 11, y), text);
 		auto c = ui->Make<Choice>();
 		c->Init(4, At(right + 231, y));
 		c->options = std::move(options);
-		c->Make<PanelLabel>()->Init(textLayer, { 0, 2 }, gg.a5, 11.5f, cream, 1, skin->font);
+		c->Make<PanelLabel>()->Init(textLayer, { 0, 2 }, gg.a5, 11.5f, cream, 1, font);
 		int count = int(c->options.size());
 		for (int i = 0; i < count; ++i) {
 			c->Make<xx::Image>()->Init(8, { 4 * i - 2 * (count - 1), -7 }, gg.a5, gg.tp_base.ui_dot, 2);
@@ -226,10 +222,10 @@ void SceneSettings::BuildPanel() {
 		c->Select(index);
 	};
 	auto view = [&](float y, Text text, std::function<void()> click) {
-		Label(*ui, At(left + 11, y), text);
+		Label(*ui, font, At(left + 11, y), text);
 		auto button = ui->Make<Action>();
 		button->Init(5, At(left + 6, y), gg.a4, { columnWidth - 12, 20 }).onClicked = std::move(click);
-		Label(*ui, At(left + 265, y), U"查看", 11, gg.a6, cream);
+		Label(*ui, font, At(left + 265, y), U"查看", 11, gg.a6, cream);
 		arrow(*ui, At(left + 273, y), 1);
 	};
 
@@ -259,7 +255,7 @@ void SceneSettings::BuildPanel() {
 	check(right, 171, U"垂直同步", true);
 	choice(196, U"帧率上限", { U"30", U"60", U"120", U"144", U"不限" }, 2);
 	fps = ui->Make<PanelLabel>();
-	fps->Init(textLayer, {}, gg.a7, 11, cream, 1, skin->font).SetText("120 FPS");
+	fps->Init(textLayer, {}, gg.a7, 11, cream, 1, font).SetText("120 FPS");
 	check(right, 221, U"显示帧率", true)->onValueChanged = [this](int32_t v) { fps->visible = v != 0; };
 	choice(246, U"图形接口", { U"自动", U"DirectX 11", U"Vulkan" }, 0);
 	check(right, 271, U"失去焦点自动暂停", true);
@@ -269,26 +265,25 @@ void SceneSettings::BuildPanel() {
 	check(right, 367, U"显示器边框", false);
 	check(right, 392, U"画面网点", false);
 
-	Footer(*ui, 27, 428, 106, U"恢复默认", Face::Normal, [this] { BuildPanel(); });
-	Footer(*ui, 147, 428, 138, U"清空进度", Face::Clear, [this] {
+	Footer(*ui, font, 27, 428, 106, U"恢复默认", Face::Normal, [this] { BuildPanel(); });
+	Footer(*ui, font, 147, 428, 138, U"清空进度", Face::Clear, [this] {
 		ShowDialog(U"清空进度", U"这是设置界面演示，没有需要清空的进度");
 	});
-	Footer(*ui, 299, 428, 106, U"制作名单", Face::Normal, [this] {
+	Footer(*ui, font, 299, 428, 106, U"制作名单", Face::Normal, [this] {
 		ShowDialog(U"制作名单", U"xx11   /   examples_joypad");
 	});
-	Footer(*ui, 523, 428, 98, U"返回", Face::Back, [] { gg.SwitchScene<SceneMenu>(); });
+	Footer(*ui, font, 523, 428, 98, U"返回", Face::Back, [] { gg.SwitchScene<SceneMenu>(); });
 	OnResize(false);
 }
 
 void SceneSettings::ShowDialog(Text title, Text message) {
 	dialog.Emplace()->InitRoot(PanelScale());
-	dialog->SetSkin(ui->skin);
 	auto const& p = gg.tp_skin1;
 	dialog->Make<xx::Scale9>()->Init(1, {}, gg.a5, { 360, 152 },
 		p.pics_settings_panel, p._scale9_pics_settings_panel);
-	Label(*dialog, { 0, 43 }, title, 18, gg.a5, cream);
-	Label(*dialog, { 0, 6 }, message, 12, gg.a5, cream);
-	Footer(*dialog, 275, 262, 98, U"返回", Face::Back, [this] { CloseDialog(); });
+	Label(*dialog, font, { 0, 43 }, title, 18, gg.a5, cream);
+	Label(*dialog, font, { 0, 6 }, message, 12, gg.a5, cream);
+	Footer(*dialog, font, 275, 262, 98, U"返回", Face::Back, [this] { CloseDialog(); });
 	gg.PushUIModal(dialog);
 }
 

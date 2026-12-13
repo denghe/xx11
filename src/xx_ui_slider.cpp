@@ -95,7 +95,6 @@ namespace xx {
 		displayedValue = -1;
 		if (!followDefaults) RefCaption().RebuildGlyphs();
 		FillTransRecursive();
-		TryRegisterAutoUpdate();
 		return *this;
 	}
 
@@ -144,8 +143,8 @@ namespace xx {
 		if (!blockMoving) return;
 		blockMoving = false;
 		if (valueBak != value) {
-			onChanged(value);
 			valueBak = value;
+			onChanged(value);
 		}
 	}
 
@@ -165,6 +164,12 @@ namespace xx {
 		}
 		FillTransRecursive();
 		blockMoving = true;
+	}
+
+	void Slider::SetFocus() {
+		// Both hover and a press without a preceding mouse move need leave/drag updates.
+		TryRegisterAutoUpdate();
+		InteractionNode::SetFocus();
 	}
 
 	int32_t Slider::OnMouseDown(int32_t btnId_) {
@@ -212,7 +217,7 @@ namespace xx {
 		auto& g = *GameBase::instance;
 		bool active = true;
 		for (Node* node = this; node; node = node->parent.TryGetPointer()) {
-			if (!node->enabled || !node->visible) {
+			if (!node->enabled || !node->IsShown()) {
 				active = false;
 				break;
 			}
@@ -221,15 +226,16 @@ namespace xx {
 			SetToUIHandler(false);
 			LostFocus();
 			DragEnd();
-			return 0;
+			// Focus or change callbacks may already have started another interaction.
+			return !focused && !blockMoving;
 		}
 
 		if (blockMoving && g.mouse[GLFW_MOUSE_BUTTON_LEFT]) {
 			if (!focused) SetFocus();
 			MousePos2Value();
 			if (callbackWhenBlockMoving && valueBak != value) {
-				onChanged(value);
 				valueBak = value;
+				onChanged(value);
 				FillTransRecursive();
 			}
 			return 0;
@@ -237,6 +243,7 @@ namespace xx {
 
 		// Releasing a drag inside the control returns to ordinary hover.
 		DragEnd();
+		if (blockMoving) return 0;
 		if (g.uiHandler.TryGetPointer() == this && MousePosInArea() && PosInScissor(g.mousePos)) {
 			if (!focused) SetFocus();
 		}
@@ -244,6 +251,6 @@ namespace xx {
 			SetToUIHandler(false);
 			LostFocus();
 		}
-		return 0;
+		return !focused && !blockMoving;
 	}
 }

@@ -1,8 +1,11 @@
 """Build the UI window benchmark; --run executes it on an invisible desktop.
 
     python tests/window/build_ui_window_benchmark.py --run -- C:/Codes/xx11/build/ui-window-benchmark/results.csv 5000
+    python tests/window/build_ui_window_benchmark.py --run -- C:/Codes/xx11/build/ui-window-benchmark/unlimited.csv 5000 0
 
 Arguments after -- are forwarded to the benchmark after its resource directory.
+The optional window limit follows the maximum window count and defaults to 100.
+Pass 0 to disable the limit.
 The existing Ninja Release build supplies the application objects and libraries.
 """
 

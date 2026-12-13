@@ -24,20 +24,18 @@ namespace xx {
 		color = color_;
 		colorplus = colorplus_;
 
-		if (keepAspect_) {
-			auto s = fixedSize_.x / frame.uvRect.w;
-			if (frame.uvRect.h * s > fixedSize_.y) {
-				s = fixedSize_.y / frame.uvRect.h;
-			}
-			fixedScale = s;
-		}
-		else {
-			fixedScale.x = fixedSize_.x / frame.uvRect.w;
-			fixedScale.y = fixedSize_.y / frame.uvRect.h;
-		}
-
+		RebuildScale(keepAspect_);
 		FillTrans();
 		return *this;
+	}
+
+	void Image::RebuildScale(bool keepAspect_) {
+		if (!frame.uvRect.w || !frame.uvRect.h) {
+			fixedScale = 0;
+			return;
+		}
+		fixedScale = { size.x / frame.uvRect.w, size.y / frame.uvRect.h };
+		if (keepAspect_) fixedScale = std::min(fixedScale.x, fixedScale.y);
 	}
 
 	void Image::Draw() {

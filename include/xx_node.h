@@ -6,6 +6,7 @@
 #include "xx_ui_skin.h"
 
 namespace xx {
+    struct Window;
 
     // For rich text labels.
     enum class VAligns : uint8_t {
@@ -51,6 +52,7 @@ namespace xx {
         float alpha{ 1 };											// Used by logic and rendering.
         bool inParentArea{ true };									// Controls visibility checks against the parent's bounds; false for dropdown lists.
         bool visible{ true };										// false: do not draw
+        bool culled{};                                             // Temporarily exclude this branch from drawing and input.
         bool enabled{ true };										// When false, suppress callbacks and use the dark appearance.
         bool selected{ false };										// draw: always highlight
         bool focused{ false };										// true: highlight
@@ -70,6 +72,8 @@ namespace xx {
 
         // Used by FillZNodes when collecting nodes for drawing.
         bool IsVisible() const;
+        bool IsShown() const { return visible && !culled; }
+        bool IsCulledInTree() const;
         bool PosInArea(XY pos_) const;
         bool PosInScissor(XY pos_) const;
 
@@ -104,6 +108,12 @@ namespace xx {
         // for ui root node only
         Node& InitRoot(XY scale_);
 
+        // Maximum ordinary Window children shown at once. Zero disables culling.
+        // The next UpdateUILayout synchronizes the limit and direct z / visible edits.
+        static constexpr uint32_t defaultWindowLimit = 100;
+        void SetWindowLimit(uint32_t limit) { windowLimit = limit; }
+        uint32_t GetWindowLimit() const { return windowLimit; }
+
         // Unsafe: a reference bound to the return value (e.g. auto& rtv = ...) may be invalidated when the children buffer is reallocated.
         template<typename T, typename = std::enable_if_t<std::is_base_of_v<Node, T>>>
         Shared<T>& Add(Shared<T> c) {
@@ -114,6 +124,10 @@ namespace xx {
             c->indexAtParentChildren = children.len;
             c->scissor = scissor;
             c->inParentArea = !size.IsZeroSimple();
+            if constexpr (std::is_base_of_v<Window, T>) {
+                c->culled = false;
+                RegisterWindowParent();
+            }
             return (Shared<T>&)children.Emplace(std::move(c));
         }
 
@@ -160,6 +174,12 @@ namespace xx {
         T* FindFirstType() {
             return (T*)FindFirstTypeId(T::cTypeId);
         }
+
+    private:
+        friend struct GameBase;
+        uint32_t windowLimit{ defaultWindowLimit };
+        void RegisterWindowParent();
+        bool UpdateWindowCulling();
     };
 
 
