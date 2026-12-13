@@ -8,18 +8,25 @@ namespace xx {
 
 	struct CheckBox : Button {
 		static constexpr uint32_t cTypeId{ 0x00041111 };
+
+	private:
+		UIState lastState{ UIState::Unknown };
+
+	public:
 		bool value{};
 		Frame icon0{}, icon1{};
-		void (*onFocusChanged)(CheckBox&){};
+		// Style the parts on the first layout and on effective state transitions.
+		void (*onStateChanged)(CheckBox&, UIState){};
 		std::function<void(int32_t)> onValueChanged = [](bool v) { printf("CheckBox value = %d", v); };
 
-		// Shorthand that follows the shared normal/highlight/dark defaults.
+		// Copy the selected defaults and state callback once, then commit.
 		CheckBox& Init(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_);
 
 		// Configure the children directly. Layout only selects and fits the mark's frame.
 		CheckBox& BeginInit(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_);
 		CheckBox& SetDefaults(CheckBoxDefaults const& cfg);
 		CheckBox& Commit();
+		CheckBox& SetColorplus(float v);
 
 		void ApplyLayout() override;
 
@@ -32,9 +39,6 @@ namespace xx {
 			RefText().SetText(txt_);
 			return *this;
 		}
-
-	private:
-		bool followDefaults{}, wasFocused{};
 	};
 
 }

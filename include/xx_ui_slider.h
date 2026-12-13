@@ -13,14 +13,20 @@ namespace xx {
 		double value{}, valueBak{};	// 0 ~ 1
 		bool blockMoving{};
 
+	private:
+		UIState lastState{ UIState::Unknown };
+		float minFillWidth{};
+		double displayedValue{ -1 };
+
+	public:
 		std::function<void(double)> onChanged = [](double v) { printf("Slider changed. v = %f\n", v); };
 		std::function<std::string(double)> valueToString = [](double v)->std::string {
 			return std::to_string(int32_t(v * 100));
 		};
-		// For BeginInit, style the parts on focus transitions before the children refresh.
-		void (*onFocusChanged)(Slider&){};
+		// Style the parts on the first layout and on effective state transitions.
+		void (*onStateChanged)(Slider&, UIState){};
 
-		// Shorthand for controls that follow the shared normal/highlight/dark defaults.
+		// Copy the selected defaults and state callback once, then commit.
 		Slider& Init(int64_t z_, XY position_, XY anchor_, float height_,
 			float widthTxtLeft_, float widthBar_, float widthTxtRight_, double value_);
 
@@ -33,6 +39,7 @@ namespace xx {
 		Slider& SetDefaults(SliderDefaults const& cfg);
 		// Commit again after changing the formatter or editing label fields directly.
 		Slider& Commit();
+		Slider& SetColorplus(float v);
 
 		void ApplyLayout() override;
 
@@ -59,10 +66,5 @@ namespace xx {
 		virtual int32_t OnMouseDown(int32_t btnId_) override;
 		int32_t OnMouseMove() override;
 		int32_t Update() override;
-
-	private:
-		bool followDefaults{}, wasFocused{};
-		float minFillWidth{};
-		double displayedValue{ -1 };
 	};
 }

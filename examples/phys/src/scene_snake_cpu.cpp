@@ -86,17 +86,16 @@ void SceneSnakeCpu::Init() {
     label({20, -258}, "Body segments  /  0 - 100", 19, xx::RGBA8_White);
 
     auto skin = xx::MakeShared<xx::Skin>(*gg.defaultSkin);
-    skin->slider.normal.paddings = {8, 0, 8, 0};
-    skin->slider.normal.background.color = {25, 38, 49, 255};
-    skin->slider.normal.bar.color = accent;
-    skin->slider.normal.textColor = xx::RGBA8_White;
-    skin->slider.highlight = skin->slider.dark = skin->slider.normal;
+    skin->slider.paddings = {8, 0, 8, 0};
+    skin->slider.background.color = {25, 38, 49, 255};
+    skin->slider.bar.color = accent;
+    skin->slider.textColor = xx::RGBA8_White;
+    skin->slider.onStateChanged = nullptr;
     skin->textInput.normal.paddings = skin->textInput.highlight.paddings
         = skin->textInput.dark.paddings = {8, 12, 8, 12};
     skin->labelButton.normal.paddings = skin->labelButton.highlight.paddings
         = skin->labelButton.dark.paddings = {8, 20, 8, 20};
-    skin->checkBox.normal.paddings = skin->checkBox.highlight.paddings
-        = skin->checkBox.dark.paddings = {8, 20, 8, 20};
+    skin->checkBox.paddings = {8, 20, 8, 20};
 
     auto slider = [&](float y, double value, std::function<std::string(double)> format,
                       std::function<void(double)> changed, bool live = true) {

@@ -143,9 +143,10 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 		label->Init(z + 2, pos, gg.a7, size, color).SetText(value);
 		return label;
 	};
+	auto compact = CompactSkin();
 	auto button = [&](XY pos, std::string_view value, std::function<void()> callback) {
 		auto b = body->Make<xx::LabelButton>();
-		b->SetSkin(CompactSkin());
+		b->SetSkin(compact);
 		b->Init(z + 10, pos, gg.a7, 18).SetTextFTR(value).onClicked = std::move(callback);
 		return b;
 	};
@@ -161,20 +162,19 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 		if (demo->counter) demo->counter->SetText("Button clicks: 0");
 	});
 	auto pause = body->Make<xx::CheckBox>();
-	pause->SetSkin(CompactSkin());
+	pause->SetSkin(compact);
 	pause->Init(z + 10, { 338, -118 }, gg.a7, { 232, 42 }, false).SetText("Pause scene");
 	pause->onValueChanged = [demo](int32_t value) { demo->paused = value != 0; };
 	pause->FillTransRecursive();
-	auto toggleSkin = CompactSkin();
-	for (auto* state : { &toggleSkin->checkBox.normal, &toggleSkin->checkBox.highlight, &toggleSkin->checkBox.dark })
-		state->paddings = { 10, 10, 10, 10 };
+	auto toggleDefaults = compact->checkBox;
+	toggleDefaults.paddings = { 10, 10, 10, 10 };
 	float toggleX = 20;
 	for (int32_t i = 0; i < 4; ++i) {
 		constexpr std::array<std::string_view, 4> names{ "Min", "Max", "Close", "Frame icons" };
 		auto toggle = body->Make<xx::CheckBox>();
-		toggle->SetSkin(toggleSkin);
 		auto width = i == 3 ? 176.f : 122.f;
-		toggle->Init(z + 10, { toggleX, -166 }, gg.a7, { width, 42 }, i < 3 || id % 2 == 0).SetText(names[i]);
+		toggle->BeginInit(z + 10, { toggleX, -166 }, gg.a7, { width, 42 }, i < 3 || id % 2 == 0)
+			.SetDefaults(toggleDefaults).Commit().SetText(names[i]);
 		toggle->onValueChanged = [demo, i](int32_t value) {
 			if (auto window = demo->window.Lock()) {
 				if (i == 3) SetWindowFrames(*window, value != 0);
@@ -189,7 +189,7 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 	}
 	text({ 20, -220 }, "Nested scene view / scroll or drag to explore", 16, accent);
 	auto viewport = body->Make<xx::ScrollView>();
-	viewport->SetSkin(CompactSkin());
+	viewport->SetSkin(compact);
 	viewport->Init(z + 4, { 20, -246 }, gg.a7, 1, { 560, 126 }, { 688, 222 });
 	viewport->SetHorizontalScrollBarEnabled(true, 12);
 	viewport->SetVerticalScrollBarEnabled(true, 12);

@@ -37,26 +37,22 @@ void SceneS9BTest::Init() {
 	ui->Make<xx::Label>()->Init(1, { -610, 330 }, { 0, .5f }, 16)
 		.SetText("common_bg + common_bg_border");
 	ui->Make<xx::Label>()->Init(1, { -610, 300 }, { 0, .5f }, 16).SetText("Esc: back to menu");
-	auto controlSkin = xx::MakeShared<xx::Skin>(*gg.defaultSkin);
-	for (auto* cfg : { &controlSkin->slider.normal, &controlSkin->slider.highlight, &controlSkin->slider.dark }) {
-		cfg->paddings = { 10, 12, 10, 12 };
-	}
-	for (auto* cfg : { &controlSkin->checkBox.normal, &controlSkin->checkBox.highlight, &controlSkin->checkBox.dark }) {
-		cfg->paddings = { 12, 12, 12, 12 };
-	}
+	auto checkDefaults = gg.defaultSkin->checkBox;
+	checkDefaults.paddings = { 12, 12, 12, 12 };
 	auto borderCheckBox = ui->Make<xx::CheckBox>();
-	borderCheckBox->SetSkin(controlSkin);
-	borderCheckBox->Init(2, { -180, 355 }, gg.a5, { 160, 44 }, borderEnabled).SetText("Border");
+	borderCheckBox->BeginInit(2, { -180, 355 }, gg.a5, { 160, 44 }, borderEnabled)
+		.SetDefaults(checkDefaults).Commit().SetText("Border");
 	borderCheckBox->onValueChanged = [this](int32_t value) {
 		borderEnabled = value != 0;
 		UpdateS9B();
 	};
+	auto sliderDefaults = gg.defaultSkin->slider;
+	sliderDefaults.paddings = { 10, 12, 10, 12 };
 	auto texScaleSlider = ui->Make<xx::Slider>();
-	texScaleSlider->SetSkin(controlSkin);
 	texScaleSlider->callbackWhenBlockMoving = true;
 	texScaleSlider->valueToString = [](double value) { return std::format("{:.2f}", ToTexScale(value)); };
-	texScaleSlider->Init(2, { 230, 355 }, gg.a5, 44, 140, 300, 100,
-		(texScale - minTexScale) / (maxTexScale - minTexScale));
+	texScaleSlider->BeginInit(2, { 230, 355 }, gg.a5, 44, 140, 300, 100,
+		(texScale - minTexScale) / (maxTexScale - minTexScale)).SetDefaults(sliderDefaults).Commit();
 	texScaleSlider->RefCaption().SetText("Tex scale");
 	texScaleSlider->onChanged = [this](double value) {
 		texScale = ToTexScale(value);

@@ -16,9 +16,8 @@ namespace xx {
 
 	Slider& Slider::Init(int64_t z_, XY position_, XY anchor_, float height_,
 		float widthTxtLeft_, float widthBar_, float widthTxtRight_, double value_) {
-		BeginInit(z_, position_, anchor_, height_, widthTxtLeft_, widthBar_, widthTxtRight_, value_);
-		followDefaults = true;
-		return Commit();
+		return BeginInit(z_, position_, anchor_, height_, widthTxtLeft_, widthBar_, widthTxtRight_, value_)
+			.SetDefaults(skin->slider).Commit();
 	}
 
 	Slider& Slider::BeginInit(int64_t z_, XY position_, XY anchor_, float height_,
@@ -26,8 +25,9 @@ namespace xx {
 		assert(children.Empty());
 		assert(typeId == cTypeId);
 		assert(widthBar_ > 0);
-		followDefaults = false;
-		focused = wasFocused = false;
+		onStateChanged = nullptr;
+		lastState = UIState::Unknown;
+		focused = false;
 		minFillWidth = 0;
 		z = z_;
 		position = position_;
@@ -66,6 +66,8 @@ namespace xx {
 	}
 
 	Slider& Slider::SetDefaults(SliderDefaults const& cfg) {
+		onStateChanged = cfg.onStateChanged;
+		lastState = UIState::Unknown;
 		auto h = height - cfg.paddings.TopBottom();
 		auto const& font = cfg.font ? cfg.font : skin->font;
 		auto setLabel = [&](Label& label, XY pos, XY anchor) {
@@ -73,11 +75,8 @@ namespace xx {
 			label.anchor = anchor;
 			label.color = cfg.textColor;
 			label.colorplus = cfg.colorplus;
-			if (label.bmf != font || label.fontSize != h) {
-				label.bmf = font;
-				label.fontSize = h;
-				label.RebuildGlyphs();
-			}
+			label.bmf = font;
+			label.fontSize = h;
 		};
 		setLabel(RefCaption(), cfg.paddings.LeftBottom(), 0);
 		setLabel(RefValueText(), { size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 });
@@ -93,26 +92,23 @@ namespace xx {
 	Slider& Slider::Commit() {
 		assert(children.len >= 5);
 		displayedValue = -1;
-		if (!followDefaults) RefCaption().RebuildGlyphs();
+		RefCaption().RebuildGlyphs();
 		FillTransRecursive();
+		return *this;
+	}
+
+	Slider& Slider::SetColorplus(float v) {
+		RefCaption().colorplus = RefValueText().colorplus = v;
+		RefBackground().s9.colorplus = RefFill().s9.colorplus = RefThumb().s9.colorplus = v;
 		return *this;
 	}
 
 	void Slider::ApplyLayout() {
 		if (children.len < 5) return;
 		assert(value >= 0 && value <= 1);
-		if (followDefaults) {
-			SetDefaults(skin->slider.Get(this));
-			RefBackground().size = size;
-			RefBackground().z = z;
-			RefFill().z = RefCaption().z = RefValueText().z = z + 1;
-			RefThumb().z = z + 2;
-			RefFill().position = { widthTxtLeft, height * .5f };
-			RefThumb().position.y = height * .5f;
-		}
-		else if (focused != wasFocused) {
-			wasFocused = focused;
-			if (onFocusChanged) onFocusChanged(*this);
+		if (auto state = GetState(); state != lastState) {
+			lastState = state;
+			if (onStateChanged) onStateChanged(*this, state);
 		}
 		auto& fill = RefFill();
 		auto x = widthTxtLeft + float(value) * widthBar;

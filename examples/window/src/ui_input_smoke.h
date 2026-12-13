@@ -305,20 +305,19 @@ namespace ui_input_smoke {
             auto font = xx::MakeShared<xx::BMFont>();
             font->charArray.fill({});
             font->fontSize = font->lineHeight = 32;
-            for (auto* cfg : { &hoverSkin->slider.normal, &hoverSkin->slider.highlight }) {
-                cfg->font = font;
-                cfg->paddings = { 20, 40, 20, 40 };
-                for (auto* appearance : { &cfg->background, &cfg->bar, &cfg->block }) {
-                    appearance->frame.uvRect = { 0, 0, 16, 16 };
-                    appearance->textureScale = { 3, 3 };
-                    appearance->center = { 2, 2, 2, 2 };
-                    appearance->color = xx::RGBA8_White;
-                }
+            auto& cfg = hoverSkin->slider;
+            cfg.font = font;
+            cfg.paddings = { 20, 40, 20, 40 };
+            for (auto* appearance : { &cfg.background, &cfg.bar, &cfg.block }) {
+                appearance->frame.uvRect = { 0, 0, 16, 16 };
+                appearance->textureScale = { 3, 3 };
+                appearance->center = { 2, 2, 2, 2 };
+                appearance->color = xx::RGBA8_White;
             }
-            hoverSkin->slider.normal.background.color = xx::RGBA8_Red;
-            hoverSkin->slider.highlight.background.color = xx::RGBA8_Green;
-            hoverSkin->slider.dark = hoverSkin->slider.normal;
-            hoverSkin->slider.dark.colorplus = 0.5f;
+            cfg.onStateChanged = [](xx::Slider& s, xx::UIState state) {
+                s.RefBackground().s9.color = state == xx::UIState::Disabled ? xx::RGBA8_Blue
+                    : state == xx::UIState::Highlight ? xx::RGBA8_Green : xx::RGBA8_Red;
+            };
             game.defaultSkin = hoverSkin;
             auto hoverRoot = xx::MakeShared<xx::Node>();
             hoverRoot->InitRoot(1);
@@ -335,14 +334,15 @@ namespace ui_input_smoke {
                 return count;
             };
 
-            check(scheduled() == 0, "idle slider starts outside the automatic update list");
+            cfg.onStateChanged = nullptr;
+            check(scheduled() == 0 && normal(), "idle slider applies its default callback once without scheduling updates");
             game.HandleMouseMove({ 650, 140 });
             game.HandleMouseMove({ 655, 140 });
             game.UpdateUI();
             game.UpdateUI();
             check(scheduled() == 1 && owns(hoveredSlider) && hoveredSlider->focused && highlighted()
                 && !hoveredSlider->blockMoving && hoveredSlider->value == 0.25 && changes == 0,
-                "slider hover schedules one update per frame and highlights without changing its value or firing callbacks");
+                "slider hover schedules one update and uses the copied callback without changing the value");
             game.HandleMouseMove({ 950, 50 });
             game.UpdateUI();
             check(scheduled() == 0 && !owns(hoveredSlider) && !hoveredSlider->focused && normal() && changes == 0,
@@ -393,8 +393,22 @@ namespace ui_input_smoke {
             hoveredSlider->FillTransRecursive();
             game.UpdateUI();
             game.HandleMouseMove({ 650, 140 });
-            check(scheduled() == 0 && !hoveredSlider->focused && !owns(hoveredSlider) && normal(),
-                "disabled slider releases its hover and cannot highlight again");
+            check(scheduled() == 0 && !hoveredSlider->focused && !owns(hoveredSlider)
+                && hoveredSlider->RefBackground().s9.color == xx::RGBA8_Blue,
+                "disabled slider releases hover and stays disabled after focus loss");
+            hoveredSlider->SetEnabledRecursive(true);
+            hoveredSlider->FillTransRecursive();
+            check(normal() && scheduled() == 0, "re-enabling an idle slider restores its normal appearance immediately");
+            game.HandleMouseMove({ 650, 140 });
+            game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+            auto captured = hoveredSlider->blockMoving && owns(hoveredSlider);
+            hoveredSlider->SetEnabledRecursive(false);
+            hoveredSlider->FillTransRecursive();
+            game.UpdateUI();
+            check(captured && scheduled() == 0 && !hoveredSlider->blockMoving && !owns(hoveredSlider)
+                && hoveredSlider->RefBackground().s9.color == xx::RGBA8_Blue,
+                "disabling a captured slider ends the drag and preserves its disabled appearance");
+            game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
             hoveredSlider->SetEnabledRecursive(true);
             hoveredSlider->FillTransRecursive();
             game.HandleMouseMove({ 650, 140 });
@@ -772,8 +786,8 @@ namespace ui_input_smoke {
             }
             {
                 auto originalViewStates = scrollbarSkin->scrollView;
-                auto sliderTrackColor = scrollbarSkin->slider.normal.bar.color;
-                auto sliderThumbColor = scrollbarSkin->slider.normal.block.color;
+                auto sliderTrackColor = scrollbarSkin->slider.bar.color;
+                auto sliderThumbColor = scrollbarSkin->slider.block.color;
                 auto& defaults = scrollbarSkin->scrollView.normal;
                 auto& highlightDefaults = scrollbarSkin->scrollView.highlight;
                 auto& darkDefaults = scrollbarSkin->scrollView.dark;
@@ -976,8 +990,8 @@ namespace ui_input_smoke {
                     && alphaIs(*horizontal, 0.2f) && alphaIs(*vertical, 0.75f),
                     "restoring the original view skin preserves explicit per-axis overrides");
                 check(defaults.scrollBarTrack.color == xx::RGBA8_Green && defaults.scrollBarThumb.color == xx::RGBA8_Yellow
-                    && scrollbarSkin->slider.normal.bar.color == sliderTrackColor
-                    && scrollbarSkin->slider.normal.block.color == sliderThumbColor,
+                    && scrollbarSkin->slider.bar.color == sliderTrackColor
+                    && scrollbarSkin->slider.block.color == sliderThumbColor,
                     "per-view scrollbar styling does not mutate the shared skin or Slider appearance");
 
                 inheritSkinDefaults();
@@ -1665,16 +1679,16 @@ namespace ui_input_smoke {
                 // Leave Skin::font empty: composed controls must supply their own font.
                 result->labelButton.normal.font = result->labelButton.highlight.font = font;
                 result->imageLabelButton.normal.font = result->imageLabelButton.highlight.font = font;
-                result->checkBox.normal.font = result->checkBox.highlight.font = font;
+                result->checkBox.font = font;
                 result->dropDownList.normal.font = result->dropDownList.highlight.font = font;
                 result->dropDownListItem.normal.font = result->dropDownListItem.highlight.font = font;
-                result->slider.normal.font = result->slider.highlight.font = font;
+                result->slider.font = font;
                 result->labelButton.normal.paddings = result->labelButton.highlight.paddings = { 20, 40, 20, 40 };
                 result->imageLabelButton.normal.paddings = result->imageLabelButton.highlight.paddings = { 20, 40, 20, 40 };
-                result->checkBox.normal.paddings = result->checkBox.highlight.paddings = { 20, 40, 20, 40 };
+                result->checkBox.paddings = { 20, 40, 20, 40 };
                 result->dropDownList.normal.paddings = result->dropDownList.highlight.paddings = { 20, 40, 20, 40 };
                 result->dropDownListItem.normal.paddings = result->dropDownListItem.highlight.paddings = { 20, 40, 20, 40 };
-                result->slider.normal.paddings = result->slider.highlight.paddings = { 20, 40, 20, 40 };
+                result->slider.paddings = { 20, 40, 20, 40 };
                 result->dropDownListItem.normal.textColor = result->dropDownListItem.highlight.textColor = xx::RGBA8_White;
                 result->dropDownListItem.normal.markerColor = result->dropDownListItem.highlight.markerColor = xx::RGBA8_White;
                 result->dropDownListItem.normal.selectedMarkerColor = result->dropDownListItem.highlight.selectedMarkerColor = xx::RGBA8_Green;
@@ -1690,28 +1704,25 @@ namespace ui_input_smoke {
                 initButton(result->labelButton);
                 initButton(result->imageButton);
                 initButton(result->imageLabelButton);
-                initButton(result->checkBox);
+                initAppearance(result->checkBox.background);
                 initButton(result->dropDownList);
-                initButton(result->slider);
+                initAppearance(result->slider.background);
                 initAppearance(result->dropDownList.normal.popup);
-                initAppearance(result->slider.normal.bar);
-                initAppearance(result->slider.normal.block);
+                initAppearance(result->slider.bar);
+                initAppearance(result->slider.block);
                 initAppearance(result->scrollView.normal.background);
                 result->dropDownList.normal.popup.color = backgroundColor;
                 result->scrollView.normal.background.color = backgroundColor;
                 result->scrollView.normal.backgroundPaddings = { 4, 4, 4, 4 };
-                result->slider.normal.bar.color = xx::RGBA8_Blue;
-                result->slider.normal.block.color = xx::RGBA8_Yellow;
+                result->slider.bar.color = xx::RGBA8_Blue;
+                result->slider.block.color = xx::RGBA8_Yellow;
                 xx::Frame icon;
                 icon.uvRect = { 0, 0, 8, 8 };
-                result->checkBox.normal.icon0 = result->checkBox.normal.icon1 = icon;
+                result->checkBox.icon0 = result->checkBox.icon1 = icon;
                 result->dropDownList.normal.icon = icon;
                 result->dropDownListItem.normal.icon = result->dropDownListItem.highlight.icon = icon;
-                result->checkBox.highlight.icon0 = result->checkBox.highlight.icon1 = icon;
                 result->dropDownList.highlight.icon = icon;
                 result->dropDownList.highlight.popup = result->dropDownList.normal.popup;
-                result->slider.highlight.bar = result->slider.normal.bar;
-                result->slider.highlight.block = result->slider.normal.block;
                 auto initDark = [](auto& states) {
                     states.dark = states.normal;
                     states.dark.colorplus = 0.5f;
@@ -1719,10 +1730,8 @@ namespace ui_input_smoke {
                 initDark(result->labelButton);
                 initDark(result->imageButton);
                 initDark(result->imageLabelButton);
-                initDark(result->checkBox);
                 initDark(result->dropDownList);
                 initDark(result->dropDownListItem);
-                initDark(result->slider);
                 result->scrollView.highlight = result->scrollView.normal;
                 initDark(result->scrollView);
                 return result;
@@ -1731,27 +1740,40 @@ namespace ui_input_smoke {
             auto secondSkin = makeConfigSkin(2, xx::RGBA8_Blue);
             firstSkin->labelButton.normal.font = makeFont(24);
             firstSkin->imageLabelButton.normal.font = makeFont(28);
-            firstSkin->checkBox.normal.font = makeFont(36);
+            firstSkin->checkBox.font = makeFont(36);
             firstSkin->dropDownList.normal.font = makeFont(40);
             firstSkin->dropDownListItem.normal.font = makeFont(44);
-            firstSkin->slider.normal.font = makeFont(48);
+            firstSkin->slider.font = makeFont(48);
             firstSkin->labelButton.normal.paddings = { 2, 4, 6, 8 };
             firstSkin->imageLabelButton.normal.paddings = { 6, 8, 10, 12 };
-            firstSkin->checkBox.normal.paddings = { 3, 5, 7, 9 };
+            firstSkin->checkBox.paddings = { 3, 5, 7, 9 };
             firstSkin->dropDownList.normal.paddings = { 4, 6, 8, 10 };
             firstSkin->labelButton.normal.background.color = xx::RGBA8_Yellow;
             firstSkin->imageButton.normal.background.color = xx::RGBA8_Blue;
             firstSkin->imageLabelButton.normal.background.color = xx::RGBA8_White;
-            firstSkin->checkBox.normal.background.color = xx::RGBA8_Green;
+            firstSkin->checkBox.background.color = xx::RGBA8_Green;
             firstSkin->dropDownList.normal.background.color = xx::RGBA8_Yellow;
             firstSkin->labelButton.highlight.background.color = xx::RGBA8_Blue;
             firstSkin->imageButton.highlight.background.color = xx::RGBA8_Yellow;
             firstSkin->imageLabelButton.highlight.background.color = xx::RGBA8_Red;
-            firstSkin->checkBox.highlight.background.color = xx::RGBA8_White;
+            firstSkin->checkBox.onStateChanged = [](xx::CheckBox& b, xx::UIState state) {
+                bool highlight = state == xx::UIState::Highlight;
+                b.RefBackground().s9.color = highlight ? xx::RGBA8_White : xx::RGBA8_Green;
+                b.icon0.uvRect = highlight ? xx::UVRect{ 32, 0, 16, 8 } : xx::UVRect{ 0, 0, 8, 8 };
+                b.icon1.uvRect = highlight ? xx::UVRect{ 48, 0, 16, 8 } : xx::UVRect{ 0, 0, 8, 8 };
+                b.RefCheckMark().size = highlight ? 86.f : 90.f;
+                b.RefText().position = highlight ? xx::XY{ 11, 9 } : xx::XY{ 9, 7 };
+            };
             firstSkin->dropDownList.highlight.background.color = xx::RGBA8_Blue;
-            firstSkin->slider.highlight.background.color = xx::RGBA8_Yellow;
-            secondSkin->slider.normal.bar.color = xx::RGBA8_Green;
-            secondSkin->slider.normal.block.color = xx::RGBA8_Blue;
+            firstSkin->slider.onStateChanged = [](xx::Slider& s, xx::UIState state) {
+                bool highlight = state == xx::UIState::Highlight;
+                s.RefBackground().s9.color = highlight ? xx::RGBA8_Yellow : xx::RGBA8_Red;
+                s.RefFill().s9.color = highlight ? xx::RGBA8_Green : xx::RGBA8_Blue;
+                s.RefThumb().s9.color = highlight ? xx::RGBA8_Red : xx::RGBA8_Yellow;
+                s.RefCaption().position = highlight ? xx::XY{ 8, 6 } : xx::XY{ 40, 20 };
+            };
+            secondSkin->slider.bar.color = xx::RGBA8_Green;
+            secondSkin->slider.block.color = xx::RGBA8_Blue;
             game.defaultSkin = firstSkin;
             auto configRoot = xx::MakeShared<xx::Node>();
             configRoot->InitRoot(1);
@@ -1759,7 +1781,7 @@ namespace ui_input_smoke {
             {
                 auto presetSkin = makeConfigSkin(3, xx::RGBA8_Blue);
                 presetSkin->font = makeFont(18);
-                presetSkin->slider.normal.bar.color = xx::RGBA8_Green;
+                presetSkin->slider.bar.color = xx::RGBA8_Green;
                 presetSkin->dropDownList.normal.background.color = xx::RGBA8_Green;
                 auto presetAppearance = makeAppearance(3, xx::RGBA8_Blue);
                 auto presetLabel = configRoot->Make<xx::Label>();
@@ -1791,7 +1813,7 @@ namespace ui_input_smoke {
                         && presetScale9->s9.color == xx::RGBA8_Blue && presetScale9->s9.texScale == xx::XY{ 3, 3 }
                         && presetButton->children.Empty()
                         && presetSlider->RefFill().s9.color == xx::RGBA8_Green
-                        && presetSlider->RefCaption().bmf == presetSkin->slider.normal.font
+                        && presetSlider->RefCaption().bmf == presetSkin->slider.font
                         && presetDropdown->RefBackground().s9.color == xx::RGBA8_Green
                         && presetDropdown->RefSelectedText().bmf == presetSkin->dropDownList.normal.font,
                         pass == 0 ? "Init preserves preselected skins and applies the supplied drawing inputs"
@@ -1826,48 +1848,53 @@ namespace ui_input_smoke {
                 auto& bg = local->RefBackground();
                 bg.Set(makeAppearance(1, xx::RGBA8_Blue));
                 bg.visible = false;
-                local->onFocusChanged = [](xx::CheckBox& box) {
-                    box.RefBackground().visible = box.focused;
-                    box.RefText().colorplus += 1;
+                label.colorplus = 0;
+                local->onStateChanged = [](xx::CheckBox& box, xx::UIState state) {
+                    box.RefBackground().visible = state == xx::UIState::Highlight;
+                    box.RefCheckMark().colorplus = state == xx::UIState::Disabled ? .5f : 1.f;
+                    ++box.RefText().colorplus;  // Count transitions independently from clicks.
                 };
                 int changes{};
                 local->onValueChanged = [&](int32_t) { ++changes; };
-                check(local->indexAtUiGrid == -1 && label.chars.Empty(),
+                check(local->indexAtUiGrid == -1 && label.chars.Empty() && label.colorplus == 0,
                     "BeginInit exposes checkbox parts before layout and hit registration");
                 local->Commit();
-                check(local->indexAtUiGrid != -1 && changes == 0 && !bg.visible && bg.z == 4
+                check(local->indexAtUiGrid != -1 && changes == 0 && !bg.visible && bg.z == 4 && label.colorplus == 1
                     && label.chars.len == 1 && label.baseScale == .5f && mark.fixedScale == xx::XY{ 1.5f, 1.5f },
-                    "checkbox Commit prepares text and fits the unchecked frame without firing callbacks");
+                    "checkbox Commit applies its initial state exactly once without a value change");
                 local->SetFocus();
                 configRoot->FillTransRecursive();
                 local->onClicked();
                 check(local->value && changes == 1 && mark.frame.uvRect.x == 8
                     && mark.fixedScale == xx::XY{ .75f, .75f } && bg.visible && label.colorplus == 2,
-                    "checking changes the frame and scale without repeating the focus callback");
+                    "checking changes the frame and scale without repeating the state callback");
                 local->LostFocus();
                 local->Resize(1.5f);
                 local->SetEnabledRecursive(false);
+                local->FillTransRecursive();
                 local->onClicked();
                 check(local->value && changes == 1 && !bg.visible && bg.s9.color == xx::RGBA8_Blue
-                    && label.colorplus == 3 && label.z == 10 && mark.z == 9 && mark.color == xx::RGBA8_Green
+                    && label.colorplus == 4 && mark.colorplus == .5f && label.z == 10 && mark.z == 9 && mark.color == xx::RGBA8_Green
                     && mark.position == xx::XY{ 118, 0 } && mark.worldSize == xx::XY{ 24, 18 },
                     "checkbox preserves local styling through focus loss, resize and a disabled click");
                 local->SetEnabledRecursive(true);
                 local->onClicked();
-                check(!local->value && changes == 2 && mark.frame.uvRect.x == 0 && mark.fixedScale.x == 1.5f,
-                    "unchecking restores the local icon and emits one change");
+                check(!local->value && changes == 2 && mark.frame.uvRect.x == 0 && mark.fixedScale.x == 1.5f
+                    && label.colorplus == 5 && mark.colorplus == 1.f,
+                    "re-enabling and unchecking restore the normal state once and emit one value change");
                 local->SwapRemove();
             }
             {
                 auto local = configRoot->Make<xx::CheckBox>();
-                auto preset = firstSkin->checkBox.normal;
+                auto preset = firstSkin->checkBox;
+                preset.onStateChanged = nullptr;
                 local->BeginInit(4, 0, 0, { 200, 100 }, true).SetDefaults(preset);
                 local->RefCheckMark().z = 22;
                 local->Commit();
                 preset.icon1.uvRect.x = 42;
                 local->SetSkin(secondSkin);
                 local->FillTransRecursive();
-                check(local->RefCheckMark().z == 22 && local->RefCheckMark().frame.uvRect.x == 0
+                check(!local->onStateChanged && local->RefCheckMark().z == 22 && local->RefCheckMark().frame.uvRect.x == 0
                     && local->RefText().bmf == preset.font && local->RefText().position == xx::XY{ 9, 7 }
                     && local->RefBackground().s9.color == xx::RGBA8_Green,
                     "checkbox SetDefaults copies one preset and preserves subsequent local overrides");
@@ -1898,8 +1925,8 @@ namespace ui_input_smoke {
                     ++formats;
                     return v == .5 ? std::string("默认") : std::format("{}%", std::lround(v * 100));
                 };
-                local->onFocusChanged = [](xx::Slider& s) {
-                    s.RefFill().s9.colorplus = s.focused ? 1.25f : 1.f;
+                local->onStateChanged = [](xx::Slider& s, xx::UIState state) {
+                    s.RefFill().s9.colorplus = state == xx::UIState::Highlight ? 1.25f : 1.f;
                 };
                 local->onChanged = [&](double) { ++changes; };
                 check(local->indexAtUiGrid == -1 && formats == 0, "BeginInit exposes children before layout and hit registration");
@@ -1936,34 +1963,33 @@ namespace ui_input_smoke {
                 bare->Commit();
                 auto empty = !fill.s9.cacheValid && fill.visible && bare->RefValueText().text.empty();
                 bare->SetValue(.25).Commit();
-                check(empty && fill.s9.cacheValid && fill.size.x == 25 && fill.visible,
+                check(!bare->onStateChanged && empty && fill.s9.cacheValid && fill.size.x == 25 && fill.visible,
                     "a slider without labels skips a zero-width nine-slice fill and restores it on change");
                 bare->SwapRemove();
             }
             {
                 auto local = configRoot->Make<xx::Slider>();
                 xx::UIDefaults defaults;
-                defaults.slider.normal = firstSkin->slider.normal;
-                local->BeginInit(1, 0, 0, 100, 20, 100, 20, 0).SetDefaults(defaults.slider.normal);
+                defaults.slider = firstSkin->slider;
+                local->BeginInit(1, 0, 0, 100, 20, 100, 20, 0).SetDefaults(defaults.slider);
                 local->RefCaption().text = U"A";
                 local->RefThumb().z = 31;
                 local->Commit();
-                defaults.slider.normal.bar.color = xx::RGBA8_Green;
+                defaults.slider.onStateChanged = nullptr;
+                defaults.slider.bar.textureScale = 4;
                 local->focused = true;
                 local->FillTransRecursive();
-                check(local->RefFill().size.x == 5 && local->RefFill().s9.color == xx::RGBA8_Blue
+                check(local->RefFill().size.x == 5 && local->RefFill().s9.color == xx::RGBA8_Green
                     && local->RefThumb().z == 31 && local->RefCaption().chars.len == 1,
-                    "SetDefaults copies one slider preset and respects subsequent local overrides");
+                    "SetDefaults copies the slider preset and callback while preserving subsequent local overrides");
                 local->SwapRemove();
             }
             {
                 // Custom layout overrides remain supported for existing controls.
                 struct CompactSlider : xx::Slider {
                     void ApplyLayout() override {
-                        if (children.len < 5) return;
-                        auto const& cfg = skin->slider.Get(this);
-                        RefThumb().Init(z + 2, { widthTxtLeft + float(value) * widthBar, height / 2 },
-                            0.5f, 12, cfg.block, cfg.colorplus);
+                        Slider::ApplyLayout();
+                        if (children.len >= 5) RefThumb().size = 12;
                     }
                 };
                 auto compact = configRoot->Make<CompactSlider>();
@@ -1989,10 +2015,10 @@ namespace ui_input_smoke {
             check(!firstSkin->font
                 && labelButton->RefText().bmf == firstSkin->labelButton.normal.font
                 && imageLabelButton->RefText().bmf == firstSkin->imageLabelButton.normal.font
-                && checkbox->RefText().bmf == firstSkin->checkBox.normal.font
+                && checkbox->RefText().bmf == firstSkin->checkBox.font
                 && dropdown->RefSelectedText().bmf == firstSkin->dropDownList.normal.font
-                && styledSlider->RefCaption().bmf == firstSkin->slider.normal.font
-                && styledSlider->RefValueText().bmf == firstSkin->slider.normal.font,
+                && styledSlider->RefCaption().bmf == firstSkin->slider.font
+                && styledSlider->RefValueText().bmf == firstSkin->slider.font,
                 "composed controls use their own fonts without requiring the Skin default font");
             check(labelButton->RefText().position == xx::XY{ 8, 6 }
                 && imageLabelButton->RefText().position.y == 10
@@ -2168,18 +2194,17 @@ namespace ui_input_smoke {
             check(imageLabelButton->RefText().position == normalImageTextPosition,
                 "image text button restores its automatic normal margin on mouse leave");
 
-            firstSkin->checkBox.highlight.paddings = { 5, 7, 9, 11 };
-            firstSkin->checkBox.highlight.font = stateFont;
-            firstSkin->checkBox.highlight.icon0.uvRect = { 32, 0, 16, 8 };
-            firstSkin->checkBox.highlight.icon1.uvRect = { 48, 0, 16, 8 };
+            firstSkin->checkBox.onStateChanged = nullptr;
+            firstSkin->checkBox.icon1.uvRect.x = 99;
+            checkbox->RefCheckMark().z = 17;
             checkbox->focused = true;
             checkbox->FillTransRecursive();
             check(!checkbox->value && checkbox->RefCheckMark().frame.uvRect.x == 32
                 && checkbox->RefCheckMark().size == xx::XY{ 86, 86 }
                 && std::abs(checkbox->RefCheckMark().fixedScale.x - 86.f / 16.f) < 0.001f
                 && checkbox->RefText().position == xx::XY{ 11, 9 }
-                && checkbox->RefText().bmf == stateFont,
-                "checkbox hover switches both the unchecked icon and complete label and icon layout");
+                && checkbox->RefText().bmf == firstSkin->checkBox.font && checkbox->RefCheckMark().z == 17,
+                "checkbox uses its copied callback for the unchecked frame and preserves local z and font");
             checkbox->onValueChanged = [](int32_t) {};
             checkbox->onClicked();
             check(checkbox->value && checkbox->RefCheckMark().frame.uvRect.x == 48,
@@ -2188,7 +2213,7 @@ namespace ui_input_smoke {
             checkbox->FillTransRecursive();
             check(checkbox->value && checkbox->RefCheckMark().frame.uvRect.x == 0
                 && checkbox->RefCheckMark().frame.uvRect.w == 8
-                && checkbox->RefText().bmf == firstSkin->checkBox.normal.font,
+                && checkbox->RefText().bmf == firstSkin->checkBox.font && checkbox->RefCheckMark().z == 17,
                 "leaving checkbox hover restores normal assets while preserving checked value");
 
             firstSkin->dropDownList.highlight.font = stateFont;
@@ -2209,26 +2234,24 @@ namespace ui_input_smoke {
                 && dropdown->RefSelectedText().bmf == firstSkin->dropDownList.normal.font,
                 "dropdown mouse leave restores its complete normal style");
 
-            firstSkin->slider.highlight.font = stateFont;
-            firstSkin->slider.highlight.paddings = { 2, 4, 6, 8 };
-            firstSkin->slider.highlight.bar.center = { 1, 1, 6, 6 };
-            firstSkin->slider.highlight.bar.textureScale = { 3, 2 };
-            firstSkin->slider.highlight.bar.color = xx::RGBA8_Green;
-            firstSkin->slider.highlight.block.color = xx::RGBA8_Red;
+            firstSkin->slider.onStateChanged = nullptr;
+            styledSlider->RefThumb().z = 19;
+            styledSlider->RefThumb().size = 10;
             styledSlider->focused = true;
             styledSlider->FillTransRecursive();
-            check(styledSlider->RefFill().size.x == 22
+            check(styledSlider->RefFill().size.x == 5
                 && styledSlider->RefFill().s9.color == xx::RGBA8_Green
                 && styledSlider->RefThumb().s9.color == xx::RGBA8_Red
-                && styledSlider->RefCaption().bmf == stateFont
+                && styledSlider->RefCaption().bmf == firstSkin->slider.font
                 && styledSlider->RefCaption().position == xx::XY{ 8, 6 },
-                "slider focus refreshes highlighted bar block geometry and both label styles");
-            styledSlider->FillTransRecursive();
-            check(styledSlider->RefFill().size.x == 22
-                && styledSlider->RefThumb().s9.color == xx::RGBA8_Red,
-                "slider value updates preserve the active highlighted appearance");
+                "slider uses its copied callback and retains the initial font and minimum fill width");
+            styledSlider->SetValue(.5).FillTransRecursive();
+            check(styledSlider->RefFill().size.x == 50 && styledSlider->RefThumb().position.x == 70
+                && styledSlider->RefThumb().s9.color == xx::RGBA8_Red && styledSlider->RefThumb().z == 19
+                && styledSlider->RefThumb().size == xx::XY{ 10, 10 },
+                "slider value updates preserve highlight and custom thumb geometry");
             styledSlider->focused = false;
-            styledSlider->FillTransRecursive();
+            styledSlider->SetValue(0).FillTransRecursive();
             check(styledSlider->RefFill().size.x == 5
                 && styledSlider->RefFill().s9.color == xx::RGBA8_Blue
                 && styledSlider->RefThumb().s9.color == xx::RGBA8_Yellow
@@ -2237,14 +2260,18 @@ namespace ui_input_smoke {
 
             styledSlider->SetSkin(secondSkin);
             styledSlider->FillTransRecursive();
-            check(styledSlider->RefFill().size.x == 9
+            check(styledSlider->RefFill().size.x == 5 && styledSlider->RefFill().s9.color == xx::RGBA8_Blue
+                && styledSlider->RefCaption().bmf == firstSkin->slider.font && styledSlider->onStateChanged,
+                "assigning a skin after Init leaves the slider's drawing inputs and callback intact");
+            styledSlider->SetDefaults(secondSkin->slider).Commit();
+            check(!styledSlider->onStateChanged && styledSlider->RefFill().size.x == 9
                 && styledSlider->RefFill().s9.color == xx::RGBA8_Green
                 && styledSlider->RefThumb().s9.color == xx::RGBA8_Blue
-                && styledSlider->RefCaption().bmf == secondSkin->slider.normal.font
-                && styledSlider->RefBackground().s9.color == secondSkin->slider.normal.background.color,
-                "FillTransRecursive applies the slider's assigned complete skin independently of the default");
+                && styledSlider->RefCaption().bmf == secondSkin->slider.font
+                && styledSlider->RefBackground().s9.color == secondSkin->slider.background.color,
+                "explicit SetDefaults replaces slider geometry, font and callback");
             styledSlider->SetSkin(firstSkin);
-            styledSlider->FillTransRecursive();
+            styledSlider->SetDefaults(firstSkin->slider).Commit();
 
             auto layoutTarget = configRoot->Make<xx::Node>();
             auto layoutFont = makeFont();
@@ -2257,7 +2284,7 @@ namespace ui_input_smoke {
             auto standaloneLabel = configRoot->Make<xx::Label>();
             standaloneLabel->Init(1, 0, 0, 20).SetText("AA");
             auto explicitLabel = configRoot->Make<xx::Label>();
-            explicitLabel->Init(1, 0, 0, 20, xx::RGBA8_White, 1, firstSkin->checkBox.normal.font).SetText("AA");
+            explicitLabel->Init(1, 0, 0, 20, xx::RGBA8_White, 1, firstSkin->checkBox.font).SetText("AA");
             auto overrideTarget = configRoot->Make<xx::Node>();
             overrideTarget->SetSkin(secondSkin);
             game.defaultSkin = secondSkin;
@@ -2266,7 +2293,7 @@ namespace ui_input_smoke {
                 .Text(U"AA", 20).InitEnd();
             game.defaultSkin = firstSkin;
             check(standaloneLabel->bmf == standaloneFont
-                && explicitLabel->bmf == firstSkin->checkBox.normal.font
+                && explicitLabel->bmf == firstSkin->checkBox.font
                 && xx::Label::Calc(20, 200, U"AA").width == standaloneLabel->size.x
                 && layoutTarget->At<xx::Label>(0).bmf == layoutFont
                 && layoutTarget->At<xx::Label>(0).size.x != standaloneLabel->size.x
@@ -2549,13 +2576,15 @@ namespace ui_input_smoke {
             check(styledSlider->skin == firstSkin && styledSlider->RefFill().size.x == 5
                 && styledSlider->RefFill().s9.color == xx::RGBA8_Blue
                 && styledSlider->RefThumb().s9.color == xx::RGBA8_Yellow,
-                "slider value updates retain the skin captured during construction");
-            styledSlider->SetSkin(secondSkin);
-            styledSlider->FillTransRecursive();
-            check(styledSlider->RefFill().size.x == 9
-                && styledSlider->RefFill().s9.color == xx::RGBA8_Green
-                && styledSlider->RefThumb().s9.color == xx::RGBA8_Blue,
-                "assigning a slider skin changes subsequent geometry and bar and block styles");
+                "slider layout retains its initial geometry and drawing inputs");
+            checkbox->SetSkin(secondSkin);
+            checkbox->FillTransRecursive();
+            check(checkbox->RefText().bmf == firstSkin->checkBox.font && checkbox->onStateChanged
+                && checkbox->RefCheckMark().frame.uvRect.x == 0,
+                "assigning a skin after Init leaves the checkbox font, icon and callback intact");
+            checkbox->SetDefaults(secondSkin->checkBox).Commit();
+            check(checkbox->RefText().bmf == secondSkin->checkBox.font && !checkbox->onStateChanged,
+                "explicit SetDefaults replaces the checkbox font and callback");
             firstSkin->dropDownList.normal.popup.borderFrame.uvRect = { 73, 0, 48, 48 };
             firstSkin->dropDownList.normal.popup.borderColor = xx::RGBA8_Red;
             dropdown->PopList();
@@ -2626,6 +2655,37 @@ namespace ui_input_smoke {
                 }
                 return true;
             };
+            {
+                auto defaults = xx::MakeShared<xx::UIDefaults>();
+                auto background = makeAppearance(1, xx::RGBA8_White);
+                defaults->FillSettings<1.f, 3.5f, .5f>(makeFont(), xx::RGBA8_White, background, { 2, 4, 2, 4 },
+                    background, background, background, icon, icon, icon, icon);
+                auto box = configRoot->Make<xx::CheckBox>();
+                auto range = configRoot->Make<xx::Slider>();
+                box->SetSkin(defaults);
+                range->SetSkin(defaults);
+                box->enabled = false;
+                box->selected = range->selected = true;
+                box->Init(1, 0, 0, { 100, 20 }, false);
+                range->Init(1, 0, 0, 20, 20, 100, 20, .5);
+                check(childBrightnessIs(box.pointer, .5f) && childBrightnessIs(range.pointer, 3.5f),
+                    "FillSettings default callbacks apply initial disabled and selected states to every part");
+                defaults->FillSettings<1.f, 2.f, .5f>(makeFont(), xx::RGBA8_White, background, { 2, 4, 2, 4 },
+                    background, background, background, icon, icon, icon, icon);
+                box->enabled = true;
+                box->FillTransRecursive();
+                range->selected = false;
+                range->FillTransRecursive();
+                check(childBrightnessIs(box.pointer, 3.5f) && childBrightnessIs(range.pointer, 1.f),
+                    "refilling defaults leaves existing checkbox and slider brightness callbacks unchanged");
+                range->selected = true;
+                range->SetDefaults(defaults->slider).Commit();
+                box->SetDefaults(defaults->checkBox).Commit();
+                check(childBrightnessIs(box.pointer, 2.f) && childBrightnessIs(range.pointer, 2.f),
+                    "SetDefaults explicitly installs replacement callbacks even for an unchanged highlight");
+                box->SwapRemove();
+                range->SwapRemove();
+            }
             auto checkControlStates = [&](auto* control, auto& states, xx::Scale9& background, std::string_view name) {
                 states.normal.colorplus = 0.8f;
                 states.highlight.colorplus = 1.25f;
@@ -2677,19 +2737,56 @@ namespace ui_input_smoke {
             checkControlStates(labelButton.pointer, firstSkin->labelButton, labelButton->RefBackground(), "LabelButton");
             checkControlStates(imageButton.pointer, firstSkin->imageButton, imageButton->RefBackground(), "ImageButton");
             checkControlStates(imageLabelButton.pointer, firstSkin->imageLabelButton, imageLabelButton->RefBackground(), "ImageLabelButton");
-            checkControlStates(checkbox.pointer, firstSkin->checkBox, checkbox->RefBackground(), "CheckBox");
             checkControlStates(dropdown.pointer, firstSkin->dropDownList, dropdown->RefBackground(), "DropDownList");
-            checkControlStates(styledSlider.pointer, firstSkin->slider, styledSlider->RefBackground(), "Slider");
-            firstSkin->slider.dark.bar.color = xx::RGBA8_Green;
-            styledSlider->selected = styledSlider->focused = true;
+
+            auto checkCopiedStates = [&](auto* control, auto defaults, std::string_view name) {
+                defaults.onStateChanged = [](auto& c, xx::UIState state) {
+                    bool disabled = state == xx::UIState::Disabled;
+                    bool highlighted = state == xx::UIState::Highlight;
+                    c.SetColorplus(disabled ? .3f : highlighted ? 1.25f : .8f);
+                    auto& background = c.RefBackground().s9;
+                    if (disabled) background.borderFrame.uvRect = { 73, 0, 48, 48 };
+                    else if (highlighted) background.borderFrame.uvRect = { 72, 0, 48, 48 };
+                    else background.borderFrame.Clear();
+                    ++c.RefBackground().z;  // Detect callbacks repeated for the same effective state.
+                };
+                auto& bg = control->RefBackground();
+                control->SetDefaults(defaults);
+                auto z = bg.z;
+                control->Commit();
+                defaults.onStateChanged = nullptr;
+                control->Commit();
+                auto passes = childBrightnessIs(control, .8f) && bg.z == z + 1;
+                control->hovered = true;
+                control->FillTransRecursive();
+                control->selected = control->focused = true;
+                control->hovered = false;
+                control->FillTransRecursive();
+                passes = passes && childBrightnessIs(control, 1.25f) && bg.z == z + 2
+                    && bg.s9.borderFrame.uvRect.x == 72;
+                control->SetEnabledRecursive(false);
+                control->FillTransRecursive();
+                control->focused = false;
+                control->FillTransRecursive();
+                passes = passes && childBrightnessIs(control, .3f) && bg.z == z + 3
+                    && bg.s9.borderFrame.uvRect.x == 73;
+                control->SetEnabledRecursive(true);
+                control->FillTransRecursive();
+                passes = passes && childBrightnessIs(control, 1.25f) && bg.z == z + 4;
+                control->selected = false;
+                control->FillTransRecursive();
+                check(passes && childBrightnessIs(control, .8f) && bg.z == z + 5
+                    && !bg.s9.borderFrame && !bg.s9.borderCacheValid,
+                    std::format("{} applies a copied callback once per effective state, including disable and restore", name));
+            };
+            checkCopiedStates(checkbox.pointer, firstSkin->checkBox, "CheckBox");
+            checkCopiedStates(styledSlider.pointer, firstSkin->slider, "Slider");
             styledSlider->SetEnabledRecursive(false);
             styledSlider->FillTransRecursive();
-            styledSlider->SetValue(0.4);
-            styledSlider->FillTransRecursive();
-            check(childBrightnessIs(styledSlider.pointer, 0.3f)
-                && styledSlider->RefFill().s9.color == xx::RGBA8_Green
-                && styledSlider->RefCaption().bmf == stateFont,
-                "updating a disabled slider value preserves dark geometry font and brightness");
+            styledSlider->SetValue(.4).FillTransRecursive();
+            check(childBrightnessIs(styledSlider.pointer, .3f)
+                && styledSlider->RefFill().size.x == 40 && styledSlider->RefCaption().bmf == firstSkin->slider.font,
+                "updating a disabled slider value preserves its font and disabled brightness");
             styledSlider->SetEnabledRecursive(true);
             styledSlider->FillTransRecursive();
 

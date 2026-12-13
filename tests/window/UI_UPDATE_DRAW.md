@@ -23,15 +23,19 @@ Console::Draw
 
 `FillTrans()` 先调用控件的 `ApplyLayout()`，再计算世界变换和边界，最后调用 `TransUpdate()`。每次刷新都会执行这一步，无需注册。控件可在 `ApplyLayout()` 中调整自身尺寸和子节点。初始化期间子节点可能尚未创建，访问前要先检查。避免在这里对自身调用 `FillTrans()` 或 `FillTransRecursive()`，否则会递归进入同一个布局函数。
 
-滑条和复选框有两种初始化方式。原有的 `Init()` 会继续跟随共享的 `UIDefaults`（旧名 `Skin`）切换普通、高亮和禁用样式。自定义外观可参考 `examples/joypad/src/scene_settings.cpp` 中的 `slider` 和 `check`。
+滑条和复选框的 `Init()` 等价于 `BeginInit(...).SetDefaults(skin->slider).Commit()` 或 `BeginInit(...).SetDefaults(skin->checkBox).Commit()`。初始化前可以用 `SetSkin()` 选择默认配置。初始化后更换或修改共享配置不会改变现有控件。要显式应用一份新配置，调用 `SetDefaults(cfg).Commit()`。
 
-1. `BeginInit(...)` 建好子节点和默认层级。需要预设时，用 `SetDefaults(defaults.slider.normal)` 或 `SetDefaults(defaults.checkBox.normal)` 复制一次。
-2. 通过 `RefXxx()` 配置子节点，用 `onFocusChanged` 处理焦点变化。刷新布局时，各子节点保留自定义的 `z`、颜色和样式。
-3. `Commit()` 完成布局和命中注册，不触发数值变化回调。直接修改字体、字号或格式化函数后，可再次调用 `Commit()` 刷新。
+1. `BeginInit(...)` 建好子节点和默认层级，初始状态回调为空。可选的 `SetDefaults(cfg)` 一次性复制样式、资源引用和 `onStateChanged` 函数指针。
+2. 通过 `RefXxx()` 配置子节点。需要自行控制亮度时，在 `SetDefaults()` 之后替换回调或将其设为 `nullptr`。自定义外观可参考 `examples/joypad/src/scene_settings.cpp` 中的 `slider` 和 `check`。
+3. `Commit()` 首次应用当前外观，完成布局和命中注册，不触发数值变化回调。直接修改字体、字号或格式化函数后，可再次调用 `Commit()` 刷新。
+
+`UIDefaults::FillSettings<1.f, 3.5f, .5f>(...)` 将普通、高亮和禁用亮度编译进默认回调。可分别替换 `defaults.checkBox.onStateChanged` 和 `defaults.slider.onStateChanged`。回调签名为 `void(CheckBox&, UIState)` 或 `void(Slider&, UIState)`，可用无捕获 lambda。默认回调调用 `SetColorplus(v)` 更新内置子节点。
+
+控件在 `ApplyLayout()` 中判断状态。禁用时为 `UIState::Disabled`，否则 `focused`、`hovered`、`selected` 任一为真时为 `Highlight`，其余为 `Normal`。首次布局或重新应用配置后回调一次，此后只在有效状态变化时调用。修改 `selected` 或调用 `SetEnabledRecursive()` 后用 `FillTransRecursive()` 同步。回调在子节点刷新前执行，避免在回调里递归刷新控件本身。
 
 滑条随数值更新滑块的横坐标、填充宽度和数值文本。填充条左端由 `RefFill().position.x` 决定，右端随滑块移动。数值标签使用 `valueToString` 返回的 UTF-8 文本，未指定字体时省略数值。滑条在悬停或直接按下获得焦点时才注册每帧更新。拖出范围时保持捕获，松开后若仍在控件内则继续悬停。失焦且拖动结束后，`Update()` 返回 1 注销。
 
-复选框用 `RefText()`、`RefCheckMark()` 和 `RefBackground()` 设置文字、勾选图和底图。布局根据 `value` 选择 `icon0` 或 `icon1`，将图片等比缩放到 `RefCheckMark().size` 内。点击时先切换图片，再调用 `onValueChanged`。直接修改 `value` 后可调用 `FillTransRecursive()` 刷新，不触发回调。
+复选框用 `RefText()`、`RefCheckMark()` 和 `RefBackground()` 设置文字、勾选图和底图。布局根据 `value` 选择 `icon0` 或 `icon1`，将图片等比缩放到 `RefCheckMark().size` 内。点击时先切换图片，再调用 `onValueChanged`。直接修改 `value` 后可调用 `FillTransRecursive()` 刷新，不触发数值变化回调。
 
 布局使用独立的 `uiLayoutUpdates` 弱引用表，不受自动更新表注销或模态输入屏蔽影响：被模态窗口挡住的控件仍需保持布局有效。LogView 将离屏条目的自动更新、布局注册和输入一起挂起，条目重新进入可见窗口后恢复，避免布局阶段遍历全部历史内容。同步期间会检查注册槽是否仍有效，并阻止递归同步。
 

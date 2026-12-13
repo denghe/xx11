@@ -56,7 +56,7 @@ void Game::GLInit() {
 	xx::S9Cfg panel{ p.ui_panel, 3, p._scale9_ui_panel };
 	xx::S9Cfg bar{ p.ui_slider_bar, 3, p._scale9_ui_slider_bar };
 	xx::S9Cfg block{ p.ui_slider_block, 3, p._scale9_ui_slider_block };
-	defaultConsoleSkin->FillSettings(font0, xx::RGBA8_White, button, { 10, 20, 10, 20 }, 1.f, 3.5f, .5f,
+	defaultConsoleSkin->FillSettings<1.f, 3.5f, .5f>(font0, xx::RGBA8_White, button, { 10, 20, 10, 20 },
 		panel, bar, block, p.ui_checkbox_[0], p.ui_checkbox_[1], p.ui_dropdownlist_icon, p.ui_dropdownlist_head);
 
 	// Copy console defaults, then apply the tp_skin1 appearance.
@@ -66,7 +66,7 @@ void Game::GLInit() {
 	//panel = { p.ui_panel, 3, p._scale9_ui_panel };
 	//bar = { p.ui_slider_bar, 3, p._scale9_ui_slider_bar };
 	//block = { p.ui_slider_block, 3, p._scale9_ui_slider_block };
-	defaultSkin->FillSettings(font0, xx::RGBA8_White, button, { 12, 20, 12, 20 }, 1.f, 2.f, .5f,
+	defaultSkin->FillSettings<1.f, 2.f, .5f>(font0, xx::RGBA8_White, button, { 12, 20, 12, 20 },
 		panel, bar, block, p.ui_checkbox_[0], p.ui_checkbox_[1], p.ui_dropdownlist_icon, p.ui_dropdownlist_head);
 
 	// init entry scene

@@ -36,16 +36,13 @@ void SceneBorderS9Test::Init() {
 	ui->Make<xx::Label>()->Init(1, { -610, 365 }, { 0, .5f }, 32).SetText("BorderS9Test");
 	ui->Make<xx::Label>()->Init(1, { -610, 330 }, { 0, .5f }, 16)
 		.SetText("common_bg + common_bg_border");
-	auto sliderSkin = xx::MakeShared<xx::Skin>(*gg.defaultSkin);
-	for (auto* cfg : { &sliderSkin->slider.normal, &sliderSkin->slider.highlight, &sliderSkin->slider.dark }) {
-		cfg->paddings = { 10, 12, 10, 12 };
-	}
+	auto sliderDefaults = gg.defaultSkin->slider;
+	sliderDefaults.paddings = { 10, 12, 10, 12 };
 	auto slider = ui->Make<xx::Slider>();
-	slider->SetSkin(sliderSkin);
 	slider->callbackWhenBlockMoving = true;
 	slider->valueToString = [](double value) { return std::format("{:.2f}", ToTexScale(value)); };
-	slider->Init(2, { 230, 355 }, gg.a5, 44, 140, 300, 100,
-		(texScale - minTexScale) / (maxTexScale - minTexScale));
+	slider->BeginInit(2, { 230, 355 }, gg.a5, 44, 140, 300, 100,
+		(texScale - minTexScale) / (maxTexScale - minTexScale)).SetDefaults(sliderDefaults).Commit();
 	slider->RefCaption().SetText("Tex scale");
 	slider->onChanged = [this](double value) {
 		texScale = ToTexScale(value);

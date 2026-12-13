@@ -33,15 +33,16 @@ namespace scene_ui {
 	}
 	inline xx::Shared<xx::Skin> CompactSkin() {
 		auto skin = xx::MakeShared<xx::Skin>(*gg.defaultSkin);
-		auto compact = [](auto& states) {
-			states.normal.paddings = states.highlight.paddings = states.dark.paddings = { 12, 18, 12, 18 };
+		constexpr xx::Paddings paddings{ 12, 18, 12, 18 };
+		auto compact = [&](auto& states) {
+			states.normal.paddings = states.highlight.paddings = states.dark.paddings = paddings;
 		};
 		compact(skin->labelButton);
 		compact(skin->imageLabelButton);
-		compact(skin->checkBox);
+		skin->checkBox.paddings = paddings;
 		compact(skin->dropDownList);
 		compact(skin->dropDownListItem);
-		compact(skin->slider);
+		skin->slider.paddings = paddings;
 		compact(skin->textInput);
 		return skin;
 	}

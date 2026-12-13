@@ -6,6 +6,11 @@ namespace xx {
 	struct InteractionNode : MouseEventHandlerNode {
         static constexpr uint32_t cTypeId{ 0x00000111 };
 
+		UIState GetState() const {
+			if (!enabled) return UIState::Disabled;
+			return focused || hovered || selected ? UIState::Highlight : UIState::Normal;
+		}
+
 		virtual void SetFocus();
 		virtual void LostFocus();
 	};

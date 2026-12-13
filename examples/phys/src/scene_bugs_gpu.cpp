@@ -57,9 +57,9 @@ void SceneBugsGpu::Init() {
     // Depth rejection is a look-and-speed trade, so it gets a checkbox next to the
     // spawn buttons: overlapping sprites are shaded once, and the sprite drawn
     // first wins where two of them cover the same pixel.
-    // CheckBox derives its text size from the box height minus the skin padding, so
+    // CheckBox derives its text size from the box height minus the default padding, so
     // the height has to carry that padding on top of the wanted font size.
-    auto checkPadding = gg.defaultSkin->checkBox.normal.paddings.TopBottom();
+    auto checkPadding = gg.defaultSkin->checkBox.paddings.TopBottom();
     depthCheck = ui->Make<xx::CheckBox>();
     depthCheck->Init(2, {-500, 40}, gg.a5, {200, 22 + checkPadding}, solver.depthCull).SetText("depth cull");
     depthCheck->onValueChanged = [this](int32_t value) { SetDepthCull(value != 0); };
@@ -85,7 +85,7 @@ void SceneBugsGpu::SetDepthCull(bool enabled) {
         // and disabled instead of pretending it can be switched.
         depthCheck->value = false;
         depthCheck->enabled = false;
-        depthCheck->SetText("depth cull (unavailable)");
+        depthCheck->SetText("depth cull (unavailable)").FillTransRecursive();
         gg.CoutN("Bugs GPU scene: no usable depth format on this device, depth culling unavailable");
     }
     else gg.CoutN(solver.depthCull ? "Bugs GPU scene: depth culling on, each pixel is shaded once"

@@ -5,16 +5,16 @@
 namespace xx {
 
 	CheckBox& CheckBox::Init(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_) {
-		BeginInit(z_, position_, anchor_, fixedSize_, value_);
-		followDefaults = true;
-		return Commit();
+		return BeginInit(z_, position_, anchor_, fixedSize_, value_)
+			.SetDefaults(skin->checkBox).Commit();
 	}
 
 	CheckBox& CheckBox::BeginInit(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_) {
 		assert(children.Empty());
 		assert(typeId == cTypeId);
-		followDefaults = false;
-		wasFocused = false;
+		onStateChanged = nullptr;
+		lastState = UIState::Unknown;
+		focused = false;
 		z = z_;
 		position = position_;
 		anchor = anchor_;
@@ -47,18 +47,16 @@ namespace xx {
 	}
 
 	CheckBox& CheckBox::SetDefaults(CheckBoxDefaults const& cfg) {
+		onStateChanged = cfg.onStateChanged;
+		lastState = UIState::Unknown;
 		auto h = size.y - cfg.paddings.TopBottom();
 		assert(h > 0);
 		auto& label = RefText();
 		label.position = cfg.paddings.LeftBottom();
 		label.color = cfg.textColor;
 		label.colorplus = cfg.colorplus;
-		auto const& font = cfg.font ? cfg.font : skin->font;
-		if (label.bmf != font || label.fontSize != h) {
-			label.bmf = font;
-			label.fontSize = h;
-			label.RebuildGlyphs();
-		}
+		label.bmf = cfg.font ? cfg.font : skin->font;
+		label.fontSize = h;
 		icon0 = cfg.icon0;
 		icon1 = cfg.icon1;
 		auto& mark = RefCheckMark();
@@ -71,23 +69,21 @@ namespace xx {
 
 	CheckBox& CheckBox::Commit() {
 		assert(children.len >= 3);
-		if (!followDefaults) RefText().RebuildGlyphs();
+		RefText().RebuildGlyphs();
 		FillTransRecursive();
+		return *this;
+	}
+
+	CheckBox& CheckBox::SetColorplus(float v) {
+		RefText().colorplus = RefCheckMark().colorplus = RefBackground().s9.colorplus = v;
 		return *this;
 	}
 
 	void CheckBox::ApplyLayout() {
 		if (children.len < 3) return;
-		if (followDefaults) {
-			SetDefaults(skin->checkBox.Get(this));
-			RefText().z = z + 1;
-			RefCheckMark().z = z + 2;
-			RefBackground().z = z;
-			RefBackground().size = size;
-		}
-		else if (focused != wasFocused) {
-			wasFocused = focused;
-			if (onFocusChanged) onFocusChanged(*this);
+		if (auto state = GetState(); state != lastState) {
+			lastState = state;
+			if (onStateChanged) onStateChanged(*this, state);
 		}
 		auto& mark = RefCheckMark();
 		mark.frame = value ? icon1 : icon0;

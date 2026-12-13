@@ -64,10 +64,7 @@ void SceneKeymap::InitCanvas(bool editor_) {
         &editorSkin->textInput.dark }) {
         cfg->paddings = { 4, 6, 4, 6 };
     }
-    for (auto* cfg : { &editorSkin->slider.normal, &editorSkin->slider.highlight,
-        &editorSkin->slider.dark }) {
-        cfg->paddings = { 8, 8, 8, 8 };
-    }
+    editorSkin->slider.paddings = { 8, 8, 8, 8 };
     for (auto* cfg : { &editorSkin->colorPicker.normal, &editorSkin->colorPicker.highlight,
         &editorSkin->colorPicker.dark }) {
         cfg->font = gg.defaultSkin->font;

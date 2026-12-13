@@ -140,9 +140,9 @@ void SceneSettings::BuildPanel() {
 		box->RefCheckMark().position.x -= 2;
 		auto& bg = box->RefBackground();
 		bg.Set(p.pics_s9w, p._scale9_pics_s9w, .25f, { 55, 45, 93, 255 });
-		bg.visible = false;
-		box->onFocusChanged = [](xx::CheckBox& b) {
-			b.RefBackground().visible = b.focused;
+		box->onStateChanged = [](xx::CheckBox& b, xx::UIState state) {
+			b.RefBackground().visible = state == xx::UIState::Highlight;
+			b.RefCheckMark().colorplus = state == xx::UIState::Disabled ? .5f : 1.f;
 		};
 		box->onValueChanged = [](int32_t) {};
 		box->Commit();
@@ -168,11 +168,13 @@ void SceneSettings::BuildPanel() {
 		label.z = textLayer;
 		label.bmf = font;
 		label.fontSize = 12;
-		label.color = cream;
-		label.colorplus = 1.15f;
-		s->onFocusChanged = [](xx::Slider& slider) {
-			slider.RefValueText().color = slider.focused ? gold : cream;
-			slider.RefFill().s9.colorplus = slider.focused ? 1.25f : 1.f;
+		s->onStateChanged = [](xx::Slider& slider, xx::UIState state) {
+			auto highlight = state == xx::UIState::Highlight;
+			auto disabled = state == xx::UIState::Disabled;
+			slider.SetColorplus(disabled ? .5f : 1.f);
+			slider.RefValueText().color = highlight ? gold : cream;
+			if (!disabled) slider.RefValueText().colorplus = 1.15f;
+			if (highlight) slider.RefFill().s9.colorplus = 1.25f;
 		};
 		s->callbackWhenBlockMoving = true;
 		s->valueToString = [type](double v) {
