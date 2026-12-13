@@ -92,9 +92,9 @@ python tests/phys/run_silent.py --log build/phys/bugs-scene.log --timeout 60 -- 
 
 - 线程映射：一个线程负责一整条链。链头先按 `xx::AngleStep` 的等价逻辑转向并前进 5 像素，随后从第二节开始依次把自己的位置拉回 `prev` 前方 10 像素。整条链在寄存器里走完，没有全局同步，也不需要每帧读回。
 - 目标选择：`BugBody::GenRndPos` 的均匀圆盘分布在着色器里用按 `(slot, tick)` 散列的伪随机数实现，出界回落到地图中心；同种子同步数完全可复现。
-- 存储：每节 32 字节（位置、朝向、`hasTarget`、目标点），最多 10485760 节（约 320 MB 状态）和 163840 条链；槽位只在切断时作废、不回收，因此切断后总数不会回升。链用「连续槽位 + 起止」表示，切断只是把一个区间拆成两个，位置不需要搬运。达到上限时 `+N` 会停止创建，计数标签显示 `N / 10485760 (capacity reached)`，控制台同时输出一次提示。失去前驱的身体 `hasTarget` 仍为 0，因此下一帧自动成为新的链头，与 CPU 版 `prev` 弱引用过期后的行为一致。
-- 绘制：顶点着色器直接读状态缓冲，按槽位类型（头/身/尾）从图集取矩形，整场景一次实例化 draw call；死槽位输出退化三角形。
-- 命中：点击那一帧的求解 dispatch 顺带把落在圆内的槽位用 `InterlockedAdd` 追加到命中表，CPU 只读回这一小段（最多 2048 个）再拆分链区间；不点击时不产生任何读回。
+- 存储：每节 32 字节（位置、朝向、`hasTarget`、目标点），最多 10485760 节（约 320 MB 状态）；链段缓冲从 163840 条起步，切断产生更多链段时会自动翻倍扩容。链用「连续槽位 + 起止」表示，切断只是把一个区间拆成两个，位置不需要搬运。切断留下的死槽位不原地复用，所以写满时 `+N` 会先把存活链压缩到状态缓冲前段（分块回读、只回传存活节）再重试，槽位预算随存活数量回落；只有压缩后仍放不下才停止创建，计数标签显示 `N / 10485760 (capacity reached)`，控制台同时输出一次提示。失去前驱的身体 `hasTarget` 仍为 0，因此下一帧自动成为新的链头，与 CPU 版 `prev` 弱引用过期后的行为一致。
+- 绘制：顶点着色器直接读状态缓冲，按槽位类型（头/身/尾）从图集取矩形，整场景一次实例化 draw call；死槽位输出退化三角形。顶点着色器在算完 NDC 后用精灵外接半径做可见性裁剪（只用 `cxy`/`worldScale`/`rect` 这些本来就在用的常量），完全落在视口外的槽位只走一次顶点调用、不进光栅，屏幕边缘的精灵按半径保留所以不会闪；图集尺寸放在常量缓冲里，取代原先每顶点一次的 `GetDimensions()`。
+- 命中：点击那一帧的求解 dispatch 顺带把落在圆内的槽位用 `InterlockedAdd` 追加到命中表，CPU 只读回这一小段（最多 100000 个）再拆分链区间；不点击时不产生任何读回。
 
 `--bugs-chains N` 让两种后端以相同工作量启动，便于对比（`--bugs-chains 200` 约 2.1 万节）：
 
@@ -102,6 +102,14 @@ python tests/phys/run_silent.py --log build/phys/bugs-scene.log --timeout 60 -- 
 python tests/phys/run_silent.py --log build/phys/bugs-gpu-run.log --timeout 120 -- --bugs-gpu --bugs-chains 200 --sdr --seconds 4
 python tests/phys/run_silent.py --log build/phys/bugs-cpu-run.log --timeout 120 -- --bugs --bugs-chains 200 --sdr --seconds 4
 ```
+
+`--bugs-zoom Z` 指定两个 bugs 场景的初始缩放（0.05–4），用来对比不同 sprite 屏幕面积下的填充开销：
+
+```powershell
+python tests/phys/run_silent.py --log build/phys/bugs-zoom.log --timeout 120 -- --bugs-gpu --bugs-chains 30000 --bugs-zoom 0.2 --sdr --seconds 4
+```
+
+同一负载（30000 链、318 万节）实测：缩放 1.0 约 100–110 fps，0.5 约 250 fps，0.2 约 440 fps（加显示范围裁剪后分别提升到约 165/505 fps 及满载 43–48 fps），可见瓶颈在 sprite 的屏幕填充面积而不是实例数量。
 
 同一台机器、SDR、关闭 vsync、200 条链（约 2.1 万节）实测：CPU 后端约 2600 fps，GPU 后端约 6700–7300 fps（约 2.6–2.8 倍帧率）。CPU 侧开销与节数成正比，GPU 侧每帧只提交一个 dispatch 和一个实例化绘制，节数越多差距越大。
 

@@ -65,7 +65,7 @@ void SceneBugs::Init() {
     grid.Init(bugs::Cfg::physCellSize, bugs::Cfg::physNumRows, bugs::Cfg::physNumCols, 1024);
     rdd.Init(128, bugs::Cfg::physCellSize);
     camOriginal = bugs::Cfg::mapSize_2;
-    viewScale = 1.f;
+    viewScale = std::clamp(float(gg.bugsZoom), bugs::Cfg::viewScale.from, bugs::Cfg::viewScale.to);
     mouseHitRange = 50;
     lastCount = -1;
     gg.CoutN(std::format("Bugs scene: map {} x {}, grid {} x {} cells of {}",
@@ -86,6 +86,9 @@ void SceneBugs::Init() {
     });
     button({-540, 150}, "+1000", [this] {
         for (int32_t i = 0; i < 1000; ++i) CreateBug(bugs::Cfg::mapSize_2, rnd.Next<int32_t>(10, 200));
+    });
+    button({-540, 100}, "+10000", [this] {
+        for (int32_t i = 0; i < 10000; ++i) CreateBug(bugs::Cfg::mapSize_2, rnd.Next<int32_t>(10, 200));
     });
     button({-540, -330}, "Menu", [] { gg.SwitchScene<SceneMenu>(); });
 

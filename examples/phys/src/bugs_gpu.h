@@ -11,20 +11,26 @@
 // costs one quad per body instead of one Quad() call from the CPU.
 //
 // Slot layout: a chain created by the scene occupies a contiguous range of
-// slots and slots are never reused. Cutting a chain therefore only splits one
-// range into two; positions stay valid without copying. A body that loses its
+// slots. Cutting a chain therefore only splits one range into two; positions stay
+// valid without copying. Dead slots are not reused in place, so when the body
+// budget runs out the caller compacts the alive chains to the low end (Compact);
+// that is the only time positions are moved. A body that loses its
 // predecessor keeps hasTarget == 0, so the shader starts it as a new head,
 // exactly like the CPU scene where the expired Weak<BugBody> prev demotes the
 // body to a head.
 namespace bugs_gpu {
 
 inline constexpr uint32_t MaxBodies = 10485760;
-inline constexpr uint32_t MaxRuns = 163840;
-inline constexpr uint32_t MaxHits = 2048;
+// Initial run capacity. Cutting splits a chain into more pieces, so SetRuns grows
+// the buffer on demand instead of failing once the initial count is used up.
+inline constexpr uint32_t InitialRuns = 163840;
+inline constexpr uint32_t MaxHits = 100000;   // bodies reported per hit readback
 
 struct Run {
     uint32_t start{}, count{};
 };
+
+
 
 // Mirrors the compute-shader Body layout: 32 bytes.
 struct Body {
@@ -52,6 +58,17 @@ public:
     // Blocks until the GPU finishes, then returns and clears the hit list.
     std::vector<uint32_t> TakeHits();
 
+    // Pulls the alive chains to the low end of the state buffer, which gives the
+    // slots of cut bodies back to the body budget. `runs` must be sorted, disjoint
+    // and cover exactly the alive slots. The solver keeps the compacted state; the
+    // returned table is what the caller has to publish.
+    struct Compacted {
+        std::vector<Run> runs;
+        std::vector<uint32_t> kinds;
+        uint32_t bodyCount{};
+    };
+    Compacted Compact(std::span<Run const> runs, std::span<uint32_t const> kinds);
+
     void Draw(uint32_t bodyCount, xx::Frame const& head, xx::Frame const& body, xx::Frame const& tail,
         XY screenOrigin, float worldScale);
 
@@ -61,6 +78,9 @@ public:
 private:
     template<typename T> using ComPtr = Microsoft::WRL::ComPtr<T>;
 
+    void EnsureRunCapacity(uint32_t needed);
+    std::vector<Body> ReadbackRange(uint32_t first, uint32_t count);
+
     ComPtr<ID3D11ComputeShader> solver;
     ComPtr<ID3D11Buffer> state, runs, kinds, hits, hitStaging, params;
     ComPtr<ID3D11Buffer> readback;
@@ -69,6 +89,7 @@ private:
     xx::DX11Pipeline drawing;
     uint32_t readbackBytes{};
     uint32_t runCount{};
+    uint32_t runCapacity{};
     uint32_t tick{};
     bool hitPending{};
 };

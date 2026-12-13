@@ -36,7 +36,7 @@ cbuffer Params : register(b0) {
     float pad1;
 };
 
-#define MAX_HITS 2048
+#define MAX_HITS 100000
 
 static const float PI = 3.14159265358979323846;
 static const float TAU = 6.28318530717958647692;
@@ -165,8 +165,9 @@ cbuffer View : register(b0) {
     float2 cxy;
     float2 origin;
     float worldScale;
+    float atlasWidth;
+    float atlasHeight;
     float pad0;
-    float2 pad1;
 };
 
 static const float2 corners[6] = {
@@ -190,9 +191,14 @@ O main(uint vertex : SV_VertexID, uint instance : SV_InstanceID) {
     float2 position = origin + body.pos * worldScale
         + float2(delta.x * cosine - delta.y * sine, delta.x * sine + delta.y * cosine);
     o.position = float4(position * cxy, 0, 1);
-    uint width, height;
-    atlas.GetDimensions(width, height);
-    o.uv = float2(rect.x + corner.x * rect.z, rect.y + rect.w - corner.y * rect.w) / float2(width, height);
+    // View culling, derived only from constants the sprite math already uses: a quad
+    // whose centre plus its circumscribed radius lies entirely outside the viewport
+    // is dropped before rasterization. Slots still cost one vertex invocation, but no
+    // fill, and nothing pops because the radius covers rotation.
+    float2 reach = abs(cxy) * (.5 * length(rect.zw) * worldScale);
+    if (abs(o.position.x) > 1.0 + reach.x || abs(o.position.y) > 1.0 + reach.y) return o;
+    o.uv = float2(rect.x + corner.x * rect.z, rect.y + rect.w - corner.y * rect.w)
+        / float2(atlasWidth, atlasHeight);
     return o;
 })";
 
@@ -215,7 +221,7 @@ float4 main(I i) : SV_TARGET {
         float rectangles[3][4];
         float anchors[3][4];
         float cxy[2], origin[2];
-        float worldScale, pad0, pad1[2];
+        float worldScale, atlasWidth, atlasHeight, pad0;
     };
     static_assert(sizeof(DrawConstants) == 128);
 }
@@ -248,7 +254,7 @@ void Solver::Init() {
     Check(device->CreateUnorderedAccessView(state.Get(), nullptr, &stateWrite), "create state write view");
 
     description = {};
-    description.ByteWidth = MaxRuns * sizeof(Run);
+    description.ByteWidth = InitialRuns * sizeof(Run);
     description.Usage = D3D11_USAGE_DYNAMIC;
     description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     description.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
@@ -256,6 +262,7 @@ void Solver::Init() {
     description.StructureByteStride = sizeof(Run);
     Check(device->CreateBuffer(&description, nullptr, &runs), "create run buffer");
     Check(device->CreateShaderResourceView(runs.Get(), nullptr, &runsView), "create run view");
+    runCapacity = InitialRuns;
 
     description.StructureByteStride = sizeof(uint32_t);
     description.ByteWidth = MaxBodies * sizeof(uint32_t);
@@ -298,8 +305,32 @@ void Solver::UploadBodies(uint32_t first, std::span<Body const> bodies) {
     xx::DX11GetContext()->UpdateSubresource(state.Get(), 0, &box, bodies.data(), 0, 0);
 }
 
+// Cutting turns one chain into two pieces, so the run count grows with use. The
+// buffer is recreated (rounded up to a power of two) instead of capping the scene.
+void Solver::EnsureRunCapacity(uint32_t needed) {
+    if (needed <= runCapacity) return;
+    auto capacity = runCapacity ? runCapacity : InitialRuns;
+    while (capacity < needed) capacity *= 2;
+
+    auto device = xx::DX11GetDevice();
+    xx::GameBase::instance->ShaderEnd();
+    ID3D11ShaderResourceView* none[1]{};
+    xx::DX11GetContext()->CSSetShaderResources(0, 1, none);   // detach before the old buffer dies
+    D3D11_BUFFER_DESC description{};
+    description.ByteWidth = capacity * sizeof(Run);
+    description.Usage = D3D11_USAGE_DYNAMIC;
+    description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    description.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    description.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+    description.StructureByteStride = sizeof(Run);
+    runs.Reset();
+    runsView.Reset();
+    Check(device->CreateBuffer(&description, nullptr, &runs), "grow run buffer");
+    Check(device->CreateShaderResourceView(runs.Get(), nullptr, &runsView), "grow run view");
+    runCapacity = capacity;
+}
+
 void Solver::SetRuns(std::span<Run const> newRuns) {
-    if (newRuns.size() > MaxRuns) throw std::out_of_range("Bugs GPU run count exceeds storage");
     for (size_t i = 1; i < newRuns.size(); ++i) {
         if (!newRuns[i].count) throw std::invalid_argument("Bugs GPU run must own at least one body");
         if (newRuns[i - 1].start + newRuns[i - 1].count > newRuns[i].start)
@@ -307,6 +338,7 @@ void Solver::SetRuns(std::span<Run const> newRuns) {
     }
     if (!newRuns.empty() && newRuns.back().start + newRuns.back().count > MaxBodies)
         throw std::out_of_range("Bugs GPU run exceeds body storage");
+    EnsureRunCapacity(uint32_t(newRuns.size()));
     auto context = xx::DX11GetContext();
     D3D11_MAPPED_SUBRESOURCE mapped{};
     Check(context->Map(runs.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped), "map run buffer");
@@ -381,6 +413,51 @@ std::vector<uint32_t> Solver::TakeHits() {
     return result;
 }
 
+Solver::Compacted Solver::Compact(std::span<Run const> current, std::span<uint32_t const> kinds) {
+    Compacted result;
+    result.runs.reserve(current.size());
+    std::vector<uint32_t> offsets(current.size());
+    uint32_t total{};
+    for (size_t i = 0; i < current.size(); ++i) {
+        offsets[i] = total;
+        result.runs.push_back({total, current[i].count});
+        total += current[i].count;
+    }
+    result.bodyCount = total;
+    result.kinds.resize(total);
+    if (!total) {
+        SetRuns(result.runs);
+        return result;
+    }
+
+    std::vector<Body> compacted(total);
+    constexpr uint32_t chunk = 1u << 20;          // 32 MB of state per readback
+    auto used = current.back().start + current.back().count;
+    for (uint32_t first = 0; first < used; first += chunk) {
+        auto count = std::min(chunk, used - first);
+        auto last = first + count;
+        auto states = ReadbackRange(first, count);
+        auto index = size_t(std::upper_bound(current.begin(), current.end(), first,
+            [](uint32_t value, Run const& run) { return value < run.start; }) - current.begin());
+        if (index) --index;                        // the run straddling this chunk start
+        for (; index < current.size() && current[index].start < last; ++index) {
+            auto const& run = current[index];
+            auto lo = std::max(run.start, first);
+            auto hi = std::min(run.start + run.count, last);
+            if (lo >= hi) continue;
+            auto destination = offsets[index] + (lo - run.start);
+            std::memcpy(compacted.data() + destination, states.data() + (lo - first),
+                size_t(hi - lo) * sizeof(Body));
+            std::memcpy(result.kinds.data() + destination, kinds.data() + lo,
+                size_t(hi - lo) * sizeof(uint32_t));
+        }
+    }
+    UploadBodies(0, compacted);
+    SetRuns(result.runs);
+    SetKinds(result.kinds);
+    return result;
+}
+
 void Solver::Draw(uint32_t bodyCount, xx::Frame const& head, xx::Frame const& body, xx::Frame const& tail,
     XY screenOrigin, float worldScale) {
     if (!bodyCount) return;
@@ -400,6 +477,8 @@ void Solver::Draw(uint32_t bodyCount, xx::Frame const& head, xx::Frame const& bo
     constants.origin[0] = screenOrigin.x;
     constants.origin[1] = screenOrigin.y;
     constants.worldScale = worldScale;
+    constants.atlasWidth = head.tex->size.x;
+    constants.atlasHeight = head.tex->size.y;
     xx::Frame const* frames[]{ &head, &body, &tail };
     for (int i = 0; i < 3; ++i) {
         auto& frame = *frames[i];
@@ -425,8 +504,15 @@ void Solver::Draw(uint32_t bodyCount, xx::Frame const& head, xx::Frame const& bo
 }
 
 std::vector<Body> Solver::Readback(uint32_t count) {
+    return ReadbackRange(0, count);
+}
+
+// Chunked variant: Compact pulls up to MaxBodies slots through this, so the
+// staging buffer holds one chunk instead of the whole 320 MB state buffer.
+std::vector<Body> Solver::ReadbackRange(uint32_t first, uint32_t count) {
     if (!count) return {};
-    if (count > MaxBodies) throw std::out_of_range("Bugs GPU readback exceeds body storage");
+    if (first > MaxBodies || count > MaxBodies - first)
+        throw std::out_of_range("Bugs GPU readback exceeds body storage");
     auto bytes = count * uint32_t(sizeof(Body));
     auto device = xx::DX11GetDevice();
     if (!readback || readbackBytes < bytes) {
@@ -442,7 +528,8 @@ std::vector<Body> Solver::Readback(uint32_t count) {
     }
     auto context = xx::DX11GetContext();
     D3D11_BOX box{};
-    box.left = 0; box.right = bytes;
+    box.left = first * uint32_t(sizeof(Body));
+    box.right = box.left + bytes;
     box.top = 0; box.bottom = 1; box.front = 0; box.back = 1;
     context->CopySubresourceRegion(readback.Get(), 0, 0, 0, 0, state.Get(), 0, &box);
     D3D11_MAPPED_SUBRESOURCE mapped{};

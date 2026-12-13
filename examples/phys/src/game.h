@@ -10,6 +10,7 @@ struct Game : xx::GameBaseEx {
 	bool startWithBugsGpu{};
 	bool bugsGpuSmoke{};
 	int bugsChains{};
+	double bugsZoom{1};   // benchmark/entry zoom for both bugs scenes
 	bool snakeSmoke{};
 	int snakeTrackCount{8};
 	std::string snakeBackend{"gpu"};

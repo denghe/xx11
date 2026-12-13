@@ -49,6 +49,14 @@ static int32_t RunApp(int argc, char** argv) {
                 if (error != std::errc{} || end != value.data() + value.size() || gg.bugsChains < 0 || gg.bugsChains > 160000)
                     throw std::invalid_argument("--bugs-chains requires 0 to 160000");
             }
+            else if (arg == "--bugs-zoom") {
+                if (++i == argc) throw std::invalid_argument("--bugs-zoom requires a number");
+                auto value = std::string_view(argv[i]);
+                auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), gg.bugsZoom);
+                if (error != std::errc{} || end != value.data() + value.size() || !std::isfinite(gg.bugsZoom)
+                    || gg.bugsZoom < .05 || gg.bugsZoom > 4.)
+                    throw std::invalid_argument("--bugs-zoom requires 0.05 to 4");
+            }
             else if (arg == "--bugs-gpu-smoke") gg.startWithBugsGpu = gg.bugsGpuSmoke = true;
             else if (arg == "--snake-gpu-smoke") gg.startWithSnake = gg.snakeGpuSmoke = true;
             else if (arg == "--snake-backend") {
@@ -120,6 +128,7 @@ static int32_t RunApp(int argc, char** argv) {
                     "--bugs-gpu opens the bug chains scene on the compute solver with instanced draw.\n"
                     "--bugs-gpu-smoke validates the bug compute solver, then exits.\n"
                     "--bugs-chains N seeds N bug chains on either bugs scene (0 to 160000).\n"
+                    "--bugs-zoom Z sets the initial bugs scene zoom (0.05 to 4).\n"
                     "--snake-backend cpu|gpu selects the reference or compute path (default gpu).\n"
                     "--bodies 0..100 --speed 0..600 --snake-scale 0.15..1.5 --markers on|off configure the scene.\n"
                     "--snake-benchmark N measures N frames after warmup, fixed 1/60 simulation step.\n"
