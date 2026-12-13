@@ -36,10 +36,23 @@ void SceneSnake::RunGpuControlsSmoke() {
     auto& scale = *sliders[1];
     auto& bodies = *sliders[2];
     auto& count = *sliders[3];
+    require(!bodies.callbackWhenBlockMoving && !count.callbackWhenBlockMoving
+        && speed.callbackWhenBlockMoving && scale.callbackWhenBlockMoving, "only cheap edits stream during dragging");
+    auto settle = [&] {
+        int frames{};
+        while (gpuDirty || !gpuWarmCursors.empty() || fitPending) {
+            require(++frames <= 1024, "warm-up converges within the frame budget");
+            UpdateGpu(0);
+        }
+        require(gpuReadyCount == tracks.motions.size() && !fitPending, "all lanes and camera ready");
+        return frames;
+    };
     auto setCount = [&](int value) {
-        count.SetValueEx(double(value - snake::TrackSet::MinTracks)
-            / (snake::TrackSet::MaxTracks - snake::TrackSet::MinTracks));
+        count.blockMoving = true;
+        count.value = snake::TrackSet::SliderValue(value);
+        count.DragEnd();
         require(tracks.motions.size() == std::size_t(value), "track slider applies the exact count");
+        return settle();
     };
     auto setScale = [&](double value) { scale.SetValueEx((value - .15) / 1.35); };
     auto setAngles = [&](std::string_view minimum, std::string_view maximum) {
@@ -55,7 +68,7 @@ void SceneSnake::RunGpuControlsSmoke() {
         for (std::size_t s = 0; s < tracks.motions.size(); ++s) {
             auto const& motion = tracks.motions[s];
             auto const& input = gpuInputs[s];
-            require(motion.headOnly && input.partCount == std::uint32_t(motion.bodyCount + 2),
+            require(motion.headOnly && motion.segments.size() == 1 && input.partCount == std::uint32_t(motion.bodyCount + 2),
                 std::format("{}: body count and backend snake={}", action, s));
             require(std::abs(double(input.scale) - motion.scale) < 1e-6
                 && std::abs(double(input.centerX) - motion.track.center.x) < .001
@@ -127,6 +140,7 @@ void SceneSnake::RunGpuControlsSmoke() {
     setScale(.55);
     setAngles("150", "210");
     speed.SetValueEx(1);
+    settle();
     auto beforeMove = cpuHeads();
     for (int frame = 0; frame < 12; ++frame) UpdateGpu(1. / 60);
     for (std::size_t s = 0; s < beforeMove.size(); ++s) {
@@ -141,6 +155,7 @@ void SceneSnake::RunGpuControlsSmoke() {
         for (std::size_t s = 0; s < references.size(); ++s) {
             auto& reference = references[s];
             reference.headOnly = false;
+            reference.segments.resize(reference.StoredParts());
             for (std::size_t p = 0; p < reference.segments.size(); ++p) {
                 auto const& pose = seed[s * snake::GpuSolver::MaxParts + p];
                 reference.segments[p] = {reference.track.center + snake::Vec2{pose.x, pose.y}, pose.angle};
@@ -208,14 +223,17 @@ void SceneSnake::RunGpuControlsSmoke() {
     for (int value : {0, 100, 5, 100}) {
         UpdateGpu(1. / 60);
         auto before = cpuHeads();
-        bodies.SetValueEx(value / 100.);
-        UpdateGpu(0);
+        bodies.blockMoving = true;
+        bodies.value = value / 100.;
+        bodies.DragEnd();
+        auto frames = settle();
+        if (value == 100) require(frames > 1, "long-chain warm-up spans multiple updates");
         for (auto const& motion : tracks.motions) require(motion.bodyCount == value, "body slider applies endpoint");
         unchangedHeads(before, "body resize");
         validate("body resize after motion");
     }
     restart->onClicked();
-    UpdateGpu(0);
+    settle();
     validate("restart after motion and resizing");
     for (auto const& motion : tracks.motions) {
         auto distance = std::fmod(motion.startFraction * snake::Track::PathCache().totalDistance,
@@ -233,7 +251,7 @@ void SceneSnake::RunGpuControlsSmoke() {
     setCount(1);
     setAngles("180", "180");
     restart->onClicked();
-    UpdateGpu(0);
+    settle();
     auto longChain = validate("straight long chain for Fit view");
     viewZoom = 4;
     viewOffset = {1000, -1000};
@@ -252,6 +270,64 @@ void SceneSnake::RunGpuControlsSmoke() {
     }
     require(outsideTrack, "Fit view case actually extends beyond track geometry");
 
+    // Supersede unfinished work, including a shrink then regrowth before the
+    // next update. No partially initialized poses may enter the fitted bounds.
+    count.SetValueEx(snake::TrackSet::SliderValue(79));
+    UpdateGpu(0);
+    require(gpuReadyCount == 1 && !gpuWarmCursors.empty() && fitPending, "new lanes are initially hidden");
+    setScale(1.5);
+    UpdateGpu(0);
+    auto reposed = gpu.Readback();
+    require(std::abs(std::hypot(reposed[0].x - reposed[1].x, reposed[0].y - reposed[1].y) - 168.) < .005,
+        "retained chain uses the new scale immediately during warm-up");
+    auto retainedLap = tracks.motions[0].LapDistance();
+    auto pendingLap = tracks.motions[1].LapDistance();
+    speed.SetValueEx(1);
+    UpdateGpu(1. / 60);
+    require(tracks.motions[0].LapDistance() != retainedLap && tracks.motions[1].LapDistance() == pendingLap,
+        "only visible snakes move while new lanes settle");
+    speed.SetValueEx(0);
+    auto savedMouse = gg.mousePos;
+    gg.mousePos = XY{152, -8} * gg.scale;
+    OnMouseWheel(0, 1);
+    gg.mousePos = savedMouse;
+    require(!fitPending, "manual zoom cancels the pending camera adjustment");
+    count.SetValueEx(snake::TrackSet::SliderValue(2));
+    count.SetValueEx(snake::TrackSet::SliderValue(3));
+    restart->onClicked();
+    UpdateGpu(0);
+    fit->onClicked();
+    require(fitPending && !gpuWarmCursors.empty(), "Fit defers readback during warm-up");
+    auto lockedHeads = cpuHeads();
+    auto frames = settle();
+    unchangedHeads(lockedHeads, "warm-up never advances the real lap cursor");
+    auto locked = validate("fit tall straight chains after interrupted warm-up");
+    require(viewZoom < .05f && minViewZoom == viewZoom, "long chains can fit below the usual wheel limit");
+    for (size_t s = 0; s < tracks.motions.size(); ++s) {
+        for (size_t p = 0; p < snake::GpuSolver::MaxParts; ++p) {
+            auto& pose = locked[s * snake::GpuSolver::MaxParts + p];
+            auto world = tracks.motions[s].track.center + snake::Vec2{pose.x, pose.y};
+            auto screen = ToScreen(world) / gg.scale;
+            auto radius = std::hypot(96., 64.) * 1.5 * viewZoom;
+            require(screen.x - radius >= -304 && screen.x + radius <= 620
+                && screen.y - radius >= -300 && screen.y + radius <= 284, "deferred Fit contains every locked joint");
+        }
+    }
+    gg.CoutN(std::format("Snake GPU interrupted warm-up: {} more frames, fit zoom={:.5f}", frames, viewZoom));
+    speed.SetValueEx(1);
+    fit->onClicked();
+    UpdateGpu(1. / 60);
+    auto movedBounds = gpu.ReadBounds();
+    auto trackBounds = tracks.GetBounds(false);
+    movedBounds.min.x = std::min(movedBounds.min.x, trackBounds.min.x);
+    movedBounds.min.y = std::min(movedBounds.min.y, trackBounds.min.y);
+    movedBounds.max.x = std::max(movedBounds.max.x, trackBounds.max.x);
+    movedBounds.max.y = std::max(movedBounds.max.y, trackBounds.max.y);
+    auto movedCenter = ToScreen((movedBounds.min + movedBounds.max) * .5) / gg.scale;
+    require(!fitPending && std::abs(movedCenter.x - 158.f) < .01f && std::abs(movedCenter.y + 8.f) < .01f,
+        "Fit centers the post-motion poses of long locked chains");
+    speed.SetValueEx(0);
+    setCount(1);
     setAngles("150", "210");
     setScale(.15);
     UpdateGpu(0);
@@ -262,7 +338,12 @@ void SceneSnake::RunGpuControlsSmoke() {
         auto oldCount = tracks.motions.size();
         std::vector<double> distances;
         for (auto const& motion : tracks.motions) distances.push_back(motion.LapDistance());
-        setCount(value);
+        auto warmFrames = setCount(value);
+        if (value == 1000) {
+            require(warmFrames > 1, "stress layout growth spreads work across frames");
+            gg.CoutN(std::format("Snake GPU warm-up: tracks={} bodies=100 frames={} stride={}",
+                value, warmFrames, gpu.Capacity()));
+        }
         auto current = validate("track count reflow");
         auto retained = std::min(oldCount, tracks.motions.size());
         exactPoses(oldPoses, current, retained, "track reflow");

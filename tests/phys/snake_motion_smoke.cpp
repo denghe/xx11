@@ -234,6 +234,26 @@ namespace {
     }
 
     void CheckTrackSet() {
+        using snake::TrackSet;
+        Check(TrackSet::SliderValue(TrackSet::MinTracks) == 0. && TrackSet::SliderValue(TrackSet::MaxTracks) == 1.,
+            "track slider spans the full supported range");
+        double previousValue = -1.;
+        for (int i = TrackSet::MinTracks; i <= TrackSet::MaxTracks; ++i) {
+            auto value = TrackSet::SliderValue(i);
+            Check(value > previousValue && TrackSet::SliderCount(value) == i,
+                "logarithmic slider mapping is monotonic and reversible");
+            previousValue = value;
+        }
+        // Check the largest layout without the pairwise overlap checks below.
+        TrackSet large(TrackSet::MaxTracks + 1, true);
+        Check(large.motions.size() == TrackSet::MaxTracks, "track count clamps above maximum");
+        auto extent = large.GetBounds(false);
+        for (auto const& motion : large.motions) {
+            auto pos = motion.segments.front().position;
+            Check(motion.headOnly && motion.segments.size() == 1 && pos.x >= extent.min.x && pos.x <= extent.max.x
+                && pos.y >= extent.min.y && pos.y <= extent.max.y, "maximum layout contains every head");
+        }
+
         snake::TrackSet tracks;
         Check(tracks.motions.size() == snake::TrackSet::DefaultTracks, "default number of tracks");
         for (auto const& motion : tracks.motions) {

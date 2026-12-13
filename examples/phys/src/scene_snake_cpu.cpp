@@ -52,8 +52,7 @@ namespace {
 }
 
 void SceneSnakeCpu::Init() {
-    // The only addition to the extracted scene: apply the same CLI configuration
-    // as the GPU scene, so both scenes can be launched with identical settings.
+    // Apply the same CLI configuration as the GPU scene.
     tracks.motions.assign(1, {});
     auto& first = tracks.motions.front();
     first.bodyCount = gg.snakeBodies;
@@ -100,12 +99,12 @@ void SceneSnakeCpu::Init() {
         = skin->checkBox.dark.paddings = {8, 20, 8, 20};
 
     auto slider = [&](float y, double value, std::function<std::string(double)> format,
-                      std::function<void(double)> changed) {
+                      std::function<void(double)> changed, bool live = true) {
         auto control = panel->Make<xx::Slider>();
         control->SetSkin(skin);
         control->valueToString = std::move(format);
         control->Init(102, {20, y}, gg.a7, 36, 0, 178, 66, value)("");
-        control->callbackWhenBlockMoving = true;
+        control->callbackWhenBlockMoving = live;
         control->onChanged = std::move(changed);
     };
     auto const& initial = tracks.motions.front();
@@ -122,17 +121,17 @@ void SceneSnakeCpu::Init() {
     slider(-287, initial.bodyCount / 100.,
         [](double v) { return std::format("{}", int(std::lround(v * 100))); },
         [this](double v) {
-            for (auto& motion : tracks.motions) motion.ResizeBody(int(std::lround(v * 100)));
-        });
-    label({20, -325}, "Head and tail are always attached", 13);
+            auto count = int(std::lround(v * 100));
+            for (auto& motion : tracks.motions) motion.ResizeBody(count);
+        }, false);
+    label({20, -325}, "Release to apply body count", 13);
 
-    label({20, -350}, std::format("Track count  /  {} - {}",
+    label({20, -350}, std::format("Tracks  /  {} - {}",
         snake::TrackSet::MinTracks, snake::TrackSet::MaxTracks), 19, xx::RGBA8_White);
-    constexpr double trackRange = snake::TrackSet::MaxTracks - snake::TrackSet::MinTracks;
-    slider(-379, (tracks.motions.size() - snake::TrackSet::MinTracks) / trackRange,
-        [](double v) { return std::format("{}", snake::TrackSet::MinTracks + int(std::lround(v * trackRange))); },
-        [this](double v) { SetTrackCount(snake::TrackSet::MinTracks + int(std::lround(v * trackRange))); });
-    label({20, -417}, "Overlapping tracks wrap into rows", 13);
+    slider(-379, snake::TrackSet::SliderValue(int(tracks.motions.size())),
+        [](double v) { return std::format("{}", snake::TrackSet::SliderCount(v)); },
+        [this](double v) { SetTrackCount(snake::TrackSet::SliderCount(v)); }, false);
+    label({20, -417}, "Release to apply track count", 13);
 
     auto button = [&](XY position, XY size, std::string_view text, std::function<void()> clicked) {
         auto control = panel->Make<xx::LabelButton>();
@@ -177,7 +176,7 @@ void SceneSnakeCpu::Init() {
     trackStatus->Init(10, {-294, 352}, gg.a7, 26, accent)
         .SetText(std::format("{} tracks / {} snakes", tracks.motions.size(), tracks.motions.size()));
     ui->Make<xx::Label>()->Init(10, {-294, 315}, gg.a7, 16, muted)
-        .SetText("Right-drag: pan with inertia  |  Wheel: zoom (0.05x - 4x)");
+        .SetText("Right-drag: pan with inertia  |  Wheel: zoom");
     ui->Make<xx::Label>()->Init(10, {-272, -338}, gg.a7, 15, blue).SetText("Blue: parent socket");
     ui->Make<xx::Label>()->Init(10, {-30, -338}, gg.a7, 15, red).SetText("Red: child attachment");
     ui->Make<xx::Label>()->Init(10, {-294, -369}, gg.a7, 14, muted)
@@ -218,8 +217,9 @@ void SceneSnakeCpu::FitView() {
     auto extent = bounds.max - bounds.min;
     // Reserve a margin for the sprites at the outer edge of the track group.
     auto available = stageMax - stageMin - XY{48, 48};
-    viewZoom = float(std::clamp(std::min(available.x / std::max(1., extent.x),
-        available.y / std::max(1., extent.y)), .05, 4.));
+    viewZoom = float(std::min({4., available.x / std::max(1., extent.x),
+        available.y / std::max(1., extent.y)}));
+    minViewZoom = std::min(.05f, viewZoom);
     auto center = (bounds.min + bounds.max) * .5;
     viewOffset = (stageMin + stageMax) * .5f - stageCenter
         - XY{float(center.x), float(center.y)} * viewZoom;
@@ -234,7 +234,7 @@ void SceneSnakeCpu::OnMouseWheel(double, double yoffset) {
     auto cursor = gg.mousePos / gg.scale;
     if (cursor.x < stageMin.x || cursor.x > stageMax.x
         || cursor.y < stageMin.y || cursor.y > stageMax.y) return;
-    auto zoom = float(std::clamp(viewZoom * std::pow(1.15, yoffset), .05, 4.));
+    auto zoom = float(std::clamp(viewZoom * std::pow(1.15, yoffset), double(minViewZoom), 4.));
     if (zoom == viewZoom) return;
     StopViewInertia();
     viewMouseLast = gg.mousePos;

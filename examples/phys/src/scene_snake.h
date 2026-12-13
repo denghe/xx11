@@ -11,7 +11,7 @@ struct SceneSnake : xx::SceneBase {
     xx::Shared<xx::TextInput> minimumInput, maximumInput;
     xx::Shared<xx::Label> angleStatus, trackStatus;
     bool showAttachments{true};
-    float viewZoom{1.f};
+    float viewZoom{1.f}, minViewZoom{.05f};
     XY viewOffset{};
 
     void Init();
@@ -33,9 +33,18 @@ private:
     snake::Benchmark benchmark;
     std::vector<snake::GpuInput> gpuInputs;
     std::vector<snake::GpuHead> gpuHeads;
-    std::vector<std::size_t> gpuResetVersions, gpuReposeVersions;
-    void PrepareGpu();
+    // Layout changes retain a prefix of settled snakes. Only new/reset lanes
+    // need warm-up cursors, and these survive across frame boundaries.
+    std::vector<snake::Motion::WarmCursor> gpuWarmCursors;
+    size_t gpuReadyCount{};
+    bool gpuDirty{true}, gpuRepose{}, fitPending{};
+    enum class Change { Layout, Reset, Repose };
+    void InvalidateGpu(Change change);
+    bool PrepareGpu();
+    void ApplyFit();
+    void UpdateTrackStatus();
     void UpdateGpu(double seconds);
+    void AdvanceGpu(double seconds);
     void RunGpuControlsSmoke();
     struct ViewDragSample {
         XY movement;

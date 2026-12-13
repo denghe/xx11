@@ -3,8 +3,7 @@
 #include "snake_motion.h"
 #include <stdexcept>
 
-// Readback is confined to this explicitly requested correctness test. Production
-// updates and drawing never depend on the results of these validation copies.
+// Full pose readbacks are for validation. Fit view reads the reduced bounds.
 namespace snake {
 namespace gpu_smoke_detail {
     struct Checks {
@@ -114,6 +113,83 @@ namespace gpu_smoke_detail {
                 "head-only advance emits the same authoritative CPU head");
         }
         gpu.Dispatch(inputs, samples);
+    }
+
+    inline void CheckCapacityAndBounds(GpuSolver& gpu, Checks& checks) {
+        constexpr uint32_t parts = GpuSolver::MaxParts;
+        // Distinct poses in every row expose partial copies when the stride changes.
+        // Poison unused parts so a bounds pass over a whole allocation also fails.
+        std::vector<GpuInput> inputs(3);
+        std::vector<GpuHead> expected(inputs.size() * parts, {90000, -90000, 0, 0});
+        for (uint32_t s = 0; s < inputs.size(); ++s) {
+            inputs[s].partCount = s == 0 ? parts : s + 2;
+            inputs[s].scale = .5f;
+            for (uint32_t p = 0; p < inputs[s].partCount; ++p)
+                expected[s * parts + p] = {float(p + s), float(p * 2 + s), float(p) * .01f, 0};
+        }
+        expected[parts / 2].y = 3000;
+        gpu.UploadState(expected);
+        checks.Require(gpu.Capacity() >= inputs.size() && gpu.Capacity() < 1000, "small initial pose buffer");
+
+        for (uint32_t count : {3u, 67u, 1031u, 5u, 1031u}) {
+            auto previous = uint32_t(inputs.size());
+            auto capacity = gpu.Capacity();
+            inputs.resize(count);
+            expected.resize(count * parts);
+            std::vector<GpuHead> heads;
+            for (uint32_t s = 0; s < count; ++s) {
+                auto& input = inputs[s];
+                input.centerX = 5000 + float(s);
+                input.centerY = s == count / 2 ? -6000.f : -5000.f;
+                input.headOffset = input.headCount = 0;
+                input.operation = 2;
+                if (s < previous) continue;
+                // Newly appended lanes are straight chains with known tail positions.
+                // Regrown lanes have different initial poses from the discarded ones.
+                input.operation = 1;
+                input.partCount = s + 1 == count ? parts : 2 + s % 7;
+                input.scale = s + 1 == count ? 1.5f : .25f;
+                input.headOffset = uint32_t(heads.size());
+                input.headCount = 1;
+                heads.push_back({float(s), float(previous), 0, 0});
+                for (uint32_t p = 0; p < input.partCount; ++p)
+                    expected[s * parts + p] = {float(s) - p * 112.f * input.scale, float(previous), 0, 0};
+            }
+            gpu.Dispatch(inputs, heads);
+            checks.Require(gpu.Capacity() >= count && (count > capacity || gpu.Capacity() == capacity),
+                "pose buffer grows on demand and retains capacity after shrink");
+            auto bounds = gpu.ReadBounds();
+            auto actual = gpu.Readback();
+            checks.Require(actual.size() == expected.size(), "readback contains only active lanes");
+            TrackBounds reference{{1e9, 1e9}, {-1e9, -1e9}};
+            for (uint32_t s = 0; s < count; ++s) {
+                auto const& input = inputs[s];
+                double margin = std::hypot(96., 64.) * input.scale;
+                for (uint32_t p = 0; p < input.partCount; ++p) {
+                    auto& pose = expected[s * parts + p];
+                    auto const& got = actual[s * parts + p];
+                    // Copies must be exact. Allow arithmetic drift only when the
+                    // shader constructs a chain for the first time.
+                    auto tolerance = s < previous ? 0.f : .005f;
+                    checks.Require(std::abs(pose.x - got.x) <= tolerance && std::abs(pose.y - got.y) <= tolerance
+                        && pose.angle == got.angle,
+                        std::format("pose after resize to {} snakes, snake={} part={}", count, s, p));
+                    pose = got;
+                    auto x = input.centerX + pose.x, y = input.centerY + pose.y;
+                    reference.min.x = std::min(reference.min.x, x - margin);
+                    reference.min.y = std::min(reference.min.y, y - margin);
+                    reference.max.x = std::max(reference.max.x, x + margin);
+                    reference.max.y = std::max(reference.max.y, y + margin);
+                }
+            }
+            checks.Require(std::abs(bounds.min.x - reference.min.x) < .002
+                && std::abs(bounds.min.y - reference.min.y) < .002
+                && std::abs(bounds.max.x - reference.max.x) < .002
+                && std::abs(bounds.max.y - reference.max.y) < .002,
+                std::format("bounds at count={} stride={} GPU=({}, {}, {}, {}) CPU=({}, {}, {}, {})",
+                    count, gpu.Capacity(), bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y,
+                    reference.min.x, reference.min.y, reference.max.x, reference.max.y));
+        }
     }
 }
 
@@ -238,6 +314,8 @@ inline void RunGpuSmoke() {
             checks.Validate(gpu.Readback(), longRun, "long-run lap and angle seams");
     }
 
+    CheckCapacityAndBounds(gpu, checks);
+
     // Seed 1000 independent chains from eight phases. Only eight CPU references
     // are needed to validate every lane, including the last partial threadgroup.
     std::vector<Motion> prototypes(8);
@@ -251,8 +329,8 @@ inline void RunGpuSmoke() {
     }
     auto prototypeHeads = prototypes;
     for (auto& motion : prototypeHeads) motion.headOnly = true;
-    std::vector<Motion> stressHeads(GpuSolver::MaxSnakes);
-    std::vector<GpuHead> stressState(std::size_t(GpuSolver::MaxSnakes) * GpuSolver::MaxParts);
+    std::vector<Motion> stressHeads(1000);
+    std::vector<GpuHead> stressState(stressHeads.size() * GpuSolver::MaxParts);
     for (std::size_t i = 0; i < stressHeads.size(); ++i) {
         stressHeads[i] = prototypeHeads[i % prototypes.size()];
         for (std::size_t part = 0; part < GpuSolver::MaxParts; ++part)

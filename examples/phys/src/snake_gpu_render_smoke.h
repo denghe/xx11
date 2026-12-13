@@ -2,6 +2,7 @@
 #include "game.h"
 #include "scene_snake.h"
 #include "snake_gpu.h"
+#include <cstring>
 #include <numbers>
 
 namespace snake {
@@ -223,9 +224,9 @@ namespace snake {
         // wrap in an independent Quad reference. Reuse the GPU solver while the
         // instance count grows, shrinks and grows again, with camera-only edits.
         struct OutlineCase { int count; float scale; XY origin; };
-        for (auto const& test : std::array<OutlineCase, 7>{{
+        for (auto const& test : std::array<OutlineCase, 8>{{
                  {1, .9f, {17, -13}}, {9, .9f, {47, -23}}, {10, .05f, {-71, 39}}, {10, 4.f, {113, -67}},
-                 {1000, .05f, {37, -11}}, {2, .9f, {-89, 53}}, {1000, .05f, {-43, 29}}}}) {
+                 {1000, .05f, {37, -11}}, {1031, .9f, {}}, {2, .9f, {-89, 53}}, {1000, .05f, {-43, 29}}}}) {
             TrackSet layout(test.count, true);
             inputs.assign(size_t(test.count), {});
             upload.assign(size_t(test.count) * GpuSolver::MaxParts, {});
@@ -241,11 +242,20 @@ namespace snake {
                 upload[s * GpuSolver::MaxParts] = {70, 30, 0, 0};
                 upload[s * GpuSolver::MaxParts + 1] = {53.2f, 30, 0, 0};
             }
+            // Put the highest lane in view after growing past the former fixed
+            // stride. Its distinctive tail catches incorrect VS row addressing.
+            if (test.count == 1031) {
+                auto& last = inputs.back();
+                last.centerX = last.centerY = 0;
+                last.scale = 1.5f;
+                upload[(inputs.size() - 1) * GpuSolver::MaxParts + 1] = {-98, 30, 0, 0};
+            }
             solver.UploadState(upload);
+            solver.Dispatch(inputs, {});
             worldScale = test.scale;
             origin = test.origin;
             for (bool markers : {false, true}) {
-                auto render = [&](bool gpu) {
+                auto render = [&](bool gpu, bool prepared = true) {
                     game.ShaderEnd();
                     xx::BindGLFrameBufferTexture(framebuffer, target);
                     float clear[4]{};
@@ -253,7 +263,9 @@ namespace snake {
                     xx::DX11SetScissorEnabled(true);
                     xx::DX11SetScissorRect(31, 47, int(game.windowSize.x) - 62, int(game.windowSize.y) - 94);
                     auto before = game.drawCall;
-                    if (gpu) solver.Draw(inputs, game.snakeHead, game.snakeBody, game.snakeTail,
+                    if (gpu && prepared) solver.DrawPrepared(game.snakeHead, game.snakeBody, game.snakeTail,
+                        game.tp_base.ui_dot, origin, worldScale, markers, true);
+                    else if (gpu) solver.Draw(inputs, game.snakeHead, game.snakeBody, game.snakeTail,
                         game.tp_base.ui_dot, origin, worldScale, markers, true);
                     else cpu(markers, true);
                     game.ShaderEnd();
@@ -264,6 +276,11 @@ namespace snake {
                     return image;
                 };
                 auto reference = render(false), actual = render(true);
+                if (test.count == 1031) {
+                    auto uploaded = render(true, false);
+                    if (uploaded.len != actual.len || std::memcmp(uploaded.buf, actual.buf, actual.len))
+                        throw std::runtime_error("Reused GPU descriptors changed offscreen rendering");
+                }
                 uint64_t error{}, different{}, covered{}, outside{};
                 for (size_t p = 0; p < reference.len; p += 4) {
                     int maximum{};

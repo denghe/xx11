@@ -12,7 +12,7 @@ struct SceneSnakeCpu : xx::SceneBase {
     xx::Shared<xx::TextInput> minimumInput, maximumInput;
     xx::Shared<xx::Label> angleStatus, trackStatus;
     bool showAttachments{true};
-    float viewZoom{1.f};
+    float viewZoom{1.f}, minViewZoom{.05f};
     XY viewOffset{};
 
     void Init();

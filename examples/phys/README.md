@@ -17,12 +17,12 @@ cmake --build build/phys --config Release --target examples_phys --parallel 4
 也可以通过仓库根 CMake 项目或 CLion 构建、运行 `examples_phys` 目标。
 构建后会将 `res/` 复制到程序旁边，可从任意工作目录启动。
 
-左侧面板可以实时修改赛道数量（1～1000），每条赛道始终对应一条蛇。改变数量时自动重新排列并缩放视图，让整组赛道可见；也可点击 `Fit view` 将视图重新对准全部赛道。
+左侧面板可选择 1～16384 条赛道，每条赛道对应一条蛇。数量滑块采用对数刻度，便于调整较小的数量。若需指定精确数量，可用 `--tracks N`。赛道数和身体节数在拖动时预览数值，松手后应用一次。速度和缩放在拖动时实时生效。改变赛道数量时自动排列并适配视图，也可点击 `Fit view` 重新对准全部赛道和蛇。
 
 速度（0～600 像素/秒，0 暂停）、蛇的缩放（0.15～1.50）、身体节数（0～100，初始 5 节）和角度上下限统一应用于所有蛇。身体节数不包含头、尾，0 节时头直接连接尾。
 角度输入接受 0～360 的数字，且下限不能超过上限；无效输入会提示，继续使用上一次有效值。`Restart` 保留赛道数量和运动配置，让所有蛇从各自的初始位置重新开始运动。
 
-在右侧场景内按住鼠标右键拖拽可平移视图，松开后按最近 0.3 秒的拖动速度惯性滑动并逐渐停止，重新按下右键可停住。滚轮以光标所在位置为中心缩放视图（0.05～4 倍）。惯性采样、限速和衰减参数沿用 `ScrollView`；左侧控件保持固定，失焦或调整窗口大小时停止拖拽和惯性。
+在右侧场景内按住鼠标右键拖拽可平移视图，松开后按最近 0.3 秒的拖动速度惯性滑动并逐渐停止，重新按下右键可停住。滚轮以光标所在位置为中心缩放视图，通常为 0.05～4 倍。如果上次适配整个场景需要更小的缩放，滚轮下限随之降低。惯性采样、限速和衰减参数沿用 `ScrollView`。左侧控件保持固定，失焦或调整窗口大小时停止拖拽和惯性。
 
 图片统一朝正右，局部 +X 为 0°，后方为 180°。每个子节的红点与父节的蓝点重合，父节限制蓝点到子节的朝向。默认 150°～210° 对应相邻图片朝向差 -30°～30°；蛇头和每节身体都应用同样的限制。运动模型在 `src/snake_motion.h`，使用沿路径驱动的几何约束求解；没有重力或碰撞，交叉处允许穿过。
 
@@ -32,7 +32,7 @@ cmake --build build/phys --config Release --target examples_phys --parallel 4
 可运行 `powershell -File examples/phys/tools/generate_snake_assets.ps1` 重新生成图片。
 
 `Esc` 从场景返回菜单、从菜单退出，`Ctrl+Shift+Tab` 打开/关闭控制台，`Alt+Enter` 切换窗口/无边框模式。
-支持 `--snake`、`--snake-cpu`、`--tracks N`（1～1000 的整数，默认 8）、`--snake-smoke`、`--bugs`、`--bugs-gpu`、`--bugs-chains N`（0～160000，两个 bugs 场景通用）、`--bugs-gpu-smoke`、`--auto`、`--sdr`、`--hdr`、`--vsync`、`--seconds N` 和 `--help`。`--tracks N` 会直接打开蛇场景；`--snake-cpu` 直接打开纯 CPU 参考场景（优先于 `--snake`），并同样接受 `--bodies`、`--speed`、`--snake-scale`、`--markers` 和 `--tracks`。
+支持 `--snake`、`--snake-cpu`、`--tracks N`（1～16384 的整数，默认 8）、`--snake-smoke`、`--bugs`、`--bugs-gpu`、`--bugs-chains N`（0～160000，两个 bugs 场景通用）、`--bugs-gpu-smoke`、`--auto`、`--sdr`、`--hdr`、`--vsync`、`--seconds N` 和 `--help`。`--tracks N` 会直接打开蛇场景。`--snake-cpu` 直接打开纯 CPU 参考场景（优先于 `--snake`），并同样接受 `--bodies`、`--speed`、`--snake-scale`、`--markers` 和 `--tracks`。
 
 EXE 自动测试使用独立且不可见的 Win32 桌面，避免弹窗、抢焦点或影响当前桌面的输入。启动器不切换桌面，输出写入日志，超时会终止本次启动的测试进程：
 
@@ -40,16 +40,22 @@ EXE 自动测试使用独立且不可见的 Win32 桌面，避免弹窗、抢焦
 
 ```powershell
 # 在隔离桌面验证实际控件的配置回调，然后自动退出
-python tests/phys/run_silent.py -- --snake-smoke --sdr
+python tests/phys/run_silent.py --timeout 120 -- --snake-smoke --sdr
 # 静默运行真实渲染循环 3 秒
 python tests/phys/run_silent.py --log build/phys/render.log -- --snake --sdr --seconds 3
 # 静默验证较多赛道的真实渲染循环
 python tests/phys/run_silent.py --log build/phys/tracks-render.log -- --tracks 1000 --sdr --seconds 3
+# 大容量固定步长测试，等待预热完成再测量
+python tests/phys/run_silent.py --log build/phys/tracks-max.log --timeout 120 -- --tracks 16384 --bodies 100 --speed 600 --snake-scale .15 --markers off --sdr --snake-benchmark 180
 ```
 
 `--snake-smoke` 通过进程内的控件调用和输入状态验证赛道数量、视图适配、所有蛇共用的速度/缩放/节数/角度配置，以及右键拖拽、惯性和失焦取消行为，无需桌面鼠标或键盘；启动器默认日志为 `build/phys/silent.log`。
 
-默认使用 D3D11 compute shader 求解身体。CPU 为每条蛇保留 `double` 圈内距离，并上传各运动子步的局部蛇头姿态；GPU 保留身体状态，按原有的时间子步及头到尾顺序求解，随后直接绘制身体和挂接标记。正常更新和绘制不读回身体。初始化、Restart 和节数变化采用分块 GPU 预热；显式 Fit view（含赛道数量变化）会读取一次身体范围。需要 feature level 11.0；初始化失败时记录原因并使用 CPU，基准及 GPU 测试则报告失败。`--snake-backend cpu` 可选择原来的 CPU 求解和绘制路径。
+默认使用 D3D11 compute shader 求解身体。CPU 为每条蛇保留 `double` 圈内距离和一个蛇头，并上传各运动子步的局部蛇头姿态。GPU 按子步及头到尾顺序求解，绘制时复用最近一次计算的描述缓冲。姿态按节存储，容量从 64 起按需翻倍。扩容在 GPU 上按行复制已有姿态，减少条数时复用容量。计算、绘制和边界归约使用同一实际行跨度。需要 feature level 11.0，初始化失败时记录原因并使用 CPU，基准及 GPU 测试则报告失败。`--snake-backend cpu` 可选择 CPU 求解和绘制路径。
+
+初始化、Restart、增加赛道和修改节数时，GPU 场景将预热拆到多帧，每次 Dispatch 最多推进 32 步。`Preparing` 期间显示赛道和已经就绪的蛇。增加赛道时原有蛇继续运动，新蛇预热完成后显示。重启和节数变化会重建全部蛇。大场景的预热可能持续数百帧，开启垂直同步会延长等待时间。基准在计时前完成所有预热。
+
+正常运动和绘制不读回姿态。`Fit view` 和自动适配先按赛道预览，预热完成后由 `src/snake_gpu_bounds.cpp` 在 GPU 上归约所有实际蛇节的包围盒，再同步读回 16 字节。预热期间手动平移或缩放会取消后续的自动适配。完整姿态只在测试时读回。
 
 可用 `--bodies 0..100`、`--speed 0..600`、`--snake-scale 0.15..1.5` 和 `--markers on|off` 指定初始配置。GPU 的约束、长期绕圈、1000×100 压力、离屏绘制和真实场景控件回调测试，以及固定 60 Hz 的 CPU/GPU 性能对比，都通过不可见桌面执行：
 

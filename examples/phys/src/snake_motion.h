@@ -114,8 +114,9 @@ namespace snake {
         int bodyCount = 5;
         // GPU scenes retain only the authoritative CPU head and double lap cursor.
         bool headOnly{};
-        std::size_t resetVersion{}, reposeVersion{};
-        std::vector<Segment> segments; // Head, bodyCount bodies, tail.
+        std::vector<Segment> segments; // GPU: head only. CPU: head, bodies, tail.
+
+        std::size_t StoredParts() const { return headOnly ? 1 : std::size_t(bodyCount + 2); }
 
         Vec2 Blue(Segment const& part) const {
             return part.position - Forward(part.angle) * (AnchorOffset * scale);
@@ -141,7 +142,7 @@ namespace snake {
         void ResizeBody(int count) {
             bodyCount = std::clamp(count, 0, 100);
             Sanitize();
-            if (segments.size() == static_cast<std::size_t>(bodyCount + 2)) return;
+            if (segments.size() == StoredParts()) return;
             auto head = segments.empty() ? Segment{} : segments.front();
             bool hadHead = !segments.empty();
             WarmUp();
@@ -154,12 +155,8 @@ namespace snake {
         // Call after editing scale or limits. The head retains its position and phase.
         void Repose() {
             Sanitize();
-            if (segments.size() != static_cast<std::size_t>(bodyCount + 2)) {
-                ResizeBody(bodyCount);
-            } else {
-                if (!headOnly) PoseChildren();
-                ++reposeVersion;
-            }
+            if (segments.size() != StoredParts()) ResizeBody(bodyCount);
+            else if (!headOnly) PoseChildren();
         }
 
         void Update(double seconds) {
@@ -170,7 +167,7 @@ namespace snake {
         template<typename Emit>
         void AdvanceHeads(double seconds, Emit&& emit) {
             Sanitize();
-            if (segments.size() != static_cast<std::size_t>(bodyCount + 2)) ResizeBody(bodyCount);
+            if (segments.size() != StoredParts()) ResizeBody(bodyCount);
             if (!std::isfinite(seconds) || seconds <= 0 || speed <= 0) return;
 
             // A debugger pause must not replay minutes of simulation in one frame.
@@ -262,8 +259,7 @@ namespace snake {
         }
 
         void WarmUp() {
-            ++resetVersion;
-            segments.assign(static_cast<std::size_t>(bodyCount + 2), {});
+            segments.assign(StoredParts(), {});
             if (headOnly) { SetHead(distance); return; }
             // Start before the current phase and let each red anchor follow its blue
             // socket. Long snakes therefore start with a settled trail instead of a
@@ -297,11 +293,24 @@ namespace snake {
 
     class TrackSet {
     public:
-        static constexpr int MinTracks = 1, MaxTracks = 1000, DefaultTracks = 8;
+        static constexpr int MinTracks = 1, MaxTracks = 16384, DefaultTracks = 8;
         std::vector<Motion> motions;
         bool headOnly{};
 
         explicit TrackSet(int count = DefaultTracks, bool headOnly_ = false) : headOnly(headOnly_) { SetCount(count); }
+
+        // Each doubling occupies the same slider distance, keeping small counts selectable.
+        static double SliderValue(int count) {
+            if (count <= MinTracks) return 0.;
+            if (count >= MaxTracks) return 1.;
+            return std::log2(double(count)) / std::log2(double(MaxTracks));
+        }
+
+        static int SliderCount(double value) {
+            if (!(value > 0.)) return MinTracks;
+            if (value >= 1.) return MaxTracks;
+            return int(std::lround(std::exp2(value * std::log2(double(MaxTracks)))));
+        }
 
         void SetCount(int count) {
             count = std::clamp(count, MinTracks, MaxTracks);

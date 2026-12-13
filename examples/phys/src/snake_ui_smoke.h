@@ -77,10 +77,9 @@ namespace snake_ui_smoke {
         auto& scale = *sliders[1];
         auto& bodies = *sliders[2];
         auto& trackCount = *sliders[3];
-        auto trackValue = [](int count) {
-            return double(count - snake::TrackSet::MinTracks)
-                / (snake::TrackSet::MaxTracks - snake::TrackSet::MinTracks);
-        };
+        check(speed.callbackWhenBlockMoving && scale.callbackWhenBlockMoving
+            && !bodies.callbackWhenBlockMoving && !trackCount.callbackWhenBlockMoving,
+            "only speed and scale apply continuously during dragging");
         auto draw = [&] {
             game.ShaderEnd();
             auto before = game.drawCall;
@@ -104,7 +103,7 @@ namespace snake_ui_smoke {
         };
         check(closeEnough(speed.value, motion.speed / 600) && closeEnough(scale.value, (motion.scale - .15) / 1.35)
             && closeEnough(bodies.value, .05), "slider values match the initial model");
-        check(closeEnough(trackCount.value, trackValue(static_cast<int>(initialCount))),
+        check(closeEnough(trackCount.value, snake::TrackSet::SliderValue(int(initialCount))),
             "track slider matches the configured initial count");
         auto sharedSettings = [&] {
             for (auto const& other : scene.tracks.motions) {
@@ -134,7 +133,9 @@ namespace snake_ui_smoke {
 
         for (int count : {0, 100, 5}) {
             auto head = motion.segments.front();
-            bodies.SetValueEx(count / 100.);
+            bodies.blockMoving = true;
+            bodies.value = count / 100.;
+            bodies.DragEnd();
             check(motion.bodyCount == count, "body slider callback updates section count");
             sharedSettings();
             check(gap(head.position, motion.segments.front().position) < 1e-8
@@ -231,6 +232,7 @@ namespace snake_ui_smoke {
 
         auto savedMouse = game.mousePos;
         auto savedZoom = scene.viewZoom;
+        auto minimumZoom = std::min(.05f, savedZoom);
         auto savedOffset = scene.viewOffset;
         auto savedWindow = game.windowSize;
         auto fixedPanel = scene.panel->worldMinXY;
@@ -257,10 +259,10 @@ namespace snake_ui_smoke {
         anchoredWheel(1);
         check(scene.viewZoom == 4.f, "wheel input at maximum zoom remains stable");
         anchoredWheel(-1000000);
-        check(scene.viewZoom == .05f, "large negative wheel input clamps scene zoom to 0.05x");
+        check(scene.viewZoom == minimumZoom, "large negative wheel input clamps scene zoom at the current lower limit");
         draw();
         anchoredWheel(-1);
-        check(scene.viewZoom == .05f, "wheel input at minimum zoom remains stable");
+        check(scene.viewZoom == minimumZoom, "wheel input at minimum zoom remains stable");
 
         auto stableZoom = scene.viewZoom;
         auto stableOffset = scene.viewOffset;
@@ -294,7 +296,7 @@ namespace snake_ui_smoke {
         check(std::abs(speed.worldScale.x - game.scale) < 1e-6f, "resizing updates the fixed UI scale");
         game.mousePos = XY{300, 100} * game.scale;
         anchoredWheel(1);
-        check(scene.viewZoom > .05f, "wheel zoom responds in resized screen coordinates");
+        check(scene.viewZoom > minimumZoom, "wheel zoom responds in resized screen coordinates");
         auto resizedPanel = scene.panel->worldMinXY;
         anchoredWheel(-1);
         check(pointGap(scene.panel->worldMinXY, resizedPanel) == 0, "zoom after resize does not move the UI");
@@ -524,7 +526,11 @@ namespace snake_ui_smoke {
         confirmAngles->onClicked();
         for (int count : {snake::TrackSet::MinTracks, 100, snake::TrackSet::MaxTracks,
                          snake::TrackSet::DefaultTracks, static_cast<int>(initialCount)}) {
-            trackCount.SetValueEx(trackValue(count));
+            trackCount.blockMoving = true;
+            trackCount.value = snake::TrackSet::SliderValue(count);
+            check(trackCount.valueToString(trackCount.value) == std::to_string(count),
+                "track slider displays the exact pending count");
+            trackCount.DragEnd();
             check(scene.tracks.motions.size() == static_cast<std::size_t>(count),
                 "track slider creates exactly one snake per track at both count endpoints");
             for (auto const& other : scene.tracks.motions) {
@@ -542,6 +548,16 @@ namespace snake_ui_smoke {
             check(low.x >= -304.f - 1e-3f && low.y >= -300.f - 1e-3f
                 && high.x <= 620.f + 1e-3f && high.y <= 284.f + 1e-3f,
                 "fit view keeps the full track and snake bounds inside the stage");
+            auto fitZoom = scene.viewZoom;
+            if (count == snake::TrackSet::MaxTracks)
+                check(fitZoom < .05f, "the largest layout requires zoom below the ordinary wheel limit");
+            game.mousePos = XY{152, -8} * game.scale;
+            scene.OnMouseWheel(0, 1);
+            scene.OnMouseWheel(0, -1000000);
+            check(scene.viewZoom == std::min(.05f, fitZoom),
+                "wheel lower limit follows the most recent fit across track count changes");
+            game.mousePos = savedMouse;
+            fitView->onClicked();
 
             restart->onClicked();
             std::vector<snake::Vec2> starts;

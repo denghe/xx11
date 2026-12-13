@@ -57,8 +57,26 @@ void SceneSnake::Init() {
     }
     bool fallback{};
     useGpu = gg.snakeBackend == "gpu" && !gg.snakeSmoke;
+    auto initTracks = [this] {
+        tracks.headOnly = useGpu;
+        tracks.motions.assign(1, {});
+        auto& first = tracks.motions.front();
+        first.headOnly = useGpu;
+        first.bodyCount = gg.snakeBodies;
+        first.speed = gg.snakeSpeed;
+        first.scale = gg.snakeScale;
+        first.Reset();
+        tracks.SetCount(gg.snakeTrackCount);
+    };
     if (useGpu) {
-        try { gpu.Init(); }
+        try {
+            gpu.Init();
+            initTracks();
+            // Include the first allocation in the interactive fallback. Only
+            // benchmarks drain all work before starting their fixed-step loop.
+            bool ready = PrepareGpu();
+            while (gg.snakeBenchmarkFrames && !ready) ready = PrepareGpu();
+        }
         catch (std::exception const& error) {
             if (gg.snakeBenchmarkFrames || gg.snakeGpuSmoke) throw;
             gg.CoutN(std::format("Snake compute unavailable, using CPU: {}", error.what()));
@@ -72,17 +90,8 @@ void SceneSnake::Init() {
             fallback = true;
         }
     }
-    tracks.headOnly = useGpu;
-    tracks.motions.assign(1, {});
-    auto& first = tracks.motions.front();
-    first.headOnly = useGpu;
-    first.bodyCount = gg.snakeBodies;
-    first.speed = gg.snakeSpeed;
-    first.scale = gg.snakeScale;
-    first.Reset();
-    tracks.SetCount(gg.snakeTrackCount);
+    if (!useGpu) initTracks();
     showAttachments = gg.snakeMarkers;
-    if (useGpu) PrepareGpu();
     if (gg.snakeBenchmarkFrames) benchmark.Configure(gg.snakeBenchmarkFrames);
     gg.CoutN(std::format("Snake backend: {} (CPU double lap, {} snakes, {} bodies)",
         useGpu ? "compute" : "CPU reference", tracks.motions.size(), tracks.motions.front().bodyCount));
@@ -126,12 +135,12 @@ void SceneSnake::Init() {
         = skin->checkBox.dark.paddings = {8, 20, 8, 20};
 
     auto slider = [&](float y, double value, std::function<std::string(double)> format,
-                      std::function<void(double)> changed) {
+                      std::function<void(double)> changed, bool live = true) {
         auto control = panel->Make<xx::Slider>();
         control->SetSkin(skin);
         control->valueToString = std::move(format);
         control->Init(102, {20, y}, gg.a7, 36, 0, 178, 66, value)("");
-        control->callbackWhenBlockMoving = true;
+        control->callbackWhenBlockMoving = live;
         control->onChanged = std::move(changed);
     };
     auto const& initial = tracks.motions.front();
@@ -143,22 +152,25 @@ void SceneSnake::Init() {
         [](double v) { return std::format("{:.2f}x", .15 + v * 1.35); },
         [this](double v) {
             for (auto& motion : tracks.motions) { motion.scale = .15 + v * 1.35; motion.Repose(); }
+            InvalidateGpu(Change::Repose);
         });
     label({20, -241}, "0.15x - 1.50x   /   all snakes", 13);
     slider(-287, initial.bodyCount / 100.,
         [](double v) { return std::format("{}", int(std::lround(v * 100))); },
         [this](double v) {
-            for (auto& motion : tracks.motions) motion.ResizeBody(int(std::lround(v * 100)));
-        });
-    label({20, -325}, "Head and tail are always attached", 13);
+            auto count = int(std::lround(v * 100));
+            if (count == tracks.motions.front().bodyCount) return;
+            for (auto& motion : tracks.motions) motion.ResizeBody(count);
+            InvalidateGpu(Change::Reset);
+        }, false);
+    label({20, -325}, "Release to apply body count", 13);
 
-    label({20, -350}, std::format("Track count  /  {} - {}",
+    label({20, -350}, std::format("Tracks  /  {} - {}",
         snake::TrackSet::MinTracks, snake::TrackSet::MaxTracks), 19, xx::RGBA8_White);
-    constexpr double trackRange = snake::TrackSet::MaxTracks - snake::TrackSet::MinTracks;
-    slider(-379, (tracks.motions.size() - snake::TrackSet::MinTracks) / trackRange,
-        [](double v) { return std::format("{}", snake::TrackSet::MinTracks + int(std::lround(v * trackRange))); },
-        [this](double v) { SetTrackCount(snake::TrackSet::MinTracks + int(std::lround(v * trackRange))); });
-    label({20, -417}, "Overlapping tracks wrap into rows", 13);
+    slider(-379, snake::TrackSet::SliderValue(int(tracks.motions.size())),
+        [](double v) { return std::format("{}", snake::TrackSet::SliderCount(v)); },
+        [this](double v) { SetTrackCount(snake::TrackSet::SliderCount(v)); }, false);
+    label({20, -417}, "Release to apply track count", 13);
 
     auto button = [&](XY position, XY size, std::string_view text, std::function<void()> clicked) {
         auto control = panel->Make<xx::LabelButton>();
@@ -194,16 +206,19 @@ void SceneSnake::Init() {
     markers->Init(102, {20, -637}, gg.a7, {244, 30}, showAttachments).SetText("Show attachments");
     markers->onValueChanged = [this](int32_t value) { showAttachments = value != 0; };
 
-    button({20, -679}, {116, 32}, "Restart", [this] { tracks.Reset(); });
+    button({20, -679}, {116, 32}, "Restart", [this] {
+        tracks.Reset();
+        InvalidateGpu(Change::Reset);
+    });
     button({148, -679}, {116, 32}, "Fit view", [this] { FitView(); });
     button({20, -721}, {116, 30}, "Menu", [] { gg.SwitchScene<SceneMenu>(); });
     label({148, -728}, "Esc: menu", 14);
 
     trackStatus = ui->Make<xx::Label>();
-    trackStatus->Init(10, {-294, 352}, gg.a7, 26, accent)
-        .SetText(std::format("{} tracks / {} snakes", tracks.motions.size(), tracks.motions.size()));
+    trackStatus->Init(10, {-294, 352}, gg.a7, 26, accent);
+    UpdateTrackStatus();
     ui->Make<xx::Label>()->Init(10, {-294, 315}, gg.a7, 16, muted)
-        .SetText("Right-drag: pan with inertia  |  Wheel: zoom (0.05x - 4x)");
+        .SetText("Right-drag: pan with inertia  |  Wheel: zoom");
     ui->Make<xx::Label>()->Init(10, {-272, -338}, gg.a7, 15, blue).SetText("Blue: parent socket");
     ui->Make<xx::Label>()->Init(10, {-30, -338}, gg.a7, 15, red).SetText("Red: child attachment");
     ui->Make<xx::Label>()->Init(10, {-294, -369}, gg.a7, 14, muted)
@@ -226,6 +241,7 @@ void SceneSnake::ApplyAngles() {
             motion.maxDegrees = maximum;
             motion.Repose();
         }
+        InvalidateGpu(Change::Repose);
         angleStatus->SetText(std::format("Applied: {:g} - {:g} deg", minimum, maximum));
         angleStatus->color = accent;
     } else {
@@ -236,39 +252,47 @@ void SceneSnake::ApplyAngles() {
 }
 
 void SceneSnake::SetTrackCount(int count) {
+    if (count == int(tracks.motions.size())) return;
     tracks.SetCount(count);
     gg.snakeTrackCount = int(tracks.motions.size());
-    if (trackStatus) trackStatus->SetText(std::format("{} tracks / {} snakes",
-        tracks.motions.size(), tracks.motions.size()));
+    InvalidateGpu(Change::Layout);
+    if (!useGpu) UpdateTrackStatus();
     FitView();
+}
+
+void SceneSnake::UpdateTrackStatus() {
+    if (!trackStatus) return;
+    auto count = tracks.motions.size();
+    if (useGpu && gpuReadyCount < count)
+        trackStatus->SetText(std::format("Preparing {} snakes...", count));
+    else trackStatus->SetText(std::format("{} tracks / {} snakes", count, count));
 }
 
 void SceneSnake::FitView() {
     CancelViewDrag();
+    fitPending = useGpu && !gg.snakeBenchmarkFrames
+        && (gpuDirty || !gpuWarmCursors.empty() || tracks.motions.front().speed > 0);
+    ApplyFit();
+}
+
+void SceneSnake::ApplyFit() {
     // Benchmarks use exactly the same camera for both backends.
     auto bounds = tracks.GetBounds(!gg.snakeBenchmarkFrames);
-    if (useGpu && !gg.snakeBenchmarkFrames) {
-        PrepareGpu();
-        // Fit is an explicit UI operation; normal updates never read body state.
-        auto poses = gpu.Readback();
-        for (size_t i = 0; i < tracks.motions.size(); ++i) {
-            auto const& motion = tracks.motions[i];
-            auto margin = std::hypot(96., 64.) * motion.scale;
-            for (int p = 0; p < motion.bodyCount + 2; ++p) {
-                auto const& pose = poses[i * snake::GpuSolver::MaxParts + size_t(p)];
-                auto x = motion.track.center.x + pose.x, y = motion.track.center.y + pose.y;
-                bounds.min.x = std::min(bounds.min.x, x - margin);
-                bounds.min.y = std::min(bounds.min.y, y - margin);
-                bounds.max.x = std::max(bounds.max.x, x + margin);
-                bounds.max.y = std::max(bounds.max.y, y + margin);
-            }
-        }
+    // Preview the layout immediately. Only reduce settled poses, once, even
+    // if several edits or fit requests arrive during the same warm-up.
+    if (useGpu && !fitPending && !gg.snakeBenchmarkFrames) {
+        auto bodies = gpu.ReadBounds();
+        bounds.min.x = std::min(bounds.min.x, bodies.min.x);
+        bounds.min.y = std::min(bounds.min.y, bodies.min.y);
+        bounds.max.x = std::max(bounds.max.x, bodies.max.x);
+        bounds.max.y = std::max(bounds.max.y, bodies.max.y);
     }
     auto extent = bounds.max - bounds.min;
     // Reserve a margin for the sprites at the outer edge of the track group.
     auto available = stageMax - stageMin - XY{48, 48};
-    viewZoom = float(std::clamp(std::min(available.x / std::max(1., extent.x),
-        available.y / std::max(1., extent.y)), .05, 4.));
+    viewZoom = float(std::min({4., available.x / std::max(1., extent.x),
+        available.y / std::max(1., extent.y)}));
+    minViewZoom = std::min(.05f, viewZoom);
     auto center = (bounds.min + bounds.max) * .5;
     viewOffset = (stageMin + stageMax) * .5f - stageCenter
         - XY{float(center.x), float(center.y)} * viewZoom;
@@ -283,8 +307,9 @@ void SceneSnake::OnMouseWheel(double, double yoffset) {
     auto cursor = gg.mousePos / gg.scale;
     if (cursor.x < stageMin.x || cursor.x > stageMax.x
         || cursor.y < stageMin.y || cursor.y > stageMax.y) return;
-    auto zoom = float(std::clamp(viewZoom * std::pow(1.15, yoffset), .05, 4.));
+    auto zoom = float(std::clamp(viewZoom * std::pow(1.15, yoffset), double(minViewZoom), 4.));
     if (zoom == viewZoom) return;
+    fitPending = false;
     StopViewInertia();
     viewMouseLast = gg.mousePos;
     // Keep the world point under the pointer fixed while changing magnification.
@@ -342,6 +367,7 @@ void SceneSnake::UpdateView() {
             && cursor.y >= stageMin.y && cursor.y <= stageMax.y
             && !gg.mouse[GLFW_MOUSE_BUTTON_LEFT]) {
             StopViewInertia();
+            fitPending = false;
             viewDragging = true;
             viewMouseLast = gg.mousePos;
             return;
@@ -377,78 +403,111 @@ void SceneSnake::UpdateView() {
     }
 }
 
-void SceneSnake::PrepareGpu() {
+void SceneSnake::InvalidateGpu(Change change) {
+    if (!useGpu) return;
+    gpuDirty = true;
+    gpuReadyCount = change == Change::Reset ? 0 : std::min(gpuReadyCount, tracks.motions.size());
+    gpuRepose |= change == Change::Repose;
+    // Discard unfinished cursors. A second layout/size edit may replace lanes
+    // before the first edit completes, even when the final count is unchanged.
+    gpuWarmCursors.clear();
+    if (change != Change::Repose) UpdateTrackStatus();
+}
+
+bool SceneSnake::PrepareGpu() {
+    if (!gpuDirty && gpuWarmCursors.empty()) return true;
     auto count = tracks.motions.size();
-    auto countChanged = gpuInputs.size() != count;
-    gpuInputs.resize(count);
-    gpuResetVersions.resize(count, std::numeric_limits<std::size_t>::max());
-    gpuReposeVersions.resize(count, std::numeric_limits<std::size_t>::max());
-    std::vector<snake::Motion::WarmCursor> cursors(count);
-    std::vector<bool> changed(count);
-    bool pending{};
-    auto append = [this](snake::Segment const& head) {
+    auto append = [this](snake::Segment head) {
         gpuHeads.push_back({float(head.position.x), float(head.position.y), float(snake::WrapAngle(head.angle)), 0});
     };
-    for (size_t i = 0; i < count; ++i) {
-        auto const& motion = tracks.motions[i];
-        auto& input = gpuInputs[i];
-        input = {0, 0, uint32_t(motion.bodyCount + 2), 2,
-            float(motion.scale), float((motion.minDegrees - 180) * snake::Pi / 180),
-            float((motion.maxDegrees - 180) * snake::Pi / 180), 0,
-            float(motion.track.center.x), float(motion.track.center.y), 0, 0};
-        if (gpuResetVersions[i] != motion.resetVersion) {
-            changed[i] = pending = true;
-            cursors[i] = motion.BeginWarmup();
-        }
-    }
-    // Short bounded dispatches let the driver schedule long-chain initialization.
-    bool initial = true;
-    while (pending) {
-        pending = false;
-        gpuHeads.clear();
+    bool initial = gpuDirty;
+    if (initial) {
+        gpuInputs.resize(count);
+        gpuWarmCursors.resize(count - gpuReadyCount);
         for (size_t i = 0; i < count; ++i) {
-            auto& input = gpuInputs[i];
-            input.headOffset = uint32_t(gpuHeads.size());
-            input.headCount = 0;
-            input.operation = 2;
-            auto& cursor = cursors[i];
-            if (!changed[i] || (!initial && !cursor.remaining)) continue;
-            input.operation = initial ? 1 : 0;
-            if (initial) append(snake::Motion::WarmHead(cursor));
-            for (int step = 0; step < 32 && cursor.remaining; ++step)
-                append(snake::Motion::NextWarmHead(cursor));
-            input.headCount = uint32_t(gpuHeads.size()) - input.headOffset;
-            pending |= cursor.remaining > 0;
+            auto const& motion = tracks.motions[i];
+            gpuInputs[i] = {0, 0, uint32_t(motion.bodyCount + 2), 2,
+                float(motion.scale), float((motion.minDegrees - 180) * snake::Pi / 180),
+                float((motion.maxDegrees - 180) * snake::Pi / 180), 0,
+                float(motion.track.center.x), float(motion.track.center.y), 0, 0};
+            if (i >= gpuReadyCount) gpuWarmCursors[i - gpuReadyCount] = motion.BeginWarmup();
         }
-        gpu.Dispatch(gpuInputs, gpuHeads);
-        initial = false;
+        gpuDirty = false;
     }
+
+    if (!gpuWarmCursors.empty()) {
+        // Keep both per-thread work and the CPU sample stream bounded. All
+        // snakes share scale and body count, hence the same number of steps.
+        constexpr int samplesPerFrame = 131072; // 2 MiB of movement samples
+        auto limit = tracks.motions.front().bodyCount <= 10 ? 512 : 128;
+        int budget = std::clamp(samplesPerFrame / int(gpuWarmCursors.size()), 1, limit);
+        // Repose the visible prefix once, before rendering the new scale or limits.
+        for (size_t i = 0; i < gpuReadyCount; ++i) {
+            auto& input = gpuInputs[i];
+            input.headOffset = input.headCount = 0;
+            input.operation = gpuRepose ? 0 : 2;
+        }
+        while (budget > 0 && gpuWarmCursors.front().remaining) {
+            int steps = std::min({32, budget, gpuWarmCursors.front().remaining});
+            gpuHeads.clear();
+            for (size_t i = gpuReadyCount; i < count; ++i) {
+                auto& input = gpuInputs[i];
+                auto& cursor = gpuWarmCursors[i - gpuReadyCount];
+                input.headOffset = uint32_t(gpuHeads.size());
+                input.operation = initial ? 1 : 0;
+                if (initial) append(snake::Motion::WarmHead(cursor));
+                for (int step = 0; step < steps; ++step) append(snake::Motion::NextWarmHead(cursor));
+                input.headCount = uint32_t(gpuHeads.size()) - input.headOffset;
+            }
+            gpu.Dispatch(gpuInputs, gpuHeads);
+            if (gpuRepose) {
+                for (size_t i = 0; i < gpuReadyCount; ++i) gpuInputs[i].operation = 2;
+                gpuRepose = false;
+            }
+            initial = false;
+            budget -= steps;
+        }
+        if (gpuWarmCursors.front().remaining) return false;
+    }
+
+    // Correct the final sample to the authoritative CPU head. Repose retained
+    // lanes only for scale/angle edits so layout changes preserve them exactly.
     gpuHeads.clear();
-    bool finalize{};
     for (size_t i = 0; i < count; ++i) {
-        auto const& motion = tracks.motions[i];
+        if (i < gpuReadyCount && !gpuRepose) continue;
         auto& input = gpuInputs[i];
         input.headOffset = uint32_t(gpuHeads.size());
-        input.headCount = 0;
-        input.operation = 2;
-        if (changed[i] || gpuReposeVersions[i] != motion.reposeVersion) {
-            auto head = motion.segments.front();
-            head.position = head.position - motion.track.center;
-            append(head);
-            input.headCount = 1;
-            input.operation = 0;
-            finalize = true;
-            gpuResetVersions[i] = motion.resetVersion;
-            gpuReposeVersions[i] = motion.reposeVersion;
-        }
+        input.headCount = 1;
+        input.operation = 0;
+        auto const& motion = tracks.motions[i];
+        auto head = motion.segments.front();
+        head.position = head.position - motion.track.center;
+        append(head);
     }
-    if (finalize || countChanged) gpu.Dispatch(gpuInputs, gpuHeads);
+    // Even a pure shrink needs to publish the new count and translated centers.
+    gpu.Dispatch(gpuInputs, gpuHeads);
+    gpuWarmCursors.clear();
+    bool becameReady = gpuReadyCount != count;
+    gpuReadyCount = count;
+    gpuRepose = false;
+    if (becameReady) UpdateTrackStatus();
+    return true;
 }
 
 void SceneSnake::UpdateGpu(double seconds) {
-    PrepareGpu();
+    auto ready = PrepareGpu();
+    if (gpuReadyCount && (gg.snakeBenchmarkFrames || (seconds > 0 && tracks.motions.front().speed > 0)))
+        AdvanceGpu(seconds);
+    // Fit the poses that will actually be drawn, including this frame's motion.
+    if (ready && fitPending) {
+        fitPending = false;
+        ApplyFit();
+    }
+}
+
+void SceneSnake::AdvanceGpu(double seconds) {
     gpuHeads.clear();
-    for (size_t i = 0; i < tracks.motions.size(); ++i) {
+    for (size_t i = 0; i < gpuReadyCount; ++i) {
         auto& motion = tracks.motions[i];
         auto& input = gpuInputs[i];
         input.headOffset = uint32_t(gpuHeads.size());
@@ -458,6 +517,12 @@ void SceneSnake::UpdateGpu(double seconds) {
         });
         input.headCount = uint32_t(gpuHeads.size()) - input.headOffset;
         input.operation = input.headCount ? 0 : 2;
+    }
+    // Existing snakes keep moving while new lanes settle offscreen.
+    for (size_t i = gpuReadyCount; i < gpuInputs.size(); ++i) {
+        auto& input = gpuInputs[i];
+        input.headOffset = input.headCount = 0;
+        input.operation = 2;
     }
     gpu.Dispatch(gpuInputs, gpuHeads, [this] {
         if (gg.snakeBenchmarkFrames) benchmark.SolveGpuBegin();
@@ -508,8 +573,8 @@ void SceneSnake::DrawStage() {
          y <= viewMax.y; y += 64)
         Line(ToScreen({viewMin.x, y}), ToScreen({viewMax.x, y}), {28, 42, 54, 255});
     if (useGpu) {
-        gpu.Draw(gpuInputs, gg.snakeHead, gg.snakeBody, gg.snakeTail, gg.tp_base.ui_dot,
-            (stageCenter + viewOffset) * gg.scale, viewZoom * gg.scale, showAttachments, true);
+        gpu.DrawPrepared(gg.snakeHead, gg.snakeBody, gg.snakeTail, gg.tp_base.ui_dot,
+            (stageCenter + viewOffset) * gg.scale, viewZoom * gg.scale, showAttachments, true, uint32_t(gpuReadyCount));
         return;
     }
 
