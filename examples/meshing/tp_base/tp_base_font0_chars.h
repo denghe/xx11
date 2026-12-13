@@ -1,5 +1,6 @@
 // gen by bmfont2pngs
-static constexpr int tp_base_font0_chars[] = {
+#pragma once
+inline constexpr int tp_base_font0_chars[] = {
 32,
 33,
 34,
