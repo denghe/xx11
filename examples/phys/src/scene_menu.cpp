@@ -3,6 +3,7 @@
 #include "scene_menu.h"
 #include "scene_snake.h"
 #include "scene_snake_cpu.h"
+#include "scene_bugs.h"
 
 void SceneMenu::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
@@ -15,6 +16,10 @@ void SceneMenu::Init() {
 		gg.SwitchScene<SceneSnakeCpu>();
 	};
 	ui->Make<xx::Label>()->Init(1, {0, -44}, gg.a5, 16).SetText("pure CPU reference / historical solver and Quad renderer");
+	ui->Make<xx::LabelButton>()->Init(2, {0, -120}, gg.a5, 30).SetTextFTR("bugs").onClicked = [] {
+		gg.SwitchScene<SceneBugs>();
+	};
+	ui->Make<xx::Label>()->Init(1, {0, -164}, gg.a5, 16).SetText("wandering bug chains / space grid range hit / camera pan and zoom");
 	ui->Make<xx::Label>()->Init(1, { 0, -310 }, gg.a5, 17).SetText("Esc: Exit");
 }
 

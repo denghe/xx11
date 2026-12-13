@@ -40,6 +40,8 @@ static int32_t RunApp(int argc, char** argv) {
             else if (arg == "--snake") gg.startWithSnake = true;
             else if (arg == "--snake-smoke") gg.startWithSnake = gg.snakeSmoke = true;
             else if (arg == "--snake-cpu") gg.startWithSnakeCpu = true;
+            else if (arg == "--bugs") gg.startWithBugs = true;
+            else if (arg == "--bugs-smoke") gg.startWithBugs = gg.bugsSmoke = true;
             else if (arg == "--snake-gpu-smoke") gg.startWithSnake = gg.snakeGpuSmoke = true;
             else if (arg == "--snake-backend") {
                 if (++i == argc) throw std::invalid_argument("--snake-backend requires cpu or gpu");
@@ -106,6 +108,7 @@ static int32_t RunApp(int argc, char** argv) {
                     "--tracks N opens the scene with {} to {} overlapping tracks (default: {}), one snake each.\n"
                     "--snake-smoke checks snake UI bindings internally, then exits.\n"
                     "--snake-cpu opens the pure CPU reference snake scene (overrides --snake).\n"
+                    "--bugs opens the bug chains scene; --bugs-smoke validates it internally, then exits.\n"
                     "--snake-backend cpu|gpu selects the reference or compute path (default gpu).\n"
                     "--bodies 0..100 --speed 0..600 --snake-scale 0.15..1.5 --markers on|off configure the scene.\n"
                     "--snake-benchmark N measures N frames after warmup, fixed 1/60 simulation step.\n"

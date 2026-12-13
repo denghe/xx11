@@ -32,7 +32,7 @@ cmake --build build/phys --config Release --target examples_phys --parallel 4
 可运行 `powershell -File examples/phys/tools/generate_snake_assets.ps1` 重新生成图片。
 
 `Esc` 从场景返回菜单、从菜单退出，`Ctrl+Shift+Tab` 打开/关闭控制台，`Alt+Enter` 切换窗口/无边框模式。
-支持 `--snake`、`--snake-cpu`、`--tracks N`（1～1000 的整数，默认 8）、`--snake-smoke`、`--auto`、`--sdr`、`--hdr`、`--vsync`、`--seconds N` 和 `--help`。`--tracks N` 会直接打开蛇场景；`--snake-cpu` 直接打开纯 CPU 参考场景（优先于 `--snake`），并同样接受 `--bodies`、`--speed`、`--snake-scale`、`--markers` 和 `--tracks`。
+支持 `--snake`、`--snake-cpu`、`--tracks N`（1～1000 的整数，默认 8）、`--snake-smoke`、`--bugs`、`--bugs-smoke`、`--auto`、`--sdr`、`--hdr`、`--vsync`、`--seconds N` 和 `--help`。`--tracks N` 会直接打开蛇场景；`--snake-cpu` 直接打开纯 CPU 参考场景（优先于 `--snake`），并同样接受 `--bodies`、`--speed`、`--snake-scale`、`--markers` 和 `--tracks`。
 
 EXE 自动测试使用独立且不可见的 Win32 桌面，避免弹窗、抢焦点或影响当前桌面的输入。启动器不切换桌面，输出写入日志，超时会终止本次启动的测试进程：
 
@@ -68,4 +68,24 @@ python tests/phys/benchmark_compute.py --stress-only --frames 180 --repetitions 
 cmake -S tests/phys -B build/phys-tests
 cmake --build build/phys-tests --config Release
 python tests/phys/run_silent.py --exe build/phys-tests/Release/snake_motion_smoke.exe --log build/phys-tests/motion.log --timeout 60 -- motion-test
+```
+
+## bugs 场景
+
+`bugs` 场景移植自旧的 `xx_examples/_1_bugs`（2024 年的 xx2d API），入口是菜单里的 `bugs` 按钮或 `--bugs`；代码在 `src/scene_bugs.h` / `src/scene_bugs.cpp`。
+
+- 空间网格：旧的 `xx::SpaceGrid<BugBody>` 对应 `xx::Grid2dCircle<BugBody*>`，节点索引保存在 `BugBody::nodeIndex`；对象由 `std::vector<xx::Shared<BugBody>>` 持有，删除时 swap-remove 并维护 `BugBody::index`。
+- 链：头随机选目标并以受限角速度（`xx::AngleStep`，最小角 `2π/32`）前进；身体节以固定 10 像素距离跟随 `prev`；`prev` 是 `xx::Weak`，被切断后剩余部分自动成为新的头，与原例的 `SpaceGridWeak` 行为一致。
+- 按钮：`clear`、`+1`、`+100`、`+1000` 创建链（场景启动时为空，长度 10～200 随机），`Menu` 返回菜单。
+- 键盘鼠标：鼠标滚轮或 `Z` / `X` 缩放（0.1～5 倍，滚轮以光标所在位置为中心，每格 ×1.15），`A` / `D` 调整命中半径（20～500），右键拖拽平移地图，左键点击切断命中范围内的身体节。
+- 坐标：场景自带 logic ↔ screen 变换，没有使用 `xx::Camera`（当前 `Camera::ToGLPos` 会 FlipY，而 Quad/Line 着色器是 y-up）。
+- 固定步长：引擎没有 `cDelta` / `cMaxDelta`，`bugs::Cfg` 自带 `1/60` 与 `0.1`，用累加器驱动 `FixedUpdate`。
+- 图片：`res/bug_head1.png`（28×32）、`res/bug_body.png`（34×32）、`res/bug_tail.png`（32×32）。
+
+`--bugs-smoke` 是不依赖桌面输入的进程内自检：固定随机种子后创建 100 条链、跑 600 步，校验网格与容器同步、坐标有限且在地图内、身体与父节的距离、每个身体仍占据自己的网格节点；再在远离随机群体的位置新建一条笔直链并从中间切断，校验移除数量、网格与容器同步、父节链接随父节销毁而失效、头数记账以及存活节点仍然有效；再校验滚轮缩放（放大、光标下的逻辑点保持不动、零偏移与非有限偏移被忽略、上下限夹紧），最后绘制一帧。
+身体与父节的距离按 `cDistance + 0.05` 判定：位置处在地图量级（x 最大 52416，ulp 约 0.002），`pos += inc` 会有几个 ulp 的量化误差，实测最大间距约 10.012。
+
+```powershell
+python tests/phys/run_silent.py --log build/phys/bugs-smoke.log --timeout 120 -- --bugs-smoke --sdr
+python tests/phys/run_silent.py --log build/phys/bugs-scene.log --timeout 60 -- --bugs --sdr --seconds 3
 ```

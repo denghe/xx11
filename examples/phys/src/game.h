@@ -6,6 +6,7 @@ struct Game : xx::GameBaseEx {
 	bool escapeDown{};
 	bool startWithSnake{};
 	bool startWithSnakeCpu{};
+	bool startWithBugs{}, bugsSmoke{};
 	bool snakeSmoke{};
 	int snakeTrackCount{8};
 	std::string snakeBackend{"gpu"};
@@ -21,6 +22,7 @@ struct Game : xx::GameBaseEx {
 	// tps
 	Tp_base tp_base{};
 	xx::Frame snakeHead, snakeBody, snakeTail;
+	xx::Frame bugHead, bugBody, bugTail;
 
 	void Init() override;
 	void GLInit() override;

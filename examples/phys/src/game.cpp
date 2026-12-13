@@ -3,6 +3,7 @@
 #include "scene_menu.h"
 #include "scene_snake.h"
 #include "scene_snake_cpu.h"
+#include "scene_bugs.h"
 #include <tp_base_font0_chars.h>
 
 Game gg;
@@ -20,6 +21,10 @@ void Game::GLInit() {
 	snakeBody = LoadTexture("res/snake_body.png");
 	snakeTail = LoadTexture("res/snake_tail.png");
 
+	bugHead = LoadTexture("res/bug_head1.png");
+	bugBody = LoadTexture("res/bug_body.png");
+	bugTail = LoadTexture("res/bug_tail.png");
+
 	// Pack sprites, UI and fonts before any consumers copy their frames.
 	auto&& resRootPath = std::filesystem::current_path() / u8"res";
 	tp_base.Load(resRootPath);
@@ -28,7 +33,13 @@ void Game::GLInit() {
 	rp.fs.Emplace(&snakeHead);
 	rp.fs.Emplace(&snakeBody);
 	rp.fs.Emplace(&snakeTail);
+	rp.fs.Emplace(&bugHead);
+	rp.fs.Emplace(&bugBody);
+	rp.fs.Emplace(&bugTail);
 	rp.AutoPack();
+
+	// The bug sprites are drawn centered, like the original example's cAnchor.
+	bugHead.anchor = bugBody.anchor = bugTail.anchor = { 0.5f, 0.5f };
 
 	// replace "system" frame for combine tex
 	uiTextInputRect = tp_base.ui_dot;
@@ -56,7 +67,8 @@ void Game::GLInit() {
 	*defaultSkin = *defaultConsoleSkin;
 
 	// init entry scene
-	if (startWithSnakeCpu) SwitchScene<SceneSnakeCpu>();
+	if (startWithBugs) SwitchScene<SceneBugs>();
+	else if (startWithSnakeCpu) SwitchScene<SceneSnakeCpu>();
 	else if (startWithSnake) SwitchScene<SceneSnake>();
 	else SwitchScene<SceneMenu>();
 }
