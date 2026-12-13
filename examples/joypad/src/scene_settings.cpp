@@ -88,41 +88,19 @@ namespace {
 		Label(root, pos + XY{ width / 2, -15 }, text, 16, gg.a5, cream);
 	}
 
-	struct SettingsSkin : xx::Skin {
-		SettingsSkin() : Skin(*gg.defaultSkin) {
-			auto const& p = gg.tp_skin1;
-			font = PanelFont();
-			auto& box = checkBox.normal;
-			box.background = {};
-			box.paddings = { 0, 2, 0, 0 };
-			box.icon0 = p.pics_settings_checkbox_off;
-			box.icon1 = p.pics_settings_checkbox_on;
-			checkBox.highlight = box;
-			checkBox.highlight.background = { p.pics_s9w, .25f, p._scale9_pics_s9w, { 55, 45, 93, 255 } };
-
-			auto& cfg = slider.normal;
-			cfg.paddings = { 4, 0, 4, 0 };
-			cfg.background = { p.pics_settings_slider_track, 1, p._scale9_pics_settings_slider_track };
-			cfg.bar = { p.pics_settings_slider_fill, 1, p._scale9_pics_settings_slider_fill };
-			cfg.block = { p.pics_settings_slider_thumb, 1, p._scale9_pics_settings_slider_thumb };
-			slider.highlight = slider.dark = cfg;
-			slider.highlight.colorplus = 1.25f;
-		}
-
-		void SkinUpdate(xx::Slider* s) override {
-			if (s->children.len < 5) return;
-			auto const& cfg = slider.Get(s);
-			auto x = s->widthTxtLeft;
-			auto y = s->height / 2;
-			auto width = float(s->value) * s->widthBar;
-			s->RefBackground().Init(s->z, { x - 4, y }, gg.a4, { s->widthBar + 8, 8 }, cfg.background);
-			s->RefFill().Init(s->z + 1, { x - 2, y }, gg.a4, { width + 2, 4 }, cfg.bar, cfg.colorplus);
-			s->RefThumb().Init(s->z + 2, { x + width, y }, gg.a5, 12, cfg.block);
-			auto& label = s->RefValueText();
-			label.Init(textLayer, { s->size.x, y }, gg.a6, 12, s->focused ? gold : cream, 1.15f, font);
-			label.SetText(xx::StringU8ToU32(s->valueToString(s->value)));
-		}
-	};
+	xx::Shared<xx::UIDefaults> SettingsDefaults() {
+		auto d = xx::MakeShared<xx::UIDefaults>(*gg.defaultSkin);
+		auto const& p = gg.tp_skin1;
+		d->font = PanelFont();
+		auto& box = d->checkBox.normal;
+		box.background = {};
+		box.paddings = { 0, 2, 0, 0 };
+		box.icon0 = p.pics_settings_checkbox_off;
+		box.icon1 = p.pics_settings_checkbox_on;
+		d->checkBox.highlight = box;
+		d->checkBox.highlight.background = { p.pics_s9w, .25f, p._scale9_pics_s9w, { 55, 45, 93, 255 } };
+		return d;
+	}
 
 	struct Choice : xx::Node {
 		std::vector<Text> options;
@@ -145,7 +123,7 @@ void SceneSettings::Init() {
 	gg.SetUIKeyboardHandler({});
 	background = gg.LoadTexture("res/settings_bg.png");
 	ui.Emplace()->InitRoot(PanelScale());
-	ui->SetSkin(xx::MakeShared<SettingsSkin>());
+	ui->SetSkin(SettingsDefaults());
 	BuildPanel();
 }
 
@@ -177,13 +155,35 @@ void SceneSettings::BuildPanel() {
 	auto slider = [&](float x, float y, Text text, double value, SliderType type) {
 		Label(*ui, At(x + 11, y), text);
 		auto s = ui->Make<xx::Slider>();
-		s->SetSkin(skin);
+		s->BeginInit(4, At(x + 135, y), gg.a4, 20, 5, 92, 45, value);
+		auto& track = s->RefBackground();
+		track.Set(p.pics_settings_slider_track, p._scale9_pics_settings_slider_track);
+		track.anchor = gg.a4;
+		track.position = { s->widthTxtLeft - 4, s->height / 2 };
+		track.size = { s->widthBar + 8, 8 };
+		auto& fill = s->RefFill();
+		fill.Set(p.pics_settings_slider_fill, p._scale9_pics_settings_slider_fill);
+		fill.position.x -= 2;
+		fill.size.y = 4;
+		auto& thumb = s->RefThumb();
+		thumb.Set(p.pics_settings_slider_thumb, p._scale9_pics_settings_slider_thumb);
+		thumb.size = 12;
+		auto& label = s->RefValueText();
+		label.z = textLayer;
+		label.bmf = skin->font;
+		label.fontSize = 12;
+		label.color = cream;
+		label.colorplus = 1.15f;
+		s->onFocusChanged = [](xx::Slider& slider) {
+			slider.RefValueText().color = slider.focused ? gold : cream;
+			slider.RefFill().s9.colorplus = slider.focused ? 1.25f : 1.f;
+		};
 		s->callbackWhenBlockMoving = true;
 		s->valueToString = [type](double v) {
 			auto percent = std::lround(v * 100);
 			return type == SliderType::Brightness && percent == 50 ? std::string("默认") : std::format("{}%", percent);
 		};
-		s->Init(4, At(x + 135, y), gg.a4, 20, 5, 92, 45, value);
+		s->Commit();
 		s->onChanged = [](double) {};
 		if (type != SliderType::Volume) return;
 

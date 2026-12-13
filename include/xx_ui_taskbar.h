@@ -37,7 +37,7 @@ namespace xx {
         DockEdge GetDockEdge() const { return dockEdge; }
         bool IsVertical() const { return dockEdge == DockEdge::Left || dockEdge == DockEdge::Right; }
         void SetSkin(Shared<Skin> skin_ = {}) override;
-        void ApplyLayout();
+        void ApplyLayout() override;
         void RefreshLayout();
         void RegisterWindow(Window* window_);
         void UnregisterWindow(Window* window_);

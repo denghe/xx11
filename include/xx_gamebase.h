@@ -121,8 +121,8 @@ namespace xx {
 #endif
         bool autoFullScreen{};
 
-        Shared<Skin> defaultConsoleSkin;
-        Shared<Skin> defaultSkin;
+        Shared<UIDefaults> defaultConsoleSkin;
+        Shared<UIDefaults> defaultSkin;
         Weak<Node> uiHandler;
         Weak<MouseEventHandlerNode> uiKeyboardHandler;
         Weak<Node> uiKeyboardRoot;
@@ -167,10 +167,6 @@ namespace xx {
 
         // Embedded resources.
         struct {
-            Shared<SoLoud::Wav>
-                ss_ui_focus;
-            // ...
-
             GLTexture png_numbers;
         } embed;
 

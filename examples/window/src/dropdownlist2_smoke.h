@@ -2,10 +2,6 @@
 
 namespace dropdownlist2_smoke {
 
-    struct Skin : xx::Skin {
-        void OnFocus(xx::InteractionNode*) override {}
-    };
-
     template<typename Check>
     void Run(xx::GameBase& game, Check&& check) {
         auto previousSkin = game.defaultSkin;
@@ -25,7 +21,7 @@ namespace dropdownlist2_smoke {
         };
         screen({ 400, 300 });
 
-        auto skin = xx::MakeShared<Skin>();
+        auto skin = xx::MakeShared<xx::Skin>();
         auto font = xx::MakeShared<xx::BMFont>();
         font->charArray.fill({});
         font->fontSize = font->lineHeight = 24;

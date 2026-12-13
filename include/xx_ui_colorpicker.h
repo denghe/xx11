@@ -60,6 +60,7 @@ namespace xx {
 		virtual int32_t OnMouseDown(int32_t btnId_) override;
 		int32_t OnMouseMove() override;
 		int32_t Update() override;
+		void ApplyLayout() override;
 		void TransUpdate() override;
 		void Draw() override;
 

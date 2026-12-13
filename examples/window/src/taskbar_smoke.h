@@ -5,20 +5,31 @@ namespace taskbar_smoke {
 
     static_assert(xx::TaskBar::cTypeId != xx::ConsolePanel::cTypeId);
 
-    struct Skin : xx::Skin {
-        void OnFocus(xx::InteractionNode*) override {}
-    };
-
-    struct LayoutCountingSkin : Skin {
-        using Skin::SkinUpdate;
-        int barLayouts{}, buttonTransforms{};
-        void SkinUpdate(xx::Node* node) override {
-            if (node->IsBaseOf<xx::TaskBar>()) ++barLayouts;
-            if (node->IsBaseOf<xx::Button>() && node->parent
-                && node->parent->IsBaseOf<xx::TaskBar>()) ++buttonTransforms;
-            Skin::SkinUpdate(node);
+    struct CountingTaskBar : xx::TaskBar {
+        int layouts{};
+        void ApplyLayout() override {
+            ++layouts;
+            TaskBar::ApplyLayout();
         }
-        void ResetCounts() { barLayouts = buttonTransforms = 0; }
+
+        bool StableUpdatesSkipLayout() {
+            // FillTrans always rewrites worldSize, even for hidden buttons.
+            // Mark only that cache field while exercising the automatic updates.
+            std::vector<std::pair<xx::Shared<xx::Node>, xx::XY>> sizes;
+            constexpr xx::XY marker{ -1, -1 };
+            for (auto& button : children) {
+                sizes.emplace_back(button, button->worldSize);
+                button->worldSize = marker;
+            }
+            layouts = 0;
+            for (int32_t i = 0; i < 5; ++i) Update();
+            bool stable = layouts == 0 && sizes.size() == size_t(children.len);
+            for (auto& [button, original] : sizes) {
+                stable &= button->worldSize == marker;
+                button->worldSize = original;
+            }
+            return stable;
+        }
     };
 
     template<typename Check>
@@ -40,7 +51,7 @@ namespace taskbar_smoke {
         game.windowSize = { 800, 600 };
         game.worldMinXY = { -400, -300 };
         game.worldMaxXY = { 400, 300 };
-        auto skin = xx::MakeShared<Skin>();
+        auto skin = xx::MakeShared<xx::Skin>();
         auto font = xx::MakeShared<xx::BMFont>();
         font->charArray.fill({});
         font->fontSize = font->lineHeight = 24;
@@ -261,7 +272,7 @@ namespace taskbar_smoke {
             window->SetTaskBar(bar);
             window->Maximize();
             game.BaseUpdate();
-            auto tallerSkin = xx::MakeShared<Skin>(*skin);
+            auto tallerSkin = xx::MakeShared<xx::Skin>(*skin);
             tallerSkin->taskBar.height = 80;
             bar->SetSkin(tallerSkin);
             game.BaseUpdate();
@@ -446,10 +457,9 @@ namespace taskbar_smoke {
         {
             auto root = xx::MakeShared<xx::Node>();
             root->InitRoot(1);
-            auto countingSkin = xx::MakeShared<LayoutCountingSkin>();
-            countingSkin->font = font;
-            auto bar = root->Make<xx::TaskBar>();
-            bar->SetSkin(countingSkin);
+            auto barSkin = xx::MakeShared<xx::Skin>(*skin);
+            auto bar = root->Make<CountingTaskBar>();
+            bar->SetSkin(barSkin);
             bar->Init();
             std::vector<xx::Shared<xx::Window>> windows;
             for (int32_t i = 0; i < 40; ++i) {
@@ -460,9 +470,7 @@ namespace taskbar_smoke {
             }
             windows.front()->BringToFront();
             bar->Update();
-            countingSkin->ResetCounts();
-            for (int32_t i = 0; i < 5; ++i) bar->Update();
-            check(countingSkin->barLayouts == 0 && countingSkin->buttonTransforms == 0,
+            check(bar->StableUpdatesSkipLayout(),
                 "unchanged TaskBar updates preserve every button transform without repeating layout");
 
             auto first = windows.front();
@@ -554,13 +562,13 @@ namespace taskbar_smoke {
             check(!expired && bar->GetWindowCount() + 2 == count,
                 "destroying a detached Window removes its cached task on automatic update");
 
-            countingSkin->taskBar.height += 8;
+            barSkin->taskBar.height += 8;
             bar->Update();
-            check(close(bar->worldSize.y, countingSkin->taskBar.height),
+            check(close(bar->worldSize.y, barSkin->taskBar.height),
                 "in-place TaskBar skin geometry changes invalidate its cached layout");
             bar->scale = { 1.1f, 1.5f };
             bar->Update();
-            check(close(bar->worldSize.y, countingSkin->taskBar.height * 1.5f)
+            check(close(bar->worldSize.y, barSkin->taskBar.height * 1.5f)
                 && close(bar->worldMaxXY.x, game.worldMaxXY.x),
                 "a direct TaskBar scale change recomputes its docked bounds on update");
             game.worldMinXY = { -450, -320 };
@@ -569,9 +577,7 @@ namespace taskbar_smoke {
             bar->Update();
             check(same(bar->worldMinXY, game.worldMinXY) && close(bar->worldMaxXY.x, game.worldMaxXY.x),
                 "viewport changes refresh cached TaskBar docking without requiring a root resize");
-            countingSkin->ResetCounts();
-            for (int32_t i = 0; i < 5; ++i) bar->Update();
-            check(countingSkin->barLayouts == 0 && countingSkin->buttonTransforms == 0,
+            check(bar->StableUpdatesSkipLayout(),
                 "TaskBar returns to zero repeated layout after membership, paging and geometry changes settle");
             root->Clear();
             otherRoot->Clear();

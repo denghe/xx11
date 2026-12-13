@@ -21,6 +21,14 @@ Console::Draw
 
 `Node::Update()` 处理输入、动画和其他随时间推进的逻辑。`Node::UpdateLayout()` 同步布局及命中检测，不推进输入；需要此阶段的自定义节点调用 `TryRegisterLayoutUpdate()` 注册。`GameBase::UpdateUILayout()` 在没有渲染器时也可单独调用。修改节点变换后仍应按原接口调用 `FillTrans()` 或 `FillTransRecursive()`，布局同步不会自动检测所有公开字段的修改。只服务绘制的缓存，例如文本字形和选区的绘图数据，可以在 `Draw()` 中准备。
 
+`FillTrans()` 先调用控件的 `ApplyLayout()`，再计算世界变换和边界，最后调用 `TransUpdate()`。每次刷新都会执行这一步，无需注册。控件可在 `ApplyLayout()` 中调整自身尺寸和子节点。初始化期间子节点可能尚未创建，访问前要先检查。避免在这里对自身调用 `FillTrans()` 或 `FillTransRecursive()`，否则会递归进入同一个布局函数。
+
+滑条有两种初始化方式。原有的 `Init()` 会继续跟随共享的 `UIDefaults`（旧名 `Skin`）切换普通、高亮和禁用样式。自定义滑条可参考 `examples/joypad/src/scene_settings.cpp` 中的 `slider` 函数。
+
+1. `BeginInit(...)` 建好子节点和默认层级。需要预设时，调用 `SetDefaults(defaults.slider.normal)` 复制一次。
+2. 通过 `RefBackground()`、`RefFill()`、`RefThumb()`、`RefCaption()` 和 `RefValueText()` 配置各节点。用 `onFocusChanged` 处理焦点变化。数值标签使用 `valueToString` 返回的 UTF-8 文本，未指定字体时省略数值。
+3. `Commit()` 完成布局、命中和更新注册，不触发 `onChanged`。改值时滑条更新滑块的横坐标、填充宽度和数值文本，保留各节点的独立 `z`。填充条左端由 `RefFill().position.x` 决定，右端随滑块移动。直接修改字体、字号或格式化函数后，可再次调用 `Commit()` 刷新。
+
 布局使用独立的 `uiLayoutUpdates` 弱引用表，不受自动更新表注销或模态输入屏蔽影响：被模态窗口挡住的控件仍需保持布局有效。LogView 将离屏条目的自动更新、布局注册和输入一起挂起，条目重新进入可见窗口后恢复，避免布局阶段遍历全部历史内容。同步期间会检查注册槽是否仍有效，并阻止递归同步。
 
 每次同步处理调用开始时的注册快照。自定义布局回调中新注册的节点会在后续同步中执行；需要在当前回调内立即读取其布局时，应直接同步该节点。

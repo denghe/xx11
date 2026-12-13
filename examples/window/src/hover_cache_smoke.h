@@ -14,14 +14,10 @@ namespace hover_cache_smoke {
         void OnKeyboardFocusLost() override { if (action) action(); }
     };
 
-    struct HookSkin : xx::Skin {
-        using xx::Skin::SkinUpdate;
-        xx::Node* target{};
+    struct LayoutNode : xx::Node {
         std::function<void()> action;
-        void OnFocus(xx::InteractionNode*) override {}
-        void SkinUpdate(xx::Node* node) override {
-            xx::Skin::SkinUpdate(node);
-            if (node == target && action) {
+        void ApplyLayout() override {
+            if (action) {
                 auto once = std::move(action);
                 action = {};
                 once();
@@ -50,7 +46,7 @@ namespace hover_cache_smoke {
         // Keep this test away from any controls retained by the outer smoke.
         game.mousePos = { 2068, 2068 };
 
-        auto skin = xx::MakeShared<HookSkin>();
+        auto skin = xx::MakeShared<xx::Skin>();
         xx::S9Cfg background;
         background.frame.uvRect = { 0, 0, 16, 16 };
         background.textureScale = 1;
@@ -172,16 +168,24 @@ namespace hover_cache_smoke {
             auto restored = game.IsUIHoverAllowed(front.pointer) && !game.IsUIHoverAllowed(back.pointer);
             return first && hidden && restored;
         };
-        bool skinCalled{}, skinCorrect{};
-        skin->target = &front->RefBackground();
-        skin->action = [&] { skinCalled = true; skinCorrect = callbackQueries(); };
-        front->hovered = false; // Force UpdateBackground from an exact built-in Update.
-        stage([] {}, true, false, "custom skin layout leaves subsequent exact view updates correct");
-        check(skinCalled && skinCorrect,
-            "SkinUpdate callbacks can change visibility and query consecutive hover states immediately");
+        // Scrolling calls the content's ApplyLayout from an exact ScrollView::Update.
+        front->InitContentSize({ 80, 160 });
+        front->UpdateContentPosition({ 0, -40 });
+        auto layout = front->MakeContent<LayoutNode>();
+        layout->Init();
+        auto scrollStage = [&](std::string_view name) {
+            game.mouse[GLFW_MOUSE_BUTTON_WHEEL_UP].Press();
+            stage([] {}, true, false, name);
+            game.mouse[GLFW_MOUSE_BUTTON_WHEEL_UP].Release();
+        };
+        bool layoutCalled{}, layoutCorrect{};
+        layout->action = [&] { layoutCalled = true; layoutCorrect = callbackQueries(); };
+        scrollStage("custom layout leaves subsequent exact view updates correct");
+        check(layoutCalled && layoutCorrect,
+            "ApplyLayout callbacks can change visibility and query consecutive hover states immediately");
 
         bool nestedCalled{}, nestedCorrect{};
-        skin->action = [&] {
+        layout->action = [&] {
             nestedCalled = true;
             auto outerUpdates = std::move(game.uiAutoUpdates);
             front->visible = false;
@@ -195,11 +199,11 @@ namespace hover_cache_smoke {
             front->visible = true;
             nestedCorrect &= game.IsUIHoverAllowed(front.pointer) && !game.IsUIHoverAllowed(back.pointer);
         };
-        front->hovered = false;
-        stage([] {}, true, false, "a nested UI update cannot leak hover reuse into its caller");
+        scrollStage("a nested UI update cannot leak hover reuse into its caller");
         check(nestedCalled && nestedCorrect,
-            "nested UI updates within SkinUpdate observe changes and restore the outer update safely");
-        skin->target = nullptr;
+            "nested UI updates within ApplyLayout observe changes and restore the outer update safely");
+        layout->SwapRemove();
+        front->InitContentSize({ 80, 80 });
 
         auto focusSource = root->Make<DerivedView>();
         focusSource->Init(20, { 300, 240 }, {}, 1, { 40, 40 }, { 40, 40 });

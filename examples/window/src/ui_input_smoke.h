@@ -9,51 +9,15 @@
 
 namespace ui_input_smoke {
 
-    struct RecordingSkin : xx::Skin {
-        xx::InteractionNode* lastFocus{};
-        xx::InteractionNode* lastUpdate{};
-        int focusCalls{}, updateCalls{};
-        bool updatedFocused{};
+    template<typename Control>
+    struct LayoutProbe : Control {
+        int layoutCalls{};
+        bool focusedAtLayout{};
 
-        void OnFocus(xx::InteractionNode* node) override {
-            lastFocus = node;
-            ++focusCalls;
-        }
-
-        void Record(xx::InteractionNode* node) {
-            lastUpdate = node;
-            updatedFocused = node->focused;
-            ++updateCalls;
-        }
-    };
-
-    struct InputSkin : RecordingSkin {
-        using xx::Skin::SkinUpdate;
-        void SkinUpdate(xx::Node* node) override {
-            if (node->IsBaseOf<xx::InteractionNode>()) Record(static_cast<xx::InteractionNode*>(node));
-            else xx::Skin::SkinUpdate(node);
-        }
-        void SkinUpdate(xx::Slider* node) override { Record(node); }
-    };
-
-    struct RoutingSkin : RecordingSkin {
-        using xx::Skin::SkinUpdate;
-        int controlType{};
-
-        void SkinUpdate(xx::LabelButton* node) override { controlType = 1; Record(node); }
-        void SkinUpdate(xx::ImageButton* node) override { controlType = 2; Record(node); }
-        void SkinUpdate(xx::ImageLabelButton* node) override { controlType = 3; Record(node); }
-        void SkinUpdate(xx::CheckBox* node) override { controlType = 4; Record(node); }
-        void SkinUpdate(xx::DropDownList* node) override { controlType = 5; Record(node); }
-        void SkinUpdate(xx::Slider* node) override { controlType = 6; Record(node); }
-    };
-
-    struct StateSkin : RecordingSkin {
-        using xx::Skin::SkinUpdate;
-
-        void SkinUpdate(xx::LabelButton* node) override {
-            Record(node);
-            xx::Skin::SkinUpdate(node);
+        void ApplyLayout() override {
+            ++layoutCalls;
+            focusedAtLayout = this->focused;
+            Control::ApplyLayout();
         }
     };
 
@@ -72,7 +36,7 @@ namespace ui_input_smoke {
 
     inline int Run(xx::GameBase& game) {
         auto originalSkin = game.defaultSkin;
-        auto skin = xx::MakeShared<InputSkin>();
+        auto skin = xx::MakeShared<xx::Skin>();
         game.defaultSkin = skin;
         game.uiGrid.Init(64, 128);
         for (auto& button : game.mouse) button.globalTime = &game.time;
@@ -179,20 +143,14 @@ namespace ui_input_smoke {
             low->onClicked = std::move(previousOnClicked);
         }
 
-        auto initialSkinUpdates = skin->updateCalls;
-        auto initialSkinFocuses = skin->focusCalls;
-        low->SetFocus();
         check(root->skin == skin && low->skin == skin && middle->skin == skin && high->skin == skin,
             "nodes capture the default skin during construction");
-        check(skin->lastFocus == low.pointer && skin->focusCalls == initialSkinFocuses + 1
-            && skin->lastUpdate == low.pointer && skin->updateCalls == initialSkinUpdates + 1 && skin->updatedFocused,
-            "focus uses the node skin's sound and interaction hooks");
+        low->SetFocus();
+        check(low->focused && owns(low), "SetFocus captures input for the focused button");
         low->LostFocus();
-        check(skin->lastUpdate == low.pointer && skin->updateCalls == initialSkinUpdates + 2 && !skin->updatedFocused
-            && skin->focusCalls == initialSkinFocuses + 1 && !game.uiHandler,
-            "lost focus updates the node skin after clearing focus");
+        check(!low->focused && !game.uiHandler, "LostFocus clears focus and releases input");
 
-        auto replacementSkin = xx::MakeShared<InputSkin>();
+        auto replacementSkin = xx::MakeShared<xx::Skin>();
         game.defaultSkin = replacementSkin;
         {
             auto setterNode = xx::MakeShared<SkinSetterNode>();
@@ -208,70 +166,46 @@ namespace ui_input_smoke {
         }
         low->SetFocus();
         low->LostFocus();
-        check(low->skin == skin && skin->lastFocus == low.pointer && skin->focusCalls == initialSkinFocuses + 2
-            && skin->lastUpdate == low.pointer && skin->updateCalls == initialSkinUpdates + 4 && !skin->updatedFocused
-            && replacementSkin->focusCalls == 0 && replacementSkin->updateCalls == 0,
-            "replacing the default skin preserves existing controls' focus hooks");
+        check(low->skin == skin, "existing controls retain their skin across focus changes after replacing the default");
         {
             auto newButton = root->Make<xx::Button>();
             newButton->InitDerived<xx::Button>(0, { -500, -500 }, 0, 1, {});
             check(newButton->skin == replacementSkin && root->skin == skin,
                 "new nodes capture the replacement default independently of their parent's skin");
         }
-        auto replacementSkinUpdates = replacementSkin->updateCalls;
-        auto replacementSkinFocuses = replacementSkin->focusCalls;
         low->SetSkin(replacementSkin);
         low->SetFocus();
         low->LostFocus();
-        check(replacementSkin->lastFocus == low.pointer && replacementSkin->focusCalls == replacementSkinFocuses + 1
-            && replacementSkin->lastUpdate == low.pointer && replacementSkin->updateCalls == replacementSkinUpdates + 2
-            && !replacementSkin->updatedFocused && skin->updateCalls == initialSkinUpdates + 4,
-            "assigning a node skin redirects only that control's focus hooks");
+        check(low->skin == replacementSkin && middle->skin == skin && high->skin == skin,
+            "setting one button's skin leaves its siblings unchanged");
         low->SetSkin(skin);
 
-        auto routingSkin = xx::MakeShared<RoutingSkin>();
-        game.defaultSkin = routingSkin;
-        auto checkRouting = [&]<typename T>(std::string_view name, int expectedType) {
-            auto control = xx::MakeShared<T>();
+        // InitDerived can refresh transforms before a composite control creates its children.
+        auto checkLayout = [&]<typename T>(std::string_view name) {
+            auto control = xx::MakeShared<LayoutProbe<T>>();
             control->typeId = T::cTypeId;
             control->template InitDerived<T>();
-            auto before = routingSkin->updateCalls;
-            control->skin->SkinUpdate(static_cast<xx::InteractionNode*>(control.pointer));
-            check(routingSkin->lastUpdate == control.pointer && routingSkin->controlType == expectedType
-                && routingSkin->updateCalls == before + 1,
-                std::format("InteractionNode pointer selects {} skin overload", name));
-            if constexpr (std::is_base_of_v<xx::Button, T>) {
-                before = routingSkin->updateCalls;
-                control->skin->SkinUpdate(static_cast<xx::Button*>(control.pointer));
-                check(routingSkin->lastUpdate == control.pointer && routingSkin->controlType == expectedType
-                    && routingSkin->updateCalls == before + 1,
-                    std::format("Button pointer selects {} skin overload", name));
-            }
-            before = routingSkin->updateCalls;
-            control->skin->SkinUpdate(control.pointer);
-            check(routingSkin->lastUpdate == control.pointer && routingSkin->controlType == expectedType
-                && routingSkin->updateCalls == before + 1,
-                std::format("concrete pointer selects {} skin overload", name));
-            before = routingSkin->updateCalls;
-            auto focusBefore = routingSkin->focusCalls;
-            control->SetFocus();
-            check(routingSkin->lastFocus == control.pointer && routingSkin->focusCalls == focusBefore + 1
-                && routingSkin->controlType == expectedType && routingSkin->lastUpdate == control.pointer
-                && routingSkin->updateCalls == before + 1 && routingSkin->updatedFocused,
-                std::format("{} focus reaches its skin overload", name));
-            control->LostFocus();
-            check(routingSkin->controlType == expectedType && routingSkin->lastUpdate == control.pointer
-                && routingSkin->updateCalls == before + 2 && !routingSkin->updatedFocused
-                && routingSkin->focusCalls == focusBefore + 1 && !game.uiHandler,
-                std::format("{} lost focus reaches its skin overload", name));
+            xx::Node* node = control.pointer;
+            node->FillTrans();
+            check(control->layoutCalls == 2 && control->children.Empty() && !control->focusedAtLayout,
+                std::format("{} dispatches layout through Node before child initialization", name));
+            xx::InteractionNode* interaction = control.pointer;
+            interaction->SetFocus();
+            check(owns(interaction) && control->layoutCalls == 3 && control->focusedAtLayout,
+                std::format("{} applies layout once after gaining focus", name));
+            interaction->LostFocus();
+            check(!game.uiHandler && control->layoutCalls == 4 && !control->focusedAtLayout,
+                std::format("{} applies layout once after losing focus", name));
         };
-        checkRouting.operator()<xx::LabelButton>("LabelButton", 1);
-        checkRouting.operator()<xx::ImageButton>("ImageButton", 2);
-        checkRouting.operator()<xx::ImageLabelButton>("ImageLabelButton", 3);
-        checkRouting.operator()<xx::CheckBox>("CheckBox", 4);
-        checkRouting.operator()<xx::DropDownList>("DropDownList", 5);
-        checkRouting.operator()<xx::Slider>("Slider", 6);
-        checkRouting.operator()<DerivedLabelButton>("derived LabelButton", 1);
+        checkLayout.operator()<xx::LabelButton>("LabelButton");
+        checkLayout.operator()<xx::Link>("Link");
+        checkLayout.operator()<xx::ImageButton>("ImageButton");
+        checkLayout.operator()<xx::ImageLabelButton>("ImageLabelButton");
+        checkLayout.operator()<xx::CheckBox>("CheckBox");
+        checkLayout.operator()<xx::DropDownList>("DropDownList");
+        checkLayout.operator()<xx::DropDownList2>("DropDownList2");
+        checkLayout.operator()<xx::Slider>("Slider");
+        checkLayout.operator()<DerivedLabelButton>("derived LabelButton");
         game.defaultSkin = skin;
 
         game.HandleMouseMove({ 0, 60 });
@@ -367,7 +301,7 @@ namespace ui_input_smoke {
         reset();
         {
             auto previousSkin = game.defaultSkin;
-            auto hoverSkin = xx::MakeShared<RecordingSkin>();
+            auto hoverSkin = xx::MakeShared<xx::Skin>();
             auto font = xx::MakeShared<xx::BMFont>();
             font->charArray.fill({});
             font->fontSize = font->lineHeight = 32;
@@ -569,7 +503,7 @@ namespace ui_input_smoke {
         game.uiAutoUpdates.Clear();
         {
             auto previousSkin = game.defaultSkin;
-            auto scrollbarSkin = xx::MakeShared<InputSkin>();
+            auto scrollbarSkin = xx::MakeShared<xx::Skin>();
             auto& testScrollbar = scrollbarSkin->scrollView.normal;
             testScrollbar.scrollBarWidth = testScrollbar.scrollBarHeight = 12.f;
             testScrollbar.scrollBarHorizontalAlpha = testScrollbar.scrollBarVerticalAlpha = 1.f;
@@ -963,7 +897,7 @@ namespace ui_input_smoke {
                     && vertical->RefThumb().s9.color == xx::RGBA8_Yellow,
                     "overriding one axis dimension and opacity leaves other skin parameters inherited");
 
-                auto replacementScrollbarSkin = xx::MakeShared<InputSkin>();
+                auto replacementScrollbarSkin = xx::MakeShared<xx::Skin>();
                 replacementScrollbarSkin->scrollView = originalViewStates;
                 replacementScrollbarSkin->scrollView.normal.scrollBarWidth = 27.f;
                 replacementScrollbarSkin->scrollView.normal.scrollBarHeight = 19.f;
@@ -993,7 +927,7 @@ namespace ui_input_smoke {
                 view->SetSkin(scrollbarSkin);
                 tick();
 
-                auto customSkin = xx::MakeShared<InputSkin>();
+                auto customSkin = xx::MakeShared<xx::Skin>();
                 customSkin->scrollView = originalViewStates;
                 auto& customScrollbar = customSkin->scrollView.normal;
                 customScrollbar.scrollBarWidth = 26.f;
@@ -1391,7 +1325,7 @@ namespace ui_input_smoke {
             auto previousSkin = game.defaultSkin;
             auto previousDelta = game.delta;
             auto previousTime = game.time;
-            auto inertiaSkin = xx::MakeShared<InputSkin>();
+            auto inertiaSkin = xx::MakeShared<xx::Skin>();
             auto& inertiaScrollbar = inertiaSkin->scrollView.normal;
             inertiaScrollbar.scrollBarWidth = inertiaScrollbar.scrollBarHeight = 16.f;
             inertiaScrollbar.scrollBarHorizontalAlpha = inertiaScrollbar.scrollBarVerticalAlpha = 1.f;
@@ -1866,6 +1800,107 @@ namespace ui_input_smoke {
             styledSlider->Init(1, 0, 0, 100, 20, 100, 20, 0);
             check(styledSlider->RefFill().size.x == 5,
                 "slider starts with the current skin's minimum bar width");
+            {
+                auto local = configRoot->Make<xx::Slider>();
+                local->BeginInit(4, 0, 0, 20, 5, 92, 45, .5);
+                auto& track = local->RefBackground();
+                auto& fill = local->RefFill();
+                auto& thumb = local->RefThumb();
+                auto& label = local->RefValueText();
+                track.Set(makeAppearance(1, xx::RGBA8_Blue));
+                track.size = { 100, 8 };
+                fill.position.x -= 2;
+                fill.size.y = 4;
+                thumb.size = 12;
+                label.z = 10;
+                label.bmf = makeFont(24);
+                label.fontSize = 12;
+                label.color = xx::RGBA8_Green;
+                int formats{}, changes{};
+                local->valueToString = [&](double v) {
+                    ++formats;
+                    return v == .5 ? std::string("默认") : std::format("{}%", std::lround(v * 100));
+                };
+                local->onFocusChanged = [](xx::Slider& s) {
+                    s.RefFill().s9.colorplus = s.focused ? 1.25f : 1.f;
+                };
+                local->onChanged = [&](double) { ++changes; };
+                check(local->indexAtUiGrid == -1 && formats == 0, "BeginInit exposes children before layout and hit registration");
+                local->Commit();
+                check(local->indexAtUiGrid != -1 && changes == 0 && formats == 1
+                    && label.text == U"默认" && label.baseScale == .5f && track.z == 4 && fill.z == 5
+                    && thumb.z == 6 && label.z == 10 && thumb.position == xx::XY{ 51, 10 } && fill.size == xx::XY{ 48, 4 },
+                    "Commit lays out independent slider layers and UTF-8 text without firing a change");
+                local->SetFocus();
+                configRoot->FillTransRecursive();
+                check(formats == 1 && fill.s9.colorplus == 1.25f && label.color == xx::RGBA8_Green,
+                    "slider focus and parent layout preserve local styling and skip unchanged formatting");
+                local->SetValueEx(0);
+                check(changes == 1 && label.text == U"0%" && fill.size.x == 2 && thumb.position.x == 5,
+                    "a zero slider value retains the explicit fill outset");
+                local->LostFocus();
+                local->SetValueEx(1);
+                local->Resize(1.5f);
+                check(changes == 2 && formats == 3 && label.text == U"100%" && label.z == 10
+                    && fill.size == xx::XY{ 94, 4 } && fill.s9.colorplus == 1.f && thumb.position.x == 97
+                    && thumb.worldSize == xx::XY{ 18, 18 } && track.s9.color == xx::RGBA8_Blue
+                    && track.worldSize == xx::XY{ 150, 12 } && styledSlider->RefFill().size.x == 5,
+                    "custom slider geometry survives release, endpoint changes and scaling independently of shared defaults");
+                local->SwapRemove();
+            }
+            {
+                auto bare = configRoot->Make<xx::Slider>();
+                bare->BeginInit(4, 0, 0, 20, 0, 100, 0, 0);
+                auto appearance = makeAppearance(1, xx::RGBA8_White);
+                appearance.frame.tex = xx::MakeShared<xx::GLTexture>();
+                auto& fill = bare->RefFill();
+                fill.Set(appearance);
+                fill.size.y = 4;
+                bare->Commit();
+                auto empty = !fill.s9.cacheValid && fill.visible && bare->RefValueText().text.empty();
+                bare->SetValue(.25).Commit();
+                check(empty && fill.s9.cacheValid && fill.size.x == 25 && fill.visible,
+                    "a slider without labels skips a zero-width nine-slice fill and restores it on change");
+                bare->SwapRemove();
+            }
+            {
+                auto local = configRoot->Make<xx::Slider>();
+                xx::UIDefaults defaults;
+                defaults.slider.normal = firstSkin->slider.normal;
+                local->BeginInit(1, 0, 0, 100, 20, 100, 20, 0).SetDefaults(defaults.slider.normal);
+                local->RefCaption().text = U"A";
+                local->RefThumb().z = 31;
+                local->Commit();
+                defaults.slider.normal.bar.color = xx::RGBA8_Green;
+                local->focused = true;
+                local->FillTransRecursive();
+                check(local->RefFill().size.x == 5 && local->RefFill().s9.color == xx::RGBA8_Blue
+                    && local->RefThumb().z == 31 && local->RefCaption().chars.len == 1,
+                    "SetDefaults copies one slider preset and respects subsequent local overrides");
+                local->SwapRemove();
+            }
+            {
+                // Custom layout overrides remain supported for existing controls.
+                struct CompactSlider : xx::Slider {
+                    void ApplyLayout() override {
+                        if (children.len < 5) return;
+                        auto const& cfg = skin->slider.Get(this);
+                        RefThumb().Init(z + 2, { widthTxtLeft + float(value) * widthBar, height / 2 },
+                            0.5f, 12, cfg.block, cfg.colorplus);
+                    }
+                };
+                auto compact = configRoot->Make<CompactSlider>();
+                compact->Init(1, 0, 0, 100, 20, 100, 20, 0);
+                xx::Slider* slider = compact.pointer;
+                slider->onChanged = [](double) {};
+                slider->SetValueEx(0.75);
+                configRoot->FillTransRecursive();
+                check(slider->skin == styledSlider->skin && slider->RefThumb().position == xx::XY{ 95, 50 }
+                    && slider->RefThumb().worldSize == xx::XY{ 12, 12 }
+                    && styledSlider->RefThumb().worldSize != slider->RefThumb().worldSize,
+                    "a derived Slider keeps its own layout across value and parent updates with a shared skin");
+                compact->SwapRemove();
+            }
             auto dropdown = configRoot->Make<xx::DropDownList>();
             dropdown->InitBegin(1, 0, 0, { 200, 100 });
             dropdown->items.Emplace(U"A");
@@ -1919,7 +1954,7 @@ namespace ui_input_smoke {
                 && highlightIs(checkbox.pointer, checkbox->RefBackground(), xx::RGBA8_White)
                 && highlightIs(dropdown.pointer, dropdown->RefBackground(), xx::RGBA8_Blue)
                 && highlightIs(styledSlider.pointer, styledSlider->RefBackground(), xx::RGBA8_Yellow),
-                "runtime skin routing selects each control's independent highlighted background");
+                "each control applies its own highlighted background through InteractionNode");
 
             auto stateFont = makeFont(40);
             stateFont->charArray['A'].x = 23;
@@ -1928,7 +1963,7 @@ namespace ui_input_smoke {
             firstSkin->labelButton.highlight.font = stateFont;
             firstSkin->labelButton.highlight.paddings = { 7, 11, 13, 17 };
             {
-                auto deferredSkin = xx::MakeShared<StateSkin>();
+                auto deferredSkin = xx::MakeShared<xx::Skin>();
                 deferredSkin->labelButton = firstSkin->labelButton;
                 auto& normal = deferredSkin->labelButton.normal;
                 normal.background.frame.tex = xx::MakeShared<xx::GLTexture>();
@@ -1941,7 +1976,7 @@ namespace ui_input_smoke {
                 dark.colorplus = 0.25f;
                 auto stateRoot = configRoot->Make<xx::Node>();
                 stateRoot->Init(1, { 300, -300 }, 0, { 2, 3 });
-                auto control = stateRoot->Make<xx::LabelButton>();
+                auto control = stateRoot->Make<LayoutProbe<xx::LabelButton>>();
                 control->SetSkin(deferredSkin);
                 control->Init(1, { 30, 40 }, 0.5f, 20).SetTextFTR("AA");
                 auto& label = control->RefText();
@@ -1951,10 +1986,10 @@ namespace ui_input_smoke {
                 auto normalLabelMin = label.worldMinXY;
                 auto normalCachedQuad = background.s9.cachedQuads[0];
                 auto normalGrid = game.uiGrid.NodeAt(control->indexAtUiGrid).aabb;
-                auto updateCalls = deferredSkin->updateCalls;
+                auto layoutCalls = control->layoutCalls;
                 stateRoot->SetEnabledRecursive(false);
                 check(!stateRoot->enabled && !control->enabled && !label.enabled && !background.enabled
-                    && deferredSkin->updateCalls == updateCalls
+                    && control->layoutCalls == layoutCalls
                     && control->size == normalSize && control->worldMinXY == normalMin
                     && label.worldMinXY == normalLabelMin && label.bmf == normal.font
                     && background.s9.cacheValid && background.s9.colorplus == normal.colorplus
@@ -1976,7 +2011,7 @@ namespace ui_input_smoke {
                         && closeXY(aabb.to, control->worldMaxXY + halfWorld);
                 };
                 control->FillTrans();
-                check(deferredSkin->updateCalls == updateCalls + 1
+                check(control->layoutCalls == layoutCalls + 1
                     && label.bmf == dark.font && label.position == dark.paddings.LeftBottom()
                     && control->size != normalSize
                     && closeXY(control->worldMinXY,
@@ -1994,7 +2029,7 @@ namespace ui_input_smoke {
                         && closeXY(cachedMax, control->worldMaxXY);
                 };
                 stateRoot->FillTransRecursive();
-                check(deferredSkin->updateCalls == updateCalls + 2
+                check(control->layoutCalls == layoutCalls + 2
                     && background.s9.cacheValid && background.s9.color == dark.background.color
                     && background.s9.cachedQuads[0].colorplus == dark.colorplus
                     && descendantsMatchControl() && gridMatchesControl(),
@@ -2004,11 +2039,11 @@ namespace ui_input_smoke {
                 auto darkCachedPosition = background.s9.cachedQuads[0].pos;
                 stateRoot->SetEnabledRecursive(true);
                 auto restoreDeferred = control->enabled && label.enabled && background.enabled
-                    && deferredSkin->updateCalls == updateCalls + 2 && control->size == darkSize
+                    && control->layoutCalls == layoutCalls + 2 && control->size == darkSize
                     && background.s9.cachedQuads[0].pos == darkCachedPosition
                     && background.s9.cachedQuads[0].colorplus == dark.colorplus;
                 stateRoot->FillTransRecursive();
-                check(restoreDeferred && deferredSkin->updateCalls == updateCalls + 3
+                check(restoreDeferred && control->layoutCalls == layoutCalls + 3
                     && label.bmf == normal.font && control->size == normalSize
                     && closeXY(control->worldMinXY, normalMin)
                     && background.s9.cachedQuads[0].colorplus == normal.colorplus
@@ -3074,10 +3109,10 @@ namespace ui_input_smoke {
                 font->charArray['A'].xadvance = 10;
                 return font;
             };
-            auto ambientSkin = xx::MakeShared<RecordingSkin>();
+            auto ambientSkin = xx::MakeShared<xx::Skin>();
             ambientSkin->font = makeLinkFont(40);
             game.defaultSkin = ambientSkin;
-            auto linkSkin = xx::MakeShared<RecordingSkin>();
+            auto linkSkin = xx::MakeShared<xx::Skin>();
             linkSkin->font = makeLinkFont(20);
             auto& states = linkSkin->link;
             states.normal.textColor = xx::RGBA8_Blue;
@@ -3116,7 +3151,7 @@ namespace ui_input_smoke {
             for (auto& button : game.mouse) button.Release();
             game.mousePos = link->trans()(link->size * 0.5f);
             check(link->OnMouseMove() == 1 && link->focused && owns(link.pointer)
-                && linkSkin->focusCalls == 1 && appearanceIs(states.highlight),
+                && appearanceIs(states.highlight),
                 "hover focuses Link and applies the highlighted text appearance");
             int clicks{};
             link->onClicked = [&] { ++clicks; };

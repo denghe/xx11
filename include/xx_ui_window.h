@@ -52,8 +52,7 @@ namespace xx {
         Scale9& RefBackground() { return At<Scale9>(5); }
         template<typename T> Shared<T>& MakeContent() { return RefContent().MakeContent<T>(); }
 
-        // Called by Skin before computing world transforms.
-        void ApplyLayout();
+        void ApplyLayout() override;
         void TransUpdate() override;
         void Draw() override;
         void OnDescendantMouseDown() override;

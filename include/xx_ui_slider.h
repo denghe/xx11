@@ -17,12 +17,24 @@ namespace xx {
 		std::function<std::string(double)> valueToString = [](double v)->std::string {
 			return std::to_string(int32_t(v * 100));
 		};
+		// For BeginInit, style the parts on focus transitions before the children refresh.
+		void (*onFocusChanged)(Slider&){};
 
-		Slider& Init(int64_t z_, XY position_, XY anchor_
-			, float height_
-			, float widthTxtLeft_, float widthBar_, float widthTxtRight_
-			, double value_
-		);
+		// Shorthand for controls that follow the shared normal/highlight/dark defaults.
+		Slider& Init(int64_t z_, XY position_, XY anchor_, float height_,
+			float widthTxtLeft_, float widthBar_, float widthTxtRight_, double value_);
+
+		// Configure the five children directly between BeginInit and Commit.
+		// The fill grows from its left edge to the thumb. Layout owns fill.size.x,
+		// thumb.position.x and the formatted value, leaving the other inputs alone.
+		Slider& BeginInit(int64_t z_, XY position_, XY anchor_, float height_,
+			float widthTxtLeft_, float widthBar_, float widthTxtRight_, double value_);
+		// Optional one-time copy, before applying local overrides.
+		Slider& SetDefaults(SliderDefaults const& cfg);
+		// Commit again after changing the formatter or editing label fields directly.
+		Slider& Commit();
+
+		void ApplyLayout() override;
 
 		Label& RefCaption() { return At<Label>(0); }
 		Label& RefValueText() { return At<Label>(3); }
@@ -47,5 +59,9 @@ namespace xx {
 		int32_t OnMouseMove() override;
 		int32_t Update() override;
 
+	private:
+		bool followDefaults{}, wasFocused{};
+		float minFillWidth{};
+		double displayedValue{ -1 };
 	};
 }

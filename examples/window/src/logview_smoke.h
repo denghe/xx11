@@ -2,10 +2,6 @@
 
 namespace logview_smoke {
 
-    struct Skin : xx::Skin {
-        void OnFocus(xx::InteractionNode*) override {}
-    };
-
     struct Pulse : xx::Node {
         static constexpr uint32_t cTypeId{ 0x00000031 };
         int updates{};
@@ -45,7 +41,7 @@ namespace logview_smoke {
         game.windowSize = { 800, 600 };
         game.delta = 1.f / 60.f;
 
-        auto skin = xx::MakeShared<Skin>();
+        auto skin = xx::MakeShared<xx::Skin>();
         auto font = xx::MakeShared<xx::BMFont>();
         font->charArray.fill({});
         font->fontSize = font->lineHeight = 20;

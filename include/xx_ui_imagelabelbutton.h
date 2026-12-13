@@ -18,6 +18,8 @@ namespace xx {
 			, float fontSize_ = 0, float marginLeft_ = 0, XY fixedSize_ = {}
 		);
 
+		void ApplyLayout() override;
+
 		Label& RefText() { return At<Label>(0); }
 		Image& RefIcon() { return At<Image>(1); }
 		Scale9& RefBackground() { return At<Scale9>(2); }

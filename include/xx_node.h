@@ -76,7 +76,7 @@ namespace xx {
         // True when node_ is this node or one of its descendants (walks the parent links).
         bool Owns(Node const* node_) const;
 
-        // Apply the current skin, then refresh transforms and drawing caches via TransUpdate.
+        // Apply local layout, then refresh transforms and drawing caches via TransUpdate.
         // Use the recursive form for composite controls or changes affecting descendants.
         void FillTransRecursive();
         void FillTrans();
@@ -145,6 +145,9 @@ namespace xx {
 
         virtual int32_t Update() { return 0; };					// Return a nonzero value to unregister automatic updates.
         virtual void UpdateLayout() {};                    // Synchronize layout and hit testing without drawing or advancing input.
+        // FillTrans calls this before computing world bounds. May adjust local size and children.
+        // Do not call FillTrans on this node from here.
+        virtual void ApplyLayout() {}
         virtual void TransUpdate() {};
         virtual void Draw() {};									// Submit drawing only; required state belongs in Update/UpdateLayout.
         virtual ~Node() {};

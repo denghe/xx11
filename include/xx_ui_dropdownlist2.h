@@ -13,6 +13,7 @@ namespace xx {
 		XY mouseDownPos{};
 
 		void Init(int64_t z_, Weak<DropDownList2> owner_, int32_t idx_);
+		void ApplyLayout() override;
 		void SetHighLight(bool enable);
 		Image& RefSelectionMarker() { return At<Image>(0); }
 		Label& RefText() { return At<Label>(1); }
@@ -40,6 +41,7 @@ namespace xx {
 		DropDownList2& InitBegin(int64_t z_, XY position_, XY anchor_, XY fixedSize_);
 		// Populate items before InitEnd. An empty list has selectedIndex == -1.
 		void InitEnd(int32_t selectedIndex_ = 0);
+		void ApplyLayout() override;
 		void SetSelectedIndex(int32_t selectedIndex_);
 		void PopList();
 		void CloseList();

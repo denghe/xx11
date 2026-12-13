@@ -15,6 +15,8 @@ namespace xx {
 			, bool keepAspect_ = true
 		);
 
+		void ApplyLayout() override;
+
 		Image& RefIcon() { return At<Image>(0); }
 		Scale9& RefBackground() { return At<Scale9>(1); }
 	};

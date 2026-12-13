@@ -14,7 +14,6 @@ namespace xx {
 		color = color_;
 		colorplus = colorplus_;
 		fontSize = fontSize_;
-		baseScale = fontSize / bmf->fontSize;
 		Refresh();
 		return *this;
 	}
@@ -27,7 +26,6 @@ namespace xx {
 	Label& Label::SetFont(Shared<BMFont> bmf_) {
 		assert(bmf_);
 		bmf = std::move(bmf_);
-		baseScale = fontSize / bmf->fontSize;
 		Refresh();
 		return *this;
 	}
@@ -51,12 +49,18 @@ namespace xx {
 	}
 
 	void Label::Refresh() {
+		RebuildGlyphs();
+		FillTrans();
+	}
+
+	void Label::RebuildGlyphs() {
+		if (bmf) baseScale = fontSize / bmf->fontSize;
 		chars.Clear();
 		if (text.empty()) {
 			size = {};
-			FillTrans();
 			return;
 		}
+		assert(bmf);
 		float px{}, py{}, maxpx{}, lineHeight = bmf->lineHeight * baseScale
 			, fontDefaultWidth = bmf->fontSize * baseScale;
 		for (auto t : text) {
@@ -79,7 +83,6 @@ namespace xx {
 			}
 		}
 		size = { std::max(px, maxpx), -py + lineHeight };
-		FillTrans();
 	}
 
 	void Label::Draw() {

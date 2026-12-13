@@ -97,10 +97,21 @@ namespace xx {
 		assert(fontSize_ > 0);
 		fontSize = fontSize_;
 		InitDerived<TextInput>(z_, position_, anchor_, 1, size_);
-		skin->SkinUpdate(this);
 		assert(!resolvedFont || resolvedFont->fontSize > 0);
 		ApplyText();
 		return *this;
+	}
+
+	void TextInput::ApplyLayout() {
+		auto const& cfg = skin->textInput.Get(this);
+		background.Set(cfg.background, cfg.colorplus);
+		auto font = bmf ? bmf : cfg.font ? cfg.font : skin->font;
+		if (resolvedFont != font) {
+			assert(!font || font->fontSize > 0);
+			resolvedFont = std::move(font);
+			ApplyText();
+		}
+		else EnsureCaretVisible();
 	}
 
 	TextInput& TextInput::SetText(std::string_view txt_) {
@@ -142,7 +153,7 @@ namespace xx {
 	TextInput& TextInput::SetFont(Shared<BMFont> bmf_) {
 		assert(!bmf_ || bmf_->fontSize > 0);
 		bmf = std::move(bmf_);
-		skin->SkinUpdate(this);
+		ApplyLayout();
 		ApplyText();
 		return *this;
 	}
@@ -343,7 +354,6 @@ namespace xx {
 		blinkTime = g.time;
 		FillTrans();
 		TryRegisterAutoUpdate();
-		skin->OnFocus(this);
 		onFocus();
 	}
 

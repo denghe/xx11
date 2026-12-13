@@ -10,7 +10,6 @@ namespace xx {
 		focused = true;
 		SetToUIHandler(true);
 		FillTransRecursive();
-		skin->OnFocus(this);
 	}
 
 	void InteractionNode::LostFocus() {

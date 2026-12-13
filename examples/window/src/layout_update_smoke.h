@@ -2,10 +2,6 @@
 
 namespace layout_update_smoke {
 
-    struct Skin : xx::Skin {
-        void OnFocus(xx::InteractionNode*) override {}
-    };
-
     struct Probe : xx::Node {
         int updates{}, layouts{}, transforms{};
         std::function<void()> action;
@@ -40,7 +36,7 @@ namespace layout_update_smoke {
         game.UpdateUILayout();
         check(game.uiLayoutUpdates.Empty(), "layout synchronization accepts an empty registry before any controls exist");
 
-        auto skin = xx::MakeShared<Skin>();
+        auto skin = xx::MakeShared<xx::Skin>();
         auto font = xx::MakeShared<xx::BMFont>();
         font->charArray.fill({});
         font->fontSize = font->lineHeight = 20;

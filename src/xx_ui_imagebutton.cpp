@@ -25,4 +25,11 @@ namespace xx {
 		return *this;
 	}
 
+	void ImageButton::ApplyLayout() {
+		if (children.len < 2) return;
+		auto const& state = skin->imageButton.Get(this);
+		RefIcon().colorplus = state.colorplus;
+		RefBackground().Init(z, -borderWidth, 0, size + borderWidth * 2, state.background, state.colorplus);
+	}
+
 }

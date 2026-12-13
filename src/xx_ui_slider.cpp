@@ -5,15 +5,30 @@
 
 namespace xx {
 
-	Slider& Slider::Init(int64_t z_, XY position_, XY anchor_
-		, float height_
-		, float widthTxtLeft_, float widthBar_, float widthTxtRight_
-		, double value_
-	)
-	{
+	// S9 normally interprets zero width as the width of the source frame.
+	// An empty fill must draw nothing and must preserve the caller's visible flag.
+	struct SliderFill : Scale9 {
+		void TransUpdate() override {
+			if (size.x > 0) Scale9::TransUpdate();
+			else s9.cacheValid = s9.borderCacheValid = false;
+		}
+	};
+
+	Slider& Slider::Init(int64_t z_, XY position_, XY anchor_, float height_,
+		float widthTxtLeft_, float widthBar_, float widthTxtRight_, double value_) {
+		BeginInit(z_, position_, anchor_, height_, widthTxtLeft_, widthBar_, widthTxtRight_, value_);
+		followDefaults = true;
+		return Commit();
+	}
+
+	Slider& Slider::BeginInit(int64_t z_, XY position_, XY anchor_, float height_,
+		float widthTxtLeft_, float widthBar_, float widthTxtRight_, double value_) {
 		assert(children.Empty());
 		assert(typeId == cTypeId);
-		focused = false;
+		assert(widthBar_ > 0);
+		followDefaults = false;
+		focused = wasFocused = false;
+		minFillWidth = 0;
 		z = z_;
 		position = position_;
 		anchor = anchor_;
@@ -22,21 +37,95 @@ namespace xx {
 		widthBar = widthBar_;
 		widthTxtRight = widthTxtRight_;
 		blockMoving = false;
-		value = valueBak = value_;
-		assert(value >= 0 && value <= 1);
+		SetValue(value_);
 		size = { widthTxtLeft + widthBar + widthTxtRight, height };
-		FillTrans();
 
-		auto& cfg = skin->slider.Get(this);
-		auto fontSize = size.y - cfg.paddings.TopBottom();
-		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.colorplus, cfg.font);
-		Make<Scale9>();
-		Make<Scale9>();
-		Make<Label>()->Init(z + 1, { size.x - cfg.paddings.right,  cfg.paddings.bottom }, { 1, 0 }, fontSize, RGBA8_White, cfg.colorplus, cfg.font);
-		Make<Scale9>();
+		auto y = height * .5f;
+		auto& caption = *Make<Label>();
+		caption.z = z + 1;
+		caption.anchor = { 0, .5f };
+		caption.position.y = y;
+		caption.color = RGBA8_White;
+		auto& fill = *Make<SliderFill>();
+		fill.z = z + 1;
+		fill.position = { widthTxtLeft, y };
+		fill.anchor = { 0, .5f };
+		auto& thumb = *Make<Scale9>();
+		thumb.z = z + 2;
+		thumb.position.y = y;
+		auto& label = *Make<Label>();
+		label.z = z + 1;
+		label.anchor = { 1, .5f };
+		label.position = { size.x, y };
+		label.color = RGBA8_White;
+		auto& background = *Make<Scale9>();
+		background.z = z;
+		background.size = size;
+		background.anchor = 0;
+		return *this;
+	}
+
+	Slider& Slider::SetDefaults(SliderDefaults const& cfg) {
+		auto h = height - cfg.paddings.TopBottom();
+		auto const& font = cfg.font ? cfg.font : skin->font;
+		auto setLabel = [&](Label& label, XY pos, XY anchor) {
+			label.position = pos;
+			label.anchor = anchor;
+			label.color = cfg.textColor;
+			label.colorplus = cfg.colorplus;
+			if (label.bmf != font || label.fontSize != h) {
+				label.bmf = font;
+				label.fontSize = h;
+				label.RebuildGlyphs();
+			}
+		};
+		setLabel(RefCaption(), cfg.paddings.LeftBottom(), 0);
+		setLabel(RefValueText(), { size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 });
+		RefBackground().Set(cfg.background, cfg.colorplus);
+		RefFill().Set(cfg.bar, cfg.colorplus);
+		RefFill().size.y = h * .33f;
+		minFillWidth = float(cfg.bar.center.x + cfg.bar.center.w) * cfg.bar.textureScale.x + 1;
+		RefThumb().Set(cfg.block, cfg.colorplus);
+		RefThumb().size = RefFill().size.y * 2;
+		return *this;
+	}
+
+	Slider& Slider::Commit() {
+		assert(children.len >= 5);
+		displayedValue = -1;
+		if (!followDefaults) RefCaption().RebuildGlyphs();
 		FillTransRecursive();
 		TryRegisterAutoUpdate();
 		return *this;
+	}
+
+	void Slider::ApplyLayout() {
+		if (children.len < 5) return;
+		assert(value >= 0 && value <= 1);
+		if (followDefaults) {
+			SetDefaults(skin->slider.Get(this));
+			RefBackground().size = size;
+			RefBackground().z = z;
+			RefFill().z = RefCaption().z = RefValueText().z = z + 1;
+			RefThumb().z = z + 2;
+			RefFill().position = { widthTxtLeft, height * .5f };
+			RefThumb().position.y = height * .5f;
+		}
+		else if (focused != wasFocused) {
+			wasFocused = focused;
+			if (onFocusChanged) onFocusChanged(*this);
+		}
+		auto& fill = RefFill();
+		auto x = widthTxtLeft + float(value) * widthBar;
+		RefThumb().position.x = x;
+		fill.size.x = std::max(minFillWidth, x - fill.position.x);
+		if (displayedValue != value) {
+			auto& label = RefValueText();
+			label.text.clear();
+			if (label.bmf && valueToString) StringU8ToU32(label.text, valueToString(value));
+			label.RebuildGlyphs();
+			displayedValue = value;
+		}
 	}
 
 	Slider& Slider::SetValue(double v) {
@@ -64,8 +153,7 @@ namespace xx {
 		auto mx = GameBase::instance->mousePos.x;
 		auto x1 = worldMinXY.x + widthTxtLeft * worldScale.x;
 		auto x2 = worldMinXY.x + (widthTxtLeft + widthBar) * worldScale.x;
-		assert(worldMaxXY.x > x1);
-		assert(worldMaxXY.x > x2);
+		assert(x2 > x1);
 		if (mx <= x1) {
 			value = 0;
 		}

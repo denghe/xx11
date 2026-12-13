@@ -32,4 +32,16 @@ namespace xx {
 		return *this;
 	}
 
+	void CheckBox::ApplyLayout() {
+		if (children.len < 3) return;
+		auto const& cfg = skin->checkBox.Get(this);
+		auto& label = RefText();
+		label.Init(z + 1, cfg.paddings.LeftBottom(), 0,
+			size.y - cfg.paddings.TopBottom(), cfg.textColor, cfg.colorplus, cfg.font);
+		XY imgSize{ size.y - cfg.paddings.TopBottom() };
+		RefCheckMark().Init(z + 2, { size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 },
+			value ? cfg.icon1 : cfg.icon0, imgSize, true, {}, RGBA8_White, cfg.colorplus);
+		RefBackground().Init(z, 0, 0, size, cfg.background, cfg.colorplus);
+	}
+
 }

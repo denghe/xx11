@@ -18,6 +18,15 @@ namespace xx {
 		return *this;
 	}
 
+	void Link::ApplyLayout() {
+		if (children.Empty()) return;
+		assert(children.len == 1);
+		auto const& cfg = skin->link.Get(this);
+		auto& label = RefText();
+		label.Init(z + 1, 0, 0, fontSize, cfg.textColor, cfg.colorplus, cfg.font ? cfg.font : skin->font);
+		size = label.GetScaledSize();
+	}
+
 	int32_t Link::OnMouseMove() {
 		auto r = Button::OnMouseMove();
 		if (r) {

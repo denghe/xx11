@@ -2,20 +2,12 @@
 
 namespace window_smoke {
 
-    struct Skin : xx::Skin {
-        void OnFocus(xx::InteractionNode*) override {}
-    };
-
-    struct LayoutCountingSkin : Skin {
-        using Skin::SkinUpdate;
-        xx::Node const* untouched{};
-        int windowLayouts{}, untouchedLayouts{};
-        void SkinUpdate(xx::Node* node) override {
-            if (node->IsBaseOf<xx::Window>()) ++windowLayouts;
-            if (node == untouched) ++untouchedLayouts;
-            Skin::SkinUpdate(node);
+    struct CountingWindow : xx::Window {
+        int layouts{};
+        void ApplyLayout() override {
+            ++layouts;
+            Window::ApplyLayout();
         }
-        void ResetCounts() { windowLayouts = untouchedLayouts = 0; }
     };
 
     struct ScissorShader : xx::Shader {
@@ -54,7 +46,7 @@ namespace window_smoke {
         game.worldMinXY = { -400, -300 };
         game.worldMaxXY = { 400, 300 };
 
-        auto skin = xx::MakeShared<Skin>();
+        auto skin = xx::MakeShared<xx::Skin>();
         auto font = xx::MakeShared<xx::BMFont>();
         font->charArray.fill({});
         font->fontSize = font->lineHeight = 24;
@@ -132,50 +124,44 @@ namespace window_smoke {
             root->InitRoot(1);
             auto bar = root->Make<xx::TaskBar>();
             bar->Init();
-            auto countingSkin = xx::MakeShared<LayoutCountingSkin>();
-            countingSkin->font = font;
-            auto lower = root->Make<xx::Window>();
-            lower->SetSkin(countingSkin);
+            auto lower = root->Make<CountingWindow>();
             lower->Init(-wideZ, { -300, -180 }, 0, { 360, 300 }, "Raise only this tree");
             lower->SetTaskBar(bar);
             auto lowContent = lower->MakeContent<xx::Node>();
             lowContent->Init(-wideZ - 5);
             auto ownContent = lowContent->Make<xx::Node>();
             ownContent->Init(-wideZ + 40);
-            auto upper = root->Make<xx::Window>();
-            upper->SetSkin(countingSkin);
+            auto upper = root->Make<CountingWindow>();
             upper->Init(wideZ + 300, { -120, -60 }, 0, { 360, 300 }, "Leave this tree alone");
             auto highContent = upper->MakeContent<xx::Node>();
             highContent->Init(wideZ + 2000);
-            countingSkin->untouched = upper.pointer;
             int unrelatedResizes{};
             upper->onResized = [&] { ++unrelatedResizes; };
             auto upperZ = upper->z;
             auto lowerLowOffset = lowContent->z - lower->z;
             auto lowerHighOffset = ownContent->z - lower->z;
-            countingSkin->ResetCounts();
+            upper->layouts = 0;
             lower->BringToFront();
             check(minimumZ(minimumZ, *lower) > maximumZ(maximumZ, *upper)
                 && lowContent->z - lower->z == lowerLowOffset
                 && ownContent->z - lower->z == lowerHighOffset,
                 "raising a Window moves its complete custom z range above every sibling without interleaving descendants");
             check(upper->z == upperZ && highContent->z == wideZ + 2000 && unrelatedResizes == 0
-                && countingSkin->untouchedLayouts == 0,
+                && upper->layouts == 0,
                 "raising one Window preserves unrelated Window z values and skips their layout and resize callbacks");
             bar->Update();
             auto taskButton = bar->FindButton(lower.pointer);
             check(bar->z > maximumZ(maximumZ, *lower) && taskButton && taskButton->z > bar->z,
                 "TaskBar and task buttons remain above Window subtrees raised beyond the int32 range");
             auto raisedZ = lower->z;
-            countingSkin->ResetCounts();
+            lower->layouts = upper->layouts = 0;
             for (int32_t i = 0; i < 8; ++i) lower->BringToFront();
-            check(lower->z == raisedZ && countingSkin->windowLayouts == 0 && unrelatedResizes == 0,
+            check(lower->z == raisedZ && lower->layouts == 0 && upper->layouts == 0 && unrelatedResizes == 0,
                 "repeatedly raising an already frontmost Window neither increases z nor repeats Window layout");
-            countingSkin->untouched = lower.pointer;
-            countingSkin->ResetCounts();
+            lower->layouts = 0;
             upper->BringToFront();
             check(minimumZ(minimumZ, *upper) > maximumZ(maximumZ, *lower)
-                && lower->z == raisedZ && countingSkin->untouchedLayouts == 0,
+                && lower->z == raisedZ && lower->layouts == 0,
                 "switching back raises only the selected Window while retaining the other subtree's stacking range");
             upper->onResized = [] {};
             root->Clear();
@@ -301,7 +287,7 @@ namespace window_smoke {
                 "an inner opt-out preserves the outer ScrollView batch boundaries");
 
             content.SetScissorEnabled(false);
-            window->SetSkin(xx::MakeShared<Skin>(*skin));
+            window->SetSkin(xx::MakeShared<xx::Skin>(*skin));
             root->Resize(1.25f);
             window->RefreshLayout();
             window->Minimize();
@@ -324,7 +310,7 @@ namespace window_smoke {
             window->Init(100, { -120, -60 }, 0, { 240, 1 }, "Empty window");
             auto& content = window->RefContent();
             auto startsEmpty = close(content.size.y, 32) && content.children[0]->children.Empty();
-            auto tallerSkin = xx::MakeShared<Skin>(*skin);
+            auto tallerSkin = xx::MakeShared<xx::Skin>(*skin);
             tallerSkin->window.titleHeight = 64;
             tallerSkin->window.contentPaddings = { 6, 6, 6, 6 };
             window->SetSkin(tallerSkin);
@@ -342,7 +328,7 @@ namespace window_smoke {
             auto root = xx::MakeShared<xx::Node>();
             root->InitRoot(1);
             auto texture = xx::MakeShared<xx::GLTexture>();
-            auto windowSkin = xx::MakeShared<Skin>(*skin);
+            auto windowSkin = xx::MakeShared<xx::Skin>(*skin);
             auto& cfg = windowSkin->window;
             cfg.background = { xx::Frame(texture, 20, 40, 80, 96), 1, { 16, 52, 8, 8 }, { 80, 120, 160, 200 } };
             cfg.background.borderFrame = xx::Frame(texture, 10, 30, 100, 116);
@@ -371,7 +357,7 @@ namespace window_smoke {
 
             auto titlePosition = window->RefTitle().position;
             auto closePosition = window->RefCloseButton().position;
-            auto replacementSkin = xx::MakeShared<Skin>(*windowSkin);
+            auto replacementSkin = xx::MakeShared<xx::Skin>(*windowSkin);
             auto& replacement = replacementSkin->window;
             replacement.background.frame = xx::Frame(texture, 200, 100, 100, 120);
             replacement.background.center = { 12, 55, 20, 12 };
@@ -707,7 +693,7 @@ namespace window_smoke {
             window->Restore();
             kept &= visibilityKept();
             window->Restore();
-            auto replacementSkin = xx::MakeShared<Skin>(*skin);
+            auto replacementSkin = xx::MakeShared<xx::Skin>(*skin);
             replacementSkin->window.buttonWidth = 52;
             window->SetSkin(replacementSkin);
             check(kept && visibilityKept()
@@ -723,7 +709,7 @@ namespace window_smoke {
             auto root = xx::MakeShared<xx::Node>();
             root->InitRoot(1);
             auto window = root->Make<xx::Window>();
-            auto frameSkin = xx::MakeShared<Skin>(*skin);
+            auto frameSkin = xx::MakeShared<xx::Skin>(*skin);
             auto texture = xx::MakeShared<xx::GLTexture>();
             auto& cfg = frameSkin->window;
             cfg.background = { xx::Frame(texture, 100, 100, 80, 96), 1, { 16, 52, 8, 8 } };

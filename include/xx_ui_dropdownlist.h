@@ -17,6 +17,7 @@ namespace xx {
 
 		void Init(int64_t z_, Weak<DropDownList> owner_, int32_t idx_, bool highLight_);
 
+		void ApplyLayout() override;
 		void SetHighLight(bool enable);
 
 		Image& RefSelectionMarker() { return At<Image>(0); }
@@ -48,6 +49,7 @@ namespace xx {
 		// init step 2/2
 		// Populate items with items.Add(...) before calling InitEnd.
 		void InitEnd(int32_t selectedIndex_ = 0);
+		void ApplyLayout() override;
 
 		Label& RefSelectedText() { return At<Label>(0); }
 		Image& RefArrow() { return At<Image>(1); }

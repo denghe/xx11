@@ -13,6 +13,8 @@ namespace xx {
 
 		CheckBox& Init(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_);
 
+		void ApplyLayout() override;
+
 		Label& RefText() { return At<Label>(0); }
 		Image& RefCheckMark() { return At<Image>(1); }
 		Scale9& RefBackground() { return At<Scale9>(2); }

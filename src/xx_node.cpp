@@ -24,11 +24,11 @@ namespace xx {
 	}
 
 	void Node::FillTrans() {
-		// SkinUpdate and TransUpdate are virtual and may query or mutate any UI
+		// ApplyLayout and TransUpdate are virtual and may query or mutate any UI
 		// branch. Invalidate even for movement within the same grid cell.
 		GameBase::UIHoverCacheSuspension hoverScope(*GameBase::instance);
-		// Skin layout may change size, so apply it before computing world bounds.
-		skin->SkinUpdate(this);
+		// Layout may change the position or size used to compute world bounds.
+		ApplyLayout();
 		if (parent) {
 			trans() = SimpleAffineTransform::MakePosScaleAnchorSize(position, scale, anchor * size).MakeConcat(parent->trans());
 		}

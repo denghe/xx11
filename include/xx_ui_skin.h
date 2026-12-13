@@ -5,20 +5,6 @@
 namespace xx {
 
 	struct Node;
-	struct InteractionNode;
-	struct LabelButton;
-	struct Link;
-	struct ImageButton;
-	struct ImageLabelButton;
-	struct CheckBox;
-	struct DropDownList;
-	struct DropDownListItem;
-	struct DropDownList2;
-	struct DropDownList2Item;
-	struct Slider;
-	struct TextInput;
-	struct ColorPicker;
-	struct Window;
 
 	struct UITaskBarSkin {
 		RGBA8 backgroundColor{ 28, 32, 40, 248 };
@@ -121,13 +107,14 @@ namespace xx {
 		float colorplus{ 1.f };
 	};
 
-	struct SliderSkin {
+	struct SliderDefaults {
 		S9Cfg background{}, bar{}, block{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
 		RGBA8 textColor{ RGBA8_White };
 		float colorplus{ 1.f };
 	};
+	using SliderSkin = SliderDefaults;
 
 	struct ColorPickerSkin {
 		S9Cfg background{};
@@ -180,7 +167,7 @@ namespace xx {
 		float scrollBarColorplus{ 1.f };
 	};
 
-	struct Skin {
+	struct UIDefaults {
 		Shared<BMFont> font{};
 		InteractionSkin<LabelButtonSkin> labelButton{};
 		UIWindowSkin window{};
@@ -191,12 +178,12 @@ namespace xx {
 		InteractionSkin<CheckBoxSkin> checkBox{};
 		InteractionSkin<DropDownListSkin> dropDownList{};
 		InteractionSkin<DropDownListItemSkin> dropDownListItem{};
-		InteractionSkin<SliderSkin> slider{};
+		InteractionSkin<SliderDefaults> slider{};
 		InteractionSkin<ColorPickerSkin> colorPicker{};
 		InteractionSkin<TextInputSkin> textInput{};
 		InteractionSkin<ScrollViewSkin> scrollView{};
 
-		virtual ~Skin() = default;
+		virtual ~UIDefaults() = default;
 
 		// Fill every control's appearance: common fields, per-control parts, then per-state colorplus.
 		// highlight and dark copy normal and differ only by colorplus.
@@ -211,25 +198,9 @@ namespace xx {
 			float scrollBarWidth = 16.f, float scrollBarHeight = 16.f,
 			float scrollBarHorizontalAlpha = 1.f, float scrollBarVerticalAlpha = 1.f,
 			float scrollBarColorplus = 0.4f);
-
-		virtual void OnFocus(InteractionNode* node);
-
-		// Called by FillTrans before computing the control's transform.
-		// Apply appearance and layout without refreshing the control itself.
-		virtual void SkinUpdate(Node* node);
-		virtual void SkinUpdate(LabelButton* node);
-		virtual void SkinUpdate(Link* node);
-		virtual void SkinUpdate(ImageButton* node);
-		virtual void SkinUpdate(ImageLabelButton* node);
-		virtual void SkinUpdate(CheckBox* node);
-		virtual void SkinUpdate(DropDownList* node);
-		virtual void SkinUpdate(DropDownListItem* node);
-		// Both dropdown variants share dropDownList / dropDownListItem appearance settings.
-		virtual void SkinUpdate(DropDownList2* node);
-		virtual void SkinUpdate(DropDownList2Item* node);
-		virtual void SkinUpdate(Slider* node);
-		virtual void SkinUpdate(ColorPicker* node);
-		virtual void SkinUpdate(TextInput* node);
 	};
+
+	// Existing controls still share these defaults and select a style at layout time.
+	using Skin = UIDefaults;
 
 }

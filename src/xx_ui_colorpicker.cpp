@@ -79,6 +79,14 @@ namespace xx {
 		return *this;
 	}
 
+	void ColorPicker::ApplyLayout() {
+		if (children.Empty()) return;
+		auto const& cfg = skin->colorPicker.Get(this);
+		auto& label = RefHexText();
+		label.Init(z + 1, label.position, label.anchor, fontSize, cfg.textColor, cfg.colorplus
+			, cfg.font ? cfg.font : skin->font);
+	}
+
 	ColorPicker& ColorPicker::SetColor(RGBA8 color_) {
 		double h{}, s{}, v{};
 		ToHSV(color_, h, s, v);

@@ -15,6 +15,7 @@ namespace xx {
 
 		Label& RefText() { return At<Label>(0); }
 
+		void ApplyLayout() override;
 		int32_t OnMouseMove() override;
 		int32_t Update() override;
 		void Draw() override;

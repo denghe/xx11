@@ -1,8 +1,39 @@
 ﻿#pragma once
 #include "xx_ui_dropdownlist.h"
+#include "xx_ui_dropdownlist2.h"
 #include "xx_gamebase.h"
 
 namespace xx {
+
+	// Both variants use the same layout, but own their popups differently.
+	template<typename T>
+	static void ApplyDropDownListLayout(T& list, bool open) {
+		if (list.children.len < 3) return;
+		auto const& cfg = list.skin->dropDownList.Get(&list);
+		auto height = list.size.y - cfg.paddings.TopBottom();
+		list.RefSelectedText().Init(list.z + 1, cfg.paddings.LeftBottom(), 0, height, cfg.textColor, cfg.colorplus, cfg.font);
+		list.RefArrow().Init(list.z + 2, { list.size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 },
+			cfg.icon, XY{ height }, true, {}, RGBA8_White, cfg.colorplus);
+		list.RefBackground().Init(list.z, 0, 0, list.size, cfg.background, cfg.colorplus);
+		if (open) list.RefPopupBackground().Set(cfg.popup, cfg.colorplus);
+	}
+
+	void DropDownList::ApplyLayout() { ApplyDropDownListLayout(*this, children.len == 6); }
+	void DropDownList2::ApplyLayout() { ApplyDropDownListLayout(*this, IsOpen()); }
+
+	template<typename T>
+	static void ApplyDropDownListItemLayout(T& item) {
+		if (item.children.len < 2) return;
+		auto const& cfg = item.skin->dropDownListItem.Get(&item);
+		XY imgSize{ item.size.y - cfg.paddings.TopBottom() };
+		auto markerColor = item.idx == item.owner->selectedIndex ? cfg.selectedMarkerColor : cfg.markerColor;
+		item.RefSelectionMarker().Init(item.z, cfg.paddings.LeftBottom(), 0, cfg.icon, imgSize, true, {}, markerColor, cfg.colorplus);
+		item.RefText().Init(item.z, cfg.paddings.LeftBottom() + XY{ imgSize.x, 0 }, 0,
+			imgSize.y, cfg.textColor, cfg.colorplus, cfg.font);
+	}
+
+	void DropDownListItem::ApplyLayout() { ApplyDropDownListItemLayout(*this); }
+	void DropDownList2Item::ApplyLayout() { ApplyDropDownListItemLayout(*this); }
 
 	DropDownListItem* DropDownList::ItemsAt(int32_t idx_) const {
 		assert(children.len == 6);	// While the popup list is open.

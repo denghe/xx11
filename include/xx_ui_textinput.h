@@ -50,12 +50,11 @@ namespace xx {
 		int32_t OnMouseUp(int32_t btnId_) override;
 		int32_t OnMouseMove() override;
 		int32_t Update() override;
+		void ApplyLayout() override;
 		void TransUpdate() override;
 		void Draw() override;
 
 	private:
-		friend struct Skin;
-
 		std::u32string text, placeholder;
 		// Byte boundaries let edits replace only the changed UTF-8 fragment.
 		// Share only while notifying, and copy on a reentrant edit.

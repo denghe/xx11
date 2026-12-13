@@ -39,6 +39,7 @@ namespace xx {
 
 		void Clear();	// text = ""
 
+		void RebuildGlyphs();	// Local data only, for a pending parent layout pass.
 		void Refresh();
 
 		virtual void Draw() override;

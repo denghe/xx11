@@ -2,10 +2,6 @@
 
 namespace textinput_smoke {
 
-    struct Skin : xx::Skin {
-        void OnFocus(xx::InteractionNode*) override {}
-    };
-
     template<typename Check>
     void Run(xx::GameBase& game, Check&& check) {
         game.SetUIKeyboardHandler({});
@@ -14,7 +10,7 @@ namespace textinput_smoke {
         for (auto& state : game.keyboard) state.Release();
         for (auto& state : game.mouse) state.Release();
         auto previousSkin = game.defaultSkin;
-        auto skin = xx::MakeShared<Skin>();
+        auto skin = xx::MakeShared<xx::Skin>();
         auto font = xx::MakeShared<xx::BMFont>();
         font->charArray.fill({});
         font->fontSize = font->lineHeight = 24;
