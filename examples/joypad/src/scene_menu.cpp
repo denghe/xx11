@@ -5,10 +5,14 @@
 #include "scene_joyanim.h"
 #include "scene_border_s9_test.h"
 #include "scene_s9b_test.h"
+#include "scene_settings.h"
 
 void SceneMenu::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
 	ui->Make<xx::Label>()->Init(1, { 0, 290 }, gg.a5, 48).SetText("examples_joypad");
+	ui->Make<xx::LabelButton>()->Init(2, { 0, 190 }, gg.a5, 30).SetTextFTR(U"设置").onClicked = [] {
+		gg.SwitchScene<SceneSettings>();
+	};
 	ui->Make<xx::LabelButton>()->Init(2, { 0, 95 }, gg.a5, 30).SetTextFTR(U"手柄功能映射").onClicked = [] {
 		gg.SwitchScene<SceneKeymap>();
 	};

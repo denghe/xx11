@@ -6,6 +6,7 @@
 #include "scene_joyanim.h"
 #include "scene_border_s9_test.h"
 #include "scene_s9b_test.h"
+#include "scene_settings.h"
 #include "keymap_layout.h"
 #include <tp_base_font0_chars.h>
 
@@ -73,7 +74,8 @@ void Game::GLInit() {
 	for (auto& entry : GetKeymapLayout().entries) {
 		AttachKeymapConnector(entry);
 	}
-	if (startInS9BTest) SwitchScene<SceneS9BTest>();
+	if (startInSettings) SwitchScene<SceneSettings>();
+	else if (startInS9BTest) SwitchScene<SceneS9BTest>();
 	else if (startInBorderS9Test) SwitchScene<SceneBorderS9Test>();
 	else if (startInJoyAnim) SwitchScene<SceneJoyAnim>();
 	else if (startInKeymapEditor) SwitchScene<SceneKeymapEditor>();
@@ -95,7 +97,10 @@ void Game::Update() {
 			running = false;
 			return;
 		}
-		SwitchScene<SceneMenu>();
+		if (auto settings = dynamic_cast<SceneSettings*>(scene.pointer); settings && settings->dialog) {
+			settings->CloseDialog();
+		}
+		else SwitchScene<SceneMenu>();
 	}
 
 	if (scene) scene->Update();
