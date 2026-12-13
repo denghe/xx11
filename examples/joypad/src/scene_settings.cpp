@@ -73,50 +73,51 @@ namespace {
 
 	enum class Face { Normal, Clear, Back };
 
-	// settings_ui.png uses 1 px of edge extrusion and at least 2 transparent
-	// pixels between extruded tiles. UVs cover only the original content.
-	xx::Frame Tile(xx::Shared<xx::GLTexture> const& atlas, int x, int y, int w, int h) {
-		return { atlas, x, y, w, h, .5f, 1 };
+	xx::S9Cfg ButtonFace(Face face) {
+		auto const& p = gg.tp_skin1;
+		if (face == Face::Back) return { p.pics_settings_button_back, 1, p._scale9_pics_settings_button_back };
+		if (face == Face::Clear) return { p.pics_settings_button_clear, 1, p._scale9_pics_settings_button_clear };
+		return { p.pics_settings_button, 1, p._scale9_pics_settings_button };
 	}
 
-	void Footer(xx::Node& root, xx::Shared<xx::GLTexture> const& atlas, float x, float y,
-		float width, Text text, Face face, std::function<void()> click) {
+	void Footer(xx::Node& root, float x, float y, float width, Text text, Face face, std::function<void()> click) {
 		auto pos = At(x, y);
-		auto frame = Tile(atlas, 2 + int(face) * 40, 80, 32, 37);
-		root.Make<xx::Scale9>()->Init(3, pos, gg.a7, { width, 37 }, frame, { 14, 14, 4, 4 });
+		root.Make<xx::Scale9>()->Init(3, pos, gg.a7, { width, 37 }, ButtonFace(face));
 		auto button = root.Make<Action>();
 		button->Init(6, pos, gg.a7, { width, 34 }).onClicked = std::move(click);
 		Label(root, pos + XY{ width / 2, -15 }, text, 16, gg.a5, cream);
 	}
 
 	struct SettingsSkin : xx::Skin {
-		xx::Frame track, fill, thumb;
-
-		explicit SettingsSkin(xx::Shared<xx::GLTexture> const& atlas)
-			: Skin(*gg.defaultSkin), track(Tile(atlas, 90, 2, 16, 8)), fill(Tile(atlas, 90, 14, 8, 4)),
-			  thumb(Tile(atlas, 110, 2, 12, 12)) {
+		SettingsSkin() : Skin(*gg.defaultSkin) {
+			auto const& p = gg.tp_skin1;
 			font = PanelFont();
 			auto& box = checkBox.normal;
 			box.background = {};
 			box.paddings = { 0, 2, 0, 0 };
-			box.icon0 = Tile(atlas, 70, 22, 20, 20);
-			box.icon1 = Tile(atlas, 94, 22, 20, 20);
+			box.icon0 = p.pics_settings_checkbox_off;
+			box.icon1 = p.pics_settings_checkbox_on;
 			checkBox.highlight = box;
-			checkBox.highlight.background = { gg.tp_skin1.pics_s9w, .25f, gg.tp_skin1._scale9_pics_s9w,
-				{ 55, 45, 93, 255 } };
-			slider.normal.paddings = slider.highlight.paddings = { 4, 0, 4, 0 };
+			checkBox.highlight.background = { p.pics_s9w, .25f, p._scale9_pics_s9w, { 55, 45, 93, 255 } };
+
+			auto& cfg = slider.normal;
+			cfg.paddings = { 4, 0, 4, 0 };
+			cfg.background = { p.pics_settings_slider_track, 1, p._scale9_pics_settings_slider_track };
+			cfg.bar = { p.pics_settings_slider_fill, 1, p._scale9_pics_settings_slider_fill };
+			cfg.block = { p.pics_settings_slider_thumb, 1, p._scale9_pics_settings_slider_thumb };
+			slider.highlight = slider.dark = cfg;
+			slider.highlight.colorplus = 1.25f;
 		}
 
 		void SkinUpdate(xx::Slider* s) override {
 			if (s->children.len < 5) return;
+			auto const& cfg = slider.Get(s);
 			auto x = s->widthTxtLeft;
 			auto y = s->height / 2;
 			auto width = float(s->value) * s->widthBar;
-			s->RefBackground().Init(s->z, { x - 4, y }, gg.a4, { s->widthBar + 8, 8 },
-				track, { 6, 3, 4, 2 });
-			s->RefFill().Init(s->z + 1, { x - 2, y }, gg.a4, { width + 2, 4 },
-				fill, { 3, 1, 2, 2 }, 1, xx::RGBA8_White, s->focused ? 1.25f : 1.f);
-			s->RefThumb().Init(s->z + 2, { x + width, y }, gg.a5, 12, thumb, { 5, 5, 2, 2 });
+			s->RefBackground().Init(s->z, { x - 4, y }, gg.a4, { s->widthBar + 8, 8 }, cfg.background);
+			s->RefFill().Init(s->z + 1, { x - 2, y }, gg.a4, { width + 2, 4 }, cfg.bar, cfg.colorplus);
+			s->RefThumb().Init(s->z + 2, { x + width, y }, gg.a5, 12, cfg.block);
 			auto& label = s->RefValueText();
 			label.Init(textLayer, { s->size.x, y }, gg.a6, 12, s->focused ? gold : cream, 1.15f, font);
 			label.SetText(xx::StringU8ToU32(s->valueToString(s->value)));
@@ -143,9 +144,8 @@ namespace {
 void SceneSettings::Init() {
 	gg.SetUIKeyboardHandler({});
 	background = gg.LoadTexture("res/settings_bg.png");
-	atlas = gg.LoadTexture("res/settings_ui.png");
 	ui.Emplace()->InitRoot(PanelScale());
-	ui->SetSkin(xx::MakeShared<SettingsSkin>(atlas));
+	ui->SetSkin(xx::MakeShared<SettingsSkin>());
 	BuildPanel();
 }
 
@@ -153,8 +153,9 @@ void SceneSettings::BuildPanel() {
 	// All preview values live in the controls. Rebuild only this tree on reset.
 	ui->Clear();
 	auto& skin = ui->skin;
+	auto const& p = gg.tp_skin1;
 	ui->Make<xx::Scale9>()->Init(1, At(0, 0), gg.a7, { 648, 484 },
-		Tile(atlas, 2, 2, 64, 68), { 30, 30, 4, 4 });
+		p.pics_settings_panel, p._scale9_pics_settings_panel);
 	Label(*ui, At(29, 28), U"设置", 23, gg.a4, cream);
 	for (auto y : { 49, 51 }) {
 		ui->Make<xx::Image>()->Init(3, At(18, y), gg.a7, gg.tp_base.ui_dot,
@@ -162,7 +163,7 @@ void SceneSettings::BuildPanel() {
 	}
 	auto group = [&](float x, float y, float height, Text text) {
 		ui->Make<xx::Scale9>()->Init(2, At(x, y), gg.a7, { columnWidth, height },
-			Tile(atlas, 70, 2, 16, 16), { 7, 7, 2, 2 });
+			p.pics_settings_group, p._scale9_pics_settings_group);
 		Label(*ui, At(x + 11, y + 15), text, 16, gg.a4, cream);
 	};
 	auto check = [&](float x, float y, Text text, bool value) {
@@ -189,9 +190,10 @@ void SceneSettings::BuildPanel() {
 		auto speaker = ui->Make<Action>();
 		speaker->Init(4, At(x + 123, y), gg.a5, 20);
 		auto icon = speaker->Make<xx::Image>();
-		auto on = Tile(atlas, 70, 46, 16, 14), off = Tile(atlas, 90, 46, 16, 14);
-		icon->Init(5, 10, gg.a5, on);
-		s->onChanged = [icon, on, off](double v) { icon->frame = v > 0 ? on : off; };
+		icon->Init(5, 10, gg.a5, p.pics_settings_speaker_on);
+		s->onChanged = [icon, &p](double v) {
+			icon->frame = v > 0 ? p.pics_settings_speaker_on : p.pics_settings_speaker_off;
+		};
 		speaker->onClicked = [s, previous = value]() mutable {
 			if (s->value > 0) {
 				previous = s->value;
@@ -201,7 +203,8 @@ void SceneSettings::BuildPanel() {
 		};
 	};
 	auto arrow = [&](xx::Node& parent, XY pos, int direction) {
-		parent.Make<xx::Image>()->Init(7, pos, gg.a5, Tile(atlas, direction > 0 ? 82 : 70, 64, 8, 10));
+		parent.Make<xx::Image>()->Init(7, pos, gg.a5,
+			direction > 0 ? p.pics_settings_arrow_right : p.pics_settings_arrow_left);
 	};
 	auto choice = [&](float y, Text text, std::vector<Text> options, int index) {
 		Label(*ui, At(right + 11, y), text);
@@ -266,25 +269,26 @@ void SceneSettings::BuildPanel() {
 	check(right, 367, U"显示器边框", false);
 	check(right, 392, U"画面网点", false);
 
-	Footer(*ui, atlas, 27, 428, 106, U"恢复默认", Face::Normal, [this] { BuildPanel(); });
-	Footer(*ui, atlas, 147, 428, 138, U"清空进度", Face::Clear, [this] {
+	Footer(*ui, 27, 428, 106, U"恢复默认", Face::Normal, [this] { BuildPanel(); });
+	Footer(*ui, 147, 428, 138, U"清空进度", Face::Clear, [this] {
 		ShowDialog(U"清空进度", U"这是设置界面演示，没有需要清空的进度");
 	});
-	Footer(*ui, atlas, 299, 428, 106, U"制作名单", Face::Normal, [this] {
+	Footer(*ui, 299, 428, 106, U"制作名单", Face::Normal, [this] {
 		ShowDialog(U"制作名单", U"xx11   /   examples_joypad");
 	});
-	Footer(*ui, atlas, 523, 428, 98, U"返回", Face::Back, [] { gg.SwitchScene<SceneMenu>(); });
+	Footer(*ui, 523, 428, 98, U"返回", Face::Back, [] { gg.SwitchScene<SceneMenu>(); });
 	OnResize(false);
 }
 
 void SceneSettings::ShowDialog(Text title, Text message) {
 	dialog.Emplace()->InitRoot(PanelScale());
 	dialog->SetSkin(ui->skin);
+	auto const& p = gg.tp_skin1;
 	dialog->Make<xx::Scale9>()->Init(1, {}, gg.a5, { 360, 152 },
-		Tile(atlas, 2, 2, 64, 68), { 30, 30, 4, 4 });
+		p.pics_settings_panel, p._scale9_pics_settings_panel);
 	Label(*dialog, { 0, 43 }, title, 18, gg.a5, cream);
 	Label(*dialog, { 0, 6 }, message, 12, gg.a5, cream);
-	Footer(*dialog, atlas, 275, 262, 98, U"返回", Face::Back, [this] { CloseDialog(); });
+	Footer(*dialog, 275, 262, 98, U"返回", Face::Back, [this] { CloseDialog(); });
 	gg.PushUIModal(dialog);
 }
 

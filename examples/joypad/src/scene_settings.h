@@ -3,7 +3,6 @@
 
 struct SceneSettings : xx::SceneBase {
 	xx::Frame background;
-	xx::Shared<xx::GLTexture> atlas;
 	xx::Shared<xx::Node> ui, dialog;
 	xx::Shared<xx::Label> fps;
 
