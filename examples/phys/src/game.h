@@ -7,6 +7,9 @@ struct Game : xx::GameBaseEx {
 	bool startWithSnake{};
 	bool startWithSnakeCpu{};
 	bool startWithBugs{};
+	bool startWithBugsGpu{};
+	bool bugsGpuSmoke{};
+	int bugsChains{};
 	bool snakeSmoke{};
 	int snakeTrackCount{8};
 	std::string snakeBackend{"gpu"};

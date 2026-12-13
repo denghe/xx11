@@ -4,6 +4,7 @@
 #include "scene_snake.h"
 #include "scene_snake_cpu.h"
 #include "scene_bugs.h"
+#include "scene_bugs_gpu.h"
 #include <tp_base_font0_chars.h>
 
 Game gg;
@@ -67,7 +68,8 @@ void Game::GLInit() {
 	*defaultSkin = *defaultConsoleSkin;
 
 	// init entry scene
-	if (startWithBugs) SwitchScene<SceneBugs>();
+	if (startWithBugsGpu) SwitchScene<SceneBugsGpu>();
+	else if (startWithBugs) SwitchScene<SceneBugs>();
 	else if (startWithSnakeCpu) SwitchScene<SceneSnakeCpu>();
 	else if (startWithSnake) SwitchScene<SceneSnake>();
 	else SwitchScene<SceneMenu>();

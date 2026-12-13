@@ -93,6 +93,9 @@ void SceneBugs::Init() {
         .SetText("zoom: mouse wheel / Z / X   resize hit area: A / D   move map: mouse right button   hit bug: mouse left button");
     countLabel = ui->Make<xx::Label>();
     countLabel->Init(1, {0, -370}, gg.a5, 16, xx::RGBA8_Green).SetText("total item count = 0");
+
+    // Same headless budget as the compute scene, so both can be compared directly.
+    for (int i = 0; i < gg.bugsChains; ++i) CreateBug(bugs::Cfg::mapSize_2, rnd.Next<int32_t>(10, 200));
 }
 
 void SceneBugs::CreateBug(XY const& headPos, int32_t len) {
@@ -173,21 +176,25 @@ void SceneBugs::Update() {
     // move control
     if (!gg.uiHandler) {              // not in ui
         auto rightDown = bool(gg.mouse[GLFW_MOUSE_BUTTON_RIGHT]);
-        auto mp = ToLogic(gg.mousePos);
         if (lastRightDown != rightDown) {
             lastRightDown = rightDown;
             if (rightDown) {           // mouse down
-                mouseOffset = mp - camOriginal;
-                lastMousePos = gg.mousePos;
+                // Anchor both the camera and the pointer at press time. Using the live
+                // camera here would re-apply the whole offset on every frame and make
+                // the map run away from the pointer.
+                dragCamStart = camOriginal;
+                dragMouseStart = gg.mousePos;
             } else {                   // mouse up
                 dragging = false;
             }
         }
         if (rightDown) {              // mouse down + moved == dragging
-            auto d = lastMousePos - gg.mousePos;
+            auto d = gg.mousePos - dragMouseStart;
             if (d.x * d.x + d.y * d.y > 16) dragging = true;
         }
-        if (dragging) camOriginal = mp - mouseOffset;
+        // 1:1 with the pointer: the logic point grabbed at press stays under the cursor.
+        // The camera moves against the pointer, so the map itself follows it.
+        if (dragging) camOriginal = dragCamStart - (gg.mousePos - dragMouseStart) / (viewScale * gg.scale);
     }
 
     timePool += std::min(gg.delta, bugs::Cfg::cMaxDelta);

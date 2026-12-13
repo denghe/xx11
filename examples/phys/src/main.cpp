@@ -41,6 +41,15 @@ static int32_t RunApp(int argc, char** argv) {
             else if (arg == "--snake-smoke") gg.startWithSnake = gg.snakeSmoke = true;
             else if (arg == "--snake-cpu") gg.startWithSnakeCpu = true;
             else if (arg == "--bugs") gg.startWithBugs = true;
+            else if (arg == "--bugs-gpu") gg.startWithBugsGpu = true;
+            else if (arg == "--bugs-chains") {
+                if (++i == argc) throw std::invalid_argument("--bugs-chains requires an integer");
+                auto value = std::string_view(argv[i]);
+                auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), gg.bugsChains);
+                if (error != std::errc{} || end != value.data() + value.size() || gg.bugsChains < 0 || gg.bugsChains > 160000)
+                    throw std::invalid_argument("--bugs-chains requires 0 to 160000");
+            }
+            else if (arg == "--bugs-gpu-smoke") gg.startWithBugsGpu = gg.bugsGpuSmoke = true;
             else if (arg == "--snake-gpu-smoke") gg.startWithSnake = gg.snakeGpuSmoke = true;
             else if (arg == "--snake-backend") {
                 if (++i == argc) throw std::invalid_argument("--snake-backend requires cpu or gpu");
@@ -108,6 +117,9 @@ static int32_t RunApp(int argc, char** argv) {
                     "--snake-smoke checks snake UI bindings internally, then exits.\n"
                     "--snake-cpu opens the pure CPU reference snake scene (overrides --snake).\n"
                     "--bugs opens the bug chains scene.\n"
+                    "--bugs-gpu opens the bug chains scene on the compute solver with instanced draw.\n"
+                    "--bugs-gpu-smoke validates the bug compute solver, then exits.\n"
+                    "--bugs-chains N seeds N bug chains on either bugs scene (0 to 160000).\n"
                     "--snake-backend cpu|gpu selects the reference or compute path (default gpu).\n"
                     "--bodies 0..100 --speed 0..600 --snake-scale 0.15..1.5 --markers on|off configure the scene.\n"
                     "--snake-benchmark N measures N frames after warmup, fixed 1/60 simulation step.\n"

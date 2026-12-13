@@ -1,6 +1,6 @@
 # Phys 场景示例
 
-入口菜单位于 `src/scene_menu.cpp`，点击 `snake (GPU)` 打开 compute 场景，点击 `snake (CPU)` 打开纯 CPU 参考场景；也可以用 `--snake` 或 `--snake-cpu` 直接启动。
+入口菜单位于 `src/scene_menu.cpp`，点击 `snake (GPU)` 打开 compute 场景，点击 `snake (CPU)` 打开纯 CPU 参考场景；也可以用 `--snake` 或 `--snake-cpu` 直接启动。菜单里的 `bugs (CPU)` / `bugs (GPU)` 是同一个虫子链场景的两种后端，分别用 `--bugs`、`--bugs-gpu` 启动。
 `snake (CPU)` 是从 GPU 化之前（`14afa35^`）提取的独立场景，保留当时的 CPU 求解与 Quad 绘制代码。两个场景右上角都有显眼的 `GPU` / `CPU` 标题和一行说明，便于并排对比。
 默认显示 8 条横向舒展的八字赛道，每条赛道各有一条蛇，起点错开。赛道错位重叠并密集排列，数量增加时自动换行，使整组布局保持紧凑，避免一直向单一方向拉长。蛇头沿各自赛道匀速移动，身体和蛇尾通过受角度限制的挂接点跟随；赛道和蛇之间允许交叉穿过。
 
@@ -32,7 +32,7 @@ cmake --build build/phys --config Release --target examples_phys --parallel 4
 可运行 `powershell -File examples/phys/tools/generate_snake_assets.ps1` 重新生成图片。
 
 `Esc` 从场景返回菜单、从菜单退出，`Ctrl+Shift+Tab` 打开/关闭控制台，`Alt+Enter` 切换窗口/无边框模式。
-支持 `--snake`、`--snake-cpu`、`--tracks N`（1～1000 的整数，默认 8）、`--snake-smoke`、`--bugs`、`--auto`、`--sdr`、`--hdr`、`--vsync`、`--seconds N` 和 `--help`。`--tracks N` 会直接打开蛇场景；`--snake-cpu` 直接打开纯 CPU 参考场景（优先于 `--snake`），并同样接受 `--bodies`、`--speed`、`--snake-scale`、`--markers` 和 `--tracks`。
+支持 `--snake`、`--snake-cpu`、`--tracks N`（1～1000 的整数，默认 8）、`--snake-smoke`、`--bugs`、`--bugs-gpu`、`--bugs-chains N`（0～160000，两个 bugs 场景通用）、`--bugs-gpu-smoke`、`--auto`、`--sdr`、`--hdr`、`--vsync`、`--seconds N` 和 `--help`。`--tracks N` 会直接打开蛇场景；`--snake-cpu` 直接打开纯 CPU 参考场景（优先于 `--snake`），并同样接受 `--bodies`、`--speed`、`--snake-scale`、`--markers` 和 `--tracks`。
 
 EXE 自动测试使用独立且不可见的 Win32 桌面，避免弹窗、抢焦点或影响当前桌面的输入。启动器不切换桌面，输出写入日志，超时会终止本次启动的测试进程：
 
@@ -84,4 +84,29 @@ python tests/phys/run_silent.py --exe build/phys-tests/Release/snake_motion_smok
 
 ```powershell
 python tests/phys/run_silent.py --log build/phys/bugs-scene.log --timeout 60 -- --bugs --sdr --seconds 3
+```
+
+### bugs (GPU)
+
+`bugs (GPU)` 把同一个虫子链模型搬到 compute shader：`src/bugs_gpu.h` / `src/bugs_gpu.cpp` 是求解器，`src/scene_bugs_gpu.h` / `.cpp` 是场景，CPU 版保持原样，两者共用 `bugs::Cfg` 与 `BugBody` 的调参值（用 `static_assert` 锁住）。
+
+- 线程映射：一个线程负责一整条链。链头先按 `xx::AngleStep` 的等价逻辑转向并前进 5 像素，随后从第二节开始依次把自己的位置拉回 `prev` 前方 10 像素。整条链在寄存器里走完，没有全局同步，也不需要每帧读回。
+- 目标选择：`BugBody::GenRndPos` 的均匀圆盘分布在着色器里用按 `(slot, tick)` 散列的伪随机数实现，出界回落到地图中心；同种子同步数完全可复现。
+- 存储：每节 32 字节（位置、朝向、`hasTarget`、目标点），最多 10485760 节（约 320 MB 状态）和 163840 条链；槽位只在切断时作废、不回收，因此切断后总数不会回升。链用「连续槽位 + 起止」表示，切断只是把一个区间拆成两个，位置不需要搬运。达到上限时 `+N` 会停止创建，计数标签显示 `N / 10485760 (capacity reached)`，控制台同时输出一次提示。失去前驱的身体 `hasTarget` 仍为 0，因此下一帧自动成为新的链头，与 CPU 版 `prev` 弱引用过期后的行为一致。
+- 绘制：顶点着色器直接读状态缓冲，按槽位类型（头/身/尾）从图集取矩形，整场景一次实例化 draw call；死槽位输出退化三角形。
+- 命中：点击那一帧的求解 dispatch 顺带把落在圆内的槽位用 `InterlockedAdd` 追加到命中表，CPU 只读回这一小段（最多 2048 个）再拆分链区间；不点击时不产生任何读回。
+
+`--bugs-chains N` 让两种后端以相同工作量启动，便于对比（`--bugs-chains 200` 约 2.1 万节）：
+
+```powershell
+python tests/phys/run_silent.py --log build/phys/bugs-gpu-run.log --timeout 120 -- --bugs-gpu --bugs-chains 200 --sdr --seconds 4
+python tests/phys/run_silent.py --log build/phys/bugs-cpu-run.log --timeout 120 -- --bugs --bugs-chains 200 --sdr --seconds 4
+```
+
+同一台机器、SDR、关闭 vsync、200 条链（约 2.1 万节）实测：CPU 后端约 2600 fps，GPU 后端约 6700–7300 fps（约 2.6–2.8 倍帧率）。CPU 侧开销与节数成正比，GPU 侧每帧只提交一个 dispatch 和一个实例化绘制，节数越多差距越大。
+
+求解器正确性由 `--bugs-gpu-smoke` 在不可见桌面自检：逐步校验链头限速与转角上限、相邻节固定间距、同种子重放一致、命中表只包含圆内槽位；再把同一条链分别用实例化路径和 Quad 路径离屏渲染并逐像素比较（实测 `mean_error=0`）。
+
+```powershell
+python tests/phys/run_silent.py --log build/phys/bugs-gpu-smoke.log --timeout 90 -- --bugs-gpu-smoke --sdr
 ```
