@@ -101,6 +101,79 @@ namespace ui_input_smoke {
         }
 
         {
+            struct InputProbe : xx::MouseEventHandlerNode {
+                int moves{}, presses{};
+                int32_t OnMouseMove() override { ++moves; return 1; }
+                int32_t OnMouseDown(int32_t) override { ++presses; return 1; }
+            };
+            auto oldMin = game.worldMinXY, oldMax = game.worldMaxXY, oldMouse = game.mousePos;
+            auto oldButtons = game.mouse;
+            game.worldMinXY = { -400, -300 };
+            game.worldMaxXY = { 400, 300 };
+            auto layer = xx::MakeShared<xx::Node>();
+            layer->InitRoot(1);
+            auto probe = layer->Make<InputProbe>();
+            probe->InitDerived<InputProbe>(10, 0, .5f, 1, { 1200, 900 });
+            auto panel = layer->Make<xx::Node>();
+            panel->Init(11, { 120, 40 }, 0, { 2, .5f }, { 80, 100 });
+            panel->scissor = panel;
+            auto content = panel->Make<xx::Node>();
+            content->Init(13, 0, 0, 1, panel->size);
+            auto mask = panel->Make<xx::Background>();
+            int requests{};
+            mask->Init(12, content).onOutsideClicked = [&] { ++requests; };
+            auto coversWindow = [&] {
+                return mask->worldMinXY == game.worldMinXY && mask->worldMaxXY == game.worldMaxXY;
+            };
+            auto click = [&](int button) {
+                game.HandleMouseButtonPressed(button);
+                game.HandleMouseButtonReleased(button);
+            };
+            check(coversWindow(), "Background covers the window under a scaled, translated, clipped parent");
+            game.HandleMouseMove(game.worldMinXY + 5);
+            click(GLFW_MOUSE_BUTTON_RIGHT);
+            click(GLFW_MOUSE_BUTTON_MIDDLE);
+            check(!probe->moves && !probe->presses && !requests,
+                "Background swallows movement and non-left buttons outside the parent without dismissing");
+            game.HandleMouseMove(content->trans()(content->size * .5f));
+            click(GLFW_MOUSE_BUTTON_LEFT);
+            check(!requests && !probe->presses, "Background swallows a left click inside content without dismissing");
+
+            game.worldMinXY = { -480, -360 };
+            game.worldMaxXY = { 480, 360 };
+            game.UpdateUILayout();
+            check(coversWindow(), "UpdateUILayout resizes Background to the new window bounds");
+            game.HandleMouseMove(game.worldMaxXY - 5);
+            click(GLFW_MOUSE_BUTTON_LEFT);
+            check(requests == 1 && !probe->moves && !probe->presses,
+                "Background handles an outside left click in the newly exposed window area");
+            mask->HandleESC();
+            check(requests == 2, "Background requests dismissal once on ESC");
+            mask->onOutsideClicked = {};
+            click(GLFW_MOUSE_BUTTON_LEFT);
+            mask->HandleESC();
+            check(!probe->presses && requests == 2, "Background safely consumes clicks and ESC without a callback");
+
+            xx::Weak<xx::Background> weakMask = mask;
+            bool aliveInCallback{};
+            mask->onOutsideClicked = [&] {
+                mask->SwapRemove();
+                mask.Reset();
+                aliveInCallback = !!weakMask;
+            };
+            mask->HandleESC();
+            check(aliveInCallback && !weakMask, "ESC keeps a self-removing Background alive until its callback returns");
+            game.HandleMouseMove(game.worldMaxXY - 5);
+            click(GLFW_MOUSE_BUTTON_RIGHT);
+            check(probe->moves == 1 && probe->presses == 1, "removing Background restores underlying input");
+            game.worldMinXY = oldMin;
+            game.worldMaxXY = oldMax;
+            game.mousePos = oldMouse;
+            game.mouse = oldButtons;
+            game.UpdateUILayout();
+        }
+
+        {
             auto overlay = xx::MakeShared<xx::Node>();
             overlay->InitRoot(1);
             auto panel = overlay->Make<xx::ConsolePanel>();
@@ -2639,7 +2712,7 @@ namespace ui_input_smoke {
                     && dropdown->RefPopupBackground().s9.borderColor == 0xFF0000_rgb
                     && capturedItem->RefText().bmf == firstDefaults.dropDownListItem.font,
                     "delayed dropdown popup and items retain local defaults after they leave scope");
-                dropdown->RefPopupDismissArea().onOutsideClicked();
+                dropdown->RefPopupDismissArea().RequestDismiss();
 
                 auto local = secondDefaults;
                 local.dropDownList.font = stateFont;
@@ -2682,7 +2755,7 @@ namespace ui_input_smoke {
                     && item->RefSelectionMarker().frame.uvRect.x == 0
                     && item->RefSelectionMarker().color == 0xFFFF00_rgb,
                     "dropdown item mouse leave restores all normal style fields without losing selection");
-                dropdown->RefPopupDismissArea().onOutsideClicked();
+                dropdown->RefPopupDismissArea().RequestDismiss();
             }
 
             auto closeBrightness = [](float a, float b) { return std::abs(a - b) < 0.0001f; };
@@ -2778,6 +2851,27 @@ namespace ui_input_smoke {
                 check(action(textCard, U"Change content") && sample->worldSize == originalSize
                     && action(textCard, U"Enable / disable") && childBrightnessIs(sample, 3.5f),
                     "restoring the original content and enabling the button restores its width and highlight");
+                gallery.OpenModal(false);
+                check(gallery.HandleESC() && gallery.modal && !game.IsUIInputAllowed(plain),
+                    "gallery blocked ESC keeps the modal open and excludes underlying controls");
+                gallery.CloseModal();
+                check(!gallery.modal && game.IsUIInputAllowed(plain), "gallery CloseModal restores input");
+                gallery.OpenModal(true);
+                check(gallery.HandleESC() && !gallery.modal && game.IsUIInputAllowed(plain),
+                    "gallery ESC closes a dismissible modal and restores input");
+                gallery.CloseModal();
+
+                // Let a broken page switch fail the check instead of hanging or dereferencing missing tabs.
+                gallery.tabs.fill(xx::WeakFromThis(fixed));
+                gallery.pageTitle = gallery.pageDescription = gallery.pageNumber = gallery.status;
+                auto blocker = gallery.ui->Make<xx::Background>();
+                int attempts{};
+                blocker->Init(5000, {}).onOutsideClicked = [&] {
+                    if (++attempts > 1) blocker->SwapRemove();
+                };
+                gallery.SetPage(0);
+                check(attempts == 1 && gallery.activePage == -1 && blocker->parent,
+                    "gallery SetPage stops after one refused dismissal and leaves the page unchanged");
                 atlas.ui_heart = oldHeart;
                 atlas.ui_gear = oldGear;
                 game.font0 = oldFont;
@@ -2949,16 +3043,43 @@ namespace ui_input_smoke {
                     && dropdown->RefPopupBackground().s9.color == 0xFFFFFF_rgb
                     && closeBrightness(dropdown->RefPopupBackground().s9.colorplus, 1.25f),
                     "open dropdown popup and highlighted item switch to dark and restore after re-enabling");
-                dropdown->RefPopupDismissArea().onOutsideClicked();
+                dropdown->RefPopupDismissArea().RequestDismiss();
                 dropdown->SetEnabledRecursive(false);
                 dropdown->FillTransRecursive();
                 dropdown->PopList();
                 check(dropdown->RefPopupBackground().s9.color == 0x0000FF_rgb
                     && closeBrightness(dropdown->RefPopupBackground().s9.colorplus, 0.3f),
                     "a popup created while disabled starts with the dark appearance and brightness");
-                dropdown->RefPopupDismissArea().onOutsideClicked();
+                dropdown->RefPopupDismissArea().RequestDismiss();
                 dropdown->SetEnabledRecursive(true);
                 dropdown->FillTransRecursive();
+                {
+                    dropdown->items.Emplace(U"B");
+                    dropdown->FillTransRecursive();
+                    dropdown->onSelectedIndexChanged = {};
+                    int closes{};
+                    dropdown->onPopClosed = [&] { ++closes; dropdown->PopList(); };
+                    dropdown->PopList();
+                    auto oldMask = xx::WeakFromThis(&dropdown->RefPopupDismissArea()).Lock();
+                    dropdown->ItemsAt(1)->OnMouseDown(GLFW_MOUSE_BUTTON_RIGHT);
+                    check(!closes && dropdown->selectedIndex == 0 && dropdown->IsOpen(),
+                        "DropDownList right click leaves the popup and selection unchanged");
+                    if (dropdown->IsOpen()) dropdown->ItemsAt(1)->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
+                    check(closes == 1 && dropdown->selectedIndex == 1 && dropdown->IsOpen()
+                        && &dropdown->RefPopupDismissArea() != oldMask.pointer,
+                        "DropDownList left click commits and onPopClosed reopens the popup");
+                    oldMask->RequestDismiss();
+                    check(closes == 1 && dropdown->IsOpen(), "a stale Background cannot close the reopened list");
+                    dropdown->onPopClosed = {};
+                }
+                xx::Weak<xx::DropDownList> weakDropdown = dropdown;
+                dropdown->onPopClosed = [&] {
+                    dropdown->SwapRemove();
+                    dropdown.Reset();
+                };
+                dropdown->PopList();
+                dropdown->RefPopupDismissArea().RequestDismiss();
+                check(!weakDropdown, "DropDownList onPopClosed can remove and destroy its owner");
             }
 
             labelButton->RefText().SetEnabledRecursive(false);

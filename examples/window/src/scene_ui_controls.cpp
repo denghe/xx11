@@ -60,12 +60,10 @@ void SceneUI::InitDropDownList(xx::Node& page) {
 		control->InitBegin(40, pos, gg.a7, size, CompactListDefaults());
 		for (auto text : items) control->items.Emplace(text);
 		control->InitEnd(index);
-		auto weak = xx::WeakFromThis(control.pointer);
 		control->onSelectedIndexChanged = [this, name = std::string(name)](int32_t selectedIndex) {
 			SetStatus(std::format("DropDownList / {}: selected item {}", name, selectedIndex + 1));
 		};
-		control->onAfterPop = [this, weak] {
-			weak->ItemsAt(weak->selectedIndex)->SetHighLight(true);
+		control->onAfterPop = [this] {
 			SetStatus("DropDownList open: choose an item; outside click or Esc closes the list");
 		};
 		control->onPopClosed = [this] { SetStatus("DropDownList popup closed"); };

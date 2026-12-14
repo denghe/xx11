@@ -84,10 +84,7 @@ namespace xx {
 		}
 		view.UpdateContentPosition({ 0, view.basePos.y + view.dragLimit.y + topOffset });
 		view.FillTransRecursive();
-		auto& dismiss = RefPopupDismissArea();
-		dismiss.position = (g.worldMinXY + g.worldMaxXY) * 0.5f / worldScale;
-		dismiss.size = screenSize / worldScale;
-		dismiss.FillTrans();
+		RefPopupDismissArea().UpdateLayout();
 		lastScreenMin = g.worldMinXY;
 		lastScreenMax = g.worldMaxXY;
 		lastMaxPopupHeight = maxPopupHeight;
@@ -132,7 +129,9 @@ namespace xx {
 		view->SetMouseWheelSpeed(5.f);
 		auto dismiss = layer->Make<Background>();
 		dismiss->Init(popupZ + 1, view);
-		dismiss->onOutsideClicked = [w = WeakFromThis(this)] { if (w) w->CloseList(); };
+		dismiss->onOutsideClicked = [w = WeakFromThis(this), popup = popupLayer] {
+			if (w && w->popupLayer.h == popup.h) w->CloseList();
+		};
 		for (int32_t i = 0; i < items.len; ++i) {
 			auto item = view->MakeContent<DropDownList2Item>();
 			item->Init(popupZ + 3, WeakFromThis(this), i);

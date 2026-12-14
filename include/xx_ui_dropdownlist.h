@@ -14,6 +14,7 @@ namespace xx {
 		Weak<DropDownList> owner;
 		int32_t idx{ -1 };
 		bool highLight{};
+		float hoverBackgroundBrightness{};
 		void (*onStateChanged)(DropDownListItem&, UIState){};
 
 		void Init(int64_t z_, Weak<DropDownList> owner_, int32_t idx_, bool highLight_);
@@ -22,6 +23,7 @@ namespace xx {
 		void SetColorplus(float v) { RefSelectionMarker().colorplus = RefText().colorplus = v; }
 
 		void ApplyLayout() override;
+		void Draw() override;
 		void SetHighLight(bool enable);
 
 		Image& RefSelectionMarker() { return At<Image>(0); }

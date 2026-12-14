@@ -128,6 +128,8 @@ namespace xx {
 		float colorplus{ 1.f };
 		void (*onStateChanged)(DropDownListItem&, UIState){};
 		void (*onStateChanged2)(DropDownList2Item&, UIState){};
+		// Hover overlay strength [-1, 1]. Positive blends toward white, negative toward black, zero disables it.
+		float hoverBackgroundBrightness{ .24f };
 	};
 
 	struct SliderDefaults {

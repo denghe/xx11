@@ -99,6 +99,69 @@ namespace dropdownlist2_smoke {
             list2->SwapRemove();
         }
 
+        {
+            // Capture the row background quad without submitting a GPU batch.
+            auto previousRect = game.uiTextInputRect;
+            auto& quad = game.shaderQuad;
+            auto previousShader = game.shader;
+            auto previousCount = quad.count;
+            auto previousTexture = quad.lastTexture;
+            auto texture = xx::MakeShared<xx::GLTexture>();
+            game.uiTextInputRect = xx::Frame(texture, 0, 0, 1, 1);
+            game.shader = &quad;
+            auto checkHover = [&](auto& control) {
+                auto style = defaults;
+                style.dropDownList.popup.frame = xx::Frame(texture, 0, 0, 6, 6);
+                style.dropDownListItem.hoverBackgroundBrightness = .4f;
+                control.InitBegin(50000, { -100, 100 }, 0, { 200, 40 }, style);
+                control.items.Emplace(U"A");
+                control.items.Emplace(U"B");
+                control.InitEnd();
+                control.PopList();
+                auto selected = control.ItemsAt(0);
+                auto row = control.ItemsAt(1);
+                auto draw = [&](auto item) {
+                    quad.count = 0;
+                    quad.lastTexture = nullptr;
+                    item->Draw();
+                    return quad.count;
+                };
+                game.mousePos = center(*row);
+                row->OnMouseMove();
+                check(draw(selected) == 0 && draw(row) == 1 && quad.data[0].color == xx::RGBA8{ 102, 102, 102, 102 }
+                    && quad.data[0].pos == row->worldMinXY + xx::XY{ 2, 2 } && quad.data[0].scale == xx::XY{ 196, 38 }
+                    && row->z < row->RefText().z && row->z < row->RefSelectionMarker().z
+                    && selected->RefSelectionMarker().color == 0x00FF00_rgb,
+                    "dropdown hover brightens only the pointed row inside the popup border, behind its text and marker");
+                row->hoverBackgroundBrightness = 0;
+                check(draw(row) == 0, "zero dropdown hover brightness disables the background");
+                row->hoverBackgroundBrightness = -.4f;
+                row->alpha = .5f;
+                check(draw(row) == 1 && quad.data[0].color == xx::RGBA8{ 0, 0, 0, 51 },
+                    "negative dropdown hover brightness darkens the row and respects alpha");
+                row->enabled = false;
+                row->FillTransRecursive();
+                check(draw(row) == 0, "disabled dropdown rows suppress the hover background");
+                row->enabled = true;
+                row->FillTransRecursive();
+                game.mousePos = center(*selected);
+                row->Update();
+                check(draw(row) == 0 && !row->highLight, "leaving a dropdown row clears its hover background");
+            };
+            auto list = root->Make<xx::DropDownList>();
+            checkHover(*list);
+            list->SwapRemove();
+            auto list2 = root->Make<xx::DropDownList2>();
+            checkHover(*list2);
+            list2->CloseList();
+            list2->SwapRemove();
+            game.mousePos = previousMousePos;
+            game.uiTextInputRect = std::move(previousRect);
+            quad.count = previousCount;
+            quad.lastTexture = previousTexture;
+            game.shader = previousShader;
+        }
+
         auto resizeOpenList = [&](auto& control) {
             control.InitBegin(50000, { -100, 100 }, 0, { 200, 40 }, defaults);
             control.items.Emplace(U"A");
@@ -369,9 +432,13 @@ namespace dropdownlist2_smoke {
                 if (closes == 1) control->PopList();
             };
             control->PopList();
+            auto oldDismiss = xx::WeakFromThis(&control->RefPopupDismissArea()).Lock();
             control->CloseList();
             check(control->IsOpen() && closes == 1 && root->children.len == 2,
                 "DropDownList2 close callbacks may close again and reopen without leaving an old popup");
+            oldDismiss->RequestDismiss();
+            check(control->IsOpen() && closes == 1, "DropDownList2 ignores dismissal from the previous popup");
+            oldDismiss.Reset();
             control->onPopClosed = {};
             control->CloseList();
             control->onAfterPop = [&] { control->CloseList(); };

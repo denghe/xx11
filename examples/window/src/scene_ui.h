@@ -11,7 +11,6 @@ struct SceneUI : xx::SceneBase {
 	std::array<xx::Shared<xx::Node>, pageCount> pages;
 	std::array<xx::Weak<xx::LabelButton>, pageCount> tabs;
 	std::array<std::vector<NodeState>, pageCount> pageStates;
-	std::vector<NodeState> modalStates;
 	xx::Weak<xx::Label> status, pageTitle, pageDescription, pageNumber;
 	xx::Weak<xx::Node> modal;
 	xx::Weak<xx::Image> modalShade;

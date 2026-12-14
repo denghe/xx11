@@ -100,8 +100,11 @@ void SceneUI::Init() {
 
 void SceneUI::SetPage(int32_t index) {
 	if (index < 0 || index >= pageCount || index == activePage || modal) return;
-	// Close an active popup before taking the page snapshot.
-	while (auto handler = ui->FindTopESCHandler()) handler->HandleESC();
+	// A popup may decline dismissal or open another one. Leave the page intact in either case.
+	if (auto handler = ui->FindTopESCHandler()) {
+		handler->HandleESC();
+		if (modal || ui->FindTopESCHandler()) return;
+	}
 	ReleaseFocus();
 	if (activePage >= 0) {
 		SaveState(*pages[activePage], pageStates[activePage]);
@@ -129,13 +132,10 @@ void SceneUI::SetStatus(std::string_view text) {
 void SceneUI::OpenModal(bool dismissOutside, bool dim) {
 	if (modal) return;
 	ReleaseFocus();
-	SaveState(*pages[activePage], modalStates);
-	// ScrollView reads wheel state during Update, independently of event swallowing.
-	pages[activePage]->SetEnabledRecursive(false);
-	pages[activePage]->FillTransRecursive();
 	auto layer = ui->Make<xx::Node>();
 	layer->Init();
 	modal = layer;
+	gg.PushUIModal(layer);
 	modalShade = layer->Make<xx::Image>();
 	modalShade->Init(4000, 0, gg.a5, gg.tp_base.ui_dot, gg.windowSize / scene_ui::GalleryScale(), false,
 		xx::ImageRadians::Zero, dim ? 0x000000B4_rgba : 0x00000000_rgba);
@@ -164,16 +164,13 @@ void SceneUI::OpenModal(bool dismissOutside, bool dim) {
 }
 
 void SceneUI::CloseModal() {
-	if (!modal) return;
+	auto layer = modal.Lock();
+	if (!layer) return;
 	ReleaseFocus();
-	if (auto handler = modal->FindTopESCHandler()) handler->escHandler = false;
-	modal->SetVisibleRecursive(false);
-	modal->SetEnabledRecursive(false);
-	// The Background may be dispatching this callback; destroy it after dispatch.
-	gg.delayUpdates.Emplace([w = modal] { if (w) w->SwapRemove(); });
+	gg.RemoveUIModal(layer.pointer);
+	layer->SwapRemove();
 	modal.Reset();
 	modalShade.Reset();
-	RestoreState(modalStates);
 }
 
 bool SceneUI::HandleESC() {

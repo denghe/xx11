@@ -1,21 +1,24 @@
 ﻿#pragma once
-#include "xx_ui_scale9.h"
+#include "xx_node.h"
+#include <functional>
 
 namespace xx {
 
-	// Consume mouse events outside the content area.
+	// Transparent, window-wide input blocker. Place interactive content above it in z.
+	// Swallows mouse presses and movement. Outside left presses and Escape request dismissal.
 	struct Background : MouseEventHandlerNode {
 		static constexpr uint32_t cTypeId{ 0x00000211 };
 
 		Weak<Node> content;
-		std::function<void()> onOutsideClicked = [] {
-			printf("Background Outside clicked.");
-		};
+		std::function<void()> onOutsideClicked;
 
 		Background& Init(int64_t z_, Weak<Node> contentArea_);
-		virtual int32_t OnMouseDown(int32_t btnId_) override;
-		virtual int32_t OnMouseMove() override;
-		virtual void HandleESC() override;
+		void RequestDismiss();
+		void TransUpdate() override;
+		void UpdateLayout() override;
+		int32_t OnMouseDown(int32_t btnId_) override;
+		int32_t OnMouseMove() override;
+		void HandleESC() override;
 	};
 
 }

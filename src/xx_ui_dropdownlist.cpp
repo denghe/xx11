@@ -131,6 +131,7 @@ namespace xx {
 
 	template<typename T>
 	static void SetRowAppearance(T& item, DropDownListItemDefaults const& cfg, bool markerSelected) {
+		item.hoverBackgroundBrightness = cfg.hoverBackgroundBrightness;
 		auto h = item.size.y - cfg.paddings.TopBottom();
 		auto& marker = item.RefSelectionMarker();
 		marker.position = cfg.paddings.LeftBottom();
@@ -198,6 +199,40 @@ namespace xx {
 
 	void DropDownList2Item::ApplyLayout() {
 		ApplyRowLayout(*this, lastState, markerSelected, markerColor, selectedMarkerColor);
+	}
+
+	template<typename T>
+	static void DrawRowHover(T& item) {
+		auto brightness = std::clamp(item.hoverBackgroundBrightness, -1.f, 1.f);
+		if (!brightness || !item.owner || !item.owner->IsOpen()) return;
+		auto& g = *GameBase::instance;
+		auto& frame = g.uiTextInputRect;
+		if (!frame) return;
+
+		// Keep the popup's nine-slice edges intact, including partially scrolled rows.
+		auto lo = item.worldMinXY, hi = item.worldMaxXY;
+		auto const& panel = item.owner->RefPopupBackground().s9;
+		if (panel.cacheValid) {
+			auto const& center = panel.cachedQuads[4];
+			lo.x = std::max(lo.x, center.pos.x);
+			lo.y = std::max(lo.y, center.pos.y);
+			hi.x = std::min(hi.x, center.pos.x + center.texRect.w * center.scale.x);
+			hi.y = std::min(hi.y, center.pos.y + center.texRect.h * center.scale.y);
+		}
+		if (hi.x <= lo.x || hi.y <= lo.y) return;
+		auto a = uint8_t(255.f * std::abs(brightness) * std::clamp(item.alpha, 0.f, 1.f));
+		if (!a) return;
+		// The default UI blend expects premultiplied white.
+		uint8_t rgb = brightness < 0 ? 0 : g.blend[0] == GL_SRC_ALPHA ? 255 : a;
+		g.Quad().Draw(frame, frame.uvRect, lo, 0, (hi - lo) / frame.Size(), 0, 1.f, { rgb, rgb, rgb, a });
+	}
+
+	void DropDownListItem::Draw() {
+		if (lastState == UIState::Highlight) DrawRowHover(*this);
+	}
+
+	void DropDownList2Item::Draw() {
+		if (lastState == UIState::Highlight) DrawRowHover(*this);
 	}
 
 	DropDownListItem* DropDownList::ItemsAt(int32_t idx_) const {
@@ -274,31 +309,38 @@ namespace xx {
 		}
 
 		auto itemsBG = Make<Background>();
-		itemsBG->Init(z + 999, itemsContent).onOutsideClicked = [this] {
-            if (onPopClosed) onPopClosed();
-			children.Resize(3);
+		itemsBG->Init(z + 999, itemsContent).onOutsideClicked = [w = WeakFromThis(this), mask = WeakFromThis(itemsBG.pointer)] {
+			auto list = w.Lock();
+			if (!list || !list->IsOpen() || &list->RefPopupDismissArea() != mask.TryGetPointer()) return;
+			list->children.Resize(3);
+			if (auto callback = list->onPopClosed) callback();
 		};
 
-		if (onAfterPop) onAfterPop();
+		if (auto callback = onAfterPop) callback();
 	}
 
 	void DropDownList::ItemCommit(int32_t idx_) {
-		RefPopupDismissArea().onOutsideClicked();	// unsafe
-		if (selectedIndex != idx_) {
+		if (!IsOpen() || !enabled || idx_ < 0 || idx_ >= items.len) return;
+		auto keepAlive = WeakFromThis(this).Lock();
+		auto changed = selectedIndex != idx_;
+		if (changed) {
 			selectedIndex = idx_;
 			RefSelectedText().SetText(items[idx_]);
-			onSelectedIndexChanged(idx_);
 		}
+		// A close callback may reopen the popup or release the control.
+		auto changedCallback = onSelectedIndexChanged;
+		RefPopupDismissArea().RequestDismiss();
+		if (changed && changedCallback) changedCallback(idx_);
 	}
 
 
 	template<typename T>
 	static void InitRow(T& item) {
 		auto& marker = *item.template Make<Image>();
-		marker.z = item.z;
+		marker.z = item.z + 1;
 		marker.anchor = 0;
 		auto& text = *item.template Make<Label>();
-		text.z = item.z;
+		text.z = marker.z;
 		text.anchor = 0;
 		item.SetDefaults(item.owner->itemDefaults);
 		text.AssignText(item.owner->items[item.idx]);
@@ -334,9 +376,8 @@ namespace xx {
 	}
 
 	int32_t DropDownListItem::OnMouseDown(int32_t btnId_) {
-		assert(owner);
-		if (!enabled || !owner->enabled) return 0;
-		owner->ItemCommit(idx);
+		if (!enabled || !owner || !owner->enabled) return 0;
+		if (btnId_ == GLFW_MOUSE_BUTTON_LEFT) owner->ItemCommit(idx);
 		return 1;
 	}
 
