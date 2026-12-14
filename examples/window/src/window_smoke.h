@@ -264,7 +264,7 @@ namespace window_smoke {
             lower->Init(baseZ);
             lower->escHandler = true;
             auto upper = root->Make<xx::LabelButton>();
-            upper->Init(baseZ + 8, {}, {}, 18).SetTextFTR("64-bit z");
+            upper->Init(baseZ + 8, {}, {}, 18, "64-bit z");
             upper->escHandler = true;
             check(lower->z == baseZ && upper->z == baseZ + 8
                 && upper->RefText().z == baseZ + 9 && upper->RefBackground().z == baseZ + 8,

@@ -10,8 +10,8 @@ namespace {
 		for (int32_t i = 0; i < (fit ? 2 : rows); ++i) {
 			auto y = contentSize.y - 10 - i * 58.f;
 			auto button = view.MakeContent<xx::LabelButton>();
-			button->Init(31, { 12, y }, gg.a7, float(gg.font0->fontSize), {}, scene_ui::Compact(gg.uiDefaults.labelButton))
-				.SetTextFTR(std::format("Item {:02} - click or drag", i + 1));
+			button->Init(31, { 12, y }, gg.a7, float(gg.font0->fontSize),
+				std::format("Item {:02} - click or drag", i + 1), scene_ui::Compact(gg.uiDefaults.labelButton));
 			button->onClicked = [&scene, i] { scene.SetStatus(std::format("ScrollView: item {} clicked without dragging.", i + 1)); };
 			view.MakeContent<xx::Image>()->Init(31, { contentSize.x - 54, y - 6 }, gg.a7,
 				gg.tp_base.ui_heart, { 28, 28 });
@@ -125,7 +125,7 @@ void SceneUI::InitLayouter(xx::Node& page) {
 		.DefaultLineHeight(44).Image(gg.tp_base.ui_heart, { 32, 32 })
 		.Text("  Icons and labels", 20).EndLine().LineSpace(10);
 	auto button = layout.target->Make<xx::LabelButton>();
-	button->Init(21, 0, gg.a7, 18, {}, Compact(gg.uiDefaults.labelButton)).SetTextFTR("Inline action").onClicked = [this] {
+	button->Init(21, 0, gg.a7, 18, "Inline action", Compact(gg.uiDefaults.labelButton)).onClicked = [this] {
 		SetStatus("Layouter: an inline button receives input at its arranged position.");
 	};
 	layout.Append(*button);

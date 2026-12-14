@@ -59,7 +59,7 @@ void SceneKeymap::InitCanvas(bool editor_) {
     buttonCfg.paddings = { 12, 16, 12, 16 };
     auto button = [&](XY position, char32_t const* text, auto callback) {
         auto node = toolbar->Make<xx::LabelButton>();
-        node->Init(20, position, { 0, .5f }, 22, {}, buttonCfg).SetTextFTR(text);
+        node->Init(20, position, { 0, .5f }, 22, text, buttonCfg);
         node->onClicked = callback;
         return node;
     };
@@ -103,7 +103,7 @@ void SceneKeymap::BuildLineStyleControls(xx::LabelButtonDefaults const& buttonCf
         MarkChanged();
     };
     auto colorButton = toolbar->Make<xx::LabelButton>();
-    colorButton->Init(20, { 40, 374 }, { 0, .5f }, 22, {}, buttonCfg).SetTextFTR(U"线条颜色");
+    colorButton->Init(20, { 40, 374 }, { 0, .5f }, 22, U"线条颜色", buttonCfg);
     colorButton->onClicked = [this] { pendingColorDialog = true; };
     lineColorValue = toolbar->Make<xx::Label>();
     lineColorValue->Init(20, { 180, 374 }, { 0, .5f }, 18);
@@ -132,7 +132,7 @@ void SceneKeymap::BuildLineStyleControls(xx::LabelButtonDefaults const& buttonCf
     };
     auto dialogButton = [&](float x, char32_t const* text, int32_t result) {
         auto node = colorDialog->Make<xx::LabelButton>();
-        node->Init(110, { x, -177 }, { 0, .5f }, 22, {}, buttonCfg).SetTextFTR(text);
+        node->Init(110, { x, -177 }, { 0, .5f }, 22, text, buttonCfg);
         node->onClicked = [this, result] { pendingColorDialogClose = result; };
     };
     dialogButton(80, U"取消", -1);

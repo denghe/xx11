@@ -43,7 +43,7 @@ view->Append([&](xx::Layouter& layout) {
         .Text("The next line belongs to the same log entry.", 18, 26);
 
     auto button = layout.target->Make<xx::LabelButton>();
-    button->Init(31, {}, { 0, 1 }, 18).SetTextFTR("Open");
+    button->Init(31, {}, { 0, 1 }, 18, "Open");
     button->onClicked = [] { /* Open the result. */ };
     layout.Append(*button);
 });

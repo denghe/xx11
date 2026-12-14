@@ -188,7 +188,7 @@ namespace xx {
         input->SetPlaceholder(U"输入命令 / Type a command...");
         input->onSubmit = [this](std::string const& text) { Submit(text); };
         copyButton = root->Make<LabelButton>();
-        copyButton->Init(cZ + 3, 0, { 1, 0 }, fontSize, { cCopyWidth, cInputHeight }, copyDefaults).SetTextFTR("Copy");
+        copyButton->Init(cZ + 3, 0, { 1, 0 }, fontSize, { cCopyWidth, cInputHeight }, "Copy", copyDefaults);
         copyButton->onClicked = [this] { CopyToClipboard(); };
         layoutDirty = true;
         return true;

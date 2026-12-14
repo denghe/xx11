@@ -145,7 +145,7 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 	auto compactCheck = Compact(gg.uiDefaults.checkBox);
 	auto button = [&](XY pos, std::string_view value, std::function<void()> callback) {
 		auto b = body->Make<xx::LabelButton>();
-		b->Init(z + 10, pos, gg.a7, 18, {}, compactButton).SetTextFTR(value).onClicked = std::move(callback);
+		b->Init(z + 10, pos, gg.a7, 18, value, compactButton).onClicked = std::move(callback);
 		return b;
 	};
 	text({ 20, -18 }, std::format("Scene {} / independent state", id), 24, colors[(id - 1) % colors.size()]);

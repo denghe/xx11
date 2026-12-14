@@ -2,11 +2,6 @@
 
 namespace xx {
 
-	LabelButton& LabelButton::Init(int64_t z_, XY position_, XY anchor_, float fontSize_, XY fixedSize_,
-		LabelButtonDefaults const& cfg) {
-		return BeginInit(z_, position_, anchor_, fontSize_, fixedSize_).SetDefaults(cfg).Commit();
-	}
-
 	LabelButton& LabelButton::BeginInit(int64_t z_, XY position_, XY anchor_, float fontSize_, XY fixedSize_) {
 		assert(children.Empty());
 		assert(IsBaseOf<LabelButton>());

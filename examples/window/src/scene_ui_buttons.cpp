@@ -114,16 +114,15 @@ void SceneUI::InitLabelButton(xx::Node& page) {
 	auto alternate = automatic->Make<xx::LabelButton>();
 	auto alternateCfg = Compact(gg.uiDefaults.labelButton);
 	alternateCfg.font = gg.font2;
-	alternate->BeginInit(20, { 20, -158 }, gg.a7, gg.font2->fontSize).SetDefaults(alternateCfg)
-		.SetTextFTR("Second font").onClicked = [this] {
+	alternate->Init(20, { 20, -158 }, gg.a7, gg.font2->fontSize, "Second font", alternateCfg).onClicked = [this] {
 		SetStatus("LabelButton: alternate font");
 	};
 
 	auto fixed = Card(page, 1, "Fixed dimensions", "Stable bounds with two height configurations.");
 	for (int32_t i = 0; i < 2; ++i) {
 		auto button = fixed->Make<xx::LabelButton>();
-		button->BeginInit(20, { 20, -88.f - i * 70.f }, gg.a7, i ? xx::XY{ 400, 58 } : xx::XY{ 220, 48 })
-			.SetDefaults(Compact(gg.uiDefaults.labelButton)).SetTextFTR(i ? "Wide fixed size" : "220 x 48").onClicked = [this, i] {
+		button->Init(20, { 20, -88.f - i * 70.f }, gg.a7, i ? xx::XY{ 400, 58 } : xx::XY{ 220, 48 },
+			i ? "Wide fixed size" : "220 x 48", Compact(gg.uiDefaults.labelButton)).onClicked = [this, i] {
 			SetStatus(std::format("LabelButton: fixed {} x {}", i ? 400 : 220, i ? 58 : 48));
 		};
 	}

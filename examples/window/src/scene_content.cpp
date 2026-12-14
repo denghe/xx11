@@ -15,13 +15,13 @@ void SceneContent::Init() {
 
 	ui.Emplace()->InitRoot(gg.scale);
 	ui->Make<xx::Label>()->Init(1, gg.p5 + XY{ 0, -69 }, gg.a5, 48).SetText("hi");
-	ui->Make<xx::LabelButton>()->Init(2, gg.p5 + XY{ 0, 60 }, gg.a5, 48).SetTextFTR("change color!!!").onClicked = [this] {
+	ui->Make<xx::LabelButton>()->Init(2, gg.p5 + XY{ 0, 60 }, gg.a5, 48, "change color!!!").onClicked = [this] {
 		heart->ChangeColor();
 	};
-	ui->Make<xx::LabelButton>()->Init(3, gg.p5, gg.a5, 48).SetTextFTR("change anim").onClicked = [this] {
+	ui->Make<xx::LabelButton>()->Init(3, gg.p5, gg.a5, 48, "change anim").onClicked = [this] {
 		heart->ChangeAnim();
 	};
-	ui->Make<xx::LabelButton>()->Init(4, gg.p5 + XY{ 0, -60 }, gg.a5, 48).SetTextFTR("change bg").onClicked = [this] {
+	ui->Make<xx::LabelButton>()->Init(4, gg.p5 + XY{ 0, -60 }, gg.a5, 48, "change bg").onClicked = [this] {
 		bgChanged = !bgChanged;
 		if (bgChanged) {
 			GenTiledBG();
@@ -30,7 +30,7 @@ void SceneContent::Init() {
 	fpsLabel = ui->Make<xx::Label>();
 	fpsLabel->Init(10, gg.p7 + XY{ 16, -16 }, gg.a7, 22).SetText("fps = ");
 	backButton = ui->Make<xx::LabelButton>();
-	backButton->Init(10, gg.p9 + XY{ -16, -16 }, gg.a9, 24).SetTextFTR("Back to menu").onClicked = [] {
+	backButton->Init(10, gg.p9 + XY{ -16, -16 }, gg.a9, 24, "Back to menu").onClicked = [] {
 		gg.SwitchScene<SceneMenu>();
 	};
 

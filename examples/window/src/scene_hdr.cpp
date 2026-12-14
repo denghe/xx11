@@ -51,7 +51,7 @@ void SceneHDR::Init() {
 
 	auto makeButton = [&](XY position, XY fixedSize, char const* text) -> xx::Weak<xx::LabelButton> {
 		auto& button = hdrPanel->Make<xx::LabelButton>();
-		button->Init(102, position, gg.a7, 20, fixedSize).SetTextFTR(text);
+		button->Init(102, position, gg.a7, 20, fixedSize, text);
 		CenterButtonText(*button);
 		return button;
 	};

@@ -1768,7 +1768,12 @@ namespace ui_input_smoke {
             }
 
             auto labelButton = configRoot->Make<FontButton>();
-            labelButton->Init(1, 0, 0, 20).SetTextFTR("AA");
+            labelButton->Init(1, 0, 0, 20, "AA");
+            check(labelButton->layoutCalls == 1 && labelButton->RefText().chars.len == 2
+                && labelButton->size == labelButton->RefText().size + firstDefaults.labelButton.paddings.Total()
+                && labelButton->RefBackground().worldSize == labelButton->worldSize
+                && labelButton->indexAtUiGrid != -1 && labelButton->PosInArea(labelButton->worldMaxXY - 1),
+                "LabelButton Init measures its caption and registers the full button in one layout");
             auto icon = firstDefaults.dropDownList.icon;
             auto checkbox = configRoot->Make<xx::CheckBox>();
             checkbox->Init(1, 0, 0, { 200, 100 }, false).SetText("A");
@@ -1969,8 +1974,9 @@ namespace ui_input_smoke {
                 && styledSlider->RefBackground().s9.color == xx::RGBA8_Red,
                 "each control applies independent paddings and backgrounds");
             auto fixedLabelButton = configRoot->Make<FontButton>();
-            fixedLabelButton->Init(1, 0, 0, { 200, 80 }).SetTextFTR("A");
-            check(fixedLabelButton->RefText().fontSize == 72 && fixedLabelButton->size == xx::XY{ 200, 80 },
+            fixedLabelButton->Init(1, 0, 0, { 200, 80 }, U"A");
+            check(fixedLabelButton->layoutCalls == 1 && fixedLabelButton->RefText().text == U"A"
+                && fixedLabelButton->RefText().fontSize == 72 && fixedLabelButton->size == xx::XY{ 200, 80 },
                 "a fixed-size LabelButton derives its font size from the height and padding");
             {
                 auto centered = configRoot->Make<LayoutProbe<xx::LabelButton>>();
@@ -1994,7 +2000,7 @@ namespace ui_input_smoke {
                     "fixed LabelButton uses the node size for both background and hit bounds");
 
                 auto fit = configRoot->Make<xx::LabelButton>();
-                fit->Init(1, 0, 0, xx::XY{ 0, 80 });
+                fit->Init(1, 0, 0, { 0, 80 }, "");
                 check(fit->size.y == 80 && fit->RefBackground().worldSize.y == 80,
                     "an automatic-width LabelButton retains its requested height before receiving text");
                 fit->SetTextFTR("A");
@@ -2014,13 +2020,13 @@ namespace ui_input_smoke {
                     && fit->RefText().bmf == cfg.font && fit->RefBackground().worldSize == fit->worldSize,
                     "updating only the left padding reserves space without replacing the button style");
                 auto fixedWidth = configRoot->Make<DerivedLabelButton>();
-                fixedWidth->Init(1, 0, 0, 32, { 180, 0 }, cfg).SetTextFTR("A");
+                fixedWidth->Init(1, 0, 0, 32, { 180, 0 }, "A", cfg);
                 check(fixedWidth->IsBaseOf<xx::LabelButton>() && fixedWidth->worldSize == xx::XY{ 180, 52 }
                     && fixedWidth->RefBackground().worldSize == fixedWidth->worldSize,
                     "a derived LabelButton can fit its height to the text while preserving its width");
             }
             auto delayed = configRoot->Make<xx::LabelButton>();
-            delayed->Init(1, 0, 0, 20);
+            delayed->Init(1, 0, 0, 20, "");
             auto highlightIs = [&](xx::InteractionNode* control, xx::Scale9& background, xx::RGBA8 expected) {
                 control->selected = true;
                 control->FillTransRecursive();
@@ -2088,7 +2094,7 @@ namespace ui_input_smoke {
                     b.SetColorplus(disabled ? .25f : .9f);
                     b.RefBackground().s9.color = disabled ? xx::RGBA8_Red : xx::RGBA8_Yellow;
                 };
-                control->Init(1, { 30, 40 }, 0.5f, 20, {}, normal).SetTextFTR("AA");
+                control->Init(1, { 30, 40 }, 0.5f, 20, "AA", normal);
                 auto& label = control->RefText();
                 auto& background = control->RefBackground();
                 auto normalSize = control->size;

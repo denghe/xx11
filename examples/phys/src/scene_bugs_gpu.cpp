@@ -40,7 +40,7 @@ void SceneBugsGpu::Init() {
     ui->Make<xx::Label>()->Init(1, {-540, 350}, gg.a5, 27, accent).SetText("BUGS (GPU)");
     auto button = [&](XY position, std::string_view text, std::function<void()> clicked) {
         auto control = ui->Make<xx::LabelButton>();
-        control->Init(2, position, gg.a5, 22).SetTextFTR(text);
+        control->Init(2, position, gg.a5, 22, text);
         control->onClicked = std::move(clicked);
     };
     button({-540, 300}, "clear", [this] { ClearBugs(); });

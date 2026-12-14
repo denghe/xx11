@@ -44,7 +44,7 @@ void SceneMeshing::Init() {
     workStats = label(17.f, {255, 207, 117, 255});
     timings = label(16.f, {181, 199, 215, 255});
     autoEditButton = ui->Make<xx::LabelButton>();
-    autoEditButton->Init(3, {}, gg.a7, 18.f).SetTextFTR("Auto edit: OFF [F]");
+    autoEditButton->Init(3, {}, gg.a7, 18.f, "Auto edit: OFF [F]");
     autoEditButton->onClicked = [this] { ToggleAutoEdit(); };
     movementHelp = label(16.f);
     movementHelp->SetText("WASD move   Q / E down / up   Shift sprint");

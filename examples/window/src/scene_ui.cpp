@@ -71,8 +71,8 @@ void SceneUI::Init() {
 	for (int32_t i = 0; i < pageCount; ++i) {
 		auto tab = ui->Make<xx::LabelButton>();
 		tabs[i] = tab;
-		tab->BeginInit(100, { -614, 330.f - i * 36.f }, gg.a7, { 228, 32 }).SetDefaults(tabDefaults)
-			.SetTextFTR(std::format("{:02}  {}", i + 1, names[i])).onClicked = [this, i] { SetPage(i); };
+		tab->Init(100, { -614, 330.f - i * 36.f }, gg.a7, { 228, 32 },
+			std::format("{:02}  {}", i + 1, names[i]), tabDefaults).onClicked = [this, i] { SetPage(i); };
 		pages[i] = ui->Make<xx::Node>();
 		pages[i]->Init();
 	}
@@ -156,8 +156,7 @@ void SceneUI::OpenModal(bool dismissOutside, bool dim) {
 	panel->Make<xx::Label>()->Init(4003, { 310, 158 }, gg.a5, 17)
 		.SetText(dismissOutside ? "Outside click or Esc closes the dialog." : "Outside clicks and Esc are blocked in this configuration.");
 	auto close = panel->Make<xx::LabelButton>();
-	close->BeginInit(4003, { 310, 78 }, gg.a5, 20).SetDefaults(scene_ui::Compact(gg.uiDefaults.labelButton))
-		.SetTextFTR("Close dialog").onClicked = [this] {
+	close->Init(4003, { 310, 78 }, gg.a5, 20, "Close dialog", scene_ui::Compact(gg.uiDefaults.labelButton)).onClicked = [this] {
 		CloseModal();
 		SetStatus("Background: dialog closed; previous control states restored.");
 	};

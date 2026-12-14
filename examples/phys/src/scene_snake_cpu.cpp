@@ -134,7 +134,7 @@ void SceneSnakeCpu::Init() {
 
     auto button = [&](XY position, XY size, std::string_view text, std::function<void()> clicked) {
         auto control = panel->Make<xx::LabelButton>();
-        control->Init(102, position, gg.a7, size, buttonCfg).SetTextFTR(text);
+        control->Init(102, position, gg.a7, size, text, buttonCfg);
         control->onClicked = std::move(clicked);
     };
 

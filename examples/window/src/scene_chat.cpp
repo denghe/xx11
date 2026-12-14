@@ -26,7 +26,7 @@ void SceneChat::Init() {
 		auto cfg = gg.uiDefaults.labelButton;
 		auto padding = (size.y - 24.f) * 0.5f;
 		cfg.paddings = { padding, 16, padding, 16 };
-		control->Init(20, position, gg.a7, size, cfg).SetTextFTR(text).onClicked = std::move(clicked);
+		control->Init(20, position, gg.a7, size, text, cfg).onClicked = std::move(clicked);
 	};
 	button({ 144, 360 }, { 184, 48 }, "Long sample", [this] {
 		input->SetTextEx(longSample);

@@ -47,8 +47,7 @@ namespace scene_ui {
 	inline xx::Shared<xx::LabelButton> Action(xx::Node& parent, xx::XY pos,
 		std::string_view text, std::function<void()> onClick) {
 		auto button = parent.Make<xx::LabelButton>();
-		button->BeginInit(20, pos, gg.a7, 18).SetDefaults(Compact(gg.uiDefaults.labelButton))
-			.SetTextFTR(text).onClicked = std::move(onClick);
+		button->Init(20, pos, gg.a7, 18, text, Compact(gg.uiDefaults.labelButton)).onClicked = std::move(onClick);
 		return button;
 	}
 	template<typename T>

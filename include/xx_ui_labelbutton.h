@@ -8,20 +8,29 @@ namespace xx {
 	struct LabelButton : ButtonBase {
 		static constexpr uint32_t cTypeId{ 0x00011111 };
 
-		// The label owns its position and font size. Only the total inset affects auto sizing.
-		XY paddingSize{};
-		bool autoWidth{}, autoHeight{}, autoFontSize{};
 		void (*onStateChanged)(LabelButton&, UIState){};
 
-		// Each zero dimension fits the text. Zero font size uses the supplied height minus padding.
-		LabelButton& Init(int64_t z_, XY position_, XY anchor_, float fontSize_ = 0,
-			XY fixedSize_ = {},
-			LabelButtonDefaults const& cfg = GameBase::instance->uiDefaults.labelButton);
-		LabelButton& Init(int64_t z_, XY position_, XY anchor_, XY size_,
+		// Measure the initial caption before the first layout and hit registration.
+		template<typename S>
+		LabelButton& Init(int64_t z_, XY position_, XY anchor_, float fontSize_, S const& txt_,
 			LabelButtonDefaults const& cfg = GameBase::instance->uiDefaults.labelButton) {
-			return Init(z_, position_, anchor_, 0, size_, cfg);
+			return Init(z_, position_, anchor_, fontSize_, {}, txt_, cfg);
 		}
-		LabelButton& BeginInit(int64_t z_, XY position_, XY anchor_, float fontSize_ = 0,
+		template<typename S>
+		LabelButton& Init(int64_t z_, XY position_, XY anchor_, XY size_, S const& txt_,
+			LabelButtonDefaults const& cfg = GameBase::instance->uiDefaults.labelButton) {
+			return Init(z_, position_, anchor_, 0, size_, txt_, cfg);
+		}
+
+		// Each zero dimension fits the text. Zero font size uses the supplied height minus padding.
+		template<typename S>
+		LabelButton& Init(int64_t z_, XY position_, XY anchor_, float fontSize_, XY fixedSize_, S const& txt_,
+			LabelButtonDefaults const& cfg = GameBase::instance->uiDefaults.labelButton) {
+			return BeginInit(z_, position_, anchor_, fontSize_, fixedSize_).SetDefaults(cfg).SetTextFTR(txt_);
+		}
+
+		// For custom children or alignment, finish assembly before committing the caption.
+		LabelButton& BeginInit(int64_t z_, XY position_, XY anchor_, float fontSize_,
 			XY fixedSize_ = {});
 		LabelButton& BeginInit(int64_t z_, XY position_, XY anchor_, XY size_) {
 			return BeginInit(z_, position_, anchor_, 0, size_);
@@ -41,5 +50,9 @@ namespace xx {
 			RefText().AssignText(txt_);
 			return Commit();
 		}
+
+	private:
+		XY paddingSize{};
+		bool autoWidth{}, autoHeight{}, autoFontSize{};
 	};
 }

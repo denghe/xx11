@@ -16,37 +16,37 @@
 void SceneMenu::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
 	ui->Make<xx::Label>()->Init(1, { 0, 290 }, gg.a5, 48).SetText("Main Menu");
-	ui->Make<xx::LabelButton>()->Init(2, { -290, 190 }, gg.a5, 30).SetTextFTR("HDR").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { -290, 190 }, gg.a5, 30, "HDR").onClicked = [] {
 		gg.SwitchScene<SceneHDR>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { -290, 95 }, gg.a5, 30).SetTextFTR("Other Content").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { -290, 95 }, gg.a5, 30, "Other Content").onClicked = [] {
 		gg.SwitchScene<SceneContent>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { -290, 0 }, gg.a5, 30).SetTextFTR("S9 Scale9 Test").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { -290, 0 }, gg.a5, 30, "S9 Scale9 Test").onClicked = [] {
 		gg.SwitchScene<SceneS9>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { -290, -95 }, gg.a5, 30).SetTextFTR("UI Controls").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { -290, -95 }, gg.a5, 30, "UI Controls").onClicked = [] {
 		gg.SwitchScene<SceneUI>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { -290, -190 }, gg.a5, 30).SetTextFTR("Chat").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { -290, -190 }, gg.a5, 30, "Chat").onClicked = [] {
 		gg.SwitchScene<SceneChat>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { 290, 190 }, gg.a5, 30).SetTextFTR("FBX Animation (CPU)").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { 290, 190 }, gg.a5, 30, "FBX Animation (CPU)").onClicked = [] {
 		gg.SwitchScene<SceneFrames>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { 290, 95 }, gg.a5, 30).SetTextFTR("FBX Animation (GPU)").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { 290, 95 }, gg.a5, 30, "FBX Animation (GPU)").onClicked = [] {
 		gg.SwitchScene<SceneFramesGpu>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { 290, 0 }, gg.a5, 30).SetTextFTR("Mage Model Stand").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { 290, 0 }, gg.a5, 30, "Mage Model Stand").onClicked = [] {
 		gg.SwitchScene<SceneModelViewer>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { 290, -95 }, gg.a5, 30).SetTextFTR("Excel Spreadsheet").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { 290, -95 }, gg.a5, 30, "Excel Spreadsheet").onClicked = [] {
 		gg.SwitchScene<SceneSpreadsheet>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { 290, -190 }, gg.a5, 30).SetTextFTR("ColorPicker").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { 290, -190 }, gg.a5, 30, "ColorPicker").onClicked = [] {
 		gg.SwitchScene<SceneColorPicker>();
 	};
-	ui->Make<xx::LabelButton>()->Init(2, { 0, -270 }, gg.a5, 24).SetTextFTR("Window").onClicked = [] {
+	ui->Make<xx::LabelButton>()->Init(2, { 0, -270 }, gg.a5, 24, "Window").onClicked = [] {
 		gg.SwitchScene<SceneUIWindow>();
 	};
 	ui->Make<xx::Label>()->Init(1, { 0, -350 }, gg.a5, 17).SetText("Esc: Back to main menu / Exit from main menu");

@@ -45,7 +45,7 @@ void SceneUI::InitLogView(xx::Node& page) {
 			layout.DefaultLineHeight(38).Image(gg.tp_base.ui_heart, { 24, 24 })
 				.Text(std::format("  Mixed entry {}  ", i + 1), 16);
 			auto button = layout.target->Make<xx::LabelButton>();
-			button->Init(31, 0, gg.a7, 16, {}, Compact(gg.uiDefaults.labelButton)).SetTextFTR("Action").onClicked = [this, i] {
+			button->Init(31, 0, gg.a7, 16, "Action", Compact(gg.uiDefaults.labelButton)).onClicked = [this, i] {
 				SetStatus(std::format("LogView: inline action in entry {}.", i + 1));
 			};
 			layout.Append(*button);

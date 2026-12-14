@@ -107,8 +107,7 @@ void SceneSnake::Init() {
 
 	// typing no longer applies live: the range only takes effect when confirmed
 	angleApplyButton = ui->Make<xx::LabelButton>();
-	angleApplyButton->Init(2, { -368, 22 }, gg.a7, { 88, 46 });
-	angleApplyButton->SetTextFTR("OK").onClicked = [this] { ApplyAngleInputs(); };
+	angleApplyButton->Init(2, { -368, 22 }, gg.a7, { 88, 46 }, "OK").onClicked = [this] { ApplyAngleInputs(); };
 
 	ui->Make<xx::Label>()->Init(2, { -620, -24 }, gg.a7, 15, colorMuted)
 		.SetText("The child part may only sit within");

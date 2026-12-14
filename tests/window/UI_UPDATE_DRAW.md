@@ -29,7 +29,7 @@ Console::Draw
 
 `ButtonBase` 处理焦点、点击和拖动交接。`Button`、`LabelButton`、`CheckBox` 等分别持有对应类型的 `onStateChanged` 函数指针。判断一个节点是否属于按钮家族时使用 `IsBaseOf<xx::ButtonBase>()`。需要自己组织显示节点时，使用 `Button::BeginInit()`，添加子节点并设置回调，最后调用 `Commit()`。完整示例见 `examples/window/src/scene_ui_buttons.cpp` 的 `PlainButton`。
 
-文字按钮、滑条和复选框等控件的 `Init(..., cfg)` 等价于 `BeginInit(...).SetDefaults(cfg).Commit()`。省略 `cfg` 时使用 `gg.uiDefaults` 中该控件的预设。已有控件可以通过 `SetDefaults(cfg).Commit()` 重新应用配置。
+滑条和复选框等控件的 `Init(..., cfg)` 等价于 `BeginInit(...).SetDefaults(cfg).Commit()`。文字按钮在提交前还会写入初始文字。省略 `cfg` 时使用 `gg.uiDefaults` 中该控件的预设。已有控件可以通过 `SetDefaults(cfg).Commit()` 重新应用配置。
 
 1. `BeginInit(...)` 建好子节点和默认层级，初始状态回调为空。可选的 `SetDefaults(cfg)` 一次性复制样式、资源引用和 `onStateChanged` 函数指针。
 2. 通过 `RefXxx()` 配置子节点。需要自行控制亮度时，在 `SetDefaults()` 之后替换回调或将其设为 `nullptr`。自定义外观可参考 `examples/joypad/src/scene_settings.cpp` 中的 `slider` 和 `check`。
@@ -41,7 +41,21 @@ Console::Draw
 
 ### LabelButton
 
-第四个参数传字号时，按钮按文字缩放后的尺寸和总边距 `paddingSize` 自动计算大小。传 `XY` 时，字号由高度减去上下边距得出。也可同时指定字号和尺寸。宽高分别设置，传 `{ 0, 48 }` 可以固定高度并随文字调整宽度，传 `18, { 180, 0 }` 可以固定宽度并按 18 号字的行高和边距计算高度。固定尺寸保存在 `size`，字号保存在 `RefText().fontSize`。
+`Init()` 在字号或尺寸后接收初始文字，最后可选传入 `LabelButtonDefaults`。首次布局就会测量文字、同步背景尺寸并注册命中范围。初始文字为空时传 `""`，之后用 `SetTextFTR()` 修改文字。
+
+```cpp
+auto b = parent.Make<xx::LabelButton>();
+b->Init(20, pos, gg.a7, 18, "Apply");
+```
+
+| 字号、尺寸和文字参数 | 布局 |
+| --- | --- |
+| `18, "Apply"` | 用 18 号字，宽高按文字和边距计算 |
+| `{ 180, 48 }, "Apply"` | 固定宽高，字号为高度减去上下边距 |
+| `{ 0, 48 }, "Apply"` | 高度固定为 48，宽度随文字变化 |
+| `18, { 180, 0 }, "Apply", cfg` | 使用指定样式和 18 号字，固定宽度，按行高和边距计算高度 |
+
+需要在首次布局前调整文字对齐方式或追加图标时，先调用 `BeginInit()`，完成配置后用 `SetTextFTR()` 写入文字并提交。后续改字会保留居中设置。
 
 ```cpp
 auto b = parent.Make<xx::LabelButton>();
@@ -53,7 +67,7 @@ label.fontSize = 18;
 b->SetTextFTR("Apply");
 ```
 
-`SetTextFTR()` 写入文字后调用 `Commit()`。已知初始文字时，按上例从 `BeginInit()` 开始，最后用 `SetTextFTR()` 一次完成布局，省去 `Init()` 对空文字的首次布局。再次更新文字时仍保持上例的居中设置。普通悬停、禁用、改变颜色或移动父节点都会复用字形。
+`SetTextFTR()` 写入文字后调用 `Commit()`，重新生成字形并刷新布局。普通悬停、禁用、改变颜色或移动父节点都会复用字形。
 
 `SetPaddings({ top, right, bottom, left })` 同时设置文字起点和自动测量用的总边距。若初始化时省略字号，它还会按当前高度重新推导字号。调整后调用 `Commit()` 或 `SetTextFTR()`。若要手动居中，在设置边距后再修改 `RefText().position`。在状态回调中更换字体或改变字号时，只调用 `RefText().RebuildGlyphs()`，当前布局会使用新尺寸。
 
