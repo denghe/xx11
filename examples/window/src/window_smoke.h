@@ -503,7 +503,6 @@ namespace window_smoke {
             auto texture = xx::MakeShared<xx::GLTexture>();
             auto cfg = defaults.window;
             cfg.background = { xx::Frame(texture, 20, 40, 80, 96), 1, { 16, 52, 8, 8 }, WithAlpha(0x5078A0_rgb, 200) };
-            cfg.background.borderFrame = xx::Frame(texture, 10, 30, 100, 116);
             cfg.colorplus = .75f;
             cfg.titleHeight = 52;
             cfg.titlePaddings = { 4, 6, 3, 19 };
@@ -514,7 +513,7 @@ namespace window_smoke {
             auto& content = window->RefContent();
             int backgroundCount{};
             for (auto const& child : window->children) backgroundCount += child->IsBaseOf<xx::Scale9>();
-            check(backgroundCount == 1 && backgroundNode.s9.cacheValid && backgroundNode.s9.borderCacheValid
+            check(backgroundCount == 1 && backgroundNode.s9.cacheValid
                 && same(backgroundNode.worldMinXY, window->worldMinXY)
                 && same(backgroundNode.worldMaxXY, window->worldMaxXY)
                 && same(content.position, { 17, 13 }) && same(content.size, { 332, 228 })
@@ -531,18 +530,17 @@ namespace window_smoke {
             auto replacement = cfg;
             replacement.background.frame = xx::Frame(texture, 200, 100, 100, 120);
             replacement.background.center = { 12, 55, 20, 12 };
-            replacement.background.borderFrame = xx::Frame{};
             replacement.colorplus = .5f;
             window->SetDefaults(replacement);
             check(backgroundNode.s9.frame.uvRect.data == replacement.background.frame.uvRect.data
                 && backgroundNode.s9.center.data == replacement.background.center.data
-                && !backgroundNode.s9.borderFrame.tex && !backgroundNode.s9.borderCacheValid
+                && backgroundNode.s9.cacheValid
                 && close(backgroundNode.s9.cachedQuads[4].colorplus, .5f)
                 && backgroundNode.s9.cachedQuads[4].color == replacement.background.color
                 && same(content.position, { 17, 13 }) && same(content.size, { 332, 228 })
                 && same(window->RefTitle().position, titlePosition)
                 && same(window->RefCloseButton().position, closePosition),
-                "replacing the nine-slice artwork and cuts clears the old border without changing Window layout");
+                "replacing the nine-slice artwork and cuts preserves Window layout");
 
             replacement.contentPaddings = { 19, 23, 29, 31 };
             window->RefreshLayout();

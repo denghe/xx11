@@ -25,11 +25,7 @@ namespace xx {
 	}
 
 	Scale9& Scale9::Set(S9Cfg const& cfg_, float colorplus_) {
-		Set(cfg_.frame, cfg_.center, cfg_.textureScale, cfg_.color, colorplus_);
-		s9.borderFrame = cfg_.borderFrame;
-		s9.borderColor = cfg_.borderColor;
-		s9.borderThickness = cfg_.borderThickness;
-		return *this;
+		return Set(cfg_.frame, cfg_.center, cfg_.textureScale, cfg_.color, colorplus_);
 	}
 
 	void Scale9::TransUpdate() {
@@ -40,7 +36,6 @@ namespace xx {
 		s9.Update();
 		// Keep the source color intact so repeated refreshes apply alpha only once.
 		for (auto& q : s9.cachedQuads) q.color.a = (uint8_t)(s9.color.a * alpha);
-		for (auto& q : s9.cachedBorderQuads) q.color.a = (uint8_t)(s9.borderColor.a * alpha);
 	}
 
 	void Scale9::Draw() {

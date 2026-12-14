@@ -34,7 +34,6 @@
 #include "xx_scenebase.h"
 #include "xx_effect_text.h"
 #include "xx_s9.h"
-#include "xx_s9b.h"
 
 #include "xx_ui_defaults.h"
 #include "xx_ui_utils.h"

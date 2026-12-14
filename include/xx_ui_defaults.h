@@ -45,11 +45,6 @@ namespace xx {
 		XY textureScale{};
 		UVRect center{};
 		RGBA8 color{ RGBA8_White };
-		// Optional outer border; an empty frame disables it.
-		Frame borderFrame{};
-		RGBA8 borderColor{ RGBA8_White };
-		// Border thickness ratio (0 ~ n): 1 keeps the source thickness, 0 hides the ring.
-		float borderThickness{ 1.f };
 	};
 
 	struct WindowChrome {

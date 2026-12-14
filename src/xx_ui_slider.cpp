@@ -10,7 +10,7 @@ namespace xx {
 	struct SliderFill : Scale9 {
 		void TransUpdate() override {
 			if (size.x > 0) Scale9::TransUpdate();
-			else s9.cacheValid = s9.borderCacheValid = false;
+			else s9.cacheValid = false;
 		}
 	};
 

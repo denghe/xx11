@@ -53,7 +53,6 @@
 #include "xx_effect_text.cpp"
 #include "xx_bmtext.cpp"
 #include "xx_s9.cpp"
-#include "xx_s9b.cpp"
 
 #include "xx_ui_utils.cpp"
 #include "xx_ui_background.cpp"

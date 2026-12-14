@@ -10,8 +10,6 @@ struct Game : xx::GameBaseEx {
 	bool startInKeymap{};
 	bool startInKeymapEditor{};
 	bool startInJoyAnim{};
-	bool startInBorderS9Test{};
-	bool startInS9BTest{};
 	bool startInSettings{};
 	bool escapeWasDown{};
 	std::filesystem::path keymapLayoutFile;
