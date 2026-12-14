@@ -27,7 +27,7 @@ namespace hover_cache_smoke {
 
     template<typename Check>
     void Run(xx::GameBase& game, Check&& check) {
-        auto previousSkin = game.defaultSkin;
+        auto previousDefaults = game.uiDefaults;
         auto previousMouse = game.mousePos;
         auto previousButtons = game.mouse;
         auto previousDelta = game.delta;
@@ -46,16 +46,15 @@ namespace hover_cache_smoke {
         // Keep this test away from any controls retained by the outer smoke.
         game.mousePos = { 2068, 2068 };
 
-        auto skin = xx::MakeShared<xx::Skin>();
+        xx::UIDefaults defaults;
         xx::S9Cfg background;
         background.frame.uvRect = { 0, 0, 16, 16 };
         background.textureScale = 1;
         background.center = { 2, 2, 2, 2 };
-        skin->scrollView.normal.background = background;
-        skin->scrollView.normal.scrollBarTrack = skin->scrollView.normal.scrollBarThumb = background;
-        skin->scrollView.normal.scrollBarWidth = skin->scrollView.normal.scrollBarHeight = 8;
-        skin->scrollView.highlight = skin->scrollView.dark = skin->scrollView.normal;
-        game.defaultSkin = skin;
+        defaults.scrollView.background = background;
+        defaults.scrollView.scrollBarTrack = defaults.scrollView.scrollBarThumb = background;
+        defaults.scrollView.scrollBarWidth = defaults.scrollView.scrollBarHeight = 8;
+        game.uiDefaults = defaults;
 
         auto root = xx::MakeShared<xx::Node>();
         root->InitRoot(1);
@@ -274,7 +273,7 @@ namespace hover_cache_smoke {
         font->charArray.fill({});
         font->fontSize = font->lineHeight = 24;
         for (char32_t c = 32; c < 127; ++c) font->charArray[c].xadvance = 12;
-        skin->font = font;
+        game.uiDefaults.font = font;
         auto windowRoot = xx::MakeShared<xx::Node>();
         windowRoot->InitRoot(1);
         windowRoot->position = { 2048, 2048 };
@@ -316,7 +315,7 @@ namespace hover_cache_smoke {
         game.uiKeyboardHandler.Reset();
         game.uiKeyboardRoot.Reset();
         root->Clear();
-        game.defaultSkin = std::move(previousSkin);
+        game.uiDefaults = std::move(previousDefaults);
         game.mousePos = previousMouse;
         game.mouse = previousButtons;
         game.delta = previousDelta;

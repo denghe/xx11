@@ -20,7 +20,7 @@ namespace xx {
 	}
 
 
-	Button& Button::Init(int64_t z_, XY position_, XY anchor_, XY size_) {
+	ButtonBase& ButtonBase::Init(int64_t z_, XY position_, XY anchor_, XY size_) {
 		z = z_;
 		position = position_;
 		anchor = anchor_;
@@ -29,7 +29,7 @@ namespace xx {
 		return *this;
 	}
 
-	int32_t Button::OnMouseDown(int32_t btnId_) {
+	int32_t ButtonBase::OnMouseDown(int32_t btnId_) {
 		if (btnId_ != GLFW_MOUSE_BUTTON_LEFT
 			&& btnId_ != GLFW_MOUSE_BUTTON_RIGHT) return 0;
 		if (!enabled) return 0;
@@ -46,7 +46,7 @@ namespace xx {
 		return 1;
 	}
 
-	int32_t Button::OnMouseMove() {
+	int32_t ButtonBase::OnMouseMove() {
 		if (!enabled) return 0;
 
 		auto& eb = *GameBase::instance;
@@ -89,7 +89,7 @@ namespace xx {
 		return 1;
 	}
 
-	int32_t Button::Update() {
+	int32_t ButtonBase::Update() {
 		auto& eb = *GameBase::instance;
 		auto& uiHandler = eb.uiHandler;
 		if (!scissor) {
@@ -112,4 +112,33 @@ namespace xx {
 		return 0;
 	}
 
+
+	Button& Button::BeginInit(int64_t z_, XY position_, XY anchor_, XY size_) {
+		z = z_;
+		position = position_;
+		anchor = anchor_;
+		size = size_;
+		onStateChanged = nullptr;
+		lastState = UIState::Unknown;
+		return *this;
+	}
+
+	Button& Button::Init(int64_t z_, XY position_, XY anchor_, XY size_, ButtonDefaults const& cfg) {
+		return BeginInit(z_, position_, anchor_, size_).SetDefaults(cfg).Commit();
+	}
+
+	Button& Button::SetDefaults(ButtonDefaults const& cfg) {
+		onStateChanged = cfg.onStateChanged;
+		lastState = UIState::Unknown;
+		return *this;
+	}
+
+	Button& Button::Commit() {
+		FillTransRecursive();
+		return *this;
+	}
+
+	void Button::ApplyLayout() {
+		ApplyUIState(*this, lastState, GetState());
+	}
 }

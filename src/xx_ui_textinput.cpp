@@ -91,26 +91,54 @@ namespace xx {
 		}
 	}
 
-	TextInput& TextInput::Init(int64_t z_, XY position_, XY anchor_, XY size_, float fontSize_) {
+	TextInput& TextInput::Init(int64_t z_, XY position_, XY anchor_, XY size_, float fontSize_,
+		TextInputDefaults const& defaults_) {
+		return BeginInit(z_, position_, anchor_, size_, fontSize_).SetDefaults(defaults_).Commit();
+	}
+
+	TextInput& TextInput::BeginInit(int64_t z_, XY position_, XY anchor_, XY size_, float fontSize_) {
 		assert(typeId == cTypeId);
-		assert(children.Empty());
 		assert(fontSize_ > 0);
+		z = z_;
+		position = position_;
+		anchor = anchor_;
+		size = size_;
+		onStateChanged = nullptr;
+		lastState = UIState::Unknown;
+		if (fontSize != fontSize_) metricsDirty = true;
 		fontSize = fontSize_;
-		InitDerived<TextInput>(z_, position_, anchor_, 1, size_);
-		assert(!resolvedFont || resolvedFont->fontSize > 0);
-		ApplyText();
+		return *this;
+	}
+
+	TextInput& TextInput::SetDefaults(TextInputDefaults const& cfg) {
+		onStateChanged = cfg.onStateChanged;
+		lastState = UIState::Unknown;
+		background.Set(cfg.background, cfg.colorplus);
+		paddings = cfg.paddings;
+		color = cfg.textColor;
+		placeholderColor = cfg.placeholderColor;
+		caretColor = cfg.caretColor;
+		selectionColor = cfg.selectionColor;
+		auto const& font = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
+		assert(!font || font->fontSize > 0);
+		if (!bmf && defaultFont != font) metricsDirty = true;
+		defaultFont = font;
+		return *this;
+	}
+
+	TextInput& TextInput::Commit() {
+		FillTransRecursive();
+		return *this;
+	}
+
+	TextInput& TextInput::SetColorplus(float v) {
+		background.s9.colorplus = v;
 		return *this;
 	}
 
 	void TextInput::ApplyLayout() {
-		auto const& cfg = skin->textInput.Get(this);
-		background.Set(cfg.background, cfg.colorplus);
-		auto font = bmf ? bmf : cfg.font ? cfg.font : skin->font;
-		if (resolvedFont != font) {
-			assert(!font || font->fontSize > 0);
-			resolvedFont = std::move(font);
-			ApplyText();
-		}
+		ApplyUIState(*this, lastState, GetState());
+		if (metricsDirty) ApplyText();
 		else EnsureCaretVisible();
 	}
 
@@ -153,7 +181,6 @@ namespace xx {
 	TextInput& TextInput::SetFont(Shared<BMFont> bmf_) {
 		assert(!bmf_ || bmf_->fontSize > 0);
 		bmf = std::move(bmf_);
-		ApplyLayout();
 		ApplyText();
 		return *this;
 	}
@@ -208,6 +235,7 @@ namespace xx {
 	}
 
 	void TextInput::ReplaceText(size_t first_, size_t last_, std::u32string_view inserted_) {
+		auto resolvedFont = Font();
 		auto hadText = !text.empty();
 		auto byteFirst = byteOffsets[first_], byteLast = byteOffsets[last_];
 		std::vector<size_t> insertedBytes{ 0 };
@@ -251,6 +279,8 @@ namespace xx {
 	}
 
 	void TextInput::ApplyText() {
+		metricsDirty = false;
+		auto resolvedFont = Font();
 		advances.clear();
 		auto const& displayed = text.empty() ? placeholder : text;
 		advances.reserve(displayed.size() + displayed.size() / 8 + 32);
@@ -276,9 +306,9 @@ namespace xx {
 	}
 
 	void TextInput::RefreshContent() {
-		auto const& p = skin->textInput.Get(this).paddings;
-		auto contentSize = size - p.Total();
-		contentMin = worldMinXY + p.LeftBottom() * worldScale;
+		auto resolvedFont = Font();
+		auto contentSize = size - paddings.Total();
+		contentMin = worldMinXY + paddings.LeftBottom() * worldScale;
 		contentMax = contentMin + contentSize * worldScale;
 		contentVisible = resolvedFont && contentSize.x > 0 && contentSize.y > 0 && worldScale.x > 0 && worldScale.y > 0;
 		glyphs.clear();
@@ -322,7 +352,7 @@ namespace xx {
 
 	void TextInput::EnsureCaretVisible() {
 		auto oldScrollX = scrollX;
-		auto width = (double)std::max(0.f, size.x - skin->textInput.Get(this).paddings.LeftRight());
+		auto width = (double)std::max(0.f, size.x - paddings.LeftRight());
 		auto x = advances[caret];
 		scrollX = std::clamp(scrollX, 0.0, std::max(0.0, (text.empty() ? 0.0 : advances.back()) + 2.0 - width));
 		if (x < scrollX) scrollX = x;
@@ -436,7 +466,7 @@ namespace xx {
 	}
 
 	size_t TextInput::MousePosToCaret() {
-		auto x = (double)ToLocalPos(GameBase::instance->mousePos).x - skin->textInput.Get(this).paddings.left + scrollX;
+		auto x = (double)ToLocalPos(GameBase::instance->mousePos).x - paddings.left + scrollX;
 		if (advancesSorted) {
 			size_t first{}, last = text.size();
 			while (first < last) {
@@ -521,30 +551,30 @@ namespace xx {
 
 	void TextInput::Draw() {
 		auto& g = *GameBase::instance;
-		auto const& cfg = skin->textInput.Get(this);
+		auto colorplus = background.s9.colorplus;
 		background.Draw();
 		if (contentDirty) RefreshContent();
 		if (!contentVisible) return;
-		auto tint = [&](RGBA8 skinColor, RGBA8 localColor) -> RGBA8 {
-			return { (uint8_t)(skinColor.r * localColor.r / 255), (uint8_t)(skinColor.g * localColor.g / 255),
-				(uint8_t)(skinColor.b * localColor.b / 255), (uint8_t)(skinColor.a * localColor.a / 255 * alpha) };
+		auto tint = [&](RGBA8 c) {
+			c.a = (uint8_t)(c.a * alpha);
+			return c;
 		};
 		auto drawRect = [&](XY pos, XY size, RGBA8 c) {
 			auto& frame = g.uiTextInputRect;
 			Shader_QuadData q;
-			q.Fill(frame, pos, 0, size / frame.Size(), 0, cfg.colorplus, c);
+			q.Fill(frame, pos, 0, size / frame.Size(), 0, colorplus, c);
 			if (TextInputClipQuad(q, contentMin, contentMax)) *g.Quad().Alloc(frame, 1) = q;
 		};
 		if (focused && caret != selectionAnchor) {
-			drawRect(selectionPos, selectionSize, tint(cfg.selectionColor, selectionColor));
+			drawRect(selectionPos, selectionSize, tint(selectionColor));
 		}
-		auto c = text.empty() ? tint(cfg.placeholderColor, placeholderColor) : tint(cfg.textColor, color);
+		auto c = tint(text.empty() ? placeholderColor : color);
 		for (auto const& glyph : glyphs) {
 			auto out = g.Quad().Alloc(glyph.texture, 1);
 			*out = glyph.quad;
 			out->color = c;
-			out->colorplus = cfg.colorplus;
+			out->colorplus = colorplus;
 		}
-		if (focused && fmodf(g.time - blinkTime, 1.f) < 0.5f) drawRect(caretPos, caretSize, tint(cfg.caretColor, caretColor));
+		if (focused && fmodf(g.time - blinkTime, 1.f) < 0.5f) drawRect(caretPos, caretSize, tint(caretColor));
 	}
 }

@@ -7,8 +7,7 @@ using namespace scene_ui;
 void SceneUI::InitDropDownList2(xx::Node& page) {
 	auto make = [this](xx::Node& parent, xx::XY pos, int32_t count, int32_t index, std::string_view name) {
 		auto control = parent.Make<xx::DropDownList2>();
-		control->SetSkin(CompactSkin());
-		control->InitBegin(40, pos, gg.a7, { 360, 48 });
+		control->InitBegin(40, pos, gg.a7, { 360, 48 }, CompactListDefaults());
 		for (int32_t i = 0; i < count; ++i) {
 			control->items.Emplace(xx::StringU8ToU32(std::format("Item {:02}", i + 1)));
 		}

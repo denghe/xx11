@@ -139,7 +139,7 @@ namespace xx {
         while (static_cast<int32_t>(lines.size()) > std::max(1, maxLines)) lines.pop_front();
 
         if (!visible) return;
-        if (!root && !Build()) return;       // skin font / textures are not ready yet; retry next frame
+        if (!root && !Build()) return;       // font / textures are not ready yet; retry next frame
         if (layoutDirty) {
             Layout();
         }
@@ -164,25 +164,31 @@ namespace xx {
         Draw();
     }
 
+    void Console::SetDefaults(UIDefaults const& cfg) {
+        font = cfg.font;
+        copyDefaults = cfg.labelButton;
+        if (!copyDefaults.font) copyDefaults.font = font;
+        inputDefaults = cfg.textInput;
+        if (!inputDefaults.font) inputDefaults.font = font;
+        logDefaults = cfg.scrollView;
+    }
+
     bool Console::Build() {
         auto& g = *GameBase::instance;
-        auto const& skin = g.defaultConsoleSkin;
-        if (!skin || !skin->font || !g.uiTextInputRect.tex) return false;
+        if (!font) SetDefaults(g.uiDefaults);
+        if (!font || !g.uiTextInputRect.tex) return false;
 
         root.Emplace()->InitRoot(g.scale);
         backdrop = root->Make<Image>();
         panel = root->Make<ConsolePanel>();
         logs = root->Make<LogView>();
-        logs->SetSkin(skin);
-        logs->SetFont(skin->font);
+        logs->SetFont(font);
         input = root->Make<ConsoleInput>();
-        input->SetSkin(skin);
         input->console = this;
         input->SetPlaceholder(U"输入命令 / Type a command...");
         input->onSubmit = [this](std::string const& text) { Submit(text); };
         copyButton = root->Make<LabelButton>();
-        copyButton->SetSkin(skin);
-        copyButton->Init(cZ + 3, 0, { 1, 0 }, fontSize).SetTextFTR("Copy");
+        copyButton->Init(cZ + 3, 0, { 1, 0 }, fontSize, { cCopyWidth, cInputHeight }, copyDefaults).SetTextFTR("Copy");
         copyButton->onClicked = [this] { CopyToClipboard(); };
         layoutDirty = true;
         return true;
@@ -207,16 +213,17 @@ namespace xx {
         root->position = { g.worldMinXY.x + cMargin * g.scale, g.worldMaxXY.y - cMargin * g.scale };
         backdrop->Init(cZ, { 0, 0 }, { 0, 0 }, g.uiTextInputRect, panelSize, false, ImageRadians::Zero, cPanelColor);
         panel->InitDerived<ConsolePanel>(cZ + 1, { 0, 0 }, { 0, 0 }, 1, panelSize);
-        logs->Init(cZ + 2, { cPadding, height - cPadding }, { 0, 1 }, 1, inner, std::max(1, maxLines));
+        logs->Init(cZ + 2, { cPadding, height - cPadding }, { 0, 1 }, 1, inner, std::max(1, maxLines), logDefaults);
         auto copyWidth = std::min(cCopyWidth, inner.x * 0.5f);
         auto inputWidth = std::max(1.f, inner.x - copyWidth - cPadding);
-        input->Init(cZ + 3, { cPadding, cPadding }, { 0, 0 }, { inputWidth, cInputHeight }, fontSize);
+        input->Init(cZ + 3, { cPadding, cPadding }, { 0, 0 }, { inputWidth, cInputHeight }, fontSize, inputDefaults);
         copyButton->position = { width - cPadding, cPadding };
-        copyButton->fixedSize = { copyWidth, cInputHeight };
-        copyButton->fontSize = fontSize * (copyWidth / cCopyWidth);
-        copyButton->FillTransRecursive();
+        copyButton->size = { copyWidth, cInputHeight };
         auto& copyText = copyButton->RefText();
-        copyText.position = (copyButton->size - copyText.GetScaledSize()) * 0.5f;
+        copyText.anchor = { .5f, .5f };
+        copyText.position = copyButton->size * .5f;
+        copyText.fontSize = fontSize * (copyWidth / cCopyWidth);
+        copyText.RebuildGlyphs();
         root->FillTransRecursive();
         Rebuild();
     }

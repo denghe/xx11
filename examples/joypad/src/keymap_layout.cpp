@@ -145,7 +145,7 @@ std::vector<std::u32string> GetKeymapTextLines(KeymapEntry const& entry) {
     std::vector<std::u32string> lines(1);
     float width{};
     auto maxWidth = WrapWidth(entry);
-    auto const& font = gg.defaultSkin->font;
+    auto const& font = gg.uiDefaults.font;
     for (auto c : entry.text) {
         if (c == '\r') continue;
         if (c == '\n') {
@@ -165,14 +165,14 @@ std::vector<std::u32string> GetKeymapTextLines(KeymapEntry const& entry) {
 }
 
 float GetKeymapTextLineHeight(KeymapEntry const& entry) {
-    auto const& font = gg.defaultSkin->font;
+    auto const& font = gg.uiDefaults.font;
     auto height = font ? font->lineHeight * entry.fontSize / font->fontSize : entry.fontSize;
     return height + 4.f;
 }
 
 XY GetKeymapTextSize(KeymapEntry const& entry) {
     auto lines = GetKeymapTextLines(entry);
-    auto const& font = gg.defaultSkin->font;
+    auto const& font = gg.uiDefaults.font;
     float width{};
     for (auto const& text : lines) {
         auto lineWidth = font ? font->TextWidth(text, entry.fontSize) : text.size() * entry.fontSize;

@@ -9,26 +9,93 @@ namespace textinput_smoke {
         game.uiAutoUpdates.Clear();
         for (auto& state : game.keyboard) state.Release();
         for (auto& state : game.mouse) state.Release();
-        auto previousSkin = game.defaultSkin;
-        auto skin = xx::MakeShared<xx::Skin>();
         auto font = xx::MakeShared<xx::BMFont>();
         font->charArray.fill({});
         font->fontSize = font->lineHeight = 24;
-        skin->font = font;
-        for (auto* cfg : { &skin->textInput.normal, &skin->textInput.highlight, &skin->textInput.dark }) {
-            cfg->font = font;
-            cfg->paddings = { 4, 8, 4, 8 };
-        }
-        game.defaultSkin = skin;
+        xx::TextInputDefaults defaults;
+        defaults.font = font;
+        defaults.paddings = { 4, 8, 4, 8 };
         auto root = xx::MakeShared<xx::Node>();
         root->InitRoot(1);
         root->position = { -1200, -1200 };
         root->FillTrans();
         auto make = [&](xx::Node& parent, xx::XY position) {
             auto field = parent.Make<xx::TextInput>();
-            field->Init(50, position, 0, { 240, 48 }, 24);
+            field->Init(50, position, 0, { 240, 48 }, 24, defaults);
             return field;
         };
+        {
+            auto cfg = defaults;
+            static int stateChanges;
+            stateChanges = 0;
+            cfg.onStateChanged = [](xx::TextInput& input, xx::UIState state) {
+                ++stateChanges;
+                input.SetColorplus(state == xx::UIState::Disabled ? .5f : state == xx::UIState::Highlight ? 2.f : 1.f);
+            };
+            auto probe = root->Make<xx::TextInput>();
+            probe->BeginInit(50, 0, 0, { 240, 48 }, 24).SetDefaults(cfg);
+            probe->color = xx::RGBA8_Green;
+            probe->Commit();
+            cfg = {};
+            probe->FillTrans();
+            check(stateChanges == 1 && probe->color == xx::RGBA8_Green && probe->paddings.left == 8,
+                "TextInput copies defaults once and preserves local overrides during layout");
+            probe->SetFocus();
+            probe->selected = true;
+            probe->LostFocus();
+            check(stateChanges == 2 && probe->RefBackground().s9.colorplus == 2.f,
+                "TextInput does not repeat its state callback while selected and focused overlap");
+            probe->SetEnabledRecursive(false);
+            probe->FillTrans();
+            check(stateChanges == 3 && probe->RefBackground().s9.colorplus == .5f,
+                "TextInput disabled state takes precedence over selection");
+            probe->SwapRemove();
+            game.UpdateUI();
+        }
+        {
+            auto picker = root->Make<xx::ColorPicker>();
+            xx::ColorPickerDefaults cfg;
+            cfg.font = font;
+            cfg.onStateChanged = [](xx::ColorPicker& control, xx::UIState state) {
+                control.SetColorplus(state == xx::UIState::Highlight ? 2.f : 1.f);
+            };
+            picker->BeginInit(50, 0, 0, { 240, 160 }).SetDefaults(cfg);
+            picker->RefHexText().z = 123;
+            picker->RefHexText().fontSize = 17;
+            picker->Commit();
+            cfg = {};
+            auto scheduled = [&] {
+                int count = 0;
+                for (auto& slot : game.uiAutoUpdates) if (slot.TryGetPointer() == picker.pointer) ++count;
+                return count;
+            };
+            auto inside = picker->worldMinXY + xx::XY{ 40, 80 };
+            auto outside = picker->worldMinXY - xx::XY{ 20, 20 };
+            check(!scheduled() && picker->RefHexText().bmf == font && picker->RefHexText().z == 123,
+                "ColorPicker keeps its initialized label without idle updates");
+            game.HandleMouseMove(inside);
+            game.UpdateUI();
+            check(scheduled() == 1 && picker->focused && picker->RefHexText().colorplus == 2.f
+                && picker->RefBackground().s9.colorplus == 2.f,
+                "ColorPicker hover schedules one update and highlights the label and background");
+            game.HandleMouseMove(outside);
+            game.UpdateUI();
+            check(!scheduled() && !picker->focused && picker->RefHexText().colorplus == 1.f,
+                "ColorPicker hover exit restores brightness and unregisters updates");
+            int changes{};
+            picker->onChanged = [&](xx::RGBA8) { ++changes; };
+            game.mousePos = inside;
+            game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+            game.HandleMouseMove(outside);
+            game.UpdateUI();
+            auto captured = scheduled() == 1 && game.uiHandler.TryGetPointer() == picker.pointer;
+            game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+            game.UpdateUI();
+            check(captured && !scheduled() && !picker->focused && changes == 1
+                && picker->RefHexText().z == 123 && picker->RefHexText().bmf == font && picker->RefHexText().fontSize == 17,
+                "ColorPicker direct press tracks a drag outside and unregisters on release");
+            picker->SwapRemove();
+        }
         auto field = make(*root, { 0, 0 });
         auto other = make(*root, { 0, 80 });
         auto focused = [&](xx::TextInput* node) { return game.GetUIKeyboardHandler().pointer == node; };
@@ -165,7 +232,9 @@ namespace textinput_smoke {
             "hovering a button immediately after releasing TextInput preserves keyboard focus without a frame update");
 
         auto hoverSlider = root->Make<xx::Slider>();
-        hoverSlider->Init(60, { 300, 160 }, 0, 48, 0, 200, 0, 0.5);
+        xx::SliderDefaults sliderDefaults;
+        sliderDefaults.font = font;
+        hoverSlider->Init(60, { 300, 160 }, 0, 48, 0, 200, 0, 0.5, sliderDefaults);
         game.HandleMouseMove({ -1180, -1180 });
         game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
         game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
@@ -265,7 +334,7 @@ namespace textinput_smoke {
                 same = a.pos == b.pos && a.scale == b.scale && a.texRect.data == b.texRect.data;
             }
             check(same, "million-character text submits only visible glyphs with the same precise tail layout as short text");
-            auto const& p = skin->textInput.normal.paddings;
+            auto const& p = defaults.paddings;
             xx::XY min = field->worldMinXY + p.LeftBottom() * field->worldScale;
             xx::XY max = min + (field->size - p.Total()) * field->worldScale;
             bool clipped = !longTail.empty();
@@ -287,7 +356,7 @@ namespace textinput_smoke {
             glyph.width = glyph.height = glyph.xadvance = 10;
             glyph.xoffset = -2;
             auto clippedField = root->Make<xx::TextInput>();
-            clippedField->Init(50, { 300, 240 }, 0, { 22.5f, 14.5f }, 10)
+            clippedField->Init(50, { 300, 240 }, 0, { 22.5f, 14.5f }, 10, defaults)
                 .SetFont(drawingFont).SetText("A").SetCaretPosition(0);
             xx::XY clippedMin = clippedField->worldMinXY + p.LeftBottom() * clippedField->worldScale;
             xx::XY clippedMax = clippedMin + xx::XY{ 6.5f, 6.5f };
@@ -498,6 +567,5 @@ namespace textinput_smoke {
         game.uiAutoUpdates.Clear();
         for (auto& state : game.keyboard) state.Release();
         for (auto& state : game.mouse) state.Release();
-        game.defaultSkin = std::move(previousSkin);
     }
 }

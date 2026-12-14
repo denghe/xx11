@@ -7,8 +7,7 @@ using namespace scene_ui;
 void SceneUI::InitTextInput(xx::Node& page) {
 	auto make = [this](xx::Node& parent, xx::XY pos, xx::XY size) {
 		auto control = parent.Make<xx::TextInput>();
-		control->SetSkin(CompactSkin());
-		control->Init(20, pos, gg.a7, size, 24);
+		control->Init(20, pos, gg.a7, size, 24, Compact(gg.uiDefaults.textInput));
 		control->onSubmit = [this](std::string const& text) {
 			SetStatus(std::format("TextInput submitted: {}", text));
 		};

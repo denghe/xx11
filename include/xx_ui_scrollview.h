@@ -2,9 +2,27 @@
 #include "xx_node.h"
 #include "xx_scissor.h"
 #include "xx_ui_scale9.h"
-#include "xx_ui_skin.h"
+#include "xx_ui_defaults.h"
 
 namespace xx {
+
+	// Both views use the same track and thumb drawing nodes.
+	struct ScrollBarBase : MouseEventHandlerNode {
+		static constexpr uint32_t cTypeId{ 0x00000511 };
+		bool vertical{}, dragging{};
+		float thumbOffset{}, thumbLength{}, dragOffset{};
+		float baseColorplus{ 1.f };
+		void (*onStateChanged)(ScrollBarBase&, UIState){};
+
+		Scale9& RefTrack() { return At<Scale9>(0); }
+		Scale9& RefThumb() { return At<Scale9>(1); }
+		void SetDefaults(ScrollBarDefaults const& cfg);
+		void SetColorplus(float multiplier);
+		void LayoutParts();
+
+	protected:
+		void RefreshParts(bool force);
+	};
 
 	// Align content to the top-left corner.
 	struct ScrollView : MouseEventHandlerNode, Scissor {
@@ -34,14 +52,8 @@ namespace xx {
 		ScrollView& SetScissorEnabled(bool enabled_ = true);
 		bool IsScissorEnabled() const { return scissorEnabled; }
 
-		struct ScrollBar : MouseEventHandlerNode {
-			static constexpr uint32_t cTypeId{ 0x00000511 };
-			bool vertical{}, dragging{};
-			float thumbOffset{}, thumbLength{}, dragOffset{};
-
-			Scale9& RefTrack() { return At<Scale9>(0); }
-			Scale9& RefThumb() { return At<Scale9>(1); }
-
+		struct ScrollBar : ScrollBarBase {
+			static constexpr uint32_t cTypeId{ 0x00001511 };
 			void TransUpdate() override;
 			void UpdateAppearance(bool force = false);
 			void MousePos2Value();
@@ -51,7 +63,9 @@ namespace xx {
 		};
 
 		// Optional overlay bars: bottom / right, visible only while that axis overflows.
-		// Negative values inherit from this view's skin.
+		// Optional bars can be created long after Init. Keep only their inputs locally.
+		ScrollBarDefaults barDefaults;
+		// Negative overrides use barDefaults, including changes from onStateChanged.
 		float scrollBarWidth{ -1.f }, scrollBarHeight{ -1.f };
 		float scrollBarAlpha[2]{ -1.f, -1.f };
 		bool scrollBarEnabled[2]{};
@@ -66,9 +80,13 @@ namespace xx {
 		void UpdateScrollBars();
 		void UpdateLayout() override;
 
-		void Init(int64_t z_, XY const& position_, XY const& anchor_, XY const& scale_,  XY const& size_, XY const& contentSize_);
+		void Init(int64_t z_, XY const& position_, XY const& anchor_, XY const& scale_, XY const& size_, XY const& contentSize_,
+			ScrollViewDefaults const& defaults_ = GameBase::instance->uiDefaults.scrollView);
 		Scale9& RefBackground() { return At<Scale9>(1); }
-		void SetSkin(Shared<Skin> skin_ = {}) override;
+		Paddings backgroundPaddings{};
+		void (*onStateChanged)(ScrollView&, UIState){};
+		ScrollView& SetDefaults(ScrollViewDefaults const& cfg);
+		void SetColorplus(float value) { RefBackground().s9.colorplus = value; }
 		virtual void TransUpdate() override;
 
 		template<typename T>
@@ -105,7 +123,6 @@ namespace xx {
 		double dragSampleDuration{};
 		bool draggingContent{};
 		Weak<Scale9> background;
-		ScrollViewSkin const* backgroundSkin{};
 		void StopInertia();
 		void RecordDragSample(XY movement, float duration);
 		bool MoveContent(XY pos);

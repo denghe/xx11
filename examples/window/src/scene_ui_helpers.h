@@ -31,26 +31,23 @@ namespace scene_ui {
 		Text(*card, { 20, -50 }, description, 16);
 		return card;
 	}
-	inline xx::Shared<xx::Skin> CompactSkin() {
-		auto skin = xx::MakeShared<xx::Skin>(*gg.defaultSkin);
-		constexpr xx::Paddings paddings{ 12, 18, 12, 18 };
-		auto compact = [&](auto& states) {
-			states.normal.paddings = states.highlight.paddings = states.dark.paddings = paddings;
-		};
-		compact(skin->labelButton);
-		compact(skin->imageLabelButton);
-		skin->checkBox.paddings = paddings;
-		compact(skin->dropDownList);
-		compact(skin->dropDownListItem);
-		skin->slider.paddings = paddings;
-		compact(skin->textInput);
-		return skin;
+	template<typename T>
+	T Compact(T cfg) {
+		cfg.paddings = { 12, 18, 12, 18 };
+		return cfg;
+	}
+	inline xx::UIDefaults CompactListDefaults() {
+		xx::UIDefaults cfg;
+		cfg.font = gg.uiDefaults.font;
+		cfg.dropDownList = Compact(gg.uiDefaults.dropDownList);
+		cfg.dropDownListItem = Compact(gg.uiDefaults.dropDownListItem);
+		cfg.scrollView = gg.uiDefaults.scrollView;
+		return cfg;
 	}
 	inline xx::Shared<xx::LabelButton> Action(xx::Node& parent, xx::XY pos,
 		std::string_view text, std::function<void()> onClick) {
 		auto button = parent.Make<xx::LabelButton>();
-		button->SetSkin(CompactSkin());
-		button->Init(20, pos, gg.a7, 18).SetTextFTR(text).onClicked = std::move(onClick);
+		button->Init(20, pos, gg.a7, 18, {}, Compact(gg.uiDefaults.labelButton)).SetTextFTR(text).onClicked = std::move(onClick);
 		return button;
 	}
 	template<typename T>

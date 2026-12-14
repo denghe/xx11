@@ -27,7 +27,7 @@ namespace logview_smoke {
 
     template<typename Check>
     void Run(xx::GameBase& game, Check&& check) {
-        auto previousSkin = game.defaultSkin;
+        auto previousDefaults = std::exchange(game.uiDefaults, xx::UIDefaults{});
         auto previousMin = game.worldMinXY;
         auto previousMax = game.worldMaxXY;
         auto previousWindowSize = game.windowSize;
@@ -41,7 +41,7 @@ namespace logview_smoke {
         game.windowSize = { 800, 600 };
         game.delta = 1.f / 60.f;
 
-        auto skin = xx::MakeShared<xx::Skin>();
+        auto& defaults = game.uiDefaults;
         auto font = xx::MakeShared<xx::BMFont>();
         font->charArray.fill({});
         font->fontSize = font->lineHeight = 20;
@@ -50,8 +50,8 @@ namespace logview_smoke {
             glyph.width = 8;
             glyph.height = 16;
         }
-        skin->font = font;
-        auto& cfg = skin->scrollView.normal;
+        defaults.font = font;
+        auto& cfg = defaults.scrollView;
         cfg.scrollBarWidth = 12;
         cfg.scrollBarVerticalAlpha = 1;
         for (auto* part : { &cfg.background, &cfg.scrollBarTrack, &cfg.scrollBarThumb }) {
@@ -60,8 +60,6 @@ namespace logview_smoke {
             part->textureScale = 1;
             part->color = xx::RGBA8_White;
         }
-        skin->scrollView.highlight = skin->scrollView.dark = cfg;
-        game.defaultSkin = skin;
         auto root = xx::MakeShared<xx::Node>();
         root->InitRoot(1);
         auto makeView = [&](xx::XY size, int32_t maximum = xx::LogView::cDefaultMaxLogs) {
@@ -441,23 +439,21 @@ namespace logview_smoke {
         }
 
         {
-            auto originalStates = skin->scrollView;
-            auto& normal = skin->scrollView.normal;
-            auto& highlight = skin->scrollView.highlight;
-            auto& dark = skin->scrollView.dark;
-            normal.scrollBarWidth = 12.f;
-            normal.scrollBarColorplus = 0.8f;
-            highlight = normal;
-            highlight.scrollBarWidth = 24.f;
-            highlight.background.color = xx::RGBA8_Green;
-            highlight.colorplus = 1.4f;
-            dark = normal;
-            dark.scrollBarWidth = 8.f;
-            dark.background.color = xx::RGBA8_Blue;
-            dark.colorplus = 0.25f;
-            dark.scrollBarColorplus = 0.3f;
+            auto original = defaults.scrollView;
+            cfg.scrollBarColorplus = 0.8f;
+            cfg.onLogStateChanged = [](xx::LogView& view, xx::UIState state) {
+                using enum xx::UIState;
+                auto& background = view.RefBackground().s9;
+                view.barWidth = state == Disabled ? 8.f : state == Highlight ? 24.f : 12.f;
+                background.color = state == Disabled ? xx::RGBA8_Blue : state == Highlight ? xx::RGBA8_Green : xx::RGBA8_White;
+                background.colorplus = state == Disabled ? 0.25f : state == Highlight ? 1.4f : 1.f;
+            };
+            cfg.onBarStateChanged = [](xx::ScrollBarBase& bar, xx::UIState state) {
+                bar.SetColorplus(state == xx::UIState::Disabled ? 0.375f : 1.f);
+            };
 
             auto view = makeView({ 180, 100 });
+            cfg = original;
             for (int32_t i = 0; i < 20; ++i) view->Append(entry(20, i));
             view->Refresh();
             auto& bar = view->RefScrollBar();
@@ -481,12 +477,11 @@ namespace logview_smoke {
             view->SetEnabledRecursive(true);
             view->Update();
             auto normalRestored = view->enabled && closeTo(view->RefContent().size.x, 168)
-                && closeTo(bar.size.x, 12) && view->RefBackground().s9.color == normal.background.color;
+                && closeTo(bar.size.x, 12) && view->RefBackground().s9.color == original.background.color;
             check(normalApplied && highlightApplied && disabledApplied && normalRestored,
                 "LogView refreshes background, viewport width and scrollbar appearance across hover and disable states");
 
-            skin->scrollView = originalStates;
-            view->SetSkin(skin);
+            view->SetDefaults(original);
             view->SwapRemove();
         }
 
@@ -578,7 +573,7 @@ namespace logview_smoke {
         game.uiHandler.Reset();
         game.uiAutoUpdates.Clear();
         for (auto& state : game.mouse) state.Release();
-        game.defaultSkin = std::move(previousSkin);
+        game.uiDefaults = std::move(previousDefaults);
         game.worldMinXY = previousMin;
         game.worldMaxXY = previousMax;
         game.windowSize = previousWindowSize;

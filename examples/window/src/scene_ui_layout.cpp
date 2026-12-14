@@ -10,8 +10,7 @@ namespace {
 		for (int32_t i = 0; i < (fit ? 2 : rows); ++i) {
 			auto y = contentSize.y - 10 - i * 58.f;
 			auto button = view.MakeContent<xx::LabelButton>();
-			button->SetSkin(scene_ui::CompactSkin());
-			button->Init(31, { 12, y }, gg.a7, float(gg.font0->fontSize))
+			button->Init(31, { 12, y }, gg.a7, float(gg.font0->fontSize), {}, scene_ui::Compact(gg.uiDefaults.labelButton))
 				.SetTextFTR(std::format("Item {:02} - click or drag", i + 1));
 			button->onClicked = [&scene, i] { scene.SetStatus(std::format("ScrollView: item {} clicked without dragging.", i + 1)); };
 			view.MakeContent<xx::Image>()->Init(31, { contentSize.x - 54, y - 6 }, gg.a7,
@@ -38,8 +37,7 @@ void SceneUI::InitScrollView(xx::Node& page) {
 	auto bw = xx::WeakFromThis(both.pointer);
 	for (int32_t axis = 0; axis < 2; ++axis) {
 		auto check = barsCard->Make<xx::CheckBox>();
-		check->SetSkin(CompactSkin());
-		check->Init(20, { 20.f + axis * 218.f, -78 }, gg.a7, { 202, 42 }, true)
+		check->Init(20, { 20.f + axis * 218.f, -78 }, gg.a7, { 202, 42 }, true, Compact(gg.uiDefaults.checkBox))
 			.SetText(axis ? "Vertical" : "Horizontal").onValueChanged = [this, bw, axis](int32_t value) {
 			if (axis) bw->SetVerticalScrollBarEnabled(value != 0);
 			else bw->SetHorizontalScrollBarEnabled(value != 0);
@@ -47,10 +45,9 @@ void SceneUI::InitScrollView(xx::Node& page) {
 		};
 	}
 	auto thickness = barsCard->Make<xx::Slider>();
-	thickness->SetSkin(CompactSkin());
 	thickness->valueToString = [](double value) { return std::format("{:.0f}px", value * 40); };
-	auto initialThickness = both->skin->scrollView.Get(both.pointer).scrollBarWidth;
-	thickness->Init(20, { 20, -128 }, gg.a7, 42, 104, 226, 90, initialThickness / 40.0)("Bar size");
+	auto initialThickness = both->barDefaults.scrollBarWidth;
+	thickness->Init(20, { 20, -128 }, gg.a7, 42, 104, 226, 90, initialThickness / 40.0, Compact(gg.uiDefaults.slider))("Bar size");
 	thickness->callbackWhenBlockMoving = true;
 	thickness->onChanged = [this, bw](double value) {
 		auto size = float(std::round(value * 40));
@@ -59,18 +56,16 @@ void SceneUI::InitScrollView(xx::Node& page) {
 		SetStatus(std::format("ScrollView: horizontal height / vertical width = {:.0f}px.", size));
 	};
 	auto opacity = barsCard->Make<xx::Slider>();
-	opacity->SetSkin(CompactSkin());
 	opacity->valueToString = [](double value) { return std::format("{:.0f}%", value * 100); };
 	opacity->Init(20, { 20, -178 }, gg.a7, 42, 104, 226, 90,
-		both->skin->scrollView.Get(both.pointer).scrollBarVerticalAlpha)("Opacity");
+		both->barDefaults.scrollBarVerticalAlpha, Compact(gg.uiDefaults.slider))("Opacity");
 	opacity->callbackWhenBlockMoving = true;
 	opacity->onChanged = [this, bw](double value) {
 		bw->SetHorizontalScrollBarAlpha(float(value)).SetVerticalScrollBarAlpha(float(value));
 		SetStatus(std::format("ScrollView: scrollbar opacity = {:.0f}%.", value * 100));
 	};
 	auto inertia = motionCard->Make<xx::CheckBox>();
-	inertia->SetSkin(CompactSkin());
-	inertia->Init(20, { 20, -78 }, gg.a7, { 190, 42 }, true).SetText("Inertia").onValueChanged = [this, vw, bw](int32_t value) {
+	inertia->Init(20, { 20, -78 }, gg.a7, { 190, 42 }, true, Compact(gg.uiDefaults.checkBox)).SetText("Inertia").onValueChanged = [this, vw, bw](int32_t value) {
 		vw->SetInertiaEnabled(value != 0);
 		bw->SetInertiaEnabled(value != 0);
 		SetStatus(std::format("ScrollView: release inertia {}.", value ? "enabled" : "disabled"));
@@ -82,9 +77,8 @@ void SceneUI::InitScrollView(xx::Node& page) {
 		SetStatus(std::format("ScrollView: rebuilt both views with {} rows.", rows));
 	});
 	auto speed = motionCard->Make<xx::Slider>();
-	speed->SetSkin(CompactSkin());
 	speed->valueToString = [](double value) { return std::format("{:.1f}x", value * 6); };
-	speed->Init(20, { 20, -128 }, gg.a7, 42, 104, 226, 90, 1.0 / 6)("Wheel");
+	speed->Init(20, { 20, -128 }, gg.a7, 42, 104, 226, 90, 1.0 / 6, Compact(gg.uiDefaults.slider))("Wheel");
 	speed->callbackWhenBlockMoving = true;
 	speed->onChanged = [this, vw, bw](double value) {
 		vw->SetMouseWheelSpeed(float(value * 6));
@@ -131,8 +125,7 @@ void SceneUI::InitLayouter(xx::Node& page) {
 		.DefaultLineHeight(44).Image(gg.tp_base.ui_heart, { 32, 32 })
 		.Text("  Icons and labels", 20).EndLine().LineSpace(10);
 	auto button = layout.target->Make<xx::LabelButton>();
-	button->SetSkin(CompactSkin());
-	button->Init(21, 0, gg.a7, 18).SetTextFTR("Inline action").onClicked = [this] {
+	button->Init(21, 0, gg.a7, 18, {}, Compact(gg.uiDefaults.labelButton)).SetTextFTR("Inline action").onClicked = [this] {
 		SetStatus("Layouter: an inline button receives input at its arranged position.");
 	};
 	layout.Append(*button);

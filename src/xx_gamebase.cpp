@@ -259,8 +259,6 @@ namespace xx {
 
 	GameBase::GameBase() {
 		instance = this;
-		defaultConsoleSkin.Emplace();
-		defaultSkin.Emplace();
 		console.Emplace();
 	}
 

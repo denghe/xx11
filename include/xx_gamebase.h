@@ -6,7 +6,7 @@
 #include "xx_dx11.h"
 #include "xx_grid2dbox.h"
 #include "xx_node.h"
-#include "xx_ui_skin.h"
+#include "xx_ui_defaults.h"
 #include "xx_ui_utils.h"
 #include "xx_bmfont.h"
 #include "xx_input.h"
@@ -121,8 +121,7 @@ namespace xx {
 #endif
         bool autoFullScreen{};
 
-        Shared<UIDefaults> defaultConsoleSkin;
-        Shared<UIDefaults> defaultSkin;
+        UIDefaults uiDefaults{};
         Weak<Node> uiHandler;
         Weak<MouseEventHandlerNode> uiKeyboardHandler;
         Weak<Node> uiKeyboardRoot;

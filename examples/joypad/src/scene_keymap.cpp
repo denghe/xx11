@@ -55,25 +55,11 @@ void SceneKeymap::InitCanvas(bool editor_) {
     canvas->Init();
     toolbar = ui->Make<xx::Node>();
     toolbar->Init();
-    editorSkin = xx::MakeShared<xx::Skin>(*gg.defaultSkin);
-    for (auto* cfg : { &editorSkin->labelButton.normal, &editorSkin->labelButton.highlight,
-        &editorSkin->labelButton.dark }) {
-        cfg->paddings = { 12, 16, 12, 16 };
-    }
-    for (auto* cfg : { &editorSkin->textInput.normal, &editorSkin->textInput.highlight,
-        &editorSkin->textInput.dark }) {
-        cfg->paddings = { 4, 6, 4, 6 };
-    }
-    editorSkin->slider.paddings = { 8, 8, 8, 8 };
-    for (auto* cfg : { &editorSkin->colorPicker.normal, &editorSkin->colorPicker.highlight,
-        &editorSkin->colorPicker.dark }) {
-        cfg->font = gg.defaultSkin->font;
-        cfg->background.color = { 31, 48, 65, 255 };
-    }
+    auto buttonCfg = gg.uiDefaults.labelButton;
+    buttonCfg.paddings = { 12, 16, 12, 16 };
     auto button = [&](XY position, char32_t const* text, auto callback) {
         auto node = toolbar->Make<xx::LabelButton>();
-        node->SetSkin(editorSkin);
-        node->Init(20, position, { 0, .5f }, 22).SetTextFTR(text);
+        node->Init(20, position, { 0, .5f }, 22, {}, buttonCfg).SetTextFTR(text);
         node->onClicked = callback;
         return node;
     };
@@ -88,7 +74,7 @@ void SceneKeymap::InitCanvas(bool editor_) {
         button({ 430, 374 }, U"返回 keymap", [this] { pendingReturn = true; });
         status = toolbar->Make<xx::Label>();
         status->Init(20, { -614, -373 }, { 0, .5f }, 22, muted);
-        BuildLineStyleControls();
+        BuildLineStyleControls(buttonCfg);
     }
     else {
         button({ 448, 374 }, U"编辑布局", [] { gg.SwitchScene<SceneKeymapEditor>(); });
@@ -98,17 +84,18 @@ void SceneKeymap::InitCanvas(bool editor_) {
     escapeWasDown = gg.keyboard[GLFW_KEY_ESCAPE];
 }
 
-void SceneKeymap::BuildLineStyleControls() {
+void SceneKeymap::BuildLineStyleControls(xx::LabelButtonDefaults const& buttonCfg) {
     auto& layout = GetKeymapLayout();
     lineWidthSlider = toolbar->Make<xx::Slider>();
-    lineWidthSlider->SetSkin(editorSkin);
+    auto sliderCfg = gg.uiDefaults.slider;
+    sliderCfg.paddings = { 8, 8, 8, 8 };
     lineWidthSlider->callbackWhenBlockMoving = true;
     lineWidthSlider->valueToString = [](double value) {
         return std::format("{:.1f}px", KeymapMinimumLineWidth
             + value * (KeymapMaximumLineWidth - KeymapMinimumLineWidth));
     };
     lineWidthSlider->Init(20, { -290, 374 }, { 0, .5f }, 38, 62, 170, 68,
-        (layout.lineWidth - KeymapMinimumLineWidth) / (KeymapMaximumLineWidth - KeymapMinimumLineWidth));
+        (layout.lineWidth - KeymapMinimumLineWidth) / (KeymapMaximumLineWidth - KeymapMinimumLineWidth), sliderCfg);
     lineWidthSlider->RefCaption().SetText(U"线宽");
     lineWidthSlider->onChanged = [this](double value) {
         GetKeymapLayout().lineWidth = KeymapMinimumLineWidth
@@ -116,8 +103,7 @@ void SceneKeymap::BuildLineStyleControls() {
         MarkChanged();
     };
     auto colorButton = toolbar->Make<xx::LabelButton>();
-    colorButton->SetSkin(editorSkin);
-    colorButton->Init(20, { 40, 374 }, { 0, .5f }, 22).SetTextFTR(U"线条颜色");
+    colorButton->Init(20, { 40, 374 }, { 0, .5f }, 22, {}, buttonCfg).SetTextFTR(U"线条颜色");
     colorButton->onClicked = [this] { pendingColorDialog = true; };
     lineColorValue = toolbar->Make<xx::Label>();
     lineColorValue->Init(20, { 180, 374 }, { 0, .5f }, 18);
@@ -133,11 +119,12 @@ void SceneKeymap::BuildLineStyleControls() {
     colorDialog->Make<xx::Label>()->Init(110, { -258, -177 }, { 0, .5f }, 18, muted)
         .SetText(U"拖动色板取色，确定后自动保存");
     lineColorPicker = colorDialog->Make<xx::ColorPicker>();
-    lineColorPicker->SetSkin(editorSkin);
+    auto pickerCfg = gg.uiDefaults.colorPicker;
+    pickerCfg.background.color = { 31, 48, 65, 255 };
     lineColorPicker->fontSize = 18;
     lineColorPicker->callbackWhenDragging = true;
     lineColorPicker->colorToString = [](xx::RGBA8 color) { return xx::ColorPicker::ToHex(color, true); };
-    lineColorPicker->Init(110, { -258, -134 }, { 0, 0 }, { 516, 280 }, layout.lineColor, true);
+    lineColorPicker->Init(110, { -258, -134 }, { 0, 0 }, { 516, 280 }, layout.lineColor, true, pickerCfg);
     lineColorPicker->onChanged = [this](xx::RGBA8 color) {
         if (!colorDialogOpen) return;
         GetKeymapLayout().lineColor = color;
@@ -145,8 +132,7 @@ void SceneKeymap::BuildLineStyleControls() {
     };
     auto dialogButton = [&](float x, char32_t const* text, int32_t result) {
         auto node = colorDialog->Make<xx::LabelButton>();
-        node->SetSkin(editorSkin);
-        node->Init(110, { x, -177 }, { 0, .5f }, 22).SetTextFTR(text);
+        node->Init(110, { x, -177 }, { 0, .5f }, 22, {}, buttonCfg).SetTextFTR(text);
         node->onClicked = [this, result] { pendingColorDialogClose = result; };
     };
     dialogButton(80, U"取消", -1);
@@ -210,6 +196,8 @@ void SceneKeymap::BuildTextNodes() {
     textNodes.clear();
     inputs.clear();
     canvas->Clear();
+    auto inputCfg = gg.uiDefaults.textInput;
+    inputCfg.paddings = { 4, 6, 4, 6 };
     auto& entries = GetKeymapLayout().entries;
     for (size_t i = 0; i < entries.size(); ++i) {
         auto& entry = entries[i];
@@ -220,15 +208,14 @@ void SceneKeymap::BuildTextNodes() {
         node->SetVisibleRecursive(false);
         auto input = canvas->Make<xx::TextInput>();
         inputs.push_back(input);
-        input->SetSkin(editorSkin);
         auto size = GetKeymapTextSize(entry);
         // Longer values scroll horizontally inside the input at a legible size.
         size = { std::min(1188.f, std::max(110.f, size.x + 12)),
-            gg.defaultSkin->font->lineHeight * entry.fontSize / gg.defaultSkin->font->fontSize + 8 };
+            gg.uiDefaults.font->lineHeight * entry.fontSize / gg.uiDefaults.font->fontSize + 8 };
         auto pos = entry.textPos;
         auto min = pos - size * entry.anchor;
         pos.x += std::max(0.f, -606.f - min.x) - std::max(0.f, min.x + size.x - 606.f);
-        input->Init(6, pos, entry.anchor, size, entry.fontSize).SetText(entry.text);
+        input->Init(6, pos, entry.anchor, size, entry.fontSize, inputCfg).SetText(entry.text);
         input->color = entry.color;
         input->onChanged = [this, i](std::string const& value) {
             auto& entry = GetKeymapLayout().entries[i];

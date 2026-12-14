@@ -4,7 +4,6 @@
 
 struct SceneKeymap : xx::SceneBase {
     xx::Shared<xx::Node> ui, canvas, toolbar;
-    xx::Shared<xx::Skin> editorSkin;
     xx::Shared<xx::Label> status;
     xx::Shared<xx::LabelButton> dragButton, textButton;
     xx::Shared<xx::Slider> lineWidthSlider;
@@ -26,7 +25,7 @@ struct SceneKeymap : xx::SceneBase {
     float saveAt{};
     void Init();
     void InitCanvas(bool editor_);
-    void BuildLineStyleControls();
+    void BuildLineStyleControls(xx::LabelButtonDefaults const& buttonCfg);
     void OpenLineColorDialog();
     void CloseLineColorDialog(bool apply);
     void RefreshLineColorValue();

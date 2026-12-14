@@ -1,48 +1,72 @@
-﻿#pragma once
 #include "xx_ui_labelbutton.h"
-#include "xx_gamebase.h"
 
 namespace xx {
 
-	// step1
-	LabelButton& LabelButton::Init(int64_t z_, XY position_, XY anchor_
-		, float fontSize_, XY fixedSize_
-	) {
+	LabelButton& LabelButton::Init(int64_t z_, XY position_, XY anchor_, float fontSize_, XY fixedSize_,
+		LabelButtonDefaults const& cfg) {
+		return BeginInit(z_, position_, anchor_, fontSize_, fixedSize_).SetDefaults(cfg).Commit();
+	}
+
+	LabelButton& LabelButton::BeginInit(int64_t z_, XY position_, XY anchor_, float fontSize_, XY fixedSize_) {
 		assert(children.Empty());
-		assert(typeId == cTypeId);
+		assert(IsBaseOf<LabelButton>());
+		assert(fontSize_ > 0 || fixedSize_.y > 0);
 		focused = false;
+		onStateChanged = nullptr;
+		lastState = UIState::Unknown;
 		z = z_;
 		position = position_;
 		anchor = anchor_;
-		fixedSize = fixedSize_;
-		fontSize = fontSize_;
+		size = fixedSize_;
+		autoWidth = size.x <= 0;
+		autoHeight = size.y <= 0;
+		autoFontSize = fontSize_ <= 0;
+		paddingSize = {};
+		auto& label = *Make<Label>();
+		label.z = z + 1;
+		label.anchor = 0;
+		label.color = RGBA8_White;
+		label.fontSize = autoFontSize ? size.y : fontSize_;
+		auto& bg = *Make<Scale9>();
+		bg.z = z;
+		bg.anchor = 0;
+		bg.size = size;
+		return *this;
+	}
 
-		auto& states = skin->labelButton;
-		auto& cfg = states.Get(this);
-		if (fixedSize_.x > 0 || fixedSize_.y > 0) {
-			assert(fontSize_ == 0);
-			fontSize_ = fixedSize.y - cfg.paddings.TopBottom();
-		}
-		else {
-			assert(fontSize_ > 0);
-		}
-		Make<Label>()->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize_, RGBA8_White, cfg.colorplus, cfg.font);
-		textPadding = cfg.paddings.LeftBottom();
-		Make<Scale9>();
+	LabelButton& LabelButton::SetDefaults(LabelButtonDefaults const& cfg) {
+		onStateChanged = cfg.onStateChanged;
+		lastState = UIState::Unknown;
+		auto& label = RefText();
+		paddingSize = cfg.paddings.Total();
+		if (autoFontSize) label.fontSize = size.y - paddingSize.y;
+		label.position = cfg.paddings.LeftBottom();
+		label.bmf = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
+		label.color = cfg.textColor;
+		label.colorplus = cfg.colorplus;
+		RefBackground().Set(cfg.background, cfg.colorplus);
+		return *this;
+	}
+
+	LabelButton& LabelButton::SetColorplus(float v) {
+		RefText().colorplus = RefBackground().s9.colorplus = v;
+		return *this;
+	}
+
+	LabelButton& LabelButton::Commit() {
+		RefText().RebuildGlyphs();
+		FillTransRecursive();
 		return *this;
 	}
 
 	void LabelButton::ApplyLayout() {
 		if (children.len < 2) return;
-		assert(children.len == 2);
-		auto const& cfg = skin->labelButton.Get(this);
-		auto& label = RefText();
-		auto textSize = fontSize > 0 ? fontSize : fixedSize.y - cfg.paddings.TopBottom();
-		auto textPosition = label.position - textPadding + cfg.paddings.LeftBottom();
-		textPadding = cfg.paddings.LeftBottom();
-		label.Init(z + 1, textPosition, label.anchor, textSize, cfg.textColor, cfg.colorplus, cfg.font);
-		if (fixedSize.x > 0) size = fixedSize;
-		else size = label.scale * label.size + cfg.paddings.Total();
-		RefBackground().Init(z, 0, 0, size, cfg.background, cfg.colorplus);
+		ApplyUIState(*this, lastState, GetState());
+		if (autoWidth || autoHeight) {
+			auto measured = RefText().GetScaledSize() + paddingSize;
+			if (autoWidth) size.x = measured.x;
+			if (autoHeight) size.y = measured.y;
+		}
+		RefBackground().size = size;
 	}
 }

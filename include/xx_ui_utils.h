@@ -3,6 +3,17 @@
 
 namespace xx {
 
+	enum class UIState : uint8_t {
+		Normal, Highlight, Disabled, Unknown
+	};
+
+	template<typename T>
+	void ApplyUIState(T& control, UIState& lastState, UIState state) {
+		if (lastState == state) return;
+		lastState = state;
+		if (control.onStateChanged) control.onStateChanged(control, state);
+	}
+
 	inline double Clamp01(double v_) {
 		return v_ < 0 ? 0 : (v_ > 1 ? 1 : v_);
 	}

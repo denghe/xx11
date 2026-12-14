@@ -21,28 +21,12 @@ void SceneChat::Init() {
 	ui->Make<xx::Label>()->Init(10, { -560, 308 }, gg.a7, 20, muted)
 		.SetText("Type a message, then press Enter or Send. Long messages wrap automatically.");
 
-	auto skin = xx::MakeShared<xx::Skin>(*gg.defaultSkin);
-	skin->labelButton.normal.paddings = skin->labelButton.highlight.paddings
-		= skin->labelButton.dark.paddings = { 10, 16, 10, 16 };
-	skin->textInput.normal.paddings = skin->textInput.highlight.paddings
-		= skin->textInput.dark.paddings = { 12, 16, 12, 16 };
-	auto& logSkin = skin->scrollView.normal;
-	logSkin.background.frame = gg.tp_base.ui_dot;
-	logSkin.background.center = { 0, 0, 1, 1 };
-	logSkin.background.textureScale = 1;
-	logSkin.background.color = { 26, 35, 49, 255 };
-	// Background padding extends outside the viewport; keep its right edge flush with the bar.
-	logSkin.backgroundPaddings = { 12, 0, 12, 12 };
-	skin->scrollView.highlight = skin->scrollView.dark = logSkin;
-
 	auto button = [&](xx::XY position, xx::XY size, std::string_view text, std::function<void()> clicked) {
 		auto control = ui->Make<xx::LabelButton>();
-		auto buttonSkin = xx::MakeShared<xx::Skin>(*skin);
+		auto cfg = gg.uiDefaults.labelButton;
 		auto padding = (size.y - 24.f) * 0.5f;
-		buttonSkin->labelButton.normal.paddings = buttonSkin->labelButton.highlight.paddings
-			= buttonSkin->labelButton.dark.paddings = { padding, 16, padding, 16 };
-		control->SetSkin(buttonSkin);
-		control->Init(20, position, gg.a7, 0, size).SetTextFTR(text).onClicked = std::move(clicked);
+		cfg.paddings = { padding, 16, padding, 16 };
+		control->Init(20, position, gg.a7, size, cfg).SetTextFTR(text).onClicked = std::move(clicked);
 	};
 	button({ 144, 360 }, { 184, 48 }, "Long sample", [this] {
 		input->SetTextEx(longSample);
@@ -54,14 +38,23 @@ void SceneChat::Init() {
 	});
 	button({ 460, 360 }, { 100, 48 }, "Back", [] { gg.SwitchScene<SceneMenu>(); });
 
+	auto logCfg = gg.uiDefaults.scrollView;
+	logCfg.background.frame = gg.tp_base.ui_dot;
+	logCfg.background.center = { 0, 0, 1, 1 };
+	logCfg.background.textureScale = 1;
+	logCfg.background.color = { 26, 35, 49, 255 };
+	// Background padding extends outside the viewport. Keep its right edge flush with the bar.
+	logCfg.backgroundPaddings = { 12, 0, 12, 12 };
+	logCfg.onLogStateChanged = nullptr;
+	logCfg.onBarStateChanged = nullptr;
 	messages = ui->Make<xx::LogView>();
-	messages->SetSkin(skin);
-	messages->Init(20, { -548, 256 }, gg.a7, 1, { 1108, 496 });
+	messages->Init(20, { -548, 256 }, gg.a7, 1, { 1108, 496 }, xx::LogView::cDefaultMaxLogs, logCfg);
 	messages->SetFont(gg.font0);
 
+	auto inputCfg = gg.uiDefaults.textInput;
+	inputCfg.paddings = { 12, 16, 12, 16 };
 	input = ui->Make<xx::TextInput>();
-	input->SetSkin(skin);
-	input->Init(20, { -560, -276 }, gg.a7, { 992, 64 }, 24);
+	input->Init(20, { -560, -276 }, gg.a7, { 992, 64 }, 24, inputCfg);
 	input->SetPlaceholder(U"输入消息 / Type a message...");
 	input->onSubmit = [this](std::string const&) { Send(); };
 	button({ 448, -276 }, { 112, 64 }, "Send", [this] { Send(); });

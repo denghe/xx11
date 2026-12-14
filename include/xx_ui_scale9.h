@@ -18,7 +18,7 @@ namespace xx {
 		// Copy drawing inputs; call FillTrans after completing changes.
 		Scale9& Set(Frame const& frame_, UVRect center_
 			, XY textureScale_ = 1, RGBA8 color_ = RGBA8_White, float colorplus_ = 1.f);
-		// Apply a complete skin appearance, including clearing an empty border.
+		// Apply a complete appearance, including clearing an empty border.
 		Scale9& Set(S9Cfg const& cfg_, float colorplus_ = 1.f);
 
 		virtual void TransUpdate() override;

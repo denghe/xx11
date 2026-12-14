@@ -37,7 +37,7 @@ void SceneS9BTest::Init() {
 	ui->Make<xx::Label>()->Init(1, { -610, 330 }, { 0, .5f }, 16)
 		.SetText("common_bg + common_bg_border");
 	ui->Make<xx::Label>()->Init(1, { -610, 300 }, { 0, .5f }, 16).SetText("Esc: back to menu");
-	auto checkDefaults = gg.defaultSkin->checkBox;
+	auto checkDefaults = gg.uiDefaults.checkBox;
 	checkDefaults.paddings = { 12, 12, 12, 12 };
 	auto borderCheckBox = ui->Make<xx::CheckBox>();
 	borderCheckBox->BeginInit(2, { -180, 355 }, gg.a5, { 160, 44 }, borderEnabled)
@@ -46,7 +46,7 @@ void SceneS9BTest::Init() {
 		borderEnabled = value != 0;
 		UpdateS9B();
 	};
-	auto sliderDefaults = gg.defaultSkin->slider;
+	auto sliderDefaults = gg.uiDefaults.slider;
 	sliderDefaults.paddings = { 10, 12, 10, 12 };
 	auto texScaleSlider = ui->Make<xx::Slider>();
 	texScaleSlider->callbackWhenBlockMoving = true;

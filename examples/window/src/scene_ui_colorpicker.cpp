@@ -71,7 +71,6 @@ void SceneColorPicker::Init() {
 		, xx::RGBA8 color, bool alphaEnabled) {
 		auto& state = panels[index];
 		auto picker = panel.Make<xx::ColorPicker>();
-		picker->SetSkin(CompactSkin());
 		// Set before Init: the hex label caches the text produced during Init.
 		picker->colorToString = [alphaEnabled](xx::RGBA8 c) { return xx::ColorPicker::ToHex(c, alphaEnabled); };
 		picker->Init(20, { 20, cPickerTop }, gg.a7, { cContentW, pickerHeight }, color, alphaEnabled);

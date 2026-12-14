@@ -5,35 +5,200 @@
 
 namespace xx {
 
-	// Both variants use the same layout, but own their popups differently.
+	// Both fields snapshot their child inputs here. A popup may be built much later.
 	template<typename T>
-	static void ApplyDropDownListLayout(T& list, bool open) {
-		if (list.children.len < 3) return;
-		auto const& cfg = list.skin->dropDownList.Get(&list);
-		auto height = list.size.y - cfg.paddings.TopBottom();
-		list.RefSelectedText().Init(list.z + 1, cfg.paddings.LeftBottom(), 0, height, cfg.textColor, cfg.colorplus, cfg.font);
-		list.RefArrow().Init(list.z + 2, { list.size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 },
-			cfg.icon, XY{ height }, true, {}, RGBA8_White, cfg.colorplus);
-		list.RefBackground().Init(list.z, 0, 0, list.size, cfg.background, cfg.colorplus);
-		if (open) list.RefPopupBackground().Set(cfg.popup, cfg.colorplus);
+	static void SetFieldAppearance(T& list, DropDownListDefaults const& cfg) {
+		list.RefBackground().size = list.size;
+		auto h = list.size.y - cfg.paddings.TopBottom();
+		auto& text = list.RefSelectedText();
+		text.position = cfg.paddings.LeftBottom();
+		if (cfg.font) text.bmf = cfg.font;
+		text.fontSize = h;
+		text.color = cfg.textColor;
+		text.colorplus = cfg.colorplus;
+		if (!text.text.empty()) text.RebuildGlyphs();
+
+		auto& arrow = list.RefArrow();
+		arrow.position = { list.size.x - cfg.paddings.right, cfg.paddings.bottom };
+		arrow.size = h;
+		arrow.frame = cfg.icon;
+		arrow.color = RGBA8_White;
+		arrow.colorplus = cfg.colorplus;
+		arrow.RebuildScale();
+
+		list.RefBackground().Set(cfg.background, cfg.colorplus);
+		if (list.IsOpen()) list.RefPopupBackground().Set(cfg.popup, cfg.colorplus);
 	}
 
-	void DropDownList::ApplyLayout() { ApplyDropDownListLayout(*this, children.len == 6); }
-	void DropDownList2::ApplyLayout() { ApplyDropDownListLayout(*this, IsOpen()); }
-
-	template<typename T>
-	static void ApplyDropDownListItemLayout(T& item) {
-		if (item.children.len < 2) return;
-		auto const& cfg = item.skin->dropDownListItem.Get(&item);
-		XY imgSize{ item.size.y - cfg.paddings.TopBottom() };
-		auto markerColor = item.idx == item.owner->selectedIndex ? cfg.selectedMarkerColor : cfg.markerColor;
-		item.RefSelectionMarker().Init(item.z, cfg.paddings.LeftBottom(), 0, cfg.icon, imgSize, true, {}, markerColor, cfg.colorplus);
-		item.RefText().Init(item.z, cfg.paddings.LeftBottom() + XY{ imgSize.x, 0 }, 0,
-			imgSize.y, cfg.textColor, cfg.colorplus, cfg.font);
+	void DropDownList::SetAppearance(DropDownListDefaults const& cfg) {
+		popup = cfg.popup;
+		SetFieldAppearance(*this, cfg);
 	}
 
-	void DropDownListItem::ApplyLayout() { ApplyDropDownListItemLayout(*this); }
-	void DropDownList2Item::ApplyLayout() { ApplyDropDownListItemLayout(*this); }
+	void DropDownList2::SetAppearance(DropDownListDefaults const& cfg) {
+		popupDefaults.background = cfg.popup;
+		popupDefaults.colorplus = cfg.colorplus;
+		SetFieldAppearance(*this, cfg);
+	}
+
+	void DropDownList::SetPopupColor(RGBA8 color) {
+		popup.color = color;
+		if (IsOpen()) RefPopupBackground().s9.color = color;
+	}
+
+	void DropDownList2::SetPopupColor(RGBA8 color) {
+		popupDefaults.background.color = color;
+		if (IsOpen()) RefPopupBackground().s9.color = color;
+	}
+
+	void DropDownList::SetColorplus(float v) {
+		RefSelectedText().colorplus = RefArrow().colorplus = RefBackground().s9.colorplus = v;
+		if (IsOpen()) RefPopupBackground().s9.colorplus = v;
+	}
+
+	void DropDownList2::SetColorplus(float v) {
+		RefSelectedText().colorplus = RefArrow().colorplus = RefBackground().s9.colorplus = v;
+		popupDefaults.colorplus = v;
+		if (IsOpen()) RefPopupBackground().s9.colorplus = v;
+	}
+
+	template<typename T>
+	static void SetFieldDefaults(T& list, UIDefaults const& defaults) {
+		auto const& fallback = defaults.font ? defaults.font : GameBase::instance->uiDefaults.font;
+		if (!defaults.dropDownList.font) list.RefSelectedText().bmf = fallback;
+		list.SetAppearance(defaults.dropDownList);
+		list.itemDefaults = defaults.dropDownListItem;
+		if (!list.itemDefaults.font) list.itemDefaults.font = fallback;
+		if (list.IsOpen()) {
+			for (int32_t i = 0; i < list.items.len; ++i) list.ItemsAt(i)->SetDefaults(list.itemDefaults);
+		}
+	}
+
+	DropDownList& DropDownList::SetDefaults(UIDefaults const& defaults) {
+		lastState = UIState::Unknown;
+		onStateChanged = defaults.dropDownList.onStateChanged;
+		SetFieldDefaults(*this, defaults);
+		return *this;
+	}
+
+	DropDownList2& DropDownList2::SetDefaults(UIDefaults const& defaults) {
+		lastState = UIState::Unknown;
+		onStateChanged = defaults.dropDownList.onStateChanged2;
+		// The field styles the popup background. Only the scrollbars have independent states.
+		static_cast<ScrollBarDefaults&>(popupDefaults) = defaults.scrollView;
+		SetFieldDefaults(*this, defaults);
+		if (IsOpen()) RefPopupScrollView().SetDefaults(popupDefaults);
+		return *this;
+	}
+
+	// Preserve the active state's insets without retaining another copy of its defaults.
+	static void ResizeDropDownParts(Label& text, Image& icon, float dy) {
+		icon.size += dy;
+		icon.RebuildScale();
+		text.fontSize += dy;
+		text.RebuildGlyphs();
+	}
+
+	template<typename T>
+	static void ApplyFieldLayout(T& list, UIState& lastState) {
+		auto& bg = list.RefBackground();
+		if (bg.size != list.size) {
+			auto delta = list.size - bg.size;
+			bg.size = list.size;
+			list.RefArrow().position.x += delta.x;
+			if (delta.y) ResizeDropDownParts(list.RefSelectedText(), list.RefArrow(), delta.y);
+		}
+		ApplyUIState(list, lastState, list.GetState());
+	}
+
+	void DropDownList::ApplyLayout() {
+		if (children.len < 3) return;
+		ApplyFieldLayout(*this, lastState);
+		totalSize = { size.x, size.y * items.len };
+		if (!IsOpen() || RefPopupBackground().size == totalSize) return;
+		RefPopupBackground().size = children[4]->size = totalSize;
+		for (auto& row : children[4]->children) {
+			auto item = static_cast<DropDownListItem*>(row.pointer);
+			item->size.x = size.x;
+			item->position.y = totalSize.y - size.y * item->idx;
+		}
+	}
+
+	void DropDownList2::ApplyLayout() {
+		if (children.len < 3) return;
+		ApplyFieldLayout(*this, lastState);
+	}
+
+	template<typename T>
+	static void SetRowAppearance(T& item, DropDownListItemDefaults const& cfg, bool markerSelected) {
+		auto h = item.size.y - cfg.paddings.TopBottom();
+		auto& marker = item.RefSelectionMarker();
+		marker.position = cfg.paddings.LeftBottom();
+		marker.size = h;
+		marker.frame = cfg.icon;
+		marker.color = markerSelected ? cfg.selectedMarkerColor : cfg.markerColor;
+		marker.colorplus = cfg.colorplus;
+		marker.RebuildScale();
+		auto& text = item.RefText();
+		text.position = marker.position + XY{ h, 0 };
+		if (cfg.font) text.bmf = cfg.font;
+		text.fontSize = h;
+		text.color = cfg.textColor;
+		text.colorplus = cfg.colorplus;
+		if (!text.text.empty()) text.RebuildGlyphs();
+	}
+
+	void DropDownListItem::SetAppearance(DropDownListItemDefaults const& cfg) {
+		markerColor = cfg.markerColor;
+		selectedMarkerColor = cfg.selectedMarkerColor;
+		markerSelected = owner && idx == owner->selectedIndex;
+		SetRowAppearance(*this, cfg, markerSelected);
+	}
+
+	void DropDownList2Item::SetAppearance(DropDownListItemDefaults const& cfg) {
+		markerColor = cfg.markerColor;
+		selectedMarkerColor = cfg.selectedMarkerColor;
+		markerSelected = owner && idx == owner->selectedIndex;
+		SetRowAppearance(*this, cfg, markerSelected);
+	}
+
+	void DropDownListItem::SetDefaults(DropDownListItemDefaults const& cfg) {
+		lastState = UIState::Unknown;
+		onStateChanged = cfg.onStateChanged;
+		SetAppearance(cfg);
+	}
+
+	void DropDownList2Item::SetDefaults(DropDownListItemDefaults const& cfg) {
+		lastState = UIState::Unknown;
+		onStateChanged = cfg.onStateChanged2;
+		SetAppearance(cfg);
+	}
+
+	// The selection marker and pointer highlight are independent.
+	template<typename T>
+	static void ApplyRowLayout(T& item, UIState& lastState, bool& markerSelected, RGBA8 normal, RGBA8 selected) {
+		if (item.children.len < 2 || !item.owner) return;
+		if (auto dy = item.owner->size.y - item.size.y) {
+			item.size.y = item.owner->size.y;
+			item.RefText().position.x += dy;
+			ResizeDropDownParts(item.RefText(), item.RefSelectionMarker(), dy);
+		}
+		if (markerSelected != (item.idx == item.owner->selectedIndex)) {
+			markerSelected = item.idx == item.owner->selectedIndex;
+			item.RefSelectionMarker().color = markerSelected ? selected : normal;
+		}
+		auto state = !item.enabled || !item.owner->enabled ? UIState::Disabled
+			: item.highLight ? UIState::Highlight : UIState::Normal;
+		ApplyUIState(item, lastState, state);
+	}
+
+	void DropDownListItem::ApplyLayout() {
+		ApplyRowLayout(*this, lastState, markerSelected, markerColor, selectedMarkerColor);
+	}
+
+	void DropDownList2Item::ApplyLayout() {
+		ApplyRowLayout(*this, lastState, markerSelected, markerColor, selectedMarkerColor);
+	}
 
 	DropDownListItem* DropDownList::ItemsAt(int32_t idx_) const {
 		assert(children.len == 6);	// While the popup list is open.
@@ -41,54 +206,61 @@ namespace xx {
 		return (DropDownListItem*)children[4]->children[idx_].pointer;
 	}
 
-	// init step 1/2
-	DropDownList& DropDownList::InitBegin(int64_t z_, XY position_, XY anchor_, XY fixedSize_) {
-		assert(typeId == cTypeId);
-		focused = false;
-		z = z_;
-		position = position_;
-		anchor = anchor_;
-		size = fixedSize_;
-		FillTrans();
-		return *this;
+	template<typename T>
+	static T& InitField(T& list, UIDefaults const& defaults) {
+		auto& label = *list.template Make<Label>();
+		label.z = list.z + 1;
+		label.anchor = 0;
+		auto& arrow = *list.template Make<Image>();
+		arrow.z = list.z + 2;
+		arrow.anchor = { 1, 0 };
+		auto& bg = *list.template Make<Scale9>();
+		bg.z = list.z;
+		bg.anchor = 0;
+		return list.SetDefaults(defaults);
 	}
 
-	// init step 2/2
-	// Populate items with items.Add(...) before calling InitEnd.
+	DropDownList& DropDownList::InitBegin(int64_t z_, XY position_, XY anchor_, XY fixedSize_,
+		UIDefaults const& defaults) {
+		assert(children.Empty());
+		focused = false;
+		InitDerived<DropDownList>(z_, position_, anchor_, scale, fixedSize_);
+		return InitField(*this, defaults);
+	}
+
+	DropDownList2& DropDownList2::InitBegin(int64_t z_, XY position_, XY anchor_, XY fixedSize_,
+		UIDefaults const& defaults) {
+		RemovePopup();
+		SetToUIHandler(false);
+		children.Clear();
+		focused = pressedInScissor = false;
+		InitDerived<DropDownList2>(z_, position_, anchor_, scale, fixedSize_);
+		return InitField(*this, defaults);
+	}
+
 	void DropDownList::InitEnd(int32_t selectedIndex_) {
-		selectedIndex = selectedIndex_;
-		totalSize = { size.x, size.y * items.len };
-		auto& states = skin->dropDownList;
-		auto& cfg = states.Get(this);
-		auto fontSize = size.y - cfg.paddings.TopBottom();
-		label = Make<Label>();
-		label->Init(z + 1, cfg.paddings.LeftBottom(), 0, fontSize, RGBA8_White, cfg.colorplus, cfg.font).SetText(items[selectedIndex]);
-			
-		XY imgSize{ size.y - cfg.paddings.TopBottom() };
-		XY imgPos{ size.x - cfg.paddings.right, cfg.paddings.bottom };
-		Make<Image>()->Init(z + 2, imgPos, {1, 0}, cfg.icon, imgSize);
-
-		Make<Scale9>();
+		SetSelectedIndex(selectedIndex_);
 		FillTransRecursive();
-
-		onClicked = [w = WeakFromThis(this)] {
-			assert(w);
-			w->PopList();
-		};
+		onClicked = [w = WeakFromThis(this)] { if (w) w->PopList(); };
 	}
 
 	void DropDownList::SetSelectedIndex(int32_t selectedIndex_) {
-		selectedIndex = selectedIndex_;
-		label->SetText(items[selectedIndex]);
+		if (!items.Empty() && (selectedIndex_ < 0 || selectedIndex_ >= items.len)) return;
+		auto previous = selectedIndex;
+		selectedIndex = items.Empty() ? -1 : selectedIndex_;
+		if (selectedIndex < 0) RefSelectedText().Clear();
+		else RefSelectedText().SetText(items[selectedIndex]);
+		if (IsOpen() && previous != selectedIndex) {
+			if (previous >= 0) ItemsAt(previous)->FillTransRecursive();
+			if (selectedIndex >= 0) ItemsAt(selectedIndex)->FillTransRecursive();
+		}
 	}
 
 	void DropDownList::PopList() {
-		auto& states = skin->dropDownList;
-		auto& cfg = states.Get(this);
-		auto& popup = cfg.popup;
+		if (children.len != 3 || items.Empty()) return;
 		auto itemsBorder = Make<Scale9>();
 		itemsBorder->enabled = enabled;
-		itemsBorder->Init(z + 1000, 0, { 0, 1 }, totalSize, popup, cfg.colorplus);
+		itemsBorder->Init(z + 1000, 0, { 0, 1 }, totalSize, popup, RefBackground().s9.colorplus);
 		itemsBorder->inParentArea = false;
 
 		auto itemsContent = Make<Node>();
@@ -97,7 +269,6 @@ namespace xx {
 
 		for (int32_t i = 0; i < items.len; ++i) {
 			auto item = itemsContent->Make<DropDownListItem>();
-			item->SetSkin(skin);
 			item->enabled = enabled;
 			item->Init(z + 1001, WeakFromThis(this), i, false);
 		}
@@ -115,15 +286,32 @@ namespace xx {
 		RefPopupDismissArea().onOutsideClicked();	// unsafe
 		if (selectedIndex != idx_) {
 			selectedIndex = idx_;
-			label->SetText(items[idx_]);
+			RefSelectedText().SetText(items[idx_]);
 			onSelectedIndexChanged(idx_);
 		}
 	}
 
 
-	/*********************************************************************************************/
-	/*********************************************************************************************/
+	template<typename T>
+	static void InitRow(T& item) {
+		auto& marker = *item.template Make<Image>();
+		marker.z = item.z;
+		marker.anchor = 0;
+		auto& text = *item.template Make<Label>();
+		text.z = item.z;
+		text.anchor = 0;
+		item.SetDefaults(item.owner->itemDefaults);
+		text.AssignText(item.owner->items[item.idx]);
+		text.RebuildGlyphs();
+		item.FillTransRecursive();
+	}
 
+	void DropDownList2Item::Init(int64_t z_, Weak<DropDownList2> owner_, int32_t idx_) {
+		owner = std::move(owner_);
+		idx = idx_;
+		InitDerived<DropDownList2Item>(z_, {}, { 0, 1 }, 1, owner->size);
+		InitRow(*this);
+	}
 
 	void DropDownListItem::Init(int64_t z_, Weak<DropDownList> owner_, int32_t idx_, bool highLight_) {
 		assert(typeId == cTypeId);
@@ -136,10 +324,7 @@ namespace xx {
 		anchor = { 0, 1 };
 		FillTrans();
 
-		Make<Image>();
-		Make<Label>();
-		FillTransRecursive();
-		RefText().SetText(owner->items[idx_]);
+		InitRow(*this);
 	}
 
 	void DropDownListItem::SetHighLight(bool b) {

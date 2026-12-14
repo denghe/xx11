@@ -9,11 +9,11 @@
 namespace xx {
 
 	static bool IsScrollKeyboardHandlerForScrollView(MouseEventHandlerNode const* handler) {
-		return handler && (handler->IsBaseOf<ScrollView>() || handler->IsBaseOf<ScrollView::ScrollBar>()
-			|| handler->IsBaseOf<LogView>() || handler->IsBaseOf<LogView::ScrollBar>());
+		return handler && (handler->IsBaseOf<ScrollView>() || handler->IsBaseOf<ScrollBarBase>() || handler->IsBaseOf<LogView>());
 	}
 
-	void ScrollView::Init(int64_t z_, XY const& position_, XY const& anchor_, XY const& scale_, XY const& size_, XY const& contentSize_) {
+	void ScrollView::Init(int64_t z_, XY const& position_, XY const& anchor_, XY const& scale_, XY const& size_, XY const& contentSize_,
+		ScrollViewDefaults const& defaults_) {
 		SetToUIHandler(false);
 		StopInertia();
 		draggingContent = false;
@@ -37,17 +37,24 @@ namespace xx {
 		background = Make<Scale9>();
 		background->inParentArea = false;
 		background->scissor = WeakFromThis(this);
-		UpdateBackground();
-		UpdateScrollBars();
+		SetDefaults(defaults_);
 		TryRegisterAutoUpdate();
 		TryRegisterLayoutUpdate();
 	}
 
-	void ScrollView::SetSkin(Shared<Skin> skin_) {
-		Node::SetSkin(std::move(skin_));
-		scrollBarsDirty = true;
+	ScrollView& ScrollView::SetDefaults(ScrollViewDefaults const& cfg) {
+		assert(background);
+		barDefaults = cfg;
+		backgroundPaddings = cfg.backgroundPaddings;
+		background->Set(cfg.background, cfg.colorplus);
+		onStateChanged = cfg.onStateChanged;
+		lastState = UIState::Unknown;
+		for (auto& bar : scrollBars) {
+			if (bar) bar->SetDefaults(barDefaults);
+		}
 		UpdateBackground();
 		UpdateScrollBars();
+		return *this;
 	}
 
 	void ScrollView::TransUpdate() {
@@ -59,17 +66,15 @@ namespace xx {
 
 	void ScrollView::UpdateBackground() {
 		if (!background) return;
-		auto const& cfg = skin->scrollView.Get(this);
-		backgroundSkin = &cfg;
-		auto const& paddings = cfg.backgroundPaddings;
-		auto backgroundSize = size + paddings.Total();
-		auto backgroundPosition = anchor * backgroundSize - paddings.LeftBottom();
+		ApplyUIState(*this, lastState, GetState());
+		background->size = size + backgroundPaddings.Total();
+		background->position = anchor * background->size - backgroundPaddings.LeftBottom();
+		background->anchor = anchor;
 		background->visible = visible;
 		background->enabled = enabled;
 		background->alpha = alpha;
-		background->Init(z == std::numeric_limits<int64_t>::min() ? z : z - 1,
-			backgroundPosition, anchor, backgroundSize,
-			cfg.background, cfg.colorplus);
+		background->z = z == std::numeric_limits<int64_t>::min() ? z : z - 1;
+		background->FillTrans();
 	}
 
 	ScrollView& ScrollView::SetMouseWheelSpeed(float multiplier_) {
@@ -153,6 +158,7 @@ namespace xx {
 			bar->InitDerived<ScrollBar>(z, {}, {}, { 1, 1 }, {});
 			bar->Make<Scale9>();
 			bar->Make<Scale9>();
+			bar->SetDefaults(barDefaults);
 			bar->TryRegisterAutoUpdate();
 			scrollBars[axis] = bar;
 		}
@@ -168,7 +174,7 @@ namespace xx {
 		}
 		// Visibility and z are written before FillTrans; keep all layout work live.
 		GameBase::UIHoverCacheSuspension hoverScope(*GameBase::instance);
-		auto const& cfg = skin->scrollView.Get(this);
+		auto const& cfg = barDefaults;
 		auto width = std::max(0.f, std::min(scrollBarWidth < 0.f ? cfg.scrollBarWidth : scrollBarWidth, size.x));
 		auto height = std::max(0.f, std::min(scrollBarHeight < 0.f ? cfg.scrollBarHeight : scrollBarHeight, size.y));
 		bool shown[2]{ scrollBarEnabled[0] && dragLimit.x < 0 && height > 0,
@@ -182,7 +188,6 @@ namespace xx {
 		};
 		findMaxZ(findMaxZ, children[0].pointer);
 		if (barZ < std::numeric_limits<int64_t>::max()) ++barZ;
-		auto thumbZ = barZ < std::numeric_limits<int64_t>::max() ? barZ + 1 : barZ;
 		for (int32_t axis = 0; axis < 2; ++axis) {
 			auto bar = scrollBars[axis].TryGetPointer();
 			if (!bar) continue;
@@ -200,8 +205,8 @@ namespace xx {
 			bar->z = barZ;
 			bar->position = vertical ? XY{ size.x - width, shown[0] ? height : 0.f } : XY{};
 			bar->size = bar->visible ? (vertical ? XY{ width, length } : XY{ length, height }) : XY{};
-			bar->FillTrans();
 			if (!bar->visible) {
+				bar->FillTrans();
 				continue;
 			}
 			auto contentLength = vertical ? children[0]->size.y : children[0]->size.x;
@@ -211,15 +216,43 @@ namespace xx {
 			auto value = vertical ? (children[0]->position.y - basePos.y) / dragLimit.y
 				: children[0]->position.x / dragLimit.x;
 			bar->thumbOffset = (length - bar->thumbLength) * std::clamp(value, 0.f, 1.f);
-			bar->RefTrack().Init(barZ, {}, {}, bar->size,
-				cfg.scrollBarTrack);
-			bar->RefThumb().Init(thumbZ,
-				vertical ? XY{ 0.f, bar->thumbOffset } : XY{ bar->thumbOffset, 0.f }, {},
-				vertical ? XY{ width, bar->thumbLength } : XY{ bar->thumbLength, height },
-				cfg.scrollBarThumb);
-			bar->UpdateAppearance(true);
+			bar->LayoutParts();
+			bar->FillTrans();
 		}
 		scrollBarsDirty = false;
+	}
+
+	void ScrollBarBase::SetDefaults(ScrollBarDefaults const& cfg) {
+		onStateChanged = cfg.onBarStateChanged;
+		lastState = UIState::Unknown;
+		baseColorplus = std::max(0.f, cfg.scrollBarColorplus);
+		RefTrack().Set(cfg.scrollBarTrack, baseColorplus);
+		RefThumb().Set(cfg.scrollBarThumb, baseColorplus);
+	}
+
+	void ScrollBarBase::SetColorplus(float multiplier) {
+		RefTrack().s9.colorplus = RefThumb().s9.colorplus = baseColorplus * multiplier;
+	}
+
+	void ScrollBarBase::LayoutParts() {
+		auto& track = RefTrack();
+		auto& thumb = RefThumb();
+		track.z = z;
+		track.anchor = {};
+		track.size = size;
+		thumb.z = z < std::numeric_limits<int64_t>::max() ? z + 1 : z;
+		thumb.anchor = {};
+		thumb.position = vertical ? XY{ 0, thumbOffset } : XY{ thumbOffset, 0 };
+		thumb.size = vertical ? XY{ size.x, thumbLength } : XY{ thumbLength, size.y };
+	}
+
+	void ScrollBarBase::RefreshParts(bool force) {
+		auto state = !enabled || (parent && !parent->enabled) ? UIState::Disabled
+			: focused ? UIState::Highlight : UIState::Normal;
+		if (!force && state == lastState) return;
+		ApplyUIState(*this, lastState, state);
+		RefTrack().FillTrans();
+		RefThumb().FillTrans();
 	}
 
 	void ScrollView::ScrollBar::TransUpdate() {
@@ -232,20 +265,9 @@ namespace xx {
 		if (children.len < 2) return;
 		auto& g = *GameBase::instance;
 		auto captured = dragging && g.uiHandler.TryGetPointer() == this && g.mouse[GLFW_MOUSE_BUTTON_LEFT];
-		auto nextFocused = enabled && visible && parent && parent->enabled && parent->visible
+		focused = enabled && visible && parent && parent->enabled && parent->visible
 			&& (MousePosInArea() || captured);
-		if (!force && focused == nextFocused) return;
-		focused = nextFocused;
-		auto view = static_cast<ScrollView*>(parent.TryGetPointer());
-		// The two bars share the view's skin, but choose their hover state independently.
-		auto const& cfg = (view ? view->skin : skin)->scrollView.Get(this);
-		auto& track = RefTrack();
-		auto& thumb = RefThumb();
-		auto colorplus = std::max(0.f, cfg.scrollBarColorplus);
-		track.Set(cfg.scrollBarTrack, colorplus);
-		thumb.Set(cfg.scrollBarThumb, colorplus);
-		track.FillTrans();
-		thumb.FillTrans();
+		RefreshParts(force);
 	}
 
 	void ScrollView::ScrollBar::MousePos2Value() {
@@ -290,9 +312,9 @@ namespace xx {
 			for (int32_t i = 0; i <= GLFW_MOUSE_BUTTON_LAST; ++i) {
 				if (g.mouse[i]) return 0;
 			}
-			if (!handler->IsBaseOf<Button>()) return 0;
-			static_cast<Button*>(handler)->pressedInScissor = false;
-			static_cast<Button*>(handler)->LostFocus();
+			if (!handler->IsBaseOf<ButtonBase>()) return 0;
+			static_cast<ButtonBase*>(handler)->pressedInScissor = false;
+			static_cast<ButtonBase*>(handler)->LostFocus();
 		}
 		return 1;
 	}
@@ -460,16 +482,11 @@ namespace xx {
 		else if (!isHovered && keyboardHandler.pointer == this) {
 			eb.SetUIKeyboardHandler({});
 		}
-		auto stateChanged = backgroundSkin != &skin->scrollView.Get(this);
-		if (hovered != isHovered) {
-			hovered = isHovered;
-			stateChanged = true;
-		}
-		if (stateChanged) {
+		hovered = isHovered;
+		if (GetState() != lastState) {
 			UpdateBackground();
-			// State configs can also alter bar dimensions and opacity. SetEnabledRecursive
-			// only changes flags, so refresh those derived properties here as well.
-			scrollBarsDirty = true;
+			// A callback can change dimensions and opacity. Recursive enablement
+			// also changes the flags that drive each bar's independent state.
 			UpdateScrollBars();
 		}
 		if (!active || children.Empty()) {

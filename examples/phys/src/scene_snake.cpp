@@ -121,24 +121,24 @@ void SceneSnake::Init() {
     label({20, -174}, "Snake scale", 19, xx::RGBA8_White);
     label({20, -258}, "Body segments  /  0 - 100", 19, xx::RGBA8_White);
 
-    auto skin = xx::MakeShared<xx::Skin>(*gg.defaultSkin);
-    skin->slider.paddings = {8, 0, 8, 0};
-    skin->slider.background.color = {25, 38, 49, 255};
-    skin->slider.bar.color = accent;
-    skin->slider.textColor = xx::RGBA8_White;
-    skin->slider.onStateChanged = nullptr;
-    skin->textInput.normal.paddings = skin->textInput.highlight.paddings
-        = skin->textInput.dark.paddings = {8, 12, 8, 12};
-    skin->labelButton.normal.paddings = skin->labelButton.highlight.paddings
-        = skin->labelButton.dark.paddings = {8, 20, 8, 20};
-    skin->checkBox.paddings = {8, 20, 8, 20};
+    auto sliderCfg = gg.uiDefaults.slider;
+    sliderCfg.paddings = {8, 0, 8, 0};
+    sliderCfg.background.color = {25, 38, 49, 255};
+    sliderCfg.bar.color = accent;
+    sliderCfg.textColor = xx::RGBA8_White;
+    sliderCfg.onStateChanged = nullptr;
+    auto inputCfg = gg.uiDefaults.textInput;
+    inputCfg.paddings = {8, 12, 8, 12};
+    auto buttonCfg = gg.uiDefaults.labelButton;
+    buttonCfg.paddings = {8, 20, 8, 20};
+    auto boxCfg = gg.uiDefaults.checkBox;
+    boxCfg.paddings = {8, 20, 8, 20};
 
     auto slider = [&](float y, double value, std::function<std::string(double)> format,
                       std::function<void(double)> changed, bool live = true) {
         auto control = panel->Make<xx::Slider>();
-        control->SetSkin(skin);
         control->valueToString = std::move(format);
-        control->Init(102, {20, y}, gg.a7, 36, 0, 178, 66, value)("");
+        control->Init(102, {20, y}, gg.a7, 36, 0, 178, 66, value, sliderCfg)("");
         control->callbackWhenBlockMoving = live;
         control->onChanged = std::move(changed);
     };
@@ -173,8 +173,7 @@ void SceneSnake::Init() {
 
     auto button = [&](XY position, XY size, std::string_view text, std::function<void()> clicked) {
         auto control = panel->Make<xx::LabelButton>();
-        control->SetSkin(skin);
-        control->Init(102, position, gg.a7, 0, size).SetTextFTR(text);
+        control->Init(102, position, gg.a7, size, buttonCfg).SetTextFTR(text);
         control->onClicked = std::move(clicked);
     };
 
@@ -183,8 +182,7 @@ void SceneSnake::Init() {
     label({148, -475}, "Maximum", 15);
     auto input = [&](XY position, std::string_view text) {
         auto control = panel->Make<xx::TextInput>();
-        control->SetSkin(skin);
-        control->Init(102, position, gg.a7, {116, 42}, 21);
+        control->Init(102, position, gg.a7, {116, 42}, 21, inputCfg);
         control->SetMaxLength(12).SetText(text);
         control->onChanged = [this](std::string const&) {
             angleStatus->SetText("Click OK to apply angles");
@@ -201,8 +199,7 @@ void SceneSnake::Init() {
     label({20, -612}, "Local +X = 0 deg; rear = 180 deg", 13);
 
     auto markers = panel->Make<xx::CheckBox>();
-    markers->SetSkin(skin);
-    markers->Init(102, {20, -637}, gg.a7, {244, 30}, showAttachments).SetText("Show attachments");
+    markers->Init(102, {20, -637}, gg.a7, {244, 30}, showAttachments, boxCfg).SetText("Show attachments");
     markers->onValueChanged = [this](int32_t value) { showAttachments = value != 0; };
 
     button({20, -679}, {116, 32}, "Restart", [this] {

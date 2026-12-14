@@ -15,9 +15,9 @@ namespace xx {
 	};
 
 	Slider& Slider::Init(int64_t z_, XY position_, XY anchor_, float height_,
-		float widthTxtLeft_, float widthBar_, float widthTxtRight_, double value_) {
+		float widthTxtLeft_, float widthBar_, float widthTxtRight_, double value_, SliderDefaults const& cfg) {
 		return BeginInit(z_, position_, anchor_, height_, widthTxtLeft_, widthBar_, widthTxtRight_, value_)
-			.SetDefaults(skin->slider).Commit();
+			.SetDefaults(cfg).Commit();
 	}
 
 	Slider& Slider::BeginInit(int64_t z_, XY position_, XY anchor_, float height_,
@@ -69,7 +69,7 @@ namespace xx {
 		onStateChanged = cfg.onStateChanged;
 		lastState = UIState::Unknown;
 		auto h = height - cfg.paddings.TopBottom();
-		auto const& font = cfg.font ? cfg.font : skin->font;
+		auto const& font = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
 		auto setLabel = [&](Label& label, XY pos, XY anchor) {
 			label.position = pos;
 			label.anchor = anchor;
@@ -106,10 +106,7 @@ namespace xx {
 	void Slider::ApplyLayout() {
 		if (children.len < 5) return;
 		assert(value >= 0 && value <= 1);
-		if (auto state = GetState(); state != lastState) {
-			lastState = state;
-			if (onStateChanged) onStateChanged(*this, state);
-		}
+		ApplyUIState(*this, lastState, GetState());
 		auto& fill = RefFill();
 		auto x = widthTxtLeft + float(value) * widthBar;
 		RefThumb().position.x = x;

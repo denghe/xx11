@@ -8,11 +8,11 @@
 namespace xx {
 
 	static bool IsScrollKeyboardHandlerForLogView(MouseEventHandlerNode const* handler) {
-		return handler && (handler->IsBaseOf<ScrollView>() || handler->IsBaseOf<ScrollView::ScrollBar>()
-			|| handler->IsBaseOf<LogView>() || handler->IsBaseOf<LogView::ScrollBar>());
+		return handler && (handler->IsBaseOf<ScrollView>() || handler->IsBaseOf<ScrollBarBase>() || handler->IsBaseOf<LogView>());
 	}
 
-	LogView& LogView::Init(int64_t z_, XY position_, XY anchor_, XY scale_, XY size_, int32_t maxLogs_) {
+	LogView& LogView::Init(int64_t z_, XY position_, XY anchor_, XY scale_, XY size_, int32_t maxLogs_,
+		ScrollViewDefaults const& defaults_) {
 		assert(maxLogs_ > 0 && size_.x >= 0 && size_.y >= 0);
 		auto self = WeakFromThis(this).Lock();
 		auto before = revision;
@@ -39,10 +39,11 @@ namespace xx {
 		background->inParentArea = false;
 		auto bar = Make<ScrollBar>();
 		bar->scissor = WeakFromThis(this);
+		bar->vertical = true;
 		bar->Make<Scale9>();
 		bar->Make<Scale9>();
-		Invalidate();
-		Refresh();
+		if (!bmf) bmf = GameBase::instance->uiDefaults.font;
+		SetDefaults(defaults_);
 		TryRegisterAutoUpdate();
 		TryRegisterLayoutUpdate();
 		return *this;
@@ -108,7 +109,7 @@ namespace xx {
 	}
 
 	float LogView::GetScrollBarWidth() const {
-		auto width = scrollBarWidth < 0.f ? skin->scrollView.Get(this).scrollBarWidth : scrollBarWidth;
+		auto width = scrollBarWidth < 0.f ? barWidth : scrollBarWidth;
 		if (scrollBarWidth < 0.f && width <= 0.f) width = 12.f;
 		return std::clamp(width, 0.f, std::max(0.f, size.x));
 	}
@@ -323,10 +324,18 @@ namespace xx {
 		return ScrollTo(scrollOffset + distance_);
 	}
 
-	void LogView::SetSkin(Shared<Skin> skin_) {
-		Node::SetSkin(std::move(skin_));
+	LogView& LogView::SetDefaults(ScrollViewDefaults const& cfg) {
+		assert(children.len >= 3);
+		backgroundPaddings = cfg.backgroundPaddings;
+		RefBackground().Set(cfg.background, cfg.colorplus);
+		barWidth = cfg.scrollBarWidth;
+		barAlpha = cfg.scrollBarVerticalAlpha;
+		RefScrollBar().SetDefaults(cfg);
+		onStateChanged = cfg.onLogStateChanged;
+		lastState = UIState::Unknown;
 		Invalidate();
 		Refresh();
+		return *this;
 	}
 
 	void LogView::TransUpdate() {
@@ -347,6 +356,9 @@ namespace xx {
 			refreshing = false;
 			if (revision != before) dirty = true;
 		});
+		// A state callback may change the reserved scrollbar width.
+		ApplyUIState(*this, lastState, GetState());
+		if (revision != before) return;
 		scrollOffset = std::clamp(scrollOffset, 0.0, GetMaxScrollOffset());
 		auto content = children[0];
 		content->size = { GetContentWidth(), std::max(0.f, size.y) };
@@ -428,24 +440,22 @@ namespace xx {
 	}
 
 	void LogView::UpdateAppearance() {
-		auto const& cfg = skin->scrollView.Get(this);
-		appearanceSkin = &cfg;
 		auto& background = RefBackground();
-		auto backgroundSize = size + cfg.backgroundPaddings.Total();
+		background.size = size + backgroundPaddings.Total();
+		background.position = anchor * background.size - backgroundPaddings.LeftBottom();
+		background.anchor = anchor;
 		background.visible = visible;
 		background.enabled = enabled;
 		background.alpha = alpha;
-		background.Init(z == std::numeric_limits<int64_t>::min() ? z : z - 1,
-			anchor * backgroundSize - cfg.backgroundPaddings.LeftBottom(), anchor, backgroundSize,
-			cfg.background, cfg.colorplus);
+		background.z = z == std::numeric_limits<int64_t>::min() ? z : z - 1;
+		background.FillTrans();
 
 		auto& bar = RefScrollBar();
 		auto width = GetScrollBarWidth();
 		auto shown = scrollBarEnabled && width > 0 && size.y > 0 && GetMaxScrollOffset() > 0;
 		bar.visible = visible && shown;
 		bar.enabled = IsActive() && shown;
-		bar.SetAlphaRecursive(alpha * std::clamp(scrollBarAlpha < 0.f ? cfg.scrollBarVerticalAlpha : scrollBarAlpha, 0.f, 1.f));
-		bar.skin = skin;
+		bar.SetAlphaRecursive(alpha * std::clamp(scrollBarAlpha < 0.f ? barAlpha : scrollBarAlpha, 0.f, 1.f));
 		if (!bar.enabled) {
 			bar.dragging = false;
 			bar.SetToUIHandler(false);
@@ -466,22 +476,15 @@ namespace xx {
 		bar.thumbLength = shown ? std::clamp(float(size.y * size.y / GetContentHeight()),
 			std::min(width * 2.f, size.y * 0.5f), size.y) : 0.f;
 		bar.thumbOffset = shown ? float((size.y - bar.thumbLength) * (1.0 - scrollOffset / GetMaxScrollOffset())) : 0.f;
-		bar.RefTrack().Init(barZ, {}, {}, bar.size,
-			cfg.scrollBarTrack);
-		bar.RefThumb().Init(barZ < std::numeric_limits<int64_t>::max() ? barZ + 1 : barZ,
-			{ 0, bar.thumbOffset }, {}, { width, bar.thumbLength },
-			cfg.scrollBarThumb);
-		bar.UpdateAppearance();
+		bar.LayoutParts();
+		bar.UpdateAppearance(true);
 	}
 
-	void LogView::ScrollBar::UpdateAppearance() {
+	void LogView::ScrollBar::UpdateAppearance(bool force) {
 		if (children.len < 2 || !parent) return;
 		auto view = static_cast<LogView*>(parent.GetPointer());
 		focused = enabled && visible && view->IsActive() && (MousePosInArea() || dragging);
-		auto const& cfg = view->skin->scrollView.Get(this);
-		auto colorplus = std::max(0.f, cfg.scrollBarColorplus);
-		RefTrack().Set(cfg.scrollBarTrack, colorplus).FillTrans();
-		RefThumb().Set(cfg.scrollBarThumb, colorplus).FillTrans();
+		RefreshParts(force);
 	}
 
 	void LogView::ScrollBar::MousePos2Value() {
@@ -594,12 +597,8 @@ namespace xx {
 		else if (!isHovered && keyboardHandler.pointer == this) {
 			g.SetUIKeyboardHandler({});
 		}
-		auto stateChanged = appearanceSkin != &skin->scrollView.Get(this);
-		if (hovered != isHovered) {
-			hovered = isHovered;
-			stateChanged = true;
-		}
-		if (stateChanged) Invalidate();
+		hovered = isHovered;
+		if (GetState() != lastState) Invalidate();
 		if (!active || active != wasActive) Invalidate();
 		Refresh();
 		if (dirty || children.len < 3) return 0;

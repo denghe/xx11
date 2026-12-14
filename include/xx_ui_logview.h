@@ -2,7 +2,7 @@
 #include "xx_queue.h"
 #include "xx_scissor.h"
 #include "xx_ui_layouter.h"
-#include "xx_ui_scale9.h"
+#include "xx_ui_scrollview.h"
 
 namespace xx {
 
@@ -31,19 +31,21 @@ namespace xx {
 			List<Weak<Node>> suspendedLayouts;
 		};
 
-		struct ScrollBar : MouseEventHandlerNode {
-			static constexpr uint32_t cTypeId{ 0x00000711 };
-			float thumbOffset{}, thumbLength{}, dragOffset{};
-			bool dragging{};
-			Scale9& RefTrack() { return At<Scale9>(0); }
-			Scale9& RefThumb() { return At<Scale9>(1); }
-			void UpdateAppearance();
+		struct ScrollBar : ScrollBarBase {
+			static constexpr uint32_t cTypeId{ 0x00002511 };
+			void UpdateAppearance(bool force = false);
 			void MousePos2Value();
 			int32_t OnMouseDown(int32_t btnId_) override;
 			int32_t OnMouseMove() override;
 		};
 
-		LogView& Init(int64_t z_, XY position_, XY anchor_, XY scale_, XY size_, int32_t maxLogs_ = cDefaultMaxLogs);
+		LogView& Init(int64_t z_, XY position_, XY anchor_, XY scale_, XY size_, int32_t maxLogs_ = cDefaultMaxLogs,
+			ScrollViewDefaults const& defaults_ = GameBase::instance->uiDefaults.scrollView);
+		Paddings backgroundPaddings{};
+		float barWidth{}, barAlpha{};
+		void (*onStateChanged)(LogView&, UIState){};
+		LogView& SetDefaults(ScrollViewDefaults const& cfg);
+		void SetColorplus(float value) { RefBackground().s9.colorplus = value; }
 		Node& RefContent() { return At<Node>(0); }
 		Scale9& RefBackground() { return At<Scale9>(1); }
 		ScrollBar& RefScrollBar() { return At<ScrollBar>(2); }
@@ -64,7 +66,7 @@ namespace xx {
 			auto node = MakeShared<Node>();
 			node->typeId = Node::cTypeId;
 			Layouter layout;
-			layout.bmf = bmf ? bmf : skin->font;
+			layout.bmf = bmf;
 			layout.InitBegin(node, z, {}, { 0, 1 }, std::max(1.f, GetContentWidth()));
 			fill_(layout);
 			layout.InitEnd();
@@ -108,7 +110,6 @@ namespace xx {
 		// to visible children. Resizing changes the viewport, not existing entries.
 		void Refresh();
 		void UpdateLayout() override;
-		void SetSkin(Shared<Skin> skin_ = {}) override;
 		void TransUpdate() override;
 		void Draw() override;
 		int32_t OnMouseDown(int32_t btnId_) override;
@@ -133,7 +134,6 @@ namespace xx {
 		};
 		std::deque<DragSample> dragSamples;
 		double dragSampleDuration{};
-		ScrollViewSkin const* appearanceSkin{};
 
 		LogView& AppendNode(Shared<Node> node_, float height_);
 		void Invalidate() { ++revision; dirty = true; }

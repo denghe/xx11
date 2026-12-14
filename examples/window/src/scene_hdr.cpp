@@ -10,7 +10,6 @@ namespace {
 
 	void CenterButtonText(xx::LabelButton& button) {
 		auto& label = button.RefText();
-		auto const& paddings = button.skin->labelButton.normal.paddings;
 		bool hasGlyph{};
 		xx::XY glyphMin{}, glyphMax{};
 		for (auto const& c : label.chars) {
@@ -32,8 +31,7 @@ namespace {
 			}
 		}
 		if (!hasGlyph) return;
-		auto contentSize = button.size - paddings.Total();
-		label.position = paddings.LeftBottom() + (contentSize - (glyphMax - glyphMin)) * 0.5f - glyphMin;
+		label.position = (button.size - (glyphMax - glyphMin)) * 0.5f - glyphMin;
 		label.FillTrans();
 	}
 }
@@ -53,10 +51,7 @@ void SceneHDR::Init() {
 
 	auto makeButton = [&](XY position, XY fixedSize, char const* text) -> xx::Weak<xx::LabelButton> {
 		auto& button = hdrPanel->Make<xx::LabelButton>();
-		// Init with an auto-sized font first: fixedSize + fontSize asserts.
-		button->Init(102, position, gg.a7, 20).SetTextFTR(text);
-		button->fixedSize = fixedSize;
-		button->FillTransRecursive();
+		button->Init(102, position, gg.a7, 20, fixedSize).SetTextFTR(text);
 		CenterButtonText(*button);
 		return button;
 	};

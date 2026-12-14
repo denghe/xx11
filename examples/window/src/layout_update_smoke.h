@@ -15,7 +15,7 @@ namespace layout_update_smoke {
 
     template<typename Check>
     void Run(xx::GameBase& game, Check&& check) {
-        auto previousSkin = game.defaultSkin;
+        auto previousDefaults = game.uiDefaults;
         auto previousMouse = game.mousePos;
         auto previousButtons = game.mouse;
         auto previousDelta = game.delta;
@@ -36,7 +36,7 @@ namespace layout_update_smoke {
         game.UpdateUILayout();
         check(game.uiLayoutUpdates.Empty(), "layout synchronization accepts an empty registry before any controls exist");
 
-        auto skin = xx::MakeShared<xx::Skin>();
+        xx::UIDefaults defaults;
         auto font = xx::MakeShared<xx::BMFont>();
         font->charArray.fill({});
         font->fontSize = font->lineHeight = 20;
@@ -45,16 +45,15 @@ namespace layout_update_smoke {
             glyph.width = 8;
             glyph.height = 16;
         }
-        skin->font = font;
-        auto& cfg = skin->scrollView.normal;
+        defaults.font = font;
+        auto& cfg = defaults.scrollView;
         cfg.scrollBarWidth = cfg.scrollBarHeight = 8;
         for (auto* part : { &cfg.background, &cfg.scrollBarTrack, &cfg.scrollBarThumb }) {
             part->frame.uvRect = { 0, 0, 16, 16 };
             part->center = { 2, 2, 2, 2 };
             part->textureScale = 1;
         }
-        skin->scrollView.highlight = skin->scrollView.dark = cfg;
-        game.defaultSkin = skin;
+        game.uiDefaults = defaults;
         auto root = xx::MakeShared<xx::Node>();
         root->InitRoot(1);
         root->position = { 1024, 1024 };
@@ -224,13 +223,11 @@ namespace layout_update_smoke {
         }
 
         {
-            auto oldConsoleSkin = game.defaultConsoleSkin;
             auto oldSolid = game.uiTextInputRect;
             auto oldScale = game.scale;
             auto oldSize = game.size;
             auto oldWorldMin = game.worldMinXY;
             auto oldWorldMax = game.worldMaxXY;
-            game.defaultConsoleSkin = skin;
             game.uiTextInputRect = xx::Frame(xx::MakeShared<xx::GLTexture>(), 0, 0, 1, 1);
             game.scale = 1;
             game.size = { 800, 600 };
@@ -264,7 +261,6 @@ namespace layout_update_smoke {
             input.Reset();
             consoleRoot.Reset();
             console.Reset();
-            game.defaultConsoleSkin = std::move(oldConsoleSkin);
             game.uiTextInputRect = std::move(oldSolid);
             game.scale = oldScale;
             game.size = oldSize;
@@ -318,7 +314,7 @@ namespace layout_update_smoke {
         game.uiLayoutUpdates.Clear();
         game.uiModalStack.Clear();
         game.uiGrid.results.Clear();
-        game.defaultSkin = std::move(previousSkin);
+        game.uiDefaults = std::move(previousDefaults);
         game.mousePos = previousMouse;
         game.mouse = previousButtons;
         game.delta = previousDelta;

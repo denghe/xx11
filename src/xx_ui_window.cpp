@@ -81,7 +81,8 @@ namespace xx {
         return hasWindows;
     }
 
-    Window& Window::Init(int64_t z_, XY position_, XY anchor_, XY size_, std::string_view title_) {
+    Window& Window::Init(int64_t z_, XY position_, XY anchor_, XY size_, std::string_view title_,
+        WindowDefaults const& defaults_, ScrollViewDefaults const& scrollDefaults_) {
         assert(children.Empty());
         z = z_;
         position = position_;
@@ -90,24 +91,20 @@ namespace xx {
         title = title_;
         escHandler = true;
         FillTrans();
-        auto label = Make<Label>();
-        label->SetSkin(skin);
-        label->Init(z + 3, {}, { 0, .5f }, skin->window.fontSize, skin->window.textColor, 1.f, skin->font);
+        Make<Label>();
         auto content = Make<ScrollView>();
-        auto contentSkin = MakeShared<Skin>(*skin);
-        for (auto* cfg : { &contentSkin->scrollView.normal, &contentSkin->scrollView.highlight, &contentSkin->scrollView.dark }) {
-            cfg->background = {};
-            cfg->backgroundPaddings = {};
-        }
-        content->SetSkin(contentSkin);
-        content->Init(z + 1, {}, {}, 1, { 1, 1 }, { 1, 1 });
+        // The window already draws a background behind this viewport.
+        auto contentDefaults = scrollDefaults_;
+        contentDefaults.background = {};
+        contentDefaults.backgroundPaddings = {};
+        contentDefaults.onStateChanged = nullptr;
+        content->Init(z + 1, {}, {}, 1, { 1, 1 }, { 1, 1 }, contentDefaults);
         content->SetInertiaEnabled(false);
         for (int32_t i = 0; i < 3; ++i) {
             auto button = Make<ChromeButton>();
-            button->SetSkin(skin);
             button->action = i;
             button->visible = chromeButtonsVisible[i];
-            button->Init(z + 4, {}, {}, { skin->window.buttonWidth, skin->window.titleHeight });
+            button->Init(z + 4, {}, {}, { defaults_.buttonWidth, defaults_.titleHeight });
             auto weak = WeakFromThis(this);
             button->onClicked = [weak, i] {
                 if (auto w = weak.Lock()) {
@@ -118,28 +115,28 @@ namespace xx {
             };
         }
         auto background = Make<Scale9>();
-        background->SetSkin(skin);
-        background->Init(z + 1, {}, {}, size, skin->window.background, skin->window.colorplus);
+        background->anchor = {};
         initialized = true;
         SaveNormalBounds();
-        RefreshLayout();
+        SetDefaults(defaults_);
         if (auto bar = taskBar.Lock()) bar->RegisterWindow(this);
         return *this;
     }
 
-    void Window::SetSkin(Shared<Skin> skin_) {
-        Node::SetSkin(std::move(skin_));
-        if (!initialized) return;
-        RefTitle().SetSkin(skin);
-        for (int32_t i = 2; i < 5; ++i) children[i]->SetSkin(skin);
-        RefBackground().SetSkin(skin);
-        auto contentSkin = MakeShared<Skin>(*skin);
-        for (auto* cfg : { &contentSkin->scrollView.normal, &contentSkin->scrollView.highlight, &contentSkin->scrollView.dark }) {
-            cfg->background = {};
-            cfg->backgroundPaddings = {};
-        }
-        RefContent().SetSkin(contentSkin);
+    Window& Window::SetDefaults(WindowDefaults const& defaults_) {
+        assert(initialized);
+        chrome = defaults_;
+        onStateChanged = defaults_.onStateChanged;
+        lastState = UIState::Unknown;
+        auto& label = RefTitle();
+        label.anchor = { 0, .5f };
+        label.bmf = defaults_.font ? defaults_.font : GameBase::instance->uiDefaults.font;
+        label.fontSize = std::max(1.f, defaults_.fontSize);
+        label.color = defaults_.textColor;
+        label.Clear();
+        RefBackground().Set(defaults_.background, defaults_.colorplus);
         RefreshLayout();
+        return *this;
     }
 
     Window& Window::SetTitle(std::string_view title_) {
@@ -231,7 +228,8 @@ namespace xx {
 
     void Window::ApplyLayout() {
         if (!initialized) return;
-        auto& cfg = skin->window;
+        ApplyUIState(*this, lastState, GetState());
+        auto const& cfg = chrome;
         auto height = std::max(24.f, cfg.titleHeight);
         auto width = std::max(24.f, cfg.buttonWidth);
         auto paddings = cfg.contentPaddings;
@@ -265,7 +263,6 @@ namespace xx {
             size.y = state == State::Minimized ? height : std::max(size.y, height + paddings.TopBottom() + 32.f);
         }
         auto& background = RefBackground();
-        background.Set(cfg.background, cfg.colorplus);
         background.z = z + 1;
         background.size = size;
         background.alpha = alpha;
@@ -289,12 +286,16 @@ namespace xx {
         auto& label = RefTitle();
         auto titleBottom = size.y - height + titlePaddings.bottom;
         auto titleInnerHeight = height - titlePaddings.TopBottom();
-        label.Init(z + 3, { titlePaddings.left, titleBottom + titleInnerHeight * .5f }, { 0, .5f },
-            std::max(1.f, cfg.fontSize), cfg.textColor, 1.f, skin->font);
+        label.z = z + 3;
+        label.position = { titlePaddings.left, titleBottom + titleInnerHeight * .5f };
         auto text = StringU8ToU32(title);
         auto available = std::max(0.f, size.x - width * buttonCount - titlePaddings.LeftRight() - 12.f);
-        auto count = Label::Calc(cfg.fontSize, available, text, skin->font).len;
-        label.SetText(std::u32string_view(text).substr(0, count));
+        auto count = text.empty() ? 0 : Label::Calc(label.fontSize, available, text, label.bmf).len;
+        auto shown = std::u32string_view(text).substr(0, count);
+        if (label.text != shown) {
+            label.text = shown;
+            label.RebuildGlyphs();
+        }
         auto right = size.x - titlePaddings.right;
         for (int32_t i = 2; i >= 0; --i) {
             auto& button = At<ChromeButton>(2 + i);
@@ -434,7 +435,7 @@ namespace xx {
         beforeMinimize = state;
         if (state == State::Normal) SaveNormalBounds();
         // The title bar stays at the same world position.
-        position.y += (size.y - std::max(24.f, skin->window.titleHeight)) * scale.y * (1.f - anchor.y);
+        position.y += (size.y - std::max(24.f, chrome.titleHeight)) * scale.y * (1.f - anchor.y);
         state = State::Minimized;
         if (taskBar) {
             visible = false;
@@ -517,7 +518,7 @@ namespace xx {
         BringToFront();
         if (btnId_ == GLFW_MOUSE_BUTTON_LEFT && state != State::Maximized && !modal) {
             auto& g = *GameBase::instance;
-            if (ToLocalPos(g.mousePos).y >= size.y - std::max(24.f, skin->window.titleHeight)) {
+            if (ToLocalPos(g.mousePos).y >= size.y - std::max(24.f, chrome.titleHeight)) {
                 if (auto h = g.uiHandler.Lock(); h && h->IsBaseOf<InteractionNode>())
                     static_cast<InteractionNode*>(h.pointer)->LostFocus();
                 dragging = true;
@@ -572,14 +573,13 @@ namespace xx {
     }
 
     void Window::Draw() {
-        auto const& cfg = skin->window;
         auto& g = *GameBase::instance;
-        if (modal) UIWindowRect(g.worldMinXY, g.windowSize, cfg.modalShadeColor, alpha);
+        if (modal) UIWindowRect(g.worldMinXY, g.windowSize, chrome.modalShadeColor, alpha);
     }
 
     void Window::ChromeButton::Draw() {
         auto& window = *static_cast<Window*>(parent.GetPointer());
-        auto const& cfg = skin->window;
+        auto const& cfg = window.chrome;
         if (focused || hovered) UIWindowRect(worldMinXY, worldSize,
             action == 2 ? cfg.closeHoverColor : cfg.buttonHoverColor, alpha);
         auto color = cfg.textColor;

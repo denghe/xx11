@@ -11,16 +11,25 @@ namespace xx {
         static constexpr uint32_t cTypeId{ 0x00000811 };
         enum class State { Normal, Minimized, Maximized };
 
-        struct ChromeButton : Button {
+        struct ChromeButton : ButtonBase {
             static constexpr uint32_t cTypeId{ 0x00091111 };
             int32_t action{}; // minimize, maximize / restore, close
+            void (*onStateChanged)(ChromeButton&, UIState){};
+            void ApplyLayout() override {
+                if (onStateChanged) ApplyUIState(*this, lastState, GetState());
+            }
             void Draw() override;
         };
 
         std::function<void()> onResized = [] {};
         std::function<void()> onClosed = [] {};
 
-        Window& Init(int64_t z_, XY position_, XY anchor_, XY size_, std::string_view title_);
+        WindowChrome chrome;
+        void (*onStateChanged)(Window&, UIState){};
+        Window& Init(int64_t z_, XY position_, XY anchor_, XY size_, std::string_view title_,
+            WindowDefaults const& defaults_ = GameBase::instance->uiDefaults.window,
+            ScrollViewDefaults const& scrollDefaults_ = GameBase::instance->uiDefaults.scrollView);
+        Window& SetDefaults(WindowDefaults const& defaults_);
         Window& SetTitle(std::string_view title_);
         std::string_view GetTitle() const { return title; }
         Window& SetIcon(Frame icon_ = {});
@@ -42,7 +51,6 @@ namespace xx {
         bool IsClosed() const { return closed; }
         bool IsActive() const;
         void RefreshLayout();
-        void SetSkin(Shared<Skin> skin_ = {}) override;
 
         Label& RefTitle() { return At<Label>(0); }
         ScrollView& RefContent() { return At<ScrollView>(1); }

@@ -7,8 +7,7 @@ using namespace scene_ui;
 void SceneUI::InitCheckBox(xx::Node& page) {
 	auto make = [this](xx::Node& parent, xx::XY pos, xx::XY size, bool value, std::string_view text) {
 		auto control = parent.Make<xx::CheckBox>();
-		control->SetSkin(CompactSkin());
-		control->Init(20, pos, gg.a7, size, value).SetText(text);
+		control->Init(20, pos, gg.a7, size, value, Compact(gg.uiDefaults.checkBox)).SetText(text);
 		control->onValueChanged = [this, name = std::string(text)](int32_t v) {
 			SetStatus(std::format("CheckBox / {}: {}", name, v ? "checked" : "unchecked"));
 		};
@@ -58,8 +57,7 @@ void SceneUI::InitDropDownList(xx::Node& page) {
 	auto make = [this](xx::Node& parent, xx::XY pos, xx::XY size,
 		std::initializer_list<char32_t const*> items, int32_t index, std::string_view name) {
 		auto control = parent.Make<xx::DropDownList>();
-		control->SetSkin(CompactSkin());
-		control->InitBegin(40, pos, gg.a7, size);
+		control->InitBegin(40, pos, gg.a7, size, CompactListDefaults());
 		for (auto text : items) control->items.Emplace(text);
 		control->InitEnd(index);
 		auto weak = xx::WeakFromThis(control.pointer);
@@ -104,9 +102,8 @@ void SceneUI::InitSlider(xx::Node& page) {
 	auto make = [](xx::Node& parent, xx::XY pos, float height, double value, std::string_view name,
 		std::function<std::string(double)> format) {
 		auto control = parent.Make<xx::Slider>();
-		control->SetSkin(CompactSkin());
 		control->valueToString = std::move(format);
-		control->Init(20, pos, gg.a7, height, 90, 220, 110, value)(name);
+		control->Init(20, pos, gg.a7, height, 90, 220, 110, value, Compact(gg.uiDefaults.slider))(name);
 		return control;
 	};
 	auto percent = [](double value) { return std::format("{:.0f}%", value * 100); };

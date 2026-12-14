@@ -24,7 +24,7 @@ namespace xx {
 
     // In-game console overlay. The instance lives in GameBase::console and is drawn
     // on top of the current scene; GameBase toggles it with Ctrl+Shift+Tab (consoleToggleKey / consoleToggleMods).
-    // Configure its appearance through GameBase::defaultConsoleSkin before first showing it.
+    // SetDefaults optionally snapshots the three console controls before first use.
     //
     // Output: GameBase::Cout / CoutN / CoutFormat / CoutNFormat, the global xx::Cout
     // family and xx::LogError all end up here through Console::Write.
@@ -55,6 +55,7 @@ namespace xx {
         // line is kept until the next write. Never throws.
         void Write(std::string_view text_, Level level_ = Level::Info) noexcept;
 
+        void SetDefaults(UIDefaults const& cfg);
         void Clear();
         void Show();
         void Hide();
@@ -85,6 +86,10 @@ namespace xx {
         std::deque<Line> lines;                     // UI history, oldest first
         std::vector<std::string> history;           // submitted commands, oldest first
         int32_t historyIndex{ -1 };                 // -1: not browsing
+        Shared<BMFont> font;
+        LabelButtonDefaults copyDefaults;
+        TextInputDefaults inputDefaults;
+        ScrollViewDefaults logDefaults;
         Shared<Node> root;
         Shared<Image> backdrop;
         Shared<ConsolePanel> panel;

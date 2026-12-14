@@ -45,8 +45,7 @@ void SceneUI::InitLogView(xx::Node& page) {
 			layout.DefaultLineHeight(38).Image(gg.tp_base.ui_heart, { 24, 24 })
 				.Text(std::format("  Mixed entry {}  ", i + 1), 16);
 			auto button = layout.target->Make<xx::LabelButton>();
-			button->SetSkin(CompactSkin());
-			button->Init(31, 0, gg.a7, 16).SetTextFTR("Action").onClicked = [this, i] {
+			button->Init(31, 0, gg.a7, 16, {}, Compact(gg.uiDefaults.labelButton)).SetTextFTR("Action").onClicked = [this, i] {
 				SetStatus(std::format("LogView: inline action in entry {}.", i + 1));
 			};
 			layout.Append(*button);
@@ -89,8 +88,7 @@ void SceneUI::InitLogView(xx::Node& page) {
 
 	auto hw = xx::WeakFromThis(history.pointer);
 	auto follow = historyCard->Make<xx::CheckBox>();
-	follow->SetSkin(CompactSkin());
-	follow->Init(20, { 20, -178 }, gg.a7, { 146, 42 }, true).SetText("Follow")
+	follow->Init(20, { 20, -178 }, gg.a7, { 146, 42 }, true, Compact(gg.uiDefaults.checkBox)).SetText("Follow")
 		.onValueChanged = [hw](int32_t value) { hw->SetAutoScroll(value != 0); };
 	Action(*historyCard, { 184, -178 }, "Add", [this, hw, addLines, sequence = 20]() mutable {
 		addLines(*hw, 5, sequence);

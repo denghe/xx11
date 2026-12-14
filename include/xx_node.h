@@ -3,7 +3,7 @@
 #include "xx_ptr.h"
 #include "xx_affine.h"
 #include "xx_frame.h"
-#include "xx_ui_skin.h"
+#include "xx_ui_utils.h"
 
 namespace xx {
     struct Window;
@@ -23,8 +23,6 @@ namespace xx {
 
 
     struct alignas(8) Node {
-        Node();
-
         static constexpr uint32_t cTypeId{ 0x00000001 };		    // Set typeId before initialization; Add and Make set it automatically.
         template<typename T, typename = std::enable_if_t<std::is_base_of_v<Node, T>>>
         constexpr bool IsBaseOf() const noexcept {
@@ -37,7 +35,6 @@ namespace xx {
         List<Shared<Node>> children;
         Weak<Node> parent;											// Set by Make.
         Weak<Node> scissor;											// Set by the scroll view's MakeContent method.
-        Shared<Skin> skin;										    // defaults to defaultSkin; assigned by SetSkin
 
         SimpleAffineTransform& trans() { return (SimpleAffineTransform&)worldScale; }
         XY worldScale{}, worldMinXY{};
@@ -56,19 +53,20 @@ namespace xx {
         bool enabled{ true };										// When false, suppress callbacks and use the dark appearance.
         bool selected{ false };										// draw: always highlight
         bool focused{ false };										// true: highlight
-        bool hovered{ false };										// true: mouse is inside the control; skin may highlight
+        bool hovered{ false };										// true: mouse is inside the control
         bool escHandler{ false };									// true for FindTopESCHandler
         bool isUIRoot{};
         VAligns valign{ VAligns::Center };							// only for ui_layouter
         // ...
 
+        UIState GetState() const {
+            if (!enabled) return UIState::Disabled;
+            return focused || hovered || selected ? UIState::Highlight : UIState::Normal;
+        }
+
         XY ToLocalPos(XY worldPos_);
         XY ToParentLocalPos(XY worldPos_);
         XY GetScaledSize() const;
-
-        // Empty selects the current defaultSkin; Init preserves this selection.
-        // Call FillTransRecursive to refresh an initialized control's appearance.
-        virtual void SetSkin(Shared<Skin> skin_ = {});
 
         // Used by FillZNodes when collecting nodes for drawing.
         bool IsVisible() const;
@@ -188,6 +186,12 @@ namespace xx {
 
         int32_t indexAtUiGrid{ -1 };
         bool pressedInScissor{};
+
+    protected:
+        // Each interactive node tracks one effective state. Callbacks belong to the concrete controls.
+        UIState lastState{ UIState::Unknown };
+
+    public:
         virtual int32_t OnMouseDown(int32_t btnId_) { return 0; };	// return 1: swallow
         virtual int32_t OnMouseUp(int32_t btnId_) { return 0; };
         virtual int32_t OnMouseMove() { return 0; };

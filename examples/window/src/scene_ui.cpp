@@ -66,14 +66,12 @@ void SceneUI::Init() {
 	pageNumber = Text(*ui, { 608, 354 }, "", 18, accent);
 	pageNumber->anchor = gg.a9;
 
-	auto navSkin = CompactSkin();
-	navSkin->labelButton.normal.paddings = navSkin->labelButton.highlight.paddings
-		= navSkin->labelButton.dark.paddings = { 8, 6, 8, 6 };
+	auto tabDefaults = gg.uiDefaults.labelButton;
+	tabDefaults.paddings = { 8, 6, 8, 6 };
 	for (int32_t i = 0; i < pageCount; ++i) {
 		auto tab = ui->Make<xx::LabelButton>();
 		tabs[i] = tab;
-		tab->SetSkin(navSkin);
-		tab->Init(100, { -614, 330.f - i * 36.f }, gg.a7, 0, { 228, 32 })
+		tab->Init(100, { -614, 330.f - i * 36.f }, gg.a7, { 228, 32 }, tabDefaults)
 			.SetTextFTR(std::format("{:02}  {}", i + 1, names[i])).onClicked = [this, i] { SetPage(i); };
 		pages[i] = ui->Make<xx::Node>();
 		pages[i]->Init();
@@ -158,8 +156,7 @@ void SceneUI::OpenModal(bool dismissOutside, bool dim) {
 	panel->Make<xx::Label>()->Init(4003, { 310, 158 }, gg.a5, 17)
 		.SetText(dismissOutside ? "Outside click or Esc closes the dialog." : "Outside clicks and Esc are blocked in this configuration.");
 	auto close = panel->Make<xx::LabelButton>();
-	close->SetSkin(scene_ui::CompactSkin());
-	close->Init(4003, { 310, 78 }, gg.a5, 20).SetTextFTR("Close dialog").onClicked = [this] {
+	close->Init(4003, { 310, 78 }, gg.a5, 20, {}, scene_ui::Compact(gg.uiDefaults.labelButton)).SetTextFTR("Close dialog").onClicked = [this] {
 		CloseModal();
 		SetStatus("Background: dialog closed; previous control states restored.");
 	};

@@ -5,14 +5,18 @@
 namespace xx {
 
 	struct DropDownList2;
-	struct DropDownList2Item : Button {
+	struct DropDownList2Item : ButtonBase {
 		static constexpr uint32_t cTypeId{ 0x00081111 };
 		Weak<DropDownList2> owner;
 		int32_t idx{ -1 };
 		bool highLight{}, pressed{};
 		XY mouseDownPos{};
+		void (*onStateChanged)(DropDownList2Item&, UIState){};
 
 		void Init(int64_t z_, Weak<DropDownList2> owner_, int32_t idx_);
+		void SetDefaults(DropDownListItemDefaults const& cfg);
+		void SetAppearance(DropDownListItemDefaults const& cfg);
+		void SetColorplus(float v) { RefSelectionMarker().colorplus = RefText().colorplus = v; }
 		void ApplyLayout() override;
 		void SetHighLight(bool enable);
 		Image& RefSelectionMarker() { return At<Image>(0); }
@@ -21,11 +25,17 @@ namespace xx {
 		int32_t OnMouseMove() override;
 		int32_t OnMouseUp(int32_t btnId_) override;
 		int32_t Update() override;
+	private:
+		bool markerSelected{};
+		RGBA8 markerColor{}, selectedMarkerColor{};
 	};
 
 	// DropDownList appearance with a scrollable popup, outside any ancestor clip.
-	struct DropDownList2 : Button {
+	struct DropDownList2 : ButtonBase {
 		static constexpr uint32_t cTypeId{ 0x00071111 };
+		void (*onStateChanged)(DropDownList2&, UIState){};
+		DropDownListItemDefaults itemDefaults;
+		ScrollViewDefaults popupDefaults;
 		List<std::u32string> items;
 		XY totalSize{};
 		int32_t selectedIndex{ -1 };
@@ -38,7 +48,12 @@ namespace xx {
 		std::function<void()> onAfterPop;
 		std::function<void()> onPopClosed;
 
-		DropDownList2& InitBegin(int64_t z_, XY position_, XY anchor_, XY fixedSize_);
+		DropDownList2& InitBegin(int64_t z_, XY position_, XY anchor_, XY fixedSize_,
+			UIDefaults const& defaults = GameBase::instance->uiDefaults);
+		DropDownList2& SetDefaults(UIDefaults const& defaults);
+		void SetAppearance(DropDownListDefaults const& cfg);
+		void SetColorplus(float v);
+		void SetPopupColor(RGBA8 color);
 		// Populate items before InitEnd. An empty list has selectedIndex == -1.
 		void InitEnd(int32_t selectedIndex_ = 0);
 		void ApplyLayout() override;

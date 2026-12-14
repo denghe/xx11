@@ -5,19 +5,20 @@
 namespace {
 	using namespace scene_ui;
 
-	// Button supplies interaction; this derived control supplies the visuals.
-	xx::Shared<xx::LabelButton> PlainButton(xx::Node& parent, xx::XY pos, xx::XY size,
+	// Assemble the parts before the initial state callback runs.
+	xx::Shared<xx::Button> PlainButton(xx::Node& parent, xx::XY pos, xx::XY size,
 		std::string_view caption, std::function<void()> onClick, int32_t z = 20) {
-		auto button = parent.Make<xx::LabelButton>();
-		auto skin = CompactSkin();
-		auto paddingY = (size.y - 18.f) * 0.5f;
-		skin->labelButton.normal.paddings = skin->labelButton.highlight.paddings
-			= skin->labelButton.dark.paddings = { paddingY, 12, paddingY, 12 };
-		button->SetSkin(skin);
-		button->Init(z, pos, gg.a7, 0, size).SetTextFTR(caption).onClicked = std::move(onClick);
-		auto& label = button->RefText();
-		label.position.x = (size.x - label.GetScaledSize().x) * 0.5f;
-		button->FillTransRecursive();
+		auto button = parent.Make<xx::Button>();
+		button->BeginInit(z, pos, gg.a7, size);
+		auto const& cfg = gg.uiDefaults.labelButton;
+		button->Make<xx::Scale9>()->Init(z, 0, 0, size, cfg.background);
+		button->Make<xx::Label>()->Init(z + 1, size * .5f, gg.a5, 18, cfg.textColor, 1, cfg.font).SetText(caption);
+		button->onStateChanged = [](xx::Button& b, xx::UIState state) {
+			using enum xx::UIState;
+			auto v = state == Disabled ? .5f : state == Highlight ? 3.5f : 1.f;
+			b.At<xx::Scale9>(0).s9.colorplus = b.At<xx::Label>(1).colorplus = v;
+		};
+		button->Commit().onClicked = std::move(onClick);
 		return button;
 	}
 
@@ -31,9 +32,9 @@ namespace {
 	xx::Shared<xx::ImageLabelButton> IconLabel(xx::Node& parent, xx::XY pos,
 		std::string_view caption, xx::Frame const& frame, xx::XY fixedSize = {}, float iconSize = 28) {
 		auto button = parent.Make<xx::ImageLabelButton>();
-		button->SetSkin(CompactSkin());
 		auto height = fixedSize.y > 0 ? fixedSize.y : 44.f;
-		button->Init(20, pos, gg.a7, fixedSize.x > 0 ? 0.f : 20.f, 0, fixedSize)
+		button->BeginInit(20, pos, gg.a7, fixedSize.x > 0 ? 0.f : 20.f, 0, fixedSize)
+			.SetDefaults(Compact(gg.uiDefaults.imageLabelButton))
 			.SetIcon(frame, { iconSize, iconSize }, { 28, height * 0.5f }).SetText(caption);
 		return button;
 	}
@@ -41,7 +42,7 @@ namespace {
 
 void SceneUI::InitButton(xx::Node& page) {
 	using namespace scene_ui;
-	auto sizes = Card(page, 0, "Explicit dimensions", "Button interaction, LabelButton visuals.");
+	auto sizes = Card(page, 0, "Explicit dimensions", "Button with a custom background and label.");
 	PlainButton(*sizes, { 20, -88 }, { 120, 44 }, "120 x 44", [this] {
 		SetStatus("Button: compact 120 x 44 clicked");
 	});
@@ -90,18 +91,16 @@ void SceneUI::InitLabelButton(xx::Node& page) {
 	Action(*automatic, { 20, -88 }, "Short", [this] { SetStatus("LabelButton: short automatic width"); });
 	Action(*automatic, { 150, -88 }, "A longer label", [this] { SetStatus("LabelButton: longer automatic width"); });
 	auto alternate = automatic->Make<xx::LabelButton>();
-	auto fontSkin = CompactSkin();
-	fontSkin->labelButton.normal.font = fontSkin->labelButton.highlight.font = fontSkin->labelButton.dark.font = gg.font2;
-	alternate->SetSkin(fontSkin);
-	alternate->Init(20, { 20, -158 }, gg.a7, gg.font2->fontSize).SetTextFTR("Second font").onClicked = [this] {
+	auto alternateCfg = Compact(gg.uiDefaults.labelButton);
+	alternateCfg.font = gg.font2;
+	alternate->Init(20, { 20, -158 }, gg.a7, gg.font2->fontSize, {}, alternateCfg).SetTextFTR("Second font").onClicked = [this] {
 		SetStatus("LabelButton: alternate font");
 	};
 
 	auto fixed = Card(page, 1, "Fixed dimensions", "Stable bounds with two height configurations.");
 	for (int32_t i = 0; i < 2; ++i) {
 		auto button = fixed->Make<xx::LabelButton>();
-		button->SetSkin(CompactSkin());
-		button->Init(20, { 20, -88.f - i * 70.f }, gg.a7, 0, i ? xx::XY{ 400, 58 } : xx::XY{ 220, 48 })
+		button->Init(20, { 20, -88.f - i * 70.f }, gg.a7, i ? xx::XY{ 400, 58 } : xx::XY{ 220, 48 }, Compact(gg.uiDefaults.labelButton))
 			.SetTextFTR(i ? "Wide fixed size" : "220 x 48").onClicked = [this, i] {
 			SetStatus(std::format("LabelButton: fixed {} x {}", i ? 400 : 220, i ? 58 : 48));
 		};
@@ -239,7 +238,9 @@ void SceneUI::InitImageButton(xx::Node& page) {
 	});
 	Action(*interactive, { 190, -158 }, "Swap icon", [this, weak, gear = false]() mutable {
 		gear = !gear;
-		weak->RefIcon().Init(21, 0, 0, gear ? gg.tp_base.ui_gear : gg.tp_base.ui_heart, { 72, 72 });
+		auto& icon = weak->RefIcon();
+		icon.frame = gear ? gg.tp_base.ui_gear : gg.tp_base.ui_heart;
+		icon.RebuildScale();
 		State(*weak, weak->enabled, weak->selected);
 		SetStatus("ImageButton: icon replaced; state preserved");
 	});

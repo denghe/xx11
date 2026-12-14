@@ -11,32 +11,46 @@ namespace xx {
 
         enum class DockEdge : uint8_t { Bottom, Top, Left, Right };
 
-        struct StartButton : Button {
+        struct StartButton : ButtonBase {
             static constexpr uint32_t cTypeId{ 0x000a1111 };
+            void (*onStateChanged)(StartButton&, UIState){};
+            void ApplyLayout() override {
+                if (onStateChanged) ApplyUIState(*this, lastState, GetState());
+            }
             void Draw() override;
         };
-        struct TaskButton : Button {
+        struct TaskButton : ButtonBase {
             static constexpr uint32_t cTypeId{ 0x000b1111 };
             Weak<Window> window;
             TaskButton();
             ~TaskButton() override;
             std::string_view GetTitle() const;
+            void (*onStateChanged)(TaskButton&, UIState){};
+            void ApplyLayout() override {
+                if (onStateChanged) ApplyUIState(*this, lastState, GetState());
+            }
             void Draw() override;
         };
-        struct PageButton : Button {
+        struct PageButton : ButtonBase {
             static constexpr uint32_t cTypeId{ 0x000c1111 };
             int32_t direction{};
+            void (*onStateChanged)(PageButton&, UIState){};
+            void ApplyLayout() override {
+                if (onStateChanged) ApplyUIState(*this, lastState, GetState());
+            }
             void Draw() override;
         };
 
         TaskBar();
         ~TaskBar() override;
-        TaskBar& Init(int64_t z_ = 10000);
+        TaskBarStyle style;
+        void (*onStateChanged)(TaskBar&, UIState){};
+        TaskBar& Init(int64_t z_ = 10000, TaskBarDefaults const& defaults_ = GameBase::instance->uiDefaults.taskBar);
+        TaskBar& SetDefaults(TaskBarDefaults const& defaults_);
         // May be configured before Init; changing it updates maximized Windows.
         TaskBar& SetDockEdge(DockEdge edge_);
         DockEdge GetDockEdge() const { return dockEdge; }
         bool IsVertical() const { return dockEdge == DockEdge::Left || dockEdge == DockEdge::Right; }
-        void SetSkin(Shared<Skin> skin_ = {}) override;
         void ApplyLayout() override;
         void RefreshLayout();
         void RegisterWindow(Window* window_);
@@ -82,6 +96,7 @@ namespace xx {
             float alpha{}, height{}, buttonSize{}, spacing{}, padding{};
             int64_t z{};
             bool enabled{}, visible{};
+            UIState state{};
             DockEdge edge{};
             bool operator==(LayoutState const&) const = default;
         };

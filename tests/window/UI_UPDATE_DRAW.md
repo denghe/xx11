@@ -23,7 +23,13 @@ Console::Draw
 
 `FillTrans()` 先调用控件的 `ApplyLayout()`，再计算世界变换和边界，最后调用 `TransUpdate()`。每次刷新都会执行这一步，无需注册。控件可在 `ApplyLayout()` 中调整自身尺寸和子节点。初始化期间子节点可能尚未创建，访问前要先检查。避免在这里对自身调用 `FillTrans()` 或 `FillTransRecursive()`，否则会递归进入同一个布局函数。
 
-滑条和复选框的 `Init()` 等价于 `BeginInit(...).SetDefaults(skin->slider).Commit()` 或 `BeginInit(...).SetDefaults(skin->checkBox).Commit()`。初始化前可以用 `SetSkin()` 选择默认配置。初始化后更换或修改共享配置不会改变现有控件。要显式应用一份新配置，调用 `SetDefaults(cfg).Commit()`。
+## 控件初始化和状态回调
+
+`GameBase` 直接持有一份 `uiDefaults`，定义见 `include/xx_ui_defaults.h`。控件在初始化时复制所需的值、资源引用和回调。之后修改预设只影响新控件。下拉框和滚动视图会保留创建弹窗、列表项和滚动条所需的参数，因此传入的局部配置可以在初始化后销毁。下拉框的选中文字和列表项各自优先使用专用字体，缺省时依次采用局部配置的 `font` 和初始化时的 `gg.uiDefaults.font`。
+
+`ButtonBase` 处理焦点、点击和拖动交接。`Button`、`LabelButton`、`CheckBox` 等分别持有对应类型的 `onStateChanged` 函数指针。判断一个节点是否属于按钮家族时使用 `IsBaseOf<xx::ButtonBase>()`。需要自己组织显示节点时，使用 `Button::BeginInit()`，添加子节点并设置回调，最后调用 `Commit()`。完整示例见 `examples/window/src/scene_ui_buttons.cpp` 的 `PlainButton`。
+
+文字按钮、滑条和复选框等控件的 `Init(..., cfg)` 等价于 `BeginInit(...).SetDefaults(cfg).Commit()`。省略 `cfg` 时使用 `gg.uiDefaults` 中该控件的预设。已有控件可以通过 `SetDefaults(cfg).Commit()` 重新应用配置。
 
 1. `BeginInit(...)` 建好子节点和默认层级，初始状态回调为空。可选的 `SetDefaults(cfg)` 一次性复制样式、资源引用和 `onStateChanged` 函数指针。
 2. 通过 `RefXxx()` 配置子节点。需要自行控制亮度时，在 `SetDefaults()` 之后替换回调或将其设为 `nullptr`。自定义外观可参考 `examples/joypad/src/scene_settings.cpp` 中的 `slider` 和 `check`。
@@ -31,7 +37,31 @@ Console::Draw
 
 `UIDefaults::FillSettings<1.f, 3.5f, .5f>(...)` 将普通、高亮和禁用亮度编译进默认回调。可分别替换 `defaults.checkBox.onStateChanged` 和 `defaults.slider.onStateChanged`。回调签名为 `void(CheckBox&, UIState)` 或 `void(Slider&, UIState)`，可用无捕获 lambda。默认回调调用 `SetColorplus(v)` 更新内置子节点。
 
-控件在 `ApplyLayout()` 中判断状态。禁用时为 `UIState::Disabled`，否则 `focused`、`hovered`、`selected` 任一为真时为 `Highlight`，其余为 `Normal`。首次布局或重新应用配置后回调一次，此后只在有效状态变化时调用。修改 `selected` 或调用 `SetEnabledRecursive()` 后用 `FillTransRecursive()` 同步。回调在子节点刷新前执行，避免在回调里递归刷新控件本身。
+按钮在 `ApplyLayout()` 中判断状态。禁用时为 `UIState::Disabled`，否则 `focused`、`hovered`、`selected` 任一为真时为 `Highlight`，其余为 `Normal`。首次布局或重新应用配置后回调一次，此后只在有效状态变化时调用。修改 `selected` 或调用 `SetEnabledRecursive()` 后用 `FillTransRecursive()` 同步。回调在子节点刷新前执行，避免在回调里递归刷新控件本身。
+
+### LabelButton
+
+第四个参数传字号时，按钮按文字缩放后的尺寸和总边距 `paddingSize` 自动计算大小。传 `XY` 时，字号由高度减去上下边距得出。也可同时指定字号和尺寸。宽高分别设置，传 `{ 0, 48 }` 可以固定高度并随文字调整宽度，传 `18, { 180, 0 }` 可以固定宽度并按 18 号字的行高和边距计算高度。固定尺寸保存在 `size`，字号保存在 `RefText().fontSize`。
+
+```cpp
+auto b = parent.Make<xx::LabelButton>();
+b->BeginInit(20, pos, gg.a7, { 180, 48 }).SetDefaults(gg.uiDefaults.labelButton);
+auto& label = b->RefText();
+label.anchor = gg.a5;
+label.position = b->size * .5f;
+label.fontSize = 18;
+b->SetTextFTR("Apply");
+```
+
+`SetTextFTR()` 写入文字后调用 `Commit()`，只刷新一次整棵按钮子树。上例再次调用 `SetTextFTR()` 时文字保持居中。普通悬停、禁用、改变颜色或移动父节点都会复用字形。自定义状态回调若直接修改字体或字号，应在回调内调用 `label.RebuildGlyphs()`，让本次布局使用新尺寸。
+
+### 图片按钮
+
+`ImageButton` 的 `size` 是命中范围，背景按 `borderWidth` 向四周扩展。改变 `size` 后调用 `FillTransRecursive()` 可同步背景。图标有自己的尺寸，修改 `RefIcon().size` 或贴图后用 `RefIcon().RebuildScale()` 更新缩放。
+
+`ImageLabelButton` 也支持分别设置宽高。默认文字起点跟随图标右侧，传入非零 `marginLeft` 可固定起点。初始化时可在 `SetDefaults()` 后连续调用 `SetIcon(...).SetText(...)`，由 `SetText()` 一次完成布局。已提交的按钮单独调用 `SetIcon()` 也会刷新文字位置、背景和命中范围。
+
+### Slider 和 CheckBox
 
 滑条随数值更新滑块的横坐标、填充宽度和数值文本。填充条左端由 `RefFill().position.x` 决定，右端随滑块移动。数值标签使用 `valueToString` 返回的 UTF-8 文本，未指定字体时省略数值。滑条在悬停或直接按下获得焦点时才注册每帧更新。拖出范围时保持捕获，松开后若仍在控件内则继续悬停。失焦且拖动结束后，`Update()` 返回 1 注销。
 
@@ -45,4 +75,10 @@ ScrollView 的滚动条布局和外观刷新已移到 `UpdateLayout()`。LogView
 
 Console 的 `Update()` 消费待处理日志、更新布局与可见条目并处理待设置焦点；`Draw()` 只绘制。`Frame()` 保留为依次执行这两个阶段的兼容入口。需要跳过绘制的调用方应分别调用两个阶段，并始终保留 `Update()`。
 
-本次验证：Release / Debug 的 `--ui-input-smoke` 均为 724 项、0 失败，包含连续不调用 Draw、布局幂等性、惯性、命中与裁剪、模态、嵌套虚拟化、注册表回调变更及控制台更新。五个示例 Release 构建成功，70 个引擎源文件独立编译通过。窗口和聊天场景各静默运行 3 秒，snake UI 的 332 项检查通过。所有 EXE 均经 `tests/phys/run_silent.py` 在独立不可见桌面运行；日志为 `build/ui-layout-*.log`。
+## 静默验证
+
+在仓库根目录用独立不可见桌面运行测试。将路径中的 `Debug` 换为 `Release` 可检查发布版本。
+
+```powershell
+python tests/phys/run_silent.py --exe build/examples/window/Debug/examples_window.exe --log build/ui-input.log --timeout 50 -- --ui-input-smoke
+```

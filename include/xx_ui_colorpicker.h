@@ -7,8 +7,7 @@
 namespace xx {
 
 	// HSV color picker: a saturation / value square, a hue bar, an optional alpha
-	// bar, a preview swatch and a hex text. The control owns its layout; the skin
-	// only supplies drawing inputs (frame, paddings, font and colors).
+	// bar, a preview swatch and a hex label.
 	// Colors are stored as RGBA8. Hue is kept while saturation or value is zero so
 	// that dragging through gray or black does not lose the selected hue.
 	struct ColorPicker : InteractionNode {
@@ -21,10 +20,15 @@ namespace xx {
 		float checkerSize{ 8.f };        // preview / alpha bar checker cell size
 		float borderThickness{ 1.f };    // 0 disables the region borders
 		float markerSize{ 12.f };        // saturation / value marker size
-		float fontSize{ 16.f };          // hex text size
+		float fontSize{ 16.f };          // initial size. Edit RefHexText().fontSize and Commit after BeginInit.
 		bool alphaEnabled{ true };
 		bool showHexText{ true };
 		bool callbackWhenDragging{};     // true: onChanged also fires while dragging
+		Paddings paddings{ 12, 12, 12, 12 };
+		RGBA8 borderColor{ RGBA8_Black };
+		RGBA8 markerColor{ RGBA8_White }, markerOutlineColor{ RGBA8_Black };
+		RGBA8 checkerColor0{ RGBA8_White }, checkerColor1{ 204, 204, 204, 255 };
+		void (*onStateChanged)(ColorPicker&, UIState){};
 
 		// Current color and its HSV components, all in 0 ~ 1. alphaValue is the color
 		// alpha; Node::alpha stays the control's opacity.
@@ -43,7 +47,13 @@ namespace xx {
 		static std::string ToHex(RGBA8 c_, bool withAlpha_ = false);
 
 		ColorPicker& Init(int64_t z_, XY position_, XY anchor_, XY size_
+			, RGBA8 color_ = RGBA8_White, bool alphaEnabled_ = true
+			, ColorPickerDefaults const& defaults_ = GameBase::instance->uiDefaults.colorPicker);
+		ColorPicker& BeginInit(int64_t z_, XY position_, XY anchor_, XY size_
 			, RGBA8 color_ = RGBA8_White, bool alphaEnabled_ = true);
+		ColorPicker& SetDefaults(ColorPickerDefaults const& cfg);
+		ColorPicker& Commit();
+		ColorPicker& SetColorplus(float v);
 
 		// Silent setters only update the fields; the Ex forms also refresh and notify.
 		ColorPicker& SetColor(RGBA8 color_);
@@ -56,7 +66,9 @@ namespace xx {
 		std::string GetColorText() const { return colorToString(color); }
 
 		Label& RefHexText() { return At<Label>(0); }
+		Scale9& RefBackground() { return background; }
 
+		void SetFocus() override;
 		virtual int32_t OnMouseDown(int32_t btnId_) override;
 		int32_t OnMouseMove() override;
 		int32_t Update() override;

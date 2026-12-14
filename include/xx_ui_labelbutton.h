@@ -5,31 +5,39 @@
 
 namespace xx {
 
-	struct LabelButton : Button {
+	struct LabelButton : ButtonBase {
 		static constexpr uint32_t cTypeId{ 0x00011111 };
 
-		XY fixedSize{};
-		float fontSize{};
-		// Keep explicit text offsets when state paddings change.
-		XY textPadding{};
+		// The label owns its position and font size. Only the total inset affects auto sizing.
+		XY paddingSize{};
+		bool autoWidth{}, autoHeight{}, autoFontSize{};
+		void (*onStateChanged)(LabelButton&, UIState){};
 
-		// Create the Label and Scale9 children.
-		LabelButton& Init(int64_t z_, XY position_, XY anchor_
-			, float fontSize_ = 0, XY fixedSize_ = {}
-		);
-
+		// Each zero dimension fits the text. Zero font size uses the supplied height minus padding.
+		LabelButton& Init(int64_t z_, XY position_, XY anchor_, float fontSize_ = 0,
+			XY fixedSize_ = {},
+			LabelButtonDefaults const& cfg = GameBase::instance->uiDefaults.labelButton);
+		LabelButton& Init(int64_t z_, XY position_, XY anchor_, XY size_,
+			LabelButtonDefaults const& cfg = GameBase::instance->uiDefaults.labelButton) {
+			return Init(z_, position_, anchor_, 0, size_, cfg);
+		}
+		LabelButton& BeginInit(int64_t z_, XY position_, XY anchor_, float fontSize_ = 0,
+			XY fixedSize_ = {});
+		LabelButton& BeginInit(int64_t z_, XY position_, XY anchor_, XY size_) {
+			return BeginInit(z_, position_, anchor_, 0, size_);
+		}
+		LabelButton& SetDefaults(LabelButtonDefaults const& cfg);
+		LabelButton& Commit();
+		LabelButton& SetColorplus(float v);
 		void ApplyLayout() override;
 
 		Label& RefText() { return At<Label>(0); }
 		Scale9& RefBackground() { return At<Scale9>(1); }
 
-		// Set the label text, then refresh transforms and apply the skin.
 		template<typename S>
-		LabelButton& SetTextFTR(S const& txt_ = {}) {
-			RefText().SetText(txt_);
-			FillTransRecursive();
-			return *this;
+		LabelButton& SetTextFTR(S const& txt_) {
+			RefText().AssignText(txt_);
+			return Commit();
 		}
 	};
-
 }

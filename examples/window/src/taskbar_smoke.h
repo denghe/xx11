@@ -34,7 +34,7 @@ namespace taskbar_smoke {
 
     template<typename Check>
     void Run(xx::GameBase& game, Check&& check) {
-        auto previousSkin = game.defaultSkin;
+        auto previousDefaults = std::exchange(game.uiDefaults, xx::UIDefaults{});
         auto previousMin = game.worldMinXY;
         auto previousMax = game.worldMaxXY;
         auto previousSize = game.windowSize;
@@ -51,13 +51,12 @@ namespace taskbar_smoke {
         game.windowSize = { 800, 600 };
         game.worldMinXY = { -400, -300 };
         game.worldMaxXY = { 400, 300 };
-        auto skin = xx::MakeShared<xx::Skin>();
+        auto& defaults = game.uiDefaults;
         auto font = xx::MakeShared<xx::BMFont>();
         font->charArray.fill({});
         font->fontSize = font->lineHeight = 24;
         for (char32_t c = 32; c < 127; ++c) font->charArray[c].xadvance = 12;
-        skin->font = font;
-        game.defaultSkin = skin;
+        defaults.font = font;
 
         auto close = [](float a, float b) { return std::abs(a - b) < 0.01f; };
         auto same = [&](xx::XY a, xx::XY b) { return close(a.x, b.x) && close(a.y, b.y); };
@@ -82,6 +81,35 @@ namespace taskbar_smoke {
             click(center(*button));
             return true;
         };
+
+        {
+            auto root = xx::MakeShared<xx::Node>();
+            root->InitRoot(1);
+            auto bar = root->Make<xx::TaskBar>();
+            auto window = root->Make<xx::Window>();
+            {
+                auto taskCfg = defaults.taskBar;
+                taskCfg.onStateChanged = [](xx::TaskBar& b, xx::UIState state) {
+                    b.style.height = state == xx::UIState::Highlight ? 64.f : 48.f;
+                };
+                auto windowCfg = defaults.window;
+                windowCfg.onStateChanged = [](xx::Window& w, xx::UIState state) {
+                    w.RefTitle().color = state == xx::UIState::Disabled ? xx::RGBA8_Red : xx::RGBA8_White;
+                };
+                bar->Init(10000, taskCfg);
+                window->Init(100, {}, {}, { 320, 200 }, "State", windowCfg);
+            }
+            bar->selected = true;
+            window->SetEnabledRecursive(false);
+            root->FillTransRecursive();
+            check(bar->size.y == 64 && window->RefTitle().color == xx::RGBA8_Red,
+                "taskbar and window state callbacks survive their local defaults and run before layout");
+            bar->selected = false;
+            window->SetEnabledRecursive(true);
+            root->FillTransRecursive();
+            check(bar->size.y == 48 && window->RefTitle().color == xx::RGBA8_White,
+                "taskbar and window restore their normal state");
+        }
 
         {
             auto root = xx::MakeShared<xx::Node>();
@@ -180,7 +208,7 @@ namespace taskbar_smoke {
             check(!bar->GetActiveWindow(), "activating an unmanaged sibling clears the managed task's active state");
             unmanaged->Minimize();
             check(unmanaged->IsMinimized() && unmanaged->visible
-                && close(unmanaged->size.y, skin->window.titleHeight),
+                && close(unmanaged->size.y, defaults.window.titleHeight),
                 "a Window without a TaskBar keeps the existing minimized title bar behavior");
             unmanaged->Close();
 
@@ -272,15 +300,15 @@ namespace taskbar_smoke {
             window->SetTaskBar(bar);
             window->Maximize();
             game.BaseUpdate();
-            auto tallerSkin = xx::MakeShared<xx::Skin>(*skin);
-            tallerSkin->taskBar.height = 80;
-            bar->SetSkin(tallerSkin);
+            auto taller = defaults.taskBar;
+            taller.height = 80;
+            bar->SetDefaults(taller);
             game.BaseUpdate();
             auto area = bar->GetWorkAreaWorld();
             check(close(bar->worldSize.y, 80) && same(window->worldMinXY, area.first)
                 && same(window->worldMaxXY, area.second)
                 && close(window->worldMinXY.y, bar->worldMaxXY.y),
-                "changing TaskBar skin height refreshes attached maximized Windows on automatic update");
+                "changing TaskBar height refreshes attached maximized Windows on automatic update");
             bar->visible = false;
             game.BaseUpdate();
             check(same(window->worldMinXY, game.worldMinXY) && same(window->worldMaxXY, game.worldMaxXY),
@@ -361,7 +389,7 @@ namespace taskbar_smoke {
                 "reassigning a minimized Window moves its task between weak TaskBars and keeps it minimized");
             window->SetTaskBar({});
             check(secondBar->GetWindowCount() == 0 && window->IsMinimized() && window->visible
-                && close(window->size.y, skin->window.titleHeight),
+                && close(window->size.y, defaults.window.titleHeight),
                 "detaching a minimized Window exposes its standalone title bar");
             window->Restore();
             check(same(window->position, normalPosition) && same(window->size, normalSize),
@@ -457,10 +485,9 @@ namespace taskbar_smoke {
         {
             auto root = xx::MakeShared<xx::Node>();
             root->InitRoot(1);
-            auto barSkin = xx::MakeShared<xx::Skin>(*skin);
+            auto barDefaults = defaults.taskBar;
             auto bar = root->Make<CountingTaskBar>();
-            bar->SetSkin(barSkin);
-            bar->Init();
+            bar->Init(10000, barDefaults);
             std::vector<xx::Shared<xx::Window>> windows;
             for (int32_t i = 0; i < 40; ++i) {
                 auto window = root->Make<xx::Window>();
@@ -562,13 +589,17 @@ namespace taskbar_smoke {
             check(!expired && bar->GetWindowCount() + 2 == count,
                 "destroying a detached Window removes its cached task on automatic update");
 
-            barSkin->taskBar.height += 8;
+            barDefaults.height += 8;
             bar->Update();
-            check(close(bar->worldSize.y, barSkin->taskBar.height),
-                "in-place TaskBar skin geometry changes invalidate its cached layout");
+            check(close(bar->worldSize.y, defaults.taskBar.height),
+                "TaskBar retains its own geometry after the source defaults change");
+            bar->style.height = barDefaults.height;
+            bar->Update();
+            check(close(bar->worldSize.y, barDefaults.height),
+                "in-place TaskBar geometry changes invalidate its cached layout");
             bar->scale = { 1.1f, 1.5f };
             bar->Update();
-            check(close(bar->worldSize.y, barSkin->taskBar.height * 1.5f)
+            check(close(bar->worldSize.y, barDefaults.height * 1.5f)
                 && close(bar->worldMaxXY.x, game.worldMaxXY.x),
                 "a direct TaskBar scale change recomputes its docked bounds on update");
             game.worldMinXY = { -450, -320 };
@@ -611,7 +642,7 @@ namespace taskbar_smoke {
                 root->Resize({ 90, -50 }, { 1.5f, .75f });
                 bar->SetDockEdge(edge);
                 auto vertical = edge == Edge::Left || edge == Edge::Right;
-                auto thickness = skin->taskBar.height * (vertical ? 1.5f * .8f : .75f * 1.2f);
+                auto thickness = defaults.taskBar.height * (vertical ? 1.5f * .8f : .75f * 1.2f);
                 auto expectedMin = game.worldMinXY, expectedMax = game.worldMaxXY;
                 auto barMin = game.worldMinXY, barMax = game.worldMaxXY;
                 switch (edge) {
@@ -636,7 +667,7 @@ namespace taskbar_smoke {
                 area = bar->GetWorkAreaWorld();
                 check(same(window->worldMinXY, area.first) && same(window->worldMaxXY, area.second)
                     && close(vertical ? bar->worldSize.x : bar->worldSize.y,
-                        skin->taskBar.height * (vertical ? .9f * .8f : 1.25f * 1.2f)),
+                        defaults.taskBar.height * (vertical ? .9f * .8f : 1.25f * 1.2f)),
                     "all docking edges follow changed unequal root scales when the Window refreshes first");
             }
             window->Restore();
@@ -716,7 +747,7 @@ namespace taskbar_smoke {
                 check(same(bar->worldMinXY, game.worldMinXY) && same(bar->worldMaxXY, game.worldMaxXY)
                     && area.first.x <= area.second.x && area.first.y <= area.second.y
                     && close(vertical ? area.first.x : area.first.y, vertical ? area.second.x : area.second.y),
-                    "TaskBar clamps every edge's thickness to a viewport smaller than the skin height");
+                    "TaskBar clamps every edge's thickness to a viewport smaller than the configured height");
             }
             root->Clear();
         }
@@ -724,7 +755,7 @@ namespace taskbar_smoke {
         clearInput();
         game.uiAutoUpdates.Clear();
         game.uiModalStack = std::move(previousModals);
-        game.defaultSkin = std::move(previousSkin);
+        game.uiDefaults = std::move(previousDefaults);
         game.worldMinXY = previousMin;
         game.worldMaxXY = previousMax;
         game.windowSize = previousSize;

@@ -4,9 +4,9 @@
 
 namespace xx {
 
-	CheckBox& CheckBox::Init(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_) {
+	CheckBox& CheckBox::Init(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_, CheckBoxDefaults const& cfg) {
 		return BeginInit(z_, position_, anchor_, fixedSize_, value_)
-			.SetDefaults(skin->checkBox).Commit();
+			.SetDefaults(cfg).Commit();
 	}
 
 	CheckBox& CheckBox::BeginInit(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_) {
@@ -55,7 +55,7 @@ namespace xx {
 		label.position = cfg.paddings.LeftBottom();
 		label.color = cfg.textColor;
 		label.colorplus = cfg.colorplus;
-		label.bmf = cfg.font ? cfg.font : skin->font;
+		label.bmf = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
 		label.fontSize = h;
 		icon0 = cfg.icon0;
 		icon1 = cfg.icon1;
@@ -81,10 +81,7 @@ namespace xx {
 
 	void CheckBox::ApplyLayout() {
 		if (children.len < 3) return;
-		if (auto state = GetState(); state != lastState) {
-			lastState = state;
-			if (onStateChanged) onStateChanged(*this, state);
-		}
+		ApplyUIState(*this, lastState, GetState());
 		auto& mark = RefCheckMark();
 		mark.frame = value ? icon1 : icon0;
 		mark.RebuildScale();

@@ -4,7 +4,6 @@ namespace dropdownlist2_smoke {
 
     template<typename Check>
     void Run(xx::GameBase& game, Check&& check) {
-        auto previousSkin = game.defaultSkin;
         auto previousMin = game.worldMinXY;
         auto previousMax = game.worldMaxXY;
         auto previousWindowSize = game.windowSize;
@@ -21,11 +20,11 @@ namespace dropdownlist2_smoke {
         };
         screen({ 400, 300 });
 
-        auto skin = xx::MakeShared<xx::Skin>();
+        xx::UIDefaults defaults;
         auto font = xx::MakeShared<xx::BMFont>();
         font->charArray.fill({});
         font->fontSize = font->lineHeight = 24;
-        skin->font = font;
+        defaults.font = font;
         xx::Frame icon;
         icon.uvRect = { 0, 0, 8, 8 };
         xx::S9Cfg background;
@@ -33,29 +32,30 @@ namespace dropdownlist2_smoke {
         background.textureScale = 1;
         background.center = { 2, 2, 2, 2 };
         background.color = xx::RGBA8_White;
-        skin->dropDownList.normal.font = skin->dropDownListItem.normal.font = font;
-        skin->dropDownList.normal.paddings = skin->dropDownListItem.normal.paddings = { 4, 6, 4, 6 };
-        skin->dropDownList.normal.icon = skin->dropDownListItem.normal.icon = icon;
-        skin->dropDownList.normal.background = skin->dropDownList.normal.popup = background;
-        skin->dropDownListItem.normal.textColor = xx::RGBA8_White;
-        skin->dropDownListItem.normal.markerColor = xx::RGBA8_White;
-        skin->dropDownListItem.normal.selectedMarkerColor = xx::RGBA8_Green;
-        skin->scrollView.normal.background = background;
-        skin->scrollView.normal.scrollBarTrack = skin->scrollView.normal.scrollBarThumb = background;
-        skin->scrollView.normal.scrollBarWidth = 8;
-        skin->scrollView.normal.scrollBarVerticalAlpha = 1;
-        auto copyStates = [](auto& states) { states.highlight = states.dark = states.normal; };
-        copyStates(skin->dropDownList);
-        copyStates(skin->dropDownListItem);
-        copyStates(skin->scrollView);
-        skin->dropDownList.highlight.popup.color = xx::RGBA8_Blue;
-        game.defaultSkin = skin;
+        defaults.dropDownList.font = defaults.dropDownListItem.font = font;
+        defaults.dropDownList.paddings = defaults.dropDownListItem.paddings = { 4, 6, 4, 6 };
+        defaults.dropDownList.icon = defaults.dropDownListItem.icon = icon;
+        defaults.dropDownList.background = defaults.dropDownList.popup = background;
+        defaults.dropDownListItem.textColor = xx::RGBA8_White;
+        defaults.dropDownListItem.markerColor = xx::RGBA8_White;
+        defaults.dropDownListItem.selectedMarkerColor = xx::RGBA8_Green;
+        defaults.scrollView.background = background;
+        defaults.scrollView.scrollBarTrack = defaults.scrollView.scrollBarThumb = background;
+        defaults.scrollView.scrollBarWidth = 8;
+        defaults.scrollView.scrollBarVerticalAlpha = 1;
+        defaults.dropDownList.onStateChanged2 = [](xx::DropDownList2& list, xx::UIState state) {
+            list.SetPopupColor(state == xx::UIState::Highlight ? xx::RGBA8_Blue : xx::RGBA8_White);
+            list.SetColorplus(state == xx::UIState::Highlight ? 2.f : 1.f);
+        };
+        defaults.dropDownListItem.onStateChanged2 = [](xx::DropDownList2Item& item, xx::UIState state) {
+            item.SetColorplus(state == xx::UIState::Disabled ? .5f : state == xx::UIState::Highlight ? 3.f : 1.f);
+        };
 
         auto root = xx::MakeShared<xx::Node>();
         root->InitRoot(1);
         auto make = [&](xx::Node& parent, xx::XY pos, xx::XY size, int32_t count = 20, int32_t selected = 0) {
             auto control = parent.Make<xx::DropDownList2>();
-            control->InitBegin(50000, pos, 0, size);
+            control->InitBegin(50000, pos, 0, size, defaults);
             for (int32_t i = 0; i < count; ++i) control->items.Emplace(std::u32string(1, char32_t(U'A' + i)));
             control->InitEnd(selected);
             control->onSelectedIndexChanged = [](int32_t) {};
@@ -78,13 +78,76 @@ namespace dropdownlist2_smoke {
             return true;
         };
 
+        auto usesFallbackFont = [&](auto& control) {
+            auto saved = game.uiDefaults.font;
+            game.uiDefaults.font = font;
+            control.InitBegin(50000, { -100, 100 }, 0, { 200, 40 }, xx::UIDefaults{});
+            game.uiDefaults.font = saved;
+            if (control.RefSelectedText().bmf != font || control.itemDefaults.font != font) return false;
+            control.items.Emplace(U"A");
+            control.InitEnd();
+            control.PopList();
+            return control.IsOpen() && control.ItemsAt(0)->RefText().bmf == font;
+        };
+        {
+            auto list = root->Make<xx::DropDownList>();
+            check(usesFallbackFont(*list), "DropDownList captures the fallback font for its field and delayed rows");
+            list->SwapRemove();
+            auto list2 = root->Make<xx::DropDownList2>();
+            check(usesFallbackFont(*list2), "DropDownList2 captures the fallback font for its field and delayed rows");
+            list2->CloseList();
+            list2->SwapRemove();
+        }
+
+        auto resizeOpenList = [&](auto& control) {
+            control.InitBegin(50000, { -100, 100 }, 0, { 200, 40 }, defaults);
+            control.items.Emplace(U"A");
+            control.items.Emplace(U"B");
+            control.InitEnd();
+            control.PopList();
+            control.size = { 260, 50 };
+            control.FillTransRecursive();
+            auto row = control.ItemsAt(0);
+            return control.RefBackground().worldSize == control.size
+                && control.RefArrow().position == xx::XY{ 254, 4 }
+                && control.RefArrow().fixedScale == xx::XY{ 5.25f, 5.25f }
+                && control.RefSelectedText().size.y == 42
+                && control.RefPopupBackground().worldSize == xx::XY{ 260, 100 }
+                && row->worldSize == control.size && control.ItemsAt(1)->worldMaxXY.y == row->worldMinXY.y
+                && row->RefText().size.y == 42 && row->RefText().position == xx::XY{ 48, 4 }
+                && row->RefSelectionMarker().size == xx::XY{ 42, 42 };
+        };
+        {
+            auto list = root->Make<xx::DropDownList>();
+            check(resizeOpenList(*list), "DropDownList resizes the field, popup and rows together");
+            list->SwapRemove();
+            auto list2 = root->Make<xx::DropDownList2>();
+            check(resizeOpenList(*list2), "DropDownList2 resizes the field, popup and rows together");
+            list2->CloseList();
+            list2->SwapRemove();
+        }
+
         {
             auto control = make(*root, { -100, 200 }, { 200, 40 });
             check(control->RefSelectedText().color.a == 255
                 && control->RefSelectedText().text == control->items[0],
                 "DropDownList2 renders its selected field text with an opaque label");
+            auto original = defaults;
+            defaults.dropDownListItem = {};
+            defaults.dropDownList.popup.color = xx::RGBA8_Yellow;
+            defaults.scrollView.scrollBarWidth = 20;
             control->PopList();
             auto& view = control->RefPopupScrollView();
+            auto first = control->ItemsAt(0);
+            check(first->RefText().bmf == font && first->RefSelectionMarker().color == xx::RGBA8_Green
+                && view.RefBackground().s9.color == xx::RGBA8_White && view.barDefaults.scrollBarWidth == 8,
+                "DropDownList2 keeps the initial row, popup and scrollbar inputs until the popup opens");
+            defaults = original;
+            first->SetHighLight(true);
+            check(first->RefText().colorplus == 3.f && first->RefSelectionMarker().colorplus == 3.f
+                && control->RefSelectedText().colorplus == 1.f && control->ItemsAt(1)->RefText().colorplus == 1.f,
+                "DropDownList2 highlights only the hovered item");
+            first->SetHighLight(false);
             check(!control->popupAbove && closeTo(view.worldSize.y, 300) && insideScreen(view)
                 && closeTo(view.worldMaxXY.y, control->worldMinXY.y),
                 "DropDownList2 chooses the larger space below and caps a long popup at half the screen");
@@ -94,14 +157,25 @@ namespace dropdownlist2_smoke {
             auto selected = control->ItemsAt(19);
             check(selected->worldMinXY.y >= view.worldMinXY.y - 0.001f
                 && selected->worldMaxXY.y <= view.worldMaxXY.y + 0.001f
-                && control->RefSelectedText().text == control->items[19],
+                && control->RefSelectedText().text == control->items[19]
+                && selected->RefSelectionMarker().color == xx::RGBA8_Green
+                && first->RefSelectionMarker().color == xx::RGBA8_White && first->RefText().colorplus == 1.f,
                 "DropDownList2 programmatic selection scrolls the selected row into view");
             control->selected = true;
             control->FillTransRecursive();
-            check(view.selected && control->RefPopupBackground().s9.color == xx::RGBA8_Blue,
+            check(view.selected && control->RefPopupBackground().s9.color == xx::RGBA8_Blue
+                && control->RefPopupBackground().s9.colorplus == 2.f && control->RefArrow().colorplus == 2.f,
                 "DropDownList2 selected owner applies its highlighted popup background to the ScrollView");
+            control->CloseList();
+            control->PopList();
+            check(control->RefPopupBackground().s9.color == xx::RGBA8_Blue
+                && control->RefPopupBackground().s9.colorplus == 2.f,
+                "DropDownList2 keeps the field presentation when the popup reopens in the same state");
             control->selected = false;
             control->FillTransRecursive();
+            check(control->RefPopupBackground().s9.color == xx::RGBA8_White
+                && control->RefPopupBackground().s9.colorplus == 1.f,
+                "DropDownList2 restores its popup appearance when owner selection is cleared");
             control->CloseList();
             control->SetSelectedIndex(0);
             control->position.y = -260;
@@ -148,7 +222,7 @@ namespace dropdownlist2_smoke {
             root->position = { 30, -20 };
             root->Resize({ 2, 1.5f });
             auto host = root->Make<xx::ScrollView>();
-            host->Init(49000, { -150, 30 }, 0, 1, { 280, 100 }, { 280, 200 });
+            host->Init(49000, { -150, 30 }, 0, 1, { 280, 100 }, { 280, 200 }, defaults.scrollView);
             auto control = make(*host->children[0], { 20, 140 }, { 180, 32 });
             control->PopList();
             auto& view = control->RefPopupScrollView();
@@ -391,7 +465,6 @@ namespace dropdownlist2_smoke {
         game.uiHandler.Reset();
         game.uiAutoUpdates.Clear();
         for (auto& state : game.mouse) state.Release();
-        game.defaultSkin = std::move(previousSkin);
         game.worldMinXY = previousMin;
         game.worldMaxXY = previousMax;
         game.windowSize = previousWindowSize;

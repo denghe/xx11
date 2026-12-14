@@ -11,13 +11,11 @@ namespace {
 		std::pair{ xx::TaskBar::DockEdge::Right, std::string_view{ "Right" } }
 	};
 	void SetWindowFrames(xx::Window& window, bool enabled) {
-		auto skin = xx::MakeShared<xx::Skin>(*window.skin);
-		auto& cfg = skin->window;
+		auto& cfg = window.chrome;
 		cfg.minimizeFrame = enabled ? gg.tp_base.ui_window_min : xx::Frame{};
 		cfg.maximizeFrame = enabled ? gg.tp_base.ui_window_max : xx::Frame{};
 		cfg.restoreFrame = enabled ? gg.tp_base.ui_window_restore : xx::Frame{};
 		cfg.closeFrame = enabled ? gg.tp_base.ui_window_close : xx::Frame{};
-		window.SetSkin(skin);
 	}
 }
 
@@ -143,11 +141,11 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 		label->Init(z + 2, pos, gg.a7, size, color).SetText(value);
 		return label;
 	};
-	auto compact = CompactSkin();
+	auto compactButton = Compact(gg.uiDefaults.labelButton);
+	auto compactCheck = Compact(gg.uiDefaults.checkBox);
 	auto button = [&](XY pos, std::string_view value, std::function<void()> callback) {
 		auto b = body->Make<xx::LabelButton>();
-		b->SetSkin(compact);
-		b->Init(z + 10, pos, gg.a7, 18).SetTextFTR(value).onClicked = std::move(callback);
+		b->Init(z + 10, pos, gg.a7, 18, {}, compactButton).SetTextFTR(value).onClicked = std::move(callback);
 		return b;
 	};
 	text({ 20, -18 }, std::format("Scene {} / independent state", id), 24, colors[(id - 1) % colors.size()]);
@@ -162,11 +160,10 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 		if (demo->counter) demo->counter->SetText("Button clicks: 0");
 	});
 	auto pause = body->Make<xx::CheckBox>();
-	pause->SetSkin(compact);
-	pause->Init(z + 10, { 338, -118 }, gg.a7, { 232, 42 }, false).SetText("Pause scene");
+	pause->Init(z + 10, { 338, -118 }, gg.a7, { 232, 42 }, false, compactCheck).SetText("Pause scene");
 	pause->onValueChanged = [demo](int32_t value) { demo->paused = value != 0; };
 	pause->FillTransRecursive();
-	auto toggleDefaults = compact->checkBox;
+	auto toggleDefaults = compactCheck;
 	toggleDefaults.paddings = { 10, 10, 10, 10 };
 	float toggleX = 20;
 	for (int32_t i = 0; i < 4; ++i) {
@@ -189,8 +186,7 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 	}
 	text({ 20, -220 }, "Nested scene view / scroll or drag to explore", 16, accent);
 	auto viewport = body->Make<xx::ScrollView>();
-	viewport->SetSkin(compact);
-	viewport->Init(z + 4, { 20, -246 }, gg.a7, 1, { 560, 126 }, { 688, 222 });
+	viewport->Init(z + 4, { 20, -246 }, gg.a7, 1, { 560, 126 }, { 688, 222 }, gg.uiDefaults.scrollView);
 	viewport->SetHorizontalScrollBarEnabled(true, 12);
 	viewport->SetVerticalScrollBarEnabled(true, 12);
 	demo->viewport = viewport;

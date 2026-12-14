@@ -1,18 +1,33 @@
 #pragma once
-#include "xx_frame.h"
+#include "xx_ui_utils.h"
 #include "xx_bmfont.h"
 
 namespace xx {
 
-	struct Node;
+	struct Window;
+	struct TaskBar;
+	struct Button;
+	struct LabelButton;
+	struct ImageButton;
+	struct ImageLabelButton;
+	struct Link;
 	struct CheckBox;
 	struct Slider;
+	struct ColorPicker;
+	struct TextInput;
+	struct DropDownList;
+	struct DropDownListItem;
+	struct DropDownList2;
+	struct DropDownList2Item;
+	struct ScrollView;
+	struct ScrollBarBase;
+	struct LogView;
 
-	enum class UIState : uint8_t {
-		Normal, Highlight, Disabled, Unknown
+	struct ButtonDefaults {
+		void (*onStateChanged)(Button&, UIState){};
 	};
 
-	struct UITaskBarSkin {
+	struct TaskBarStyle {
 		RGBA8 backgroundColor{ 28, 32, 40, 248 };
 		RGBA8 borderColor{ 65, 72, 84, 255 };
 		RGBA8 hoverColor{ 255, 255, 255, 20 };
@@ -24,28 +39,29 @@ namespace xx {
 		float height{ 48.f }, buttonSize{ 40.f }, spacing{ 4.f }, padding{ 8.f }, iconSize{ 24.f };
 	};
 
+	struct TaskBarDefaults : TaskBarStyle {
+		void (*onStateChanged)(TaskBar&, UIState){};
+	};
+
 	// Drawing inputs only. Each control owns its layout and appearance values.
 	struct S9Cfg {
 		Frame frame{};
 		XY textureScale{};
 		UVRect center{};
 		RGBA8 color{ RGBA8_White };
-		// Optional outer border; an empty frame disables it for this skin state.
+		// Optional outer border; an empty frame disables it.
 		Frame borderFrame{};
 		RGBA8 borderColor{ RGBA8_White };
 		// Border thickness ratio (0 ~ n): 1 keeps the source thickness, 0 hides the ring.
 		float borderThickness{ 1.f };
 	};
 
-	struct UIWindowSkin {
-		// One nine-slice image supplies the frame, title bar and content background.
-		S9Cfg background{};
-		float colorplus{ 1.f };
+	struct WindowChrome {
 		// Layout in local units, independent of the image's nine-slice cuts.
 		// Top content padding starts below the title bar. Order: top, right, bottom, left.
 		Paddings contentPaddings{ 0, 2, 2, 2 };
 		Paddings titlePaddings{ 2, 2, 0, 14 };
-		float titleHeight{ 44.f }, buttonWidth{ 44.f }, fontSize{ 24.f };
+		float titleHeight{ 44.f }, buttonWidth{ 44.f };
 		RGBA8 textColor{ RGBA8_White };
 		RGBA8 buttonHoverColor{ 68, 99, 130, 255 };
 		RGBA8 closeHoverColor{ 195, 57, 67, 255 };
@@ -55,15 +71,25 @@ namespace xx {
 		Frame minimizeFrame{}, maximizeFrame{}, restoreFrame{}, closeFrame{};
 	};
 
-	struct LabelButtonSkin {
+	struct WindowDefaults : WindowChrome {
+		void (*onStateChanged)(Window&, UIState){};
+		Shared<BMFont> font{};
+		// One nine-slice image supplies the frame, title bar and content background.
+		S9Cfg background{};
+		float colorplus{ 1.f };
+		float fontSize{ 24.f };
+	};
+
+	struct LabelButtonDefaults {
 		S9Cfg background{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
 		RGBA8 textColor{ RGBA8_White };
 		float colorplus{ 1.f };
+		void (*onStateChanged)(LabelButton&, UIState){};
 	};
 
-	struct LinkSkin {
+	struct LinkDefaults {
 		Shared<BMFont> font{};
 		RGBA8 textColor{ RGBA8_White };
 		float colorplus{ 1.f };
@@ -71,19 +97,22 @@ namespace xx {
 		float underlineThickness{};
 		// Gap from the bottom of the glyphs to the top of the underline.
 		float underlineOffset{ 2.f };
+		void (*onStateChanged)(Link&, UIState){};
 	};
 
-	struct ImageButtonSkin {
+	struct ImageButtonDefaults {
 		S9Cfg background{};
 		float colorplus{ 1.f };
+		void (*onStateChanged)(ImageButton&, UIState){};
 	};
 
-	struct ImageLabelButtonSkin {
+	struct ImageLabelButtonDefaults {
 		S9Cfg background{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
 		RGBA8 textColor{ RGBA8_White };
 		float colorplus{ 1.f };
+		void (*onStateChanged)(ImageLabelButton&, UIState){};
 	};
 
 	struct CheckBoxDefaults {
@@ -95,24 +124,27 @@ namespace xx {
 		float colorplus{ 1.f };
 		void (*onStateChanged)(CheckBox&, UIState){};
 	};
-	using CheckBoxSkin = CheckBoxDefaults;
 
-	struct DropDownListSkin {
+	struct DropDownListDefaults {
 		S9Cfg background{}, popup{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
 		RGBA8 textColor{ RGBA8_White };
 		Frame icon{};
 		float colorplus{ 1.f };
+		void (*onStateChanged)(DropDownList&, UIState){};
+		void (*onStateChanged2)(DropDownList2&, UIState){};
 	};
 
-	struct DropDownListItemSkin {
+	struct DropDownListItemDefaults {
 		Paddings paddings{};
 		Shared<BMFont> font{};
 		Frame icon{};
 		RGBA8 textColor{};
 		RGBA8 markerColor{}, selectedMarkerColor{};
 		float colorplus{ 1.f };
+		void (*onStateChanged)(DropDownListItem&, UIState){};
+		void (*onStateChanged2)(DropDownList2Item&, UIState){};
 	};
 
 	struct SliderDefaults {
@@ -123,9 +155,8 @@ namespace xx {
 		float colorplus{ 1.f };
 		void (*onStateChanged)(Slider&, UIState){};
 	};
-	using SliderSkin = SliderDefaults;
 
-	struct ColorPickerSkin {
+	struct ColorPickerDefaults {
 		S9Cfg background{};
 		Paddings paddings{ 12, 12, 12, 12 };
 		Shared<BMFont> font{};
@@ -134,39 +165,20 @@ namespace xx {
 		RGBA8 markerColor{ RGBA8_White }, markerOutlineColor{ RGBA8_Black };
 		RGBA8 checkerColor0{ 255, 255, 255, 255 }, checkerColor1{ 204, 204, 204, 255 };
 		float colorplus{ 1.f };
+		void (*onStateChanged)(ColorPicker&, UIState){};
 	};
 
-	struct TextInputSkin {
+	struct TextInputDefaults {
 		S9Cfg background{};
 		Paddings paddings{};
 		Shared<BMFont> font{};
 		RGBA8 textColor{ RGBA8_White }, placeholderColor{ 160, 160, 160, 255 };
 		RGBA8 caretColor{ RGBA8_White }, selectionColor{ 45, 100, 180, 180 };
 		float colorplus{ 1.f };
+		void (*onStateChanged)(TextInput&, UIState){};
 	};
 
-	namespace detail {
-		std::pair<bool, bool> GetInteractionSkinState(Node const* node);
-	}
-
-	// Each state owns a complete appearance. Copy normal into dark before customizing it.
-	// Disabled takes precedence over selection and focus.
-	template<typename T>
-	struct InteractionSkin {
-		T normal{}, highlight{}, dark{};
-
-		T const& Get(Node const* node) const {
-			auto [enabled, highlighted] = detail::GetInteractionSkinState(node);
-			return !enabled ? dark : highlighted ? highlight : normal;
-		}
-	};
-
-	struct ScrollViewSkin {
-		S9Cfg background{};
-		// Extra space around the viewport background (top, right, bottom, left).
-		Paddings backgroundPaddings{};
-		float colorplus{ 1.f };
-
+	struct ScrollBarDefaults {
 		// Vertical width / horizontal height, in local units.
 		float scrollBarWidth{}, scrollBarHeight{};
 		// Horizontal / vertical opacity, multiplied by the view's alpha.
@@ -174,27 +186,35 @@ namespace xx {
 		// Each bar selects its own normal, highlight or dark appearance.
 		S9Cfg scrollBarTrack{}, scrollBarThumb{};
 		float scrollBarColorplus{ 1.f };
+		void (*onBarStateChanged)(ScrollBarBase&, UIState){};
+	};
+
+	struct ScrollViewDefaults : ScrollBarDefaults {
+		S9Cfg background{};
+		Paddings backgroundPaddings{};
+		float colorplus{ 1.f };
+		void (*onStateChanged)(ScrollView&, UIState){};
+		void (*onLogStateChanged)(LogView&, UIState){};
 	};
 
 	struct UIDefaults {
+		ButtonDefaults button{};
 		Shared<BMFont> font{};
-		InteractionSkin<LabelButtonSkin> labelButton{};
-		UIWindowSkin window{};
-		UITaskBarSkin taskBar{};
-		InteractionSkin<LinkSkin> link{};
-		InteractionSkin<ImageButtonSkin> imageButton{};
-		InteractionSkin<ImageLabelButtonSkin> imageLabelButton{};
+		LabelButtonDefaults labelButton{};
+		WindowDefaults window{};
+		TaskBarDefaults taskBar{};
+		LinkDefaults link{};
+		ImageButtonDefaults imageButton{};
+		ImageLabelButtonDefaults imageLabelButton{};
 		CheckBoxDefaults checkBox{};
-		InteractionSkin<DropDownListSkin> dropDownList{};
-		InteractionSkin<DropDownListItemSkin> dropDownListItem{};
+		DropDownListDefaults dropDownList{};
+		DropDownListItemDefaults dropDownListItem{};
 		SliderDefaults slider{};
-		InteractionSkin<ColorPickerSkin> colorPicker{};
-		InteractionSkin<TextInputSkin> textInput{};
-		InteractionSkin<ScrollViewSkin> scrollView{};
+		ColorPickerDefaults colorPicker{};
+		TextInputDefaults textInput{};
+		ScrollViewDefaults scrollView{};
 
-		virtual ~UIDefaults() = default;
-
-		// Compile the brightness values into captureless callbacks for CheckBox and Slider.
+		// Compile the brightness values into captureless callbacks for each control.
 		template<float normalColorplus, float highlightColorplus, float darkColorplus>
 		void FillSettings(Shared<BMFont> const& font, RGBA8 fontColor, S9Cfg const& background,
 			Paddings const& paddings,
@@ -209,57 +229,61 @@ namespace xx {
 			float scrollBarColorplus = 0.4f) {
 			this->font = font;
 
-			auto init = [&](auto& normal) {
-				if constexpr (requires { normal.font; }) normal.font = font;
-				if constexpr (requires { normal.textColor; }) normal.textColor = fontColor;
-				if constexpr (requires { normal.background; }) normal.background = background;
-				if constexpr (requires { normal.paddings; }) normal.paddings = paddings;
-				normal.colorplus = normalColorplus;
-			};
-			init(labelButton.normal);
-			init(link.normal);
-			init(imageButton.normal);
-			init(imageLabelButton.normal);
-			init(checkBox);
-			init(dropDownList.normal);
-			init(dropDownListItem.normal);
-			init(slider);
-			init(colorPicker.normal);
-			init(textInput.normal);
-			init(scrollView.normal);
-
 			auto applyBrightness = [](auto& control, UIState state) {
 				control.SetColorplus(state == UIState::Disabled ? darkColorplus
 					: state == UIState::Highlight ? highlightColorplus : normalColorplus);
 			};
-			checkBox.onStateChanged = applyBrightness;
-			slider.onStateChanged = applyBrightness;
+			auto init = [&](auto& cfg) {
+				if constexpr (requires { cfg.font; }) cfg.font = font;
+				if constexpr (requires { cfg.textColor; }) cfg.textColor = fontColor;
+				if constexpr (requires { cfg.background; }) cfg.background = background;
+				if constexpr (requires { cfg.paddings; }) cfg.paddings = paddings;
+				cfg.colorplus = normalColorplus;
+				cfg.onStateChanged = applyBrightness;
+			};
+			init(labelButton);
+			init(link);
+			init(imageButton);
+			init(imageLabelButton);
+			init(checkBox);
+			init(dropDownList);
+			init(dropDownListItem);
+			init(slider);
+			init(colorPicker);
+			init(textInput);
+			init(scrollView);
+
+			dropDownList.onStateChanged2 = applyBrightness;
+			dropDownListItem.onStateChanged2 = applyBrightness;
+			scrollView.onBarStateChanged = applyBrightness;
+			scrollView.onLogStateChanged = applyBrightness;
 
 			// per control parts
+			window.font = font;
 			window.background = panel;
 			window.colorplus = normalColorplus;
 			window.textColor = fontColor;
 
-			link.normal.textColor = linkTextColor;
-			link.normal.underlineThickness = linkUnderlineThickness;
+			link.textColor = linkTextColor;
+			link.underlineThickness = linkUnderlineThickness;
 
 			checkBox.icon0 = checkbox0;
 			checkBox.icon1 = checkbox1;
 
-			dropDownList.normal.popup = panel;
-			dropDownList.normal.icon = dropdownIcon;
+			dropDownList.popup = panel;
+			dropDownList.icon = dropdownIcon;
 
-			dropDownListItem.normal.icon = dropdownHead;
-			dropDownListItem.normal.markerColor = dropdownItemMarkerColor;
-			dropDownListItem.normal.selectedMarkerColor = dropdownItemSelectedMarkerColor;
+			dropDownListItem.icon = dropdownHead;
+			dropDownListItem.markerColor = dropdownItemMarkerColor;
+			dropDownListItem.selectedMarkerColor = dropdownItemSelectedMarkerColor;
 
 			slider.bar = bar;
 			slider.block = block;
 
-			colorPicker.normal.background = panel;
-			colorPicker.normal.paddings = colorPickerPaddings;
+			colorPicker.background = panel;
+			colorPicker.paddings = colorPickerPaddings;
 
-			auto& sv = scrollView.normal;
+			auto& sv = scrollView;
 			sv.background = panel;
 			sv.backgroundPaddings = scrollViewPaddings;
 			sv.scrollBarWidth = scrollBarWidth;
@@ -269,31 +293,6 @@ namespace xx {
 			sv.scrollBarTrack = bar;
 			sv.scrollBarThumb = block;
 			sv.scrollBarColorplus = scrollBarColorplus;
-
-			// highlight / dark copy normal, only colorplus differs
-			auto propagate = [&](auto& states) {
-				states.highlight = states.dark = states.normal;
-				states.highlight.colorplus = highlightColorplus;
-				states.dark.colorplus = darkColorplus;
-			};
-			propagate(labelButton);
-			propagate(link);
-			propagate(imageButton);
-			propagate(imageLabelButton);
-			propagate(dropDownList);
-			propagate(dropDownListItem);
-			propagate(colorPicker);
-			propagate(textInput);
-			propagate(scrollView);
-
-			// The bar reads its own per-state value, so scale it with each state's colorplus.
-			scrollView.normal.scrollBarColorplus = scrollBarColorplus * normalColorplus;
-			scrollView.highlight.scrollBarColorplus = scrollBarColorplus * highlightColorplus;
-			scrollView.dark.scrollBarColorplus = scrollBarColorplus * darkColorplus;
 		}
 	};
-
-	// Compatibility name for controls that still select a shared style at layout time.
-	using Skin = UIDefaults;
-
 }

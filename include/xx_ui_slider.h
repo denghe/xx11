@@ -14,7 +14,6 @@ namespace xx {
 		bool blockMoving{};
 
 	private:
-		UIState lastState{ UIState::Unknown };
 		float minFillWidth{};
 		double displayedValue{ -1 };
 
@@ -28,7 +27,8 @@ namespace xx {
 
 		// Copy the selected defaults and state callback once, then commit.
 		Slider& Init(int64_t z_, XY position_, XY anchor_, float height_,
-			float widthTxtLeft_, float widthBar_, float widthTxtRight_, double value_);
+			float widthTxtLeft_, float widthBar_, float widthTxtRight_, double value_,
+			SliderDefaults const& cfg = GameBase::instance->uiDefaults.slider);
 
 		// Configure the five children directly between BeginInit and Commit.
 		// The fill grows from its left edge to the thumb. Layout owns fill.size.x,

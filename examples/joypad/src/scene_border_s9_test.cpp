@@ -36,7 +36,7 @@ void SceneBorderS9Test::Init() {
 	ui->Make<xx::Label>()->Init(1, { -610, 365 }, { 0, .5f }, 32).SetText("BorderS9Test");
 	ui->Make<xx::Label>()->Init(1, { -610, 330 }, { 0, .5f }, 16)
 		.SetText("common_bg + common_bg_border");
-	auto sliderDefaults = gg.defaultSkin->slider;
+	auto sliderDefaults = gg.uiDefaults.slider;
 	sliderDefaults.paddings = { 10, 12, 10, 12 };
 	auto slider = ui->Make<xx::Slider>();
 	slider->callbackWhenBlockMoving = true;

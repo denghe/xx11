@@ -5,7 +5,7 @@ namespace xx {
 
 	Label& Label::Init(int64_t z_, XY position_, XY anchor_, float fontSize_, RGBA8 color_, float colorplus_, Shared<BMFont> bmf_) {
 		assert(typeId == cTypeId);
-		if (!bmf_) bmf_ = bmf ? bmf : skin->font;
+		if (!bmf_) bmf_ = bmf ? bmf : GameBase::instance->uiDefaults.font;
 		assert(bmf_);
 		bmf = std::move(bmf_);
 		z = z_;
@@ -33,9 +33,10 @@ namespace xx {
 	void Label::Clear() {
 		text.clear();
 		chars.Clear();
+		size = {};
 	}
 
-	Label& Label::SetText(void const* txt_, size_t len_, size_t charLen_) {
+	void Label::AssignText(void const* txt_, size_t len_, size_t charLen_) {
 		if (!len_) text.clear();
 		else if (charLen_ == 1) {	// char, char8_t
 			text.assign((char*)txt_, (char*)txt_ + len_);
@@ -44,6 +45,10 @@ namespace xx {
 		} else {
 			assert(false);
 		}
+	}
+
+	Label& Label::SetText(void const* txt_, size_t len_, size_t charLen_) {
+		AssignText(txt_, len_, charLen_);
 		Refresh();
 		return *this;
 	}

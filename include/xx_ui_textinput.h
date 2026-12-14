@@ -12,15 +12,22 @@ namespace xx {
 		static constexpr uint32_t cTypeId{ 0x00003111 };
 
 		bool readOnly{};
-		// Local tints multiply the corresponding skin colors.
-		RGBA8 color{ RGBA8_White }, placeholderColor{ RGBA8_White };
-		RGBA8 caretColor{ RGBA8_White }, selectionColor{ RGBA8_White };
+		Paddings paddings{};
+		RGBA8 color{ RGBA8_White }, placeholderColor{ 160, 160, 160, 255 };
+		RGBA8 caretColor{ RGBA8_White }, selectionColor{ 45, 100, 180, 180 };
+		void (*onStateChanged)(TextInput&, UIState){};
 		// Receives a cached UTF-8 snapshot, stable even during reentrant edits.
 		std::function<void(std::string const&)> onChanged = [](std::string const&) {};
 		std::function<void(std::string const&)> onSubmit = [](std::string const&) {};
 		std::function<void()> onFocus = [] {};
 
-		TextInput& Init(int64_t z_, XY position_, XY anchor_, XY size_, float fontSize_ = 32);
+		TextInput& Init(int64_t z_, XY position_, XY anchor_, XY size_, float fontSize_ = 32,
+			TextInputDefaults const& defaults_ = GameBase::instance->uiDefaults.textInput);
+		TextInput& BeginInit(int64_t z_, XY position_, XY anchor_, XY size_, float fontSize_ = 32);
+		TextInput& SetDefaults(TextInputDefaults const& cfg);
+		TextInput& Commit();
+		TextInput& SetColorplus(float v);
+		Scale9& RefBackground() { return background; }
 
 		// SetText is silent; SetTextEx calls onChanged only when the value changes.
 		TextInput& SetText(std::string_view txt_);
@@ -31,7 +38,7 @@ namespace xx {
 		TextInput& SetPlaceholder(std::u32string_view txt_);
 		std::string GetText() const;
 		std::u32string const& GetText32() const;
-		// An empty font restores the current skin's font.
+		// An empty font restores the font copied by SetDefaults.
 		TextInput& SetFont(Shared<BMFont> bmf_);
 		TextInput& SetFontSize(float fontSize_);
 		TextInput& SetMaxLength(size_t maxLength_); // 0: unlimited; truncation is silent
@@ -60,7 +67,8 @@ namespace xx {
 		// Share only while notifying, and copy on a reentrant edit.
 		Shared<std::string> text8{ MakeShared<std::string>() };
 		std::vector<size_t> byteOffsets{ 0 };
-		Shared<BMFont> bmf, resolvedFont;
+		Shared<BMFont> bmf, defaultFont;
+		BMFont const* Font() const { return bmf ? bmf.pointer : defaultFont.pointer; }
 		float fontSize{ 32 }, blinkTime{};
 		double scrollX{};
 		size_t maxLength{}, caret{}, selectionAnchor{};
@@ -84,7 +92,7 @@ namespace xx {
 		XY contentMin{}, contentMax{};
 		XY selectionPos{}, selectionSize{}, caretPos{}, caretSize{};
 		// Coalesce layout, scroll and transform changes until Draw.
-		bool contentDirty{ true }, contentVisible{};
+		bool contentDirty{ true }, contentVisible{}, metricsDirty{};
 
 		bool CanInput() const;
 		void AssignText(std::u32string txt_);

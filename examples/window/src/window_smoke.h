@@ -28,7 +28,7 @@ namespace window_smoke {
 
     template<typename Check>
     void Run(xx::GameBase& game, Check&& check) {
-        auto previousSkin = game.defaultSkin;
+        auto previousDefaults = std::exchange(game.uiDefaults, xx::UIDefaults{});
         auto previousMin = game.worldMinXY;
         auto previousMax = game.worldMaxXY;
         auto previousSize = game.windowSize;
@@ -46,21 +46,19 @@ namespace window_smoke {
         game.worldMinXY = { -400, -300 };
         game.worldMaxXY = { 400, 300 };
 
-        auto skin = xx::MakeShared<xx::Skin>();
+        auto& defaults = game.uiDefaults;
         auto font = xx::MakeShared<xx::BMFont>();
         font->charArray.fill({});
         font->fontSize = font->lineHeight = 24;
         for (char32_t c = 32; c < 127; ++c) font->charArray[c].xadvance = 12;
-        skin->font = font;
+        defaults.font = font;
         xx::S9Cfg background;
         background.frame.uvRect = { 0, 0, 16, 16 };
         background.textureScale = 1;
         background.center = { 2, 2, 2, 2 };
-        skin->scrollView.normal.background = background;
-        skin->scrollView.normal.scrollBarTrack = skin->scrollView.normal.scrollBarThumb = background;
-        skin->scrollView.normal.scrollBarWidth = skin->scrollView.normal.scrollBarHeight = 8;
-        skin->scrollView.highlight = skin->scrollView.dark = skin->scrollView.normal;
-        game.defaultSkin = skin;
+        defaults.scrollView.background = background;
+        defaults.scrollView.scrollBarTrack = defaults.scrollView.scrollBarThumb = background;
+        defaults.scrollView.scrollBarWidth = defaults.scrollView.scrollBarHeight = 8;
 
         auto close = [](float a, float b) { return std::abs(a - b) < 0.01f; };
         auto same = [&](xx::XY a, xx::XY b) { return close(a.x, b.x) && close(a.y, b.y); };
@@ -270,7 +268,7 @@ namespace window_smoke {
             upper->escHandler = true;
             check(lower->z == baseZ && upper->z == baseZ + 8
                 && upper->RefText().z == baseZ + 9 && upper->RefBackground().z == baseZ + 8,
-                "Node and skinned controls preserve positive and negative z values outside the int32 range");
+                "Node and styled controls preserve positive and negative z values outside the int32 range");
             check(root->FindTopESCHandler() == upper.pointer,
                 "ESC handler selection preserves priority outside the int32 range");
             upper->enabled = false;
@@ -462,7 +460,7 @@ namespace window_smoke {
                 "an inner opt-out preserves the outer ScrollView batch boundaries");
 
             content.SetScissorEnabled(false);
-            window->SetSkin(xx::MakeShared<xx::Skin>(*skin));
+            window->SetDefaults(defaults.window);
             root->Resize(1.25f);
             window->RefreshLayout();
             window->Minimize();
@@ -470,7 +468,7 @@ namespace window_smoke {
             window->Maximize();
             window->Restore();
             check(!content.IsScissorEnabled() && !inner->IsScissorEnabled(),
-                "Window skin, resize and state changes preserve each ScrollView scissor choice");
+                "Window defaults, resize and state changes preserve each ScrollView scissor choice");
             inner->Init(content.z + 3, { 10, 40 }, 0, 1, { 60, 60 }, { 60, 60 });
             check(!inner->IsScissorEnabled(),
                 "ScrollView reinitialization preserves an explicit scissor opt-out");
@@ -485,10 +483,10 @@ namespace window_smoke {
             window->Init(100, { -120, -60 }, 0, { 240, 1 }, "Empty window");
             auto& content = window->RefContent();
             auto startsEmpty = close(content.size.y, 32) && content.children[0]->children.Empty();
-            auto tallerSkin = xx::MakeShared<xx::Skin>(*skin);
-            tallerSkin->window.titleHeight = 64;
-            tallerSkin->window.contentPaddings = { 6, 6, 6, 6 };
-            window->SetSkin(tallerSkin);
+            auto taller = defaults.window;
+            taller.titleHeight = 64;
+            taller.contentPaddings = { 6, 6, 6, 6 };
+            window->SetDefaults(taller);
             auto keepsMinimum = close(content.size.y, 32);
             window->Minimize();
             auto minimized = window->IsMinimized() && !content.visible;
@@ -503,8 +501,7 @@ namespace window_smoke {
             auto root = xx::MakeShared<xx::Node>();
             root->InitRoot(1);
             auto texture = xx::MakeShared<xx::GLTexture>();
-            auto windowSkin = xx::MakeShared<xx::Skin>(*skin);
-            auto& cfg = windowSkin->window;
+            auto cfg = defaults.window;
             cfg.background = { xx::Frame(texture, 20, 40, 80, 96), 1, { 16, 52, 8, 8 }, { 80, 120, 160, 200 } };
             cfg.background.borderFrame = xx::Frame(texture, 10, 30, 100, 116);
             cfg.colorplus = .75f;
@@ -512,8 +509,7 @@ namespace window_smoke {
             cfg.titlePaddings = { 4, 6, 3, 19 };
             cfg.contentPaddings = { 7, 11, 13, 17 };
             auto window = root->Make<xx::Window>();
-            window->SetSkin(windowSkin);
-            window->Init(100, { -200, 100 }, { .25f, .75f }, { 360, 300 }, "Skinned");
+            window->Init(100, { -200, 100 }, { .25f, .75f }, { 360, 300 }, "Styled", cfg);
             auto& backgroundNode = window->RefBackground();
             auto& content = window->RefContent();
             int backgroundCount{};
@@ -525,20 +521,19 @@ namespace window_smoke {
                 && !content.RefBackground().s9.frame.tex
                 && close(backgroundNode.s9.cachedQuads[4].colorplus, .75f)
                 && backgroundNode.s9.cachedQuads[4].color == cfg.background.color
-                && window->RefTitle().text == U"Skinned"
+                && window->RefTitle().text == U"Styled"
                 && window->z < backgroundNode.z && backgroundNode.z < content.z
                 && backgroundNode.z < window->RefTitle().z && backgroundNode.z < window->RefCloseButton().z,
                 "one Scale9 covers the Window while independent title, buttons and padded content sit above it");
 
             auto titlePosition = window->RefTitle().position;
             auto closePosition = window->RefCloseButton().position;
-            auto replacementSkin = xx::MakeShared<xx::Skin>(*windowSkin);
-            auto& replacement = replacementSkin->window;
+            auto replacement = cfg;
             replacement.background.frame = xx::Frame(texture, 200, 100, 100, 120);
             replacement.background.center = { 12, 55, 20, 12 };
             replacement.background.borderFrame = xx::Frame{};
             replacement.colorplus = .5f;
-            window->SetSkin(replacementSkin);
+            window->SetDefaults(replacement);
             check(backgroundNode.s9.frame.uvRect.data == replacement.background.frame.uvRect.data
                 && backgroundNode.s9.center.data == replacement.background.center.data
                 && !backgroundNode.s9.borderFrame.tex && !backgroundNode.s9.borderCacheValid
@@ -551,6 +546,9 @@ namespace window_smoke {
 
             replacement.contentPaddings = { 19, 23, 29, 31 };
             window->RefreshLayout();
+            check(same(content.position, { 17, 13 }) && same(content.size, { 332, 228 }),
+                "changing the original Window defaults leaves a configured instance untouched");
+            window->SetDefaults(replacement);
             check(same(content.position, { 31, 29 }) && same(content.size, { 306, 200 })
                 && same(window->RefTitle().position, titlePosition)
                 && same(window->RefCloseButton().position, closePosition),
@@ -586,7 +584,7 @@ namespace window_smoke {
                 && same(backgroundNode.worldMaxXY, window->worldMaxXY)
                 && same(window->size, normalSize),
                 "the same Window background tracks minimized, maximized and restored bounds under parent scaling");
-            replacement.titleHeight = 1;
+            window->chrome.titleHeight = 1;
             window->RefreshLayout();
             auto usesMinimumTitleHeight = close(content.size.y, 228);
             titleTop = window->worldMaxXY.y;
@@ -626,7 +624,7 @@ namespace window_smoke {
                 && lower->RefTitle().worldMinXY.x < minButton.worldMinXY.x
                 && minButton.worldMinXY.x < maxButton.worldMinXY.x
                 && maxButton.worldMinXY.x < closeButton.worldMinXY.x
-                && close(closeButton.worldMaxXY.x, lower->worldMaxXY.x - skin->window.titlePaddings.right),
+                && close(closeButton.worldMaxXY.x, lower->worldMaxXY.x - defaults.window.titlePaddings.right),
                 "Window places its title at the left and minimize, maximize, close at the right");
 
             click(center(*covered));
@@ -636,7 +634,7 @@ namespace window_smoke {
                 "clicking an exposed child raises the entire Window subtree and activates the child");
 
             auto beforeDrag = lower->position;
-            auto titlePoint = lower->trans()({ 20, lower->size.y - skin->window.titleHeight * 0.5f });
+            auto titlePoint = lower->trans()({ 20, lower->size.y - defaults.window.titleHeight * 0.5f });
             game.HandleMouseMove(titlePoint);
             game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
             game.HandleMouseMove(titlePoint + xx::XY{ 45, -25 });
@@ -651,7 +649,7 @@ namespace window_smoke {
             auto normalSize = lower->size;
             click(center(minButton));
             check(lower->IsMinimized() && !lower->RefContent().visible
-                && close(lower->size.y, skin->window.titleHeight),
+                && close(lower->size.y, defaults.window.titleHeight),
                 "the minimize button collapses a Window to its title bar");
             xx::List<xx::ZNode> drawn;
             xx::FillZNodes(drawn, lower.pointer, false);
@@ -805,7 +803,7 @@ namespace window_smoke {
             auto& minimize = window->RefMinimizeButton();
             auto& maximize = window->RefMaximizeButton();
             auto& closeButton = window->RefCloseButton();
-            auto rightEdge = [&] { return window->worldMaxXY.x - skin->window.titlePaddings.right; };
+            auto rightEdge = [&] { return window->worldMaxXY.x - defaults.window.titlePaddings.right; };
             check(!minimize.visible && maximize.visible && !closeButton.visible
                 && close(maximize.worldMaxXY.x, rightEdge()),
                 "Window accepts chrome visibility before Init and right-aligns the remaining button");
@@ -868,13 +866,13 @@ namespace window_smoke {
             window->Restore();
             kept &= visibilityKept();
             window->Restore();
-            auto replacementSkin = xx::MakeShared<xx::Skin>(*skin);
-            replacementSkin->window.buttonWidth = 52;
-            window->SetSkin(replacementSkin);
+            auto replacement = defaults.window;
+            replacement.buttonWidth = 52;
+            window->SetDefaults(replacement);
             check(kept && visibilityKept()
                 && close(minimize.worldMaxXY.x, closeButton.worldMinXY.x)
                 && close(closeButton.size.x, 52),
-                "Window state transitions and skin replacement preserve chrome visibility");
+                "Window state transitions and updated defaults preserve chrome visibility");
             root->Clear();
         }
         {
@@ -884,17 +882,15 @@ namespace window_smoke {
             auto root = xx::MakeShared<xx::Node>();
             root->InitRoot(1);
             auto window = root->Make<xx::Window>();
-            auto frameSkin = xx::MakeShared<xx::Skin>(*skin);
             auto texture = xx::MakeShared<xx::GLTexture>();
-            auto& cfg = frameSkin->window;
+            auto cfg = defaults.window;
             cfg.background = { xx::Frame(texture, 100, 100, 80, 96), 1, { 16, 52, 8, 8 } };
             cfg.textColor = { 40, 80, 120, 160 };
             cfg.minimizeFrame = xx::Frame(texture, 10, 20, 16, 10);
             cfg.maximizeFrame = xx::Frame(texture, 30, 20, 15, 15);
             cfg.restoreFrame = xx::Frame(texture, 50, 20, 12, 12);
             cfg.closeFrame = xx::Frame(texture, 70, 20, 72, 24);
-            window->SetSkin(frameSkin);
-            window->Init(100, { -300, -180 }, 0, { 360, 300 }, "Frame chrome");
+            window->Init(100, { -300, -180 }, 0, { 360, 300 }, "Frame chrome", cfg);
             auto& minimize = window->RefMinimizeButton();
             auto& maximize = window->RefMaximizeButton();
             auto& closeButton = window->RefCloseButton();
@@ -941,8 +937,8 @@ namespace window_smoke {
                 && uses(capture(maximize), cfg.maximizeFrame),
                 "minimized and maximized chrome select restoreFrame and restore the normal icon afterward");
 
-            cfg.restoreFrame = xx::Frame{};
-            cfg.closeFrame = xx::Frame{};
+            window->chrome.restoreFrame = xx::Frame{};
+            window->chrome.closeFrame = xx::Frame{};
             window->Minimize();
             minimizedIcon = capture(minimize);
             window->Restore();
@@ -950,12 +946,12 @@ namespace window_smoke {
             maximizedIcon = capture(maximize);
             window->Restore();
             check(solidOnly(minimizedIcon, 2) && solidOnly(maximizedIcon, 8)
-                && solidOnly(capture(closeButton), 2) && uses(capture(minimize), cfg.minimizeFrame),
+                && solidOnly(capture(closeButton), 2) && uses(capture(minimize), window->chrome.minimizeFrame),
                 "missing state Frames use their original symbols independently of other configured Frames");
-            cfg.maximizeFrame.uvRect.w = 0;
+            window->chrome.maximizeFrame.uvRect.w = 0;
             auto zeroWidthIcon = capture(maximize);
-            cfg.maximizeFrame.uvRect.w = 15;
-            cfg.maximizeFrame.uvRect.h = 0;
+            window->chrome.maximizeFrame.uvRect.w = 15;
+            window->chrome.maximizeFrame.uvRect.h = 0;
             check(solidOnly(zeroWidthIcon, 4) && solidOnly(capture(maximize), 4),
                 "zero-width and zero-height chrome Frames fall back to the original drawing");
 
@@ -967,23 +963,23 @@ namespace window_smoke {
                 auto dimensions = xx::XY{ float(item.texRect.w), float(item.texRect.h) } * item.scale;
                 return same(item.pos + (xx::XY{ .5f, .5f } - item.anchor) * dimensions, center(button));
             };
-            check(uses(icon, cfg.minimizeFrame) && same(icon[0].scale, minimize.worldScale)
+            check(uses(icon, window->chrome.minimizeFrame) && same(icon[0].scale, minimize.worldScale)
                 && centered(icon[0], minimize) && icon[0].color == xx::RGBA8{ 127, 127, 127, 127 },
                 "small chrome Frames remain at their natural size, center under parent scaling and preserve image colors and alpha");
             minimize.enabled = false;
             icon = capture(minimize);
-            check(uses(icon, cfg.minimizeFrame) && icon[0].color == xx::RGBA8{ 38, 38, 38, 38 },
+            check(uses(icon, window->chrome.minimizeFrame) && icon[0].color == xx::RGBA8{ 38, 38, 38, 38 },
                 "disabled chrome Frames keep the existing dimmed alpha");
-            cfg.closeFrame = xx::Frame(texture, 70, 20, 72, 24);
+            window->chrome.closeFrame = xx::Frame(texture, 70, 20, 72, 24);
             icon = capture(closeButton);
-            check(uses(icon, cfg.closeFrame) && centered(icon[0], closeButton)
+            check(uses(icon, window->chrome.closeFrame) && centered(icon[0], closeButton)
                 && close(icon[0].scale.x / closeButton.worldScale.x, .5f)
                 && close(icon[0].scale.y / closeButton.worldScale.y, .5f),
                 "oversized chrome Frames shrink uniformly into the button's inset area");
             closeButton.hovered = true;
             icon = capture(closeButton);
             check(icon.size() == 2 && icon[0].texRect.data == game.uiTextInputRect.uvRect.data
-                && icon[0].color == cfg.closeHoverColor && icon[1].texRect.data == cfg.closeFrame.uvRect.data,
+                && icon[0].color == window->chrome.closeHoverColor && icon[1].texRect.data == window->chrome.closeFrame.uvRect.data,
                 "custom chrome Frames retain the existing close-button hover background");
 
             game.uiTextInputRect = std::move(previousRect);
@@ -997,7 +993,7 @@ namespace window_smoke {
         game.uiAutoUpdates.Clear();
         game.uiModalStack = std::move(previousModals);
         for (auto& button : game.mouse) button.Release();
-        game.defaultSkin = std::move(previousSkin);
+        game.uiDefaults = std::move(previousDefaults);
         game.worldMinXY = previousMin;
         game.worldMaxXY = previousMax;
         game.windowSize = previousSize;

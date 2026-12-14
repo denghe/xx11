@@ -52,6 +52,11 @@ namespace xx {
 	}
 
 	ColorPicker& ColorPicker::Init(int64_t z_, XY position_, XY anchor_, XY size_
+		, RGBA8 color_, bool alphaEnabled_, ColorPickerDefaults const& defaults_) {
+		return BeginInit(z_, position_, anchor_, size_, color_, alphaEnabled_).SetDefaults(defaults_).Commit();
+	}
+
+	ColorPicker& ColorPicker::BeginInit(int64_t z_, XY position_, XY anchor_, XY size_
 		, RGBA8 color_, bool alphaEnabled_) {
 		assert(children.Empty());
 		assert(typeId == cTypeId);
@@ -61,6 +66,8 @@ namespace xx {
 		anchor = anchor_;
 		size = size_;
 		alphaEnabled = alphaEnabled_;
+		onStateChanged = nullptr;
+		lastState = UIState::Unknown;
 		focused = false;
 		dragging = Parts::None;
 
@@ -72,19 +79,51 @@ namespace xx {
 		alphaValue = color_.a / 255.0;
 		color = colorBak = color_;
 
-		Make<Label>();
-		FillTrans();
+		auto& label = *Make<Label>();
+		label.z = z + 1;
+		label.fontSize = fontSize;
+		label.anchor = { .5f, 0 };
+		label.color = RGBA8_White;
+		labelText.clear();
+		return *this;
+	}
+
+	ColorPicker& ColorPicker::SetDefaults(ColorPickerDefaults const& cfg) {
+		onStateChanged = cfg.onStateChanged;
+		lastState = UIState::Unknown;
+		background.Set(cfg.background, cfg.colorplus);
+		paddings = cfg.paddings;
+		borderColor = cfg.borderColor;
+		markerColor = cfg.markerColor;
+		markerOutlineColor = cfg.markerOutlineColor;
+		checkerColor0 = cfg.checkerColor0;
+		checkerColor1 = cfg.checkerColor1;
+		auto& label = RefHexText();
+		label.color = cfg.textColor;
+		label.bmf = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
+		label.colorplus = cfg.colorplus;
+		return *this;
+	}
+
+	ColorPicker& ColorPicker::Commit() {
+		auto& label = RefHexText();
+		if (!label.bmf) {
+			label.Clear();
+			labelText.clear();
+		}
+		label.RebuildGlyphs();
 		FillTransRecursive();
-		TryRegisterAutoUpdate();
+		return *this;
+	}
+
+	ColorPicker& ColorPicker::SetColorplus(float v) {
+		background.s9.colorplus = RefHexText().colorplus = v;
 		return *this;
 	}
 
 	void ColorPicker::ApplyLayout() {
 		if (children.Empty()) return;
-		auto const& cfg = skin->colorPicker.Get(this);
-		auto& label = RefHexText();
-		label.Init(z + 1, label.position, label.anchor, fontSize, cfg.textColor, cfg.colorplus
-			, cfg.font ? cfg.font : skin->font);
+		ApplyUIState(*this, lastState, GetState());
 	}
 
 	ColorPicker& ColorPicker::SetColor(RGBA8 color_) {
@@ -134,9 +173,8 @@ namespace xx {
 	}
 
 	void ColorPicker::Layout() {
-		auto const& p = skin->colorPicker.Get(this).paddings;
-		auto contentPos = p.LeftBottom();
-		auto contentSize = size - p.Total();
+		auto contentPos = paddings.LeftBottom();
+		auto contentSize = size - paddings.Total();
 		auto bars = alphaEnabled ? 2.f : 1.f;
 		auto barsHeight = barHeight * bars + gap * bars;
 		auto previewW = std::max(0.f, previewWidth);
@@ -149,7 +187,7 @@ namespace xx {
 		alphaSize = hueSize;
 		alphaPos = contentPos;
 
-		auto textHeight = showHexText ? fontSize : 0.f;
+		auto textHeight = showHexText && !children.Empty() ? RefHexText().fontSize : 0.f;
 		auto textGap = showHexText ? gap * 0.5f : 0.f;
 		previewSize = { previewW, std::max(0.f, svSize.y - textHeight - textGap) };
 		previewPos = { svPos.x + svSize.x + gap, svPos.y + textHeight + textGap };
@@ -161,8 +199,6 @@ namespace xx {
 
 	void ColorPicker::TransUpdate() {
 		MouseEventHandlerNode::TransUpdate();
-		auto const& cfg = skin->colorPicker.Get(this);
-		background.Set(cfg.background, cfg.colorplus);
 		background.worldMinXY = worldMinXY;
 		background.size = size;
 		background.worldScale = worldScale;
@@ -174,12 +210,12 @@ namespace xx {
 		auto& label = RefHexText();
 		label.visible = showHexText;
 		label.position = textPos;
-		label.anchor = { 0.5f, 0 };
-		if (showHexText) {
+		if (showHexText && label.bmf) {
 			auto txt = colorToString(color);
 			if (txt != labelText) {
 				labelText = std::move(txt);
 				label.SetText(labelText);
+				return;
 			}
 		}
 		label.FillTrans();
@@ -218,6 +254,11 @@ namespace xx {
 			colorBak = color;
 			onChanged(color);
 		}
+	}
+
+	void ColorPicker::SetFocus() {
+		TryRegisterAutoUpdate();
+		InteractionNode::SetFocus();
 	}
 
 	int32_t ColorPicker::OnMouseDown(int32_t btnId_) {
@@ -281,7 +322,7 @@ namespace xx {
 			SetToUIHandler(false);
 			LostFocus();
 			DragEnd();
-			return 0;
+			return !focused && dragging == Parts::None;
 		}
 
 		if (dragging != Parts::None && g.mouse[GLFW_MOUSE_BUTTON_LEFT]) {
@@ -296,6 +337,7 @@ namespace xx {
 
 		// Releasing a drag inside the control returns to ordinary hover.
 		DragEnd();
+		if (dragging != Parts::None) return 0;
 		if (g.uiHandler.TryGetPointer() == this && MousePosInArea() && PosInScissor(g.mousePos)) {
 			if (!focused) SetFocus();
 		}
@@ -303,13 +345,12 @@ namespace xx {
 			SetToUIHandler(false);
 			LostFocus();
 		}
-		return 0;
+		return !focused && dragging == Parts::None;
 	}
 
 	void ColorPicker::Draw() {
 		if (!layoutValid) return;
 		auto& g = *GameBase::instance;
-		auto const& cfg = skin->colorPicker.Get(this);
 		auto const& t = g.uiColorPickerFrames;
 		background.Draw();
 
@@ -337,7 +378,7 @@ namespace xx {
 					auto size_ = XY{ std::min(cell, localSize_.x - col * cell), std::min(cell, localSize_.y - row * cell) };
 					if (size_.x <= 0 || size_.y <= 0) continue;
 					solid(localPos_ + XY{ col * cell, row * cell }, size_
-						, ((row + col) & 1) ? cfg.checkerColor1 : cfg.checkerColor0);
+						, ((row + col) & 1) ? checkerColor1 : checkerColor0);
 				}
 			}
 		};
@@ -361,28 +402,27 @@ namespace xx {
 			solid(previewPos, previewSize, { color.r, color.g, color.b, alphaEnabled ? color.a : (uint8_t)255 });
 		}
 
-		frame(svPos, svSize, borderThickness, cfg.borderColor);
-		frame(huePos, hueSize, borderThickness, cfg.borderColor);
-		if (alphaEnabled) frame(alphaPos, alphaSize, borderThickness, cfg.borderColor);
-		if (previewSize.x > 0 && previewSize.y > 0) frame(previewPos, previewSize, borderThickness, cfg.borderColor);
+		frame(svPos, svSize, borderThickness, borderColor);
+		frame(huePos, hueSize, borderThickness, borderColor);
+		if (alphaEnabled) frame(alphaPos, alphaSize, borderThickness, borderColor);
+		if (previewSize.x > 0 && previewSize.y > 0) frame(previewPos, previewSize, borderThickness, borderColor);
 
 		// Markers.
 		auto marker = std::max(4.f, markerSize);
 		auto svCenter = svPos + XY{ (float)saturation * svSize.x, (float)value * svSize.y };
-		frame(svCenter - XY{ marker * 0.5f + 2.f, marker * 0.5f + 2.f }, { marker + 4.f, marker + 4.f }, 2.f, cfg.markerOutlineColor);
-		frame(svCenter - XY{ marker * 0.5f, marker * 0.5f }, { marker, marker }, 2.f, cfg.markerColor);
+		frame(svCenter - XY{ marker * 0.5f + 2.f, marker * 0.5f + 2.f }, { marker + 4.f, marker + 4.f }, 2.f, markerOutlineColor);
+		frame(svCenter - XY{ marker * 0.5f, marker * 0.5f }, { marker, marker }, 2.f, markerColor);
 		auto barMarker = [&](XY barPos_, XY barSize_, double ratio_) {
 			auto x = barPos_.x + (float)ratio_ * barSize_.x;
-			solid({ x - 3.f, barPos_.y - 2.f }, { 6.f, barSize_.y + 4.f }, cfg.markerOutlineColor);
-			solid({ x - 1.5f, barPos_.y - 1.f }, { 3.f, barSize_.y + 2.f }, cfg.markerColor);
+			solid({ x - 3.f, barPos_.y - 2.f }, { 6.f, barSize_.y + 4.f }, markerOutlineColor);
+			solid({ x - 1.5f, barPos_.y - 1.f }, { 3.f, barSize_.y + 2.f }, markerColor);
 		};
 		barMarker(huePos, hueSize, hue);
 		if (alphaEnabled) barMarker(alphaPos, alphaSize, alphaValue);
 
 		// The dark (disabled) appearance dims the regions instead of tinting them.
-		if (cfg.colorplus < 1.f) {
-			auto const& p = cfg.paddings;
-			solid(p.LeftBottom(), size - p.Total(), { 0, 0, 0, (uint8_t)(255.f * (1.f - cfg.colorplus)) });
+		if (auto brightness = background.s9.colorplus; brightness < 1.f) {
+			solid(paddings.LeftBottom(), size - paddings.Total(), { 0, 0, 0, (uint8_t)(255.f * (1.f - brightness)) });
 		}
 	}
 

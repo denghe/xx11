@@ -44,17 +44,18 @@ namespace xx {
     TaskBar::TaskButton::~TaskButton() = default;
     TaskBar::~TaskBar() { destroying = true; DetachWindows(); }
 
-    TaskBar& TaskBar::Init(int64_t z_) {
+    TaskBar& TaskBar::Init(int64_t z_, TaskBarDefaults const& defaults_) {
         assert(children.Empty());
+        style = defaults_;
+        onStateChanged = defaults_.onStateChanged;
+        lastState = UIState::Unknown;
         z = z_;
         anchor = {};
         auto start = Make<StartButton>();
-        start->SetSkin(skin);
         start->Init(z + 1, {}, {}, {});
         start->onClicked = [] {};
         for (int32_t direction : { -1, 1 }) {
             auto button = Make<PageButton>();
-            button->SetSkin(skin);
             button->direction = direction;
             button->Init(z + 1, {}, {}, {});
             auto weak = WeakFromThis(this);
@@ -83,10 +84,12 @@ namespace xx {
         return *this;
     }
 
-    void TaskBar::SetSkin(Shared<Skin> skin_) {
-        Node::SetSkin(std::move(skin_));
-        for (auto& child : children) if (child) child->SetSkin(skin);
-        if (initialized) RefreshLayout();
+    TaskBar& TaskBar::SetDefaults(TaskBarDefaults const& defaults_) {
+        style = defaults_;
+        onStateChanged = defaults_.onStateChanged;
+        lastState = UIState::Unknown;
+        RefreshLayout();
+        return *this;
     }
 
     void TaskBar::RegisterWindow(Window* window_) {
@@ -96,7 +99,6 @@ namespace xx {
         entry.window = WeakFromThis(window_);
         if (initialized) {
             auto button = Make<TaskButton>();
-            button->SetSkin(skin);
             button->window = entry.window;
             button->Init(z + 1, {}, {}, {});
             button->visible = false;
@@ -167,7 +169,7 @@ namespace xx {
     void TaskBar::NotifyWindowRaised(Window* window_, int64_t maxZ_) {
         if (destroying) return;
         // z is read live by both hit testing and draw collection, so raising
-        // the bar needs no transform or skin work on thousands of task buttons.
+        // the bar needs no transform or appearance updates on thousands of task buttons.
         if (maxZ_ < std::numeric_limits<int64_t>::max() - 3 && z <= maxZ_ + 1) {
             z = maxZ_ + 2;
             for (auto& child : children) if (child) child->z = z + 1;
@@ -189,17 +191,17 @@ namespace xx {
     TaskBar::LayoutState TaskBar::CaptureLayoutState() const {
         auto& g = *GameBase::instance;
         auto p = parent.TryGetPointer();
-        auto const& cfg = skin->taskBar;
+        auto const& cfg = style;
         return { p, scissor.TryGetPointer(), g.worldMinXY, g.worldMaxXY,
             p ? p->worldScale : XY{}, p ? p->worldMinXY : XY{},
             scale, position, anchor, size, alpha, cfg.height, cfg.buttonSize,
-            cfg.spacing, cfg.padding, z, enabled, visible, dockEdge };
+            cfg.spacing, cfg.padding, z, enabled, visible, GetState(), dockEdge };
     }
 
     void TaskBar::CheckWindows() {
         Prune();
         // Public Node fields can change without a notification. Observe live
-        // trees, but leave skins, text and transforms alone on unchanged frames.
+        // trees, but leave appearance, text and transforms alone on unchanged frames.
         auto maxZ = std::numeric_limits<int64_t>::min();
         bool hasWindow{};
         auto scan = [&](auto&& walk, Node const* node) -> void {
@@ -247,7 +249,7 @@ namespace xx {
         auto axisScale = IsVertical() ? std::abs(scale.x * parent->worldScale.x)
             : std::abs(scale.y * parent->worldScale.y);
         auto available = IsVertical() ? max.x - min.x : max.y - min.y;
-        auto thickness = std::clamp(skin->taskBar.height * axisScale, 0.f, std::max(0.f, available));
+        auto thickness = std::clamp(style.height * axisScale, 0.f, std::max(0.f, available));
         switch (dockEdge) {
         case DockEdge::Bottom: min.y += thickness; break;
         case DockEdge::Top: max.y -= thickness; break;
@@ -260,6 +262,7 @@ namespace xx {
     void TaskBar::ApplyLayout() {
         if (!initialized || refreshing || destroying) return;
         refreshing = true;
+        ApplyUIState(*this, lastState, GetState());
         CheckWindows();
         layoutDirty = false;
         auto& g = *GameBase::instance;
@@ -271,7 +274,7 @@ namespace xx {
             refreshing = false;
         };
         if (scale.x == 0.f || scale.y == 0.f) { finish(); return; }
-        auto const& cfg = skin->taskBar;
+        auto const& cfg = style;
         auto vertical = IsVertical();
         anchor = {};
         position = min;
@@ -299,7 +302,7 @@ namespace xx {
             extent = std::min(extent, (length - padding * 2.f - spacing * 3.f) * .25f);
         }
         auto cross = (breadth - extent) * .5f;
-        auto place = [&](Button& button, float offset, bool shown) {
+        auto place = [&](ButtonBase& button, float offset, bool shown) {
             button.z = z + 1;
             // Horizontal bars run left to right; vertical bars run top to bottom.
             button.position = vertical ? XY{ cross, length - offset - extent } : XY{ offset, cross };
@@ -390,7 +393,7 @@ namespace xx {
     }
 
     void TaskBar::Draw() {
-        auto const& cfg = skin->taskBar;
+        auto const& cfg = style;
         UITaskBarRect(worldMinXY, worldSize, cfg.backgroundColor, alpha);
         XY borderPosition{}, borderSize{ size.x, std::min(1.f, size.y) };
         switch (dockEdge) {
@@ -406,7 +409,8 @@ namespace xx {
     }
 
     void TaskBar::StartButton::Draw() {
-        auto const& cfg = skin->taskBar;
+        if (!parent) return;
+        auto const& cfg = static_cast<TaskBar*>(parent.GetPointer())->style;
         auto allowed = GameBase::instance->IsUIInputAllowed(this);
         auto opacity = alpha * (allowed && enabled ? 1.f : .45f);
         if (allowed && (focused || hovered)) UITaskBarRound(*this, {}, size, cfg.hoverColor, opacity);
@@ -425,7 +429,8 @@ namespace xx {
     void TaskBar::TaskButton::Draw() {
         auto w = window.TryGetPointer();
         if (!w || w->IsClosed()) return;
-        auto const& cfg = skin->taskBar;
+        if (!parent) return;
+        auto const& cfg = static_cast<TaskBar*>(parent.GetPointer())->style;
         auto& g = *GameBase::instance;
         auto allowed = g.IsUIInputAllowed(this);
         auto opacity = alpha * (allowed && enabled ? 1.f : .45f);
@@ -461,7 +466,8 @@ namespace xx {
     }
 
     void TaskBar::PageButton::Draw() {
-        auto const& cfg = skin->taskBar;
+        if (!parent) return;
+        auto const& cfg = static_cast<TaskBar*>(parent.GetPointer())->style;
         auto allowed = GameBase::instance->IsUIInputAllowed(this);
         auto opacity = alpha * (allowed && enabled ? 1.f : .35f);
         if (allowed && enabled && (focused || hovered)) UITaskBarRound(*this, {}, size, cfg.hoverColor, opacity);

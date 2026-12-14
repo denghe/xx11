@@ -30,6 +30,14 @@ namespace xx {
 
 		Label& SetFont(Shared<BMFont> bmf_);
 
+		// Stage text for a composite control. Its Commit rebuilds glyphs before laying out the children.
+		void AssignText(void const* txt_, size_t len_, size_t charLen_);
+
+		template<typename S>
+		void AssignText(S const& txt_) {
+			AssignText(StrPtr(txt_), StrLen(txt_), sizeof(txt_[0]));
+		}
+
 		Label& SetText(void const* txt_, size_t len_, size_t charLen_);
 
 		template<typename S>	// S: a string literal, UTF-8 or UTF-32 string, or string view.
@@ -56,11 +64,11 @@ namespace xx {
 		// C: char / char8_t / char32_t
 		template<typename C>
 		static CalcResult Calc(float fontSize_, float maxWidth_
-			, C const* txt_, size_t txtLen_, Shared<BMFont> const& bmf_ = GameBase::instance->defaultSkin->font);
+			, C const* txt_, size_t txtLen_, Shared<BMFont> const& bmf_ = GameBase::instance->uiDefaults.font);
 
 		template<typename S>
 		static CalcResult Calc(float fontSize_, float maxWidth_, S&& txt_
-			, Shared<BMFont> const& bmf_ = GameBase::instance->defaultSkin->font
+			, Shared<BMFont> const& bmf_ = GameBase::instance->uiDefaults.font
 		) {
 			return Calc(fontSize_, maxWidth_, StrPtr(txt_), StrLen(txt_), bmf_);
 		}

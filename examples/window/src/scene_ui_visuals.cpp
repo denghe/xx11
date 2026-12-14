@@ -113,7 +113,7 @@ void SceneUI::InitScale9(xx::Node& page) {
 		Text(*borders, { x, -198 }, std::format("{}x border", i + 1), 16);
 	}
 
-	auto states = Card(page, 2, "Color / opacity / disabled", "Local appearance stays independent of the skin.");
+	auto states = Card(page, 2, "Color / opacity / disabled", "Local appearance stays independent of UI defaults.");
 	constexpr std::array<char const*, 3> stateNames{ "Tint", "45% alpha", "Disabled" };
 	for (int32_t i = 0; i < 3; ++i) {
 		auto x = 20.f + i * 150.f;

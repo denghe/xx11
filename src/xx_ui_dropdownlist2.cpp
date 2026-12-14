@@ -3,33 +3,23 @@
 
 namespace xx {
 
-	DropDownList2& DropDownList2::InitBegin(int64_t z_, XY position_, XY anchor_, XY fixedSize_) {
-		RemovePopup();
-		SetToUIHandler(false);
-		children.Clear();
-		focused = pressedInScissor = false;
-		InitDerived<DropDownList2>(z_, position_, anchor_, scale, fixedSize_);
-		return *this;
-	}
-
 	void DropDownList2::InitEnd(int32_t selectedIndex_) {
-		assert(children.Empty());
-		Make<Label>();
-		RefSelectedText().color = RGBA8_White;
-		Make<Image>();
-		Make<Scale9>();
-		FillTransRecursive();
 		SetSelectedIndex(selectedIndex_);
+		FillTransRecursive();
 		onClicked = [w = WeakFromThis(this)] { if (w) w->PopList(); };
 	}
 
 	void DropDownList2::SetSelectedIndex(int32_t selectedIndex_) {
 		if (!items.Empty() && (selectedIndex_ < 0 || selectedIndex_ >= items.len)) return;
+		auto previous = selectedIndex;
 		selectedIndex = items.Empty() ? -1 : selectedIndex_;
 		if (selectedIndex < 0) RefSelectedText().Clear();
 		else RefSelectedText().SetText(items[selectedIndex]);
 		if (IsOpen()) {
-			for (auto& item : RefPopupScrollView().children[0]->children) item->FillTransRecursive();
+			if (previous != selectedIndex) {
+				if (previous >= 0) ItemsAt(previous)->FillTransRecursive();
+				if (selectedIndex >= 0) ItemsAt(selectedIndex)->FillTransRecursive();
+			}
 			EnsureSelectedVisible();
 		}
 	}
@@ -83,24 +73,12 @@ namespace xx {
 		view.children[0]->size = totalSize;
 		view.CalcDragLimit(totalSize);
 
-		// Reuse dropdown popup backgrounds and ScrollView scrollbar styling.
-		auto popupSkin = MakeShared<Skin>(*skin);
-		auto apply = [](auto& viewCfg, auto const& dropdownCfg) {
-			viewCfg.background = dropdownCfg.popup;
-			viewCfg.backgroundPaddings = {};
-			viewCfg.colorplus = dropdownCfg.colorplus;
-		};
-		apply(popupSkin->scrollView.normal, skin->dropDownList.normal);
-		apply(popupSkin->scrollView.highlight, skin->dropDownList.highlight);
-		apply(popupSkin->scrollView.dark, skin->dropDownList.dark);
-		view.SetSkin(std::move(popupSkin));
 		view.selected = selected;
 		view.focused = focused;
 		view.alpha = alpha;
 		for (auto& row : view.children[0]->children) {
 			auto item = static_cast<DropDownList2Item*>(row.pointer);
-			item->SetSkin(skin);
-			item->size = { totalSize.x, size.y };
+			item->size.x = totalSize.x; // ApplyRowLayout fits the row and its contents to the field height.
 			item->position = { 0, totalSize.y - size.y * item->idx };
 			item->SetAlphaRecursive(alpha);
 		}
@@ -150,14 +128,13 @@ namespace xx {
 		layer->Init();
 		popupLayer = layer;
 		auto view = layer->Make<ScrollView>();
-		view->Init(popupZ + 2, {}, {}, 1, size, { size.x, size.y * items.len });
+		view->Init(popupZ + 2, {}, {}, 1, size, { size.x, size.y * items.len }, popupDefaults);
 		view->SetMouseWheelSpeed(5.f);
 		auto dismiss = layer->Make<Background>();
 		dismiss->Init(popupZ + 1, view);
 		dismiss->onOutsideClicked = [w = WeakFromThis(this)] { if (w) w->CloseList(); };
 		for (int32_t i = 0; i < items.len; ++i) {
 			auto item = view->MakeContent<DropDownList2Item>();
-			item->SetSkin(skin);
 			item->Init(popupZ + 3, WeakFromThis(this), i);
 		}
 		view->SetVerticalScrollBarEnabled();
@@ -225,12 +202,12 @@ namespace xx {
 	}
 
 	void DropDownList2::TransUpdate() {
-		Button::TransUpdate();
+		ButtonBase::TransUpdate();
 		if (IsOpen()) popupLayoutValid = UpdatePopupLayout();
 	}
 
 	int32_t DropDownList2::OnMouseDown(int32_t btnId_) {
-		if (!scissor) return Button::OnMouseDown(btnId_);
+		if (!scissor) return ButtonBase::OnMouseDown(btnId_);
 		if (!enabled || !visible) return 0;
 		if (btnId_ != GLFW_MOUSE_BUTTON_LEFT) return 1;
 		mouseDownPos = GameBase::instance->mousePos;
@@ -242,7 +219,7 @@ namespace xx {
 	}
 
 	int32_t DropDownList2::OnMouseMove() {
-		if (!scissor) return Button::OnMouseMove();
+		if (!scissor) return ButtonBase::OnMouseMove();
 		if (!enabled || !visible) return 0;
 		auto& g = *GameBase::instance;
 		auto handler = g.uiHandler.TryGetPointer();
@@ -302,21 +279,11 @@ namespace xx {
 			if (focused && (!enabled || !visible || !MousePosInArea() || g.uiHandler.TryGetPointer() != this)) LostFocus();
 			if (focused || pressedInScissor) result = 0;
 		}
-		else if (focused) result = Button::Update();
+		else if (focused) result = ButtonBase::Update();
 		return IsOpen() ? 0 : result;
 	}
 
 	DropDownList2::~DropDownList2() { RemovePopup(true); }
-
-	void DropDownList2Item::Init(int64_t z_, Weak<DropDownList2> owner_, int32_t idx_) {
-		owner = std::move(owner_);
-		idx = idx_;
-		InitDerived<DropDownList2Item>(z_, {}, { 0, 1 }, 1, owner->size);
-		Make<Image>();
-		Make<Label>();
-		FillTransRecursive();
-		RefText().SetText(owner->items[idx]);
-	}
 
 	void DropDownList2Item::SetHighLight(bool enable) {
 		if (highLight == enable) return;
