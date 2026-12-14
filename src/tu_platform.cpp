@@ -1,4 +1,4 @@
-// tu_platform.cpp - Platform translation unit: window, input, device, D3D11 backend, image decoding.
+// tu_platform.cpp - Platform translation unit: window, input, device, D3D12 backend, image decoding.
 //
 // Built when XX_UNITY_BUILD is OFF; the single-unit build still goes through xx.cpp.
 // Every engine .cpp belongs to exactly one TU, so add new files to the TU matching their layer.
@@ -6,7 +6,7 @@
 
 #if defined(_WIN32)
 #include "xx_platform_win32.cpp"
-#include "xx_dx11.cpp"
+#include "xx_dx12.cpp"
 #include "xx_gamepad.cpp"
 #endif
 

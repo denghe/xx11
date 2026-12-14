@@ -85,7 +85,7 @@ float4 main(I i) : SV_TARGET {
 
 void Shader_Tiled::Begin() {
     assert(!GameBase::instance->shader);
-    pipeline.Bind(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    pipeline.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
     SetCxy(GameBase::instance->windowSize, GameBase::instance->flipY);
 }
 
@@ -98,7 +98,7 @@ void Shader_Tiled::Commit() {
     if (!count) return;
     pipeline.UpdateInstances(data.get(), static_cast<UINT>(count));
     BindTexture(0, lastTexture);
-    DX11BindShaderResource(1, lastTiledTexture->srv.Get(), lastTiledTexture->sampler.Get());
+    DX12BindTexture(1, *lastTiledTexture);
     pipeline.Draw(4, static_cast<UINT>(count));
     GameBase::instance->drawVerts += count * 6;
     ++GameBase::instance->drawCall;

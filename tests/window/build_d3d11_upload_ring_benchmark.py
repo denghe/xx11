@@ -70,7 +70,7 @@ def main():
     link_args = [
         str(compiler.with_name("link.exe")), "/NOLOGO", "/MACHINE:X64", "/INCREMENTAL:NO",
         "/LTCG", "/SUBSYSTEM:CONSOLE", "/NODEFAULTLIB:libcmt.lib", "/OUT:" + str(exe),
-        str(obj), *libraries,
+        str(obj), "d3d11.lib", *libraries,
     ]
     subprocess.run(link_args, cwd=build, env=environment, check=True)
     print(f"Built {exe}", flush=True)

@@ -19,61 +19,116 @@ inline float HDRHalfToFloat(uint16_t half) {
     return std::bit_cast<float>(bits);
 }
 
-inline std::array<float, 4> ReadOutputPixel(int x, int y) {
-    using Microsoft::WRL::ComPtr;
-    auto texture = xx::DX11GetOutputTexture();
-    if (!texture) XX_THROW("No output texture for readback");
-    D3D11_TEXTURE2D_DESC desc{};
-    texture->GetDesc(&desc);
-    desc.Usage = D3D11_USAGE_STAGING;
-    desc.BindFlags = 0;
-    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-    desc.MiscFlags = 0;
-    ComPtr<ID3D11Texture2D> staging;
-    auto hr = xx::DX11GetDevice()->CreateTexture2D(&desc, nullptr, &staging);
-    if (FAILED(hr)) XX_THROW("Output staging texture creation failed");
-    auto context = xx::DX11GetContext();
-    context->CopyResource(staging.Get(), texture);
-    D3D11_MAPPED_SUBRESOURCE mapped{};
-    hr = context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped);
-    if (FAILED(hr)) XX_THROW("Output texture readback failed");
+inline std::array<float, 4> ReadSmokePixel(xx::DX12Texture const& texture, int x, int y) {
+    if (!texture) XX_THROW("No texture for readback");
+    auto desc = texture.GetDesc();
     x = (std::clamp)(x, 0, static_cast<int>(desc.Width) - 1);
     y = (std::clamp)(y, 0, static_cast<int>(desc.Height) - 1);
-    auto pixel = static_cast<uint8_t const*>(mapped.pData) + size_t(y) * mapped.RowPitch;
     std::array<float, 4> rgba{};
     if (desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT) {
-        auto samples = reinterpret_cast<uint16_t const*>(pixel) + x * 4;
+        uint16_t samples[4];
+        texture.Read(samples, sizeof(samples), x, y, 1, 1);
         for (size_t i = 0; i < 4; ++i) rgba[i] = HDRHalfToFloat(samples[i]);
     }
     else {
-        auto samples = pixel + size_t(x) * 4;
+        uint8_t samples[4];
+        texture.Read(samples, sizeof(samples), x, y, 1, 1);
         for (size_t i = 0; i < 4; ++i) rgba[i] = samples[i] / 255.f;
     }
-    context->Unmap(staging.Get(), 0);
     return rgba;
 }
 
+inline void CheckBufferGrowth() {
+    struct Instance { float x, y, r, g, b; };
+    xx::DX12Pipeline pipeline;
+    pipeline.Init(R"(
+struct Output { float4 position : SV_POSITION; float3 color : COLOR; };
+Output main(float2 vertex : POSITION, float2 offset : TEXCOORD, float3 color : COLOR) {
+    Output o;
+    o.position = float4(vertex + offset, 0.5, 1);
+    o.color = color;
+    return o;
+})", R"(
+float4 main(float4 position : SV_POSITION, float3 color : COLOR) : SV_TARGET {
+    return float4(color, 1);
+})", {
+        { "POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, false },
+        { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 1, 0, true },
+        { "COLOR", 0, DXGI_FORMAT_R32G32B32_FLOAT, 1, offsetof(Instance, r), true }
+    }, sizeof(xx::XY), sizeof(Instance));
+    xx::DX12BindBackBuffer();
+    xx::DX12Clear(0x000000_rgb);
+    pipeline.Bind();
+    std::array<xx::XY, 129> vertices{};
+    std::array<uint16_t, 129> indices{};
+    std::array<Instance, 129> instances{};
+    // The second draw uses the ends of all three grown buffers. Leave the
+    // earlier entries degenerate or offscreen so stale bindings cannot pass.
+    for (UINT count : { 3u, 129u }) {
+        vertices.fill({});
+        indices.fill(0);
+        instances.fill({ 3, 3, 0, 0, 0 });
+        vertices[count - 3] = { 0, .3f };
+        vertices[count - 2] = { .3f, -.3f };
+        vertices[count - 1] = { -.3f, -.3f };
+        for (UINT i = count - 3; i < count; ++i) indices[i] = static_cast<uint16_t>(i);
+        if (count == 3) {
+            instances[0] = { -.5f, .5f, 1, 0, 0 };
+            instances[1] = {  .5f, .5f, 0, 1, 0 };
+        }
+        else {
+            instances[count - 2] = { -.5f, -.5f, 0, 0, 1 };
+            instances[count - 1] = {  .5f, -.5f, 1, 1, 0 };
+        }
+        pipeline.UpdateVertices(vertices.data(), count);
+        pipeline.UpdateInstances(instances.data(), count);
+        pipeline.UpdateIndices(indices.data(), count);
+        pipeline.DrawIndexed(3, count, count - 3);
+    }
+    // Overwrite every input again before the first read submits the list.
+    vertices.fill({});
+    instances.fill({});
+    indices.fill(0);
+    pipeline.UpdateVertices(vertices.data(), 129);
+    pipeline.UpdateInstances(instances.data(), 129);
+    pipeline.UpdateIndices(indices.data(), 129);
+    auto target = xx::DX12GetRenderTarget();
+    if (!target) XX_THROW("Missing growth test render target");
+    auto desc = target.GetDesc();
+    auto check = [&](int x, int y, float r, float g, float b) {
+        auto pixel = ReadSmokePixel(target, int(desc.Width * x / 4), int(desc.Height * y / 4));
+        if (!(std::abs(pixel[0] - r) < .01f && std::abs(pixel[1] - g) < .01f && std::abs(pixel[2] - b) < .01f))
+            XX_THROW(std::format("Dynamic buffer binding regression at ({}/4, {}/4): RGB = {}, {}, {}",
+                x, y, pixel[0], pixel[1], pixel[2]));
+    };
+    check(1, 1, 1, 0, 0);
+    check(3, 1, 0, 1, 0);
+    check(1, 3, 0, 0, 1);
+    check(3, 3, 1, 1, 0);
+    std::println(std::cout, "buffer binding: first allocation and growth passed (vertex/instance/index)");
+}
+
 inline int RunRenderSmoke(char const* readbackPath, unsigned frameLimit,
-    xx::DX11OutputMode outputMode = xx::DX11OutputMode::Auto, bool vsync = false, bool hdrPattern = false) {
+    xx::DX12OutputMode outputMode = xx::DX12OutputMode::Auto, bool vsync = false, bool hdrPattern = false) {
     xx::SystemWindow window;
     xx::SystemWindowDesc desc;
     desc.width = 960;
     desc.height = 600;
-    desc.title = "examples_window - DX11 triangle";
+    desc.title = "examples_window - DX12 triangle";
     if (!window.Create(desc)) return 1;
-    if (!xx::DX11Init(window.NativeHandle(), desc.width, desc.height)) return 2;
-    if (!xx::DX11SetOutputMode(outputMode)) XX_THROW("Cannot set requested output mode");
-    xx::DX11SetVSync(vsync);
-    xx::DX11RefreshOutput();
-    auto outputInfo = xx::DX11GetOutputInfo();
+    if (!xx::DX12Init(window.NativeHandle(), desc.width, desc.height)) return 2;
+    if (!xx::DX12SetOutputMode(outputMode)) XX_THROW("Cannot set requested output mode");
+    xx::DX12SetVSync(vsync);
+    xx::DX12RefreshOutput();
+    auto outputInfo = xx::DX12GetOutputInfo();
     std::println(std::cout, "output: requested={} effective={} format={} colorspace={} hdrDisplay={:d} vsync={:d} tearing={:d}",
         static_cast<unsigned>(outputInfo.requested), outputInfo.status,
         static_cast<unsigned>(outputInfo.format), static_cast<unsigned>(outputInfo.colorSpace),
         outputInfo.hdrAvailable, outputInfo.vsync, outputInfo.tearingSupported);
     struct Cleanup {
-        ~Cleanup() { xx::DX11Shutdown(); }
+        ~Cleanup() { xx::DX12Shutdown(); }
     } cleanup;
-    xx::DX11Pipeline pipeline;
+    xx::DX12Pipeline pipeline;
     pipeline.Init(R"(
 struct Output { float4 position : SV_POSITION; float3 color : COLOR; };
 Output main(uint id : SV_VertexID) {
@@ -87,7 +142,7 @@ Output main(uint id : SV_VertexID) {
 float4 main(float4 position : SV_POSITION, float3 color : COLOR) : SV_TARGET {
     return float4(color, 1);
 })", {}, sizeof(xx::XY), sizeof(xx::XY));
-    xx::DX11Pipeline patternPipeline;
+    xx::DX12Pipeline patternPipeline;
     if (hdrPattern) {
         patternPipeline.Init(R"(
 struct Output { float4 position : SV_POSITION; };
@@ -110,27 +165,7 @@ float4 main(float4 position : SV_POSITION) : SV_TARGET {
     std::println(std::cout, "instance layout: Quad.rect={}, QuadEx.rect={}, QuadEx.tiling={}",
         offsetof(xx::Shader_QuadData, texRect), offsetof(xx::Shader_QuadExData, texRect),
         offsetof(xx::Shader_QuadExData, tiling));
-    // Check both first allocation and growth after Bind, as used by Commit.
-    std::array<xx::XY, 129> bufferData{};
-    std::array<uint16_t, 129> indexData{};
-    pipeline.Bind();
-    for (UINT count : { 1u, 129u }) {
-        pipeline.UpdateVertices(bufferData.data(), count);
-        pipeline.UpdateInstances(bufferData.data(), count);
-        pipeline.UpdateIndices(indexData.data(), count);
-        Microsoft::WRL::ComPtr<ID3D11Buffer> vertex, instance, index;
-        UINT vertexStride{}, instanceStride{}, vertexOffset{}, instanceOffset{}, indexOffset{};
-        DXGI_FORMAT indexFormat{};
-        auto context = xx::DX11GetContext();
-        context->IAGetVertexBuffers(0, 1, &vertex, &vertexStride, &vertexOffset);
-        context->IAGetVertexBuffers(1, 1, &instance, &instanceStride, &instanceOffset);
-        context->IAGetIndexBuffer(&index, &indexFormat, &indexOffset);
-        if (vertex.Get() != pipeline.vertexBuffer.Get() || instance.Get() != pipeline.instanceBuffer.Get()
-            || index.Get() != pipeline.indexBuffer.Get() || vertexStride != sizeof(xx::XY)
-            || instanceStride != sizeof(xx::XY) || vertexOffset || instanceOffset || indexOffset
-            || indexFormat != DXGI_FORMAT_R16_UINT) XX_THROW("Dynamic buffer binding regression");
-    }
-    std::println(std::cout, "buffer binding: first allocation and growth passed (vertex/instance/index)");
+    CheckBufferGrowth();
     unsigned frame{};
     int width = desc.width, height = desc.height;
     while (!window.ShouldClose() && (!frameLimit || frame < frameLimit)) {
@@ -144,10 +179,10 @@ float4 main(float4 position : SV_POSITION) : SV_TARGET {
         if (size.width != width || size.height != height) {
             width = size.width;
             height = size.height;
-            xx::DX11Resize(width, height);
+            xx::DX12Resize(width, height);
         }
-        xx::DX11BindBackBuffer();
-        xx::DX11Clear(0x182040_rgb);
+        xx::DX12BindBackBuffer();
+        xx::DX12Clear(0x182040_rgb);
         pipeline.Bind();
         pipeline.Draw(3);
         if (hdrPattern) {
@@ -157,44 +192,22 @@ float4 main(float4 position : SV_POSITION) : SV_TARGET {
             patternPipeline.Draw(3);
         }
         if (frame == 2 && readbackPath && *readbackPath) {
-            using Microsoft::WRL::ComPtr;
-            auto context = xx::DX11GetContext();
-            ComPtr<ID3D11RenderTargetView> target;
-            context->OMGetRenderTargets(1, &target, nullptr);
-            ComPtr<ID3D11Resource> resource;
-            target->GetResource(&resource);
-            ComPtr<ID3D11Texture2D> texture;
-            auto hr = resource.As(&texture);
-            if (FAILED(hr)) XX_THROW("Triangle back buffer is not a texture");
-            D3D11_TEXTURE2D_DESC stagingDesc{};
-            texture->GetDesc(&stagingDesc);
-            stagingDesc.Usage = D3D11_USAGE_STAGING;
-            stagingDesc.BindFlags = 0;
-            stagingDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-            stagingDesc.MiscFlags = 0;
-            ComPtr<ID3D11Texture2D> staging;
-            hr = xx::DX11GetDevice()->CreateTexture2D(&stagingDesc, nullptr, &staging);
-            if (FAILED(hr)) XX_THROW("Triangle staging texture creation failed");
-            context->CopyResource(staging.Get(), texture.Get());
-            D3D11_MAPPED_SUBRESOURCE mapped{};
-            hr = context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped);
-            if (FAILED(hr)) XX_THROW("Triangle back buffer readback failed");
-            auto rowPitch = mapped.RowPitch;
+            auto texture = xx::DX12GetRenderTarget();
+            if (!texture) XX_THROW("Missing triangle render target");
+            auto half = texture.GetDesc().Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+            UINT rowPitch = width * (half ? 8u : 4u);
+            std::vector<uint16_t> pixels(size_t(rowPitch) * height / sizeof(uint16_t));
+            texture.Read(pixels.data(), rowPitch, 0, 0, width, height);
             unsigned colored{};
             {
-                struct UnmapReadback {
-                    ID3D11DeviceContext* context;
-                    ID3D11Texture2D* texture;
-                    ~UnmapReadback() { context->Unmap(texture, 0); }
-                } unmap{ context, staging.Get() };
                 std::ofstream file(readbackPath, std::ios::binary);
                 if (!file) XX_THROW("Cannot open triangle readback output");
                 file << std::format("P6\n{} {}\n255\n", width, height);
                 for (int y = 0; y < height; ++y) {
-                    auto row = static_cast<uint8_t const*>(mapped.pData) + size_t(y) * mapped.RowPitch;
+                    auto row = reinterpret_cast<uint8_t const*>(pixels.data()) + size_t(y) * rowPitch;
                     for (int x = 0; x < width; ++x) {
                         std::array<uint8_t, 3> rgb{};
-                        if (stagingDesc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT) {
+                        if (half) {
                             auto pixel = reinterpret_cast<uint16_t const*>(row) + size_t(x) * 4;
                             for (int channel = 0; channel < 3; ++channel) {
                                 auto value = (std::clamp)(HDRHalfToFloat(pixel[channel]), 0.f, 1.f);
@@ -215,22 +228,22 @@ float4 main(float4 position : SV_POSITION) : SV_TARGET {
             std::println(std::cout, "triangle readback: {}x{}, RowPitch={}, coloredPixels={}", width, height, rowPitch, colored);
             std::cout.flush();
             if (colored < unsigned(width * height / 10)) XX_THROW("Triangle did not reach the back buffer");
-            xx::DX11Compose();
-            auto outputPixel = ReadOutputPixel(width / 2, height / 2);
-            outputInfo = xx::DX11GetOutputInfo();
+            xx::DX12Compose();
+            auto outputPixel = ReadSmokePixel(xx::DX12GetOutputTexture(), width / 2, height / 2);
+            outputInfo = xx::DX12GetOutputInfo();
             std::println(std::cout, "composited center: {:.4f} {:.4f} {:.4f} {:.4f} format={} hdr={:d} paperWhite={:.0f} nits",
                 outputPixel[0], outputPixel[1], outputPixel[2], outputPixel[3],
                 static_cast<unsigned>(outputInfo.format), outputInfo.hdrActive, outputInfo.paperWhiteNits);
             if (hdrPattern) {
                 for (unsigned column = 3; column < 7; ++column) {
-                    auto sample = ReadOutputPixel(static_cast<int>((column + 0.5f) * width / 7.f), height / 2);
+                    auto sample = ReadSmokePixel(xx::DX12GetOutputTexture(), static_cast<int>((column + 0.5f) * width / 7.f), height / 2);
                     std::println(std::cout, "HDR patch {}x: {:.4f} {:.4f} {:.4f}", 1u << (column - 3), sample[0], sample[1], sample[2]);
                     if (outputInfo.hdrActive && column == 5 && sample[0] <= 1.f)
                         XX_THROW("HDR 4x patch did not exceed SDR white in output buffer");
                 }
             }
         }
-        xx::DX11Present();
+        xx::DX12Present();
         ++frame;
     }
     std::println(std::cout, "triangle finished: frames={}, client={}x{}", frame, width, height);
@@ -238,7 +251,7 @@ float4 main(float4 position : SV_POSITION) : SV_TARGET {
 }
 
 inline int RunRenderSmoke(int argc, char** argv) {
-    auto mode = xx::DX11OutputMode::Auto;
+    auto mode = xx::DX12OutputMode::Auto;
     bool vsync{};
     bool hdrPattern{};
     char const* readbackPath{};
@@ -254,9 +267,9 @@ inline int RunRenderSmoke(int argc, char** argv) {
     };
     for (int i = 2; i < argc; ++i) {
         std::string_view arg(argv[i]);
-        if (arg == "--auto") mode = xx::DX11OutputMode::Auto;
-        else if (arg == "--sdr") mode = xx::DX11OutputMode::SDR;
-        else if (arg == "--hdr") mode = xx::DX11OutputMode::HDR;
+        if (arg == "--auto") mode = xx::DX12OutputMode::Auto;
+        else if (arg == "--sdr") mode = xx::DX12OutputMode::SDR;
+        else if (arg == "--hdr") mode = xx::DX12OutputMode::HDR;
         else if (arg == "--vsync") vsync = true;
         else if (arg == "--no-vsync") vsync = false;
         else if (arg == "--hdr-pattern") hdrPattern = true;

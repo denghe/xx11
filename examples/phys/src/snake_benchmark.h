@@ -14,9 +14,8 @@ namespace snake {
     // normal frames never wait for a query, nor read any simulated body state.
     class Benchmark {
         using Clock = std::chrono::steady_clock;
-        template<typename T> using ComPtr = Microsoft::WRL::ComPtr<T>;
         struct QueryFrame {
-            ComPtr<ID3D11Query> disjoint, solveBegin, solveEnd, drawEnd;
+            xx::DX12Timestamps timestamps;
             bool pending{};
             bool gpuSolve{};
         };
@@ -57,12 +56,8 @@ namespace snake {
                 values.size(), sum / values.size(), percentile(.5), percentile(.95), values.front(), values.back());
         }
         static std::string Adapter() {
-            ComPtr<IDXGIDevice> device;
-            ComPtr<IDXGIAdapter> adapter;
-            DXGI_ADAPTER_DESC desc{};
-            Check(xx::DX11GetDevice()->QueryInterface(IID_PPV_ARGS(&device)), "query DXGI device");
-            Check(device->GetAdapter(&adapter), "get adapter");
-            Check(adapter->GetDesc(&desc), "get adapter description");
+            DXGI_ADAPTER_DESC1 desc{};
+            Check(xx::DX12GetAdapter()->GetDesc1(&desc), "get adapter description");
             int bytes = WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, nullptr, 0, nullptr, nullptr);
             std::string name(size_t(std::max(bytes, 1)), '\0');
             if (bytes > 0) {
@@ -73,20 +68,12 @@ namespace snake {
         }
         bool Poll(QueryFrame& item) {
             if (!item.pending) return true;
-            auto context = xx::DX11GetContext();
-            D3D11_QUERY_DATA_TIMESTAMP_DISJOINT timing{};
-            auto ready = context->GetData(item.disjoint.Get(), &timing, sizeof(timing), D3D11_ASYNC_GETDATA_DONOTFLUSH);
-            Check(ready, "read disjoint query");
-            if (ready == S_FALSE) return false;
-            UINT64 begin{}, solve{}, end{};
-            for (auto [query, output] : std::array<std::pair<ID3D11Query*, UINT64*>, 3>{{
-                     {item.solveBegin.Get(), &begin}, {item.solveEnd.Get(), &solve}, {item.drawEnd.Get(), &end}}}) {
-                ready = context->GetData(query, output, sizeof(*output), D3D11_ASYNC_GETDATA_DONOTFLUSH);
-                Check(ready, "read timestamp query");
-                if (ready == S_FALSE) return false;
-            }
-            if (!timing.Disjoint && timing.Frequency && begin <= solve && solve <= end) {
-                auto scale = 1000. / double(timing.Frequency);
+            UINT64 ticks[3]{};
+            if (!item.timestamps.TryRead(ticks)) return false;
+            auto [begin, solve, end] = ticks;
+            auto frequency = item.timestamps.Frequency();
+            if (frequency && begin <= solve && solve <= end) {
+                auto scale = 1000. / double(frequency);
                 gpuSolve.push_back(item.gpuSolve ? double(solve - begin) * scale : 0.);
                 gpuDraw.push_back(double(end - solve) * scale);
             } else ++disjointCount;
@@ -103,15 +90,9 @@ namespace snake {
             previousMeasured = measured = false;
             current = nullptr;
             cpuSolve.clear(); cpuDraw.clear(); gpuSolve.clear(); gpuDraw.clear(); frameWall.clear();
-            auto device = xx::DX11GetDevice();
             for (auto& item : queries) {
                 item = {};
-                D3D11_QUERY_DESC desc{D3D11_QUERY_TIMESTAMP_DISJOINT, 0};
-                Check(device->CreateQuery(&desc, &item.disjoint), "create disjoint query");
-                desc.Query = D3D11_QUERY_TIMESTAMP;
-                Check(device->CreateQuery(&desc, &item.solveBegin), "create timestamp query");
-                Check(device->CreateQuery(&desc, &item.solveEnd), "create timestamp query");
-                Check(device->CreateQuery(&desc, &item.drawEnd), "create timestamp query");
+                item.timestamps.Init(3);
             }
         }
 
@@ -131,7 +112,6 @@ namespace snake {
                 for (auto& item : queries) if (!item.pending) { current = &item; break; }
                 if (current) {
                     current->gpuSolve = gpu;
-                    xx::DX11GetContext()->Begin(current->disjoint.Get());
                 } else ++skipped;
             }
             cpuBegin = Clock::now();
@@ -139,7 +119,7 @@ namespace snake {
 
         // Emit this after CPU head preparation, immediately before compute.
         void SolveGpuBegin() {
-            if (current && !solveStarted) xx::DX11GetContext()->End(current->solveBegin.Get());
+            if (current && !solveStarted) current->timestamps.Write(0);
             solveStarted = true;
         }
 
@@ -148,8 +128,8 @@ namespace snake {
             auto now = Clock::now();
             if (measured) cpuSolve.push_back(Milliseconds(now - cpuBegin));
             if (current) {
-                if (!solveStarted) xx::DX11GetContext()->End(current->solveBegin.Get());
-                xx::DX11GetContext()->End(current->solveEnd.Get());
+                if (!solveStarted) current->timestamps.Write(0);
+                current->timestamps.Write(1);
             }
             cpuDrawBegin = Clock::now();
         }
@@ -160,9 +140,8 @@ namespace snake {
             auto now = Clock::now();
             if (measured) cpuDraw.push_back(Milliseconds(now - cpuDrawBegin));
             if (current) {
-                auto context = xx::DX11GetContext();
-                context->End(current->drawEnd.Get());
-                context->End(current->disjoint.Get());
+                current->timestamps.Write(2);
+                current->timestamps.Resolve();
                 current->pending = true;
                 current = nullptr;
             }
@@ -174,8 +153,7 @@ namespace snake {
         void Finish() {
             if (!target) return;
             // One final drain, outside measured frames. No body-state readback.
-            auto context = xx::DX11GetContext();
-            context->Flush();
+            xx::DX12Submit();
             auto deadline = Clock::now() + std::chrono::seconds(10);
             for (;;) {
                 bool done = true;
@@ -187,8 +165,8 @@ namespace snake {
         }
 
         void Print(std::string_view backend, int tracks, int bodies, double speed, double scale, bool markers) const {
-            auto info = xx::DX11GetOutputInfo();
-            auto featureLevel = xx::DX11GetDevice()->GetFeatureLevel();
+            auto info = xx::DX12GetOutputInfo();
+            auto featureLevel = xx::DX12GetFeatureLevel();
             auto json = std::format(R"({{"backend":{},"adapter":{},"feature_level":{},"tracks":{},"bodies":{},"speed":{},"scale":{},"markers":{},"fixed_dt":0.016666666666666666,"warmup_frames":{},"measured_frames":{},"timestamp_skipped":{},"timestamp_disjoint":{},"vsync":{},"cpu_solve_ms":{},"cpu_draw_ms":{},"gpu_solve_ms":{},"gpu_draw_ms":{},"frame_ms":{}}})",
                 Quote(backend), Quote(Adapter()), uint32_t(featureLevel), tracks, bodies, speed, scale,
                 markers ? "true" : "false", warmup, cpuSolve.size(), skipped, disjointCount,

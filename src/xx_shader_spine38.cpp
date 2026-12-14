@@ -50,7 +50,7 @@ float4 main(I i) : SV_TARGET {
 }
 void Shader_Spine::Begin() {
     assert(!GameBase::instance->shader && count == 0);
-    pipeline.Bind(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    pipeline.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     SetCxy(GameBase::instance->windowSize, GameBase::instance->flipY);
 }
 void Shader_Spine::End() { assert(GameBase::instance->shader == this); if (count) Commit(); }

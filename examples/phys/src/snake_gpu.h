@@ -58,10 +58,8 @@ namespace snake {
         std::vector<GpuHead> Readback();
 
     private:
-        template<typename T> using ComPtr = Microsoft::WRL::ComPtr<T>;
         struct Upload {
-            ComPtr<ID3D11Buffer> buffer;
-            ComPtr<ID3D11ShaderResourceView> view;
+            xx::DX12Buffer buffer;
             UINT capacity{}, stride{};
             void Set(void const* data, size_t count, UINT elementStride);
         };
@@ -71,24 +69,14 @@ namespace snake {
         };
         void InitBounds();
         void EnsureState(uint32_t count, bool preserve);
-        void DrawBatch(DrawInfo const& info, ID3D11ShaderResourceView* inputs,
+        void DrawBatch(DrawInfo const& info, xx::DX12Buffer const& inputs,
             xx::Frame& head, xx::Frame& body, xx::Frame& tail, xx::Frame& dot,
             xx::XY screenOrigin, float worldScale, bool attachments, bool outlines, uint32_t readyCount);
-        ComPtr<ID3D11ComputeShader> solver;
-        ComPtr<ID3D11Buffer> state;
-        ComPtr<ID3D11ShaderResourceView> stateView;
-        ComPtr<ID3D11UnorderedAccessView> stateWrite;
-        ComPtr<ID3D11Buffer> dispatchConstants;
-        ComPtr<ID3D11ComputeShader> boundsShader;
-        ComPtr<ID3D11Buffer> boundsResult, boundsStaging;
-        ComPtr<ID3D11UnorderedAccessView> boundsWrite;
-        ComPtr<ID3D11Buffer> outlineEdges;
-        ComPtr<ID3D11ShaderResourceView> outlineView;
+        xx::DX12Compute solver, boundsShader;
+        xx::DX12Buffer state, boundsResult, outlineEdges, markerCorners;
         uint32_t outlineEdgeCount{};
-        ComPtr<ID3D11Buffer> markerCorners;
-        ComPtr<ID3D11ShaderResourceView> markerCornerView;
         Upload descriptors, samples, validationDescriptors;
-        xx::DX11Pipeline drawing;
+        xx::DX12Pipeline drawing;
         uint32_t stateStride{}, activeCount{};
         DrawInfo preparedDraw;
         bool prepared{};

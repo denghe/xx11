@@ -1,10 +1,14 @@
 #include <xx.h>
+#include "../../src/xx_shader_quad_hlsl.h"
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include <wrl/client.h>
 #include <chrono>
 #include <fstream>
 #include <numeric>
 #include <span>
 
-// Run only through tests/phys/run_silent.py. This compares the current
+// Run only through tests/phys/run_silent.py. This compares the legacy
 // per-batch WRITE_DISCARD upload with a fenced, frame-sized NO_OVERWRITE ring.
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -13,7 +17,7 @@ using Microsoft::WRL::ComPtr;
 constexpr int Warmup = 12, Repeats = 3, SamplesPerRepeat = 64;
 constexpr int RingDepth = 4;
 constexpr int Width = 1280, Height = 800;
-constexpr xx::RGBA8 Background{16, 24, 36, 255};
+constexpr float Background[]{16.f / 255, 24.f / 255, 36.f / 255, 1.f};
 constexpr char const* ModeNames[]{"discard_per_batch", "no_overwrite_ring"};
 
 double Millis(Clock::time_point start) {
@@ -33,7 +37,7 @@ void VerifyDesktop() {
         && GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), UOI_NAME, actual, sizeof(actual), &needed)
         && std::wstring_view(actual) == std::wstring_view(expected, length),
         "Run through tests/phys/run_silent.py: private desktop verification failed");
-    std::cout << "Silent desktop verified before window creation: PID=" << GetCurrentProcessId() << '\n' << std::flush;
+    std::cout << "Silent desktop verified before device creation: PID=" << GetCurrentProcessId() << '\n' << std::flush;
 }
 
 struct Batch { size_t begin{}, count{}; };
@@ -43,16 +47,12 @@ struct Timing {
 struct Fence {
     ComPtr<ID3D11Query> event;
     bool pending{};
-    Fence() {
-        D3D11_QUERY_DESC desc{D3D11_QUERY_EVENT, 0};
-        Check(xx::DX11GetDevice()->CreateQuery(&desc, &event));
-    }
-    double Retire() {
+    double Retire(ID3D11DeviceContext* context) {
         if (!pending) return 0.;
         auto start = Clock::now();
         BOOL complete{};
         while (true) {
-            auto hr = xx::DX11GetContext()->GetData(event.Get(), &complete, sizeof(complete), D3D11_ASYNC_GETDATA_DONOTFLUSH);
+            auto hr = context->GetData(event.Get(), &complete, sizeof(complete), D3D11_ASYNC_GETDATA_DONOTFLUSH);
             Check(hr);
             if (hr == S_OK && complete) break;
             Require(Millis(start) < 10000., "GPU ring segment retirement timed out");
@@ -73,18 +73,105 @@ __declspec(noinline) void FillQuads(Quad* destination, std::span<Quad const> sou
     }
 }
 
+ComPtr<ID3DBlob> Compile(std::string_view source, char const* profile) {
+    ComPtr<ID3DBlob> code, errors;
+    auto hr = D3DCompile(source.data(), source.size(), nullptr, nullptr, nullptr, "main", profile,
+        D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
+    if (FAILED(hr) && errors) throw std::runtime_error(static_cast<char const*>(errors->GetBufferPointer()));
+    Check(hr);
+    return code;
+}
+
 struct Benchmark {
-    xx::GameBase& game;
-    xx::GLTexture texture;
+    ComPtr<ID3D11Device> device;
+    ComPtr<ID3D11DeviceContext> context;
+    ComPtr<ID3D11Texture2D> target;
+    ComPtr<ID3D11RenderTargetView> rtv;
+    ComPtr<ID3D11ShaderResourceView> texture;
     std::vector<Quad> source;
+    std::vector<Quad> scratch;
     std::vector<Batch> batches;
-    ComPtr<ID3D11Buffer> ring;
+    ComPtr<ID3D11Buffer> discard, ring;
     std::array<std::array<Fence, RingDepth>, 2> fences;
 
-    Benchmark(xx::GameBase& game, size_t count) : game(game), source(count) {
+    // The immediate context retains the fixed pipeline resources once bound.
+    void InitPipeline() {
+        D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
+        Check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, &level, 1,
+            D3D11_SDK_VERSION, &device, nullptr, &context));
+        std::cout << "DX11 initialized\n" << std::flush;
+        constexpr auto format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        CD3D11_TEXTURE2D_DESC output(format, Width, Height, 1, 1, D3D11_BIND_RENDER_TARGET);
+        Check(device->CreateTexture2D(&output, nullptr, &target));
+        Check(device->CreateRenderTargetView(target.Get(), nullptr, &rtv));
+        context->OMSetRenderTargets(1, rtv.GetAddressOf(), nullptr);
+        D3D11_VIEWPORT viewport{0, 0, Width, Height, 0, 1};
+        context->RSSetViewports(1, &viewport);
+        CD3D11_RASTERIZER_DESC raster(D3D11_DEFAULT);
+        raster.CullMode = D3D11_CULL_NONE;
+        ComPtr<ID3D11RasterizerState> rs;
+        Check(device->CreateRasterizerState(&raster, &rs));
+        context->RSSetState(rs.Get());
+        CD3D11_BLEND_DESC blend(D3D11_DEFAULT);
+        auto& rt = blend.RenderTarget[0];
+        rt.BlendEnable = TRUE;
+        rt.DestBlend = rt.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+        ComPtr<ID3D11BlendState> bs;
+        Check(device->CreateBlendState(&blend, &bs));
+        context->OMSetBlendState(bs.Get(), nullptr, UINT_MAX);
+
+        auto vs = Compile(xx::quadHlsl::vs, "vs_5_0");
+        auto ps = Compile(xx::quadHlsl::ps, "ps_5_0");
+        ComPtr<ID3D11VertexShader> vertex;
+        ComPtr<ID3D11PixelShader> pixel;
+        Check(device->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &vertex));
+        Check(device->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &pixel));
+        context->VSSetShader(vertex.Get(), nullptr, 0);
+        context->PSSetShader(pixel.Get(), nullptr, 0);
+        constexpr auto instance = D3D11_INPUT_PER_INSTANCE_DATA;
+        D3D11_INPUT_ELEMENT_DESC elements[]{
+            {"POSITION", 0, DXGI_FORMAT_R32G32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+            {"POSANCHOR", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, offsetof(Quad, pos), instance, 1},
+            {"SCALE", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, offsetof(Quad, scale), instance, 1},
+            {"COLOR", 0, format, 1, offsetof(Quad, color), instance, 1},
+            {"RECT", 0, DXGI_FORMAT_R16G16B16A16_UINT, 1, offsetof(Quad, texRect), instance, 1}
+        };
+        ComPtr<ID3D11InputLayout> layout;
+        Check(device->CreateInputLayout(elements, std::size(elements), vs->GetBufferPointer(), vs->GetBufferSize(), &layout));
+        context->IASetInputLayout(layout.Get());
+        context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+        auto immutable = [&](auto const& values, UINT bind) {
+            CD3D11_BUFFER_DESC desc(sizeof(values), bind, D3D11_USAGE_IMMUTABLE);
+            D3D11_SUBRESOURCE_DATA data{values};
+            ComPtr<ID3D11Buffer> buffer;
+            Check(device->CreateBuffer(&desc, &data, &buffer));
+            return buffer;
+        };
+        constexpr xx::XY corners[]{{0, 0}, {0, 1}, {1, 0}, {1, 1}};
+        constexpr float view[]{2.f / Width, 2.f / Height, 0, 0};
+        auto vertices = immutable(corners, D3D11_BIND_VERTEX_BUFFER);
+        auto constants = immutable(view, D3D11_BIND_CONSTANT_BUFFER);
+        UINT stride = sizeof(xx::XY), offset = 0;
+        context->IASetVertexBuffers(0, 1, vertices.GetAddressOf(), &stride, &offset);
+        context->VSSetConstantBuffers(0, 1, constants.GetAddressOf());
+        CD3D11_SAMPLER_DESC sampling(D3D11_DEFAULT);
+        ComPtr<ID3D11SamplerState> sampler;
+        Check(device->CreateSamplerState(&sampling, &sampler));
+        context->PSSetSamplers(0, 1, sampler.GetAddressOf());
+        std::cout << "Quad shader initialized\n" << std::flush;
+    }
+
+    explicit Benchmark(size_t count) : source(count), scratch(std::min(count, size_t(xx::Shader_Quad::maxNums))) {
+        InitPipeline();
+        D3D11_QUERY_DESC query{D3D11_QUERY_EVENT, 0};
+        for (auto& mode : fences) for (auto& fence : mode) Check(device->CreateQuery(&query, &fence.event));
         std::cout << "CPU packet allocated\n" << std::flush;
         auto white = xx::RGBA8_White;
-        texture = xx::LoadGLTexture(&white, 1, 1, xx::GL_RGBA);
+        CD3D11_TEXTURE2D_DESC texDesc(DXGI_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, 1);
+        D3D11_SUBRESOURCE_DATA data{&white, sizeof(white)};
+        ComPtr<ID3D11Texture2D> tex;
+        Check(device->CreateTexture2D(&texDesc, &data, &tex));
+        Check(device->CreateShaderResourceView(tex.Get(), nullptr, &texture));
         std::cout << "Texture allocated\n" << std::flush;
         for (size_t i = 0; i < count; ++i) {
             source[i].Fill({0, 0, 1, 1},
@@ -95,80 +182,54 @@ struct Benchmark {
             batches.push_back({begin, std::min(count - begin, size_t(xx::Shader_Quad::maxNums))});
         std::cout << "Source and batches filled\n" << std::flush;
 
-        // Pre-size the existing discard buffer before measuring either path.
-        game.shaderQuad.pipeline.UpdateInstances(source.data(), UINT(batches.front().count));
+        CD3D11_BUFFER_DESC desc(UINT(scratch.size() * sizeof(Quad)), D3D11_BIND_VERTEX_BUFFER,
+            D3D11_USAGE_DYNAMIC, D3D11_CPU_ACCESS_WRITE);
+        Check(device->CreateBuffer(&desc, nullptr, &discard));
         std::cout << "Discard buffer initialized\n" << std::flush;
         Require(count <= UINT_MAX / sizeof(Quad) / RingDepth, "Ring buffer size overflow");
-        D3D11_BUFFER_DESC desc{};
         desc.ByteWidth = UINT(count * sizeof(Quad) * RingDepth);
-        desc.Usage = D3D11_USAGE_DYNAMIC;
-        desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-        desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-        Check(xx::DX11GetDevice()->CreateBuffer(&desc, nullptr, &ring));
+        Check(device->CreateBuffer(&desc, nullptr, &ring));
         std::cout << "Ring buffer initialized: " << desc.ByteWidth << " bytes\n" << std::flush;
     }
 
     Timing DrawFrame(bool noOverwrite, size_t slot, int frame) {
-        game.GLClear(Background);
-        game.drawCall = game.drawVerts = 0;
+        context->ClearRenderTargetView(rtv.Get(), Background);
+        size_t drawCall{}, drawVerts{};
         Timing timing;
         auto frameStart = Clock::now();
-        auto& q = game.Quad();
-        auto context = xx::DX11GetContext();
+        auto buffer = noOverwrite ? ring.Get() : discard.Get();
+        auto mapMode = noOverwrite ? D3D11_MAP_WRITE_NO_OVERWRITE : D3D11_MAP_WRITE_DISCARD;
         for (auto const& batch : batches) {
             auto input = std::span<Quad const>(source).subspan(batch.begin, batch.count);
             auto start = Clock::now();
-            FillQuads(q.data.get(), input, frame);
+            FillQuads(scratch.data(), input, frame);
             timing.fill += Millis(start);
 
-            ID3D11Buffer* buffer{};
-            UINT byteOffset{};
-            if (noOverwrite) {
-                auto elementOffset = slot * source.size() + batch.begin;
-                auto offsetBytes = elementOffset * sizeof(Quad);
-                Require(offsetBytes <= UINT_MAX, "Ring buffer offset overflow");
-                D3D11_MAPPED_SUBRESOURCE mapped{};
-                start = Clock::now();
-                Check(context->Map(ring.Get(), 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, &mapped));
-                timing.map += Millis(start);
-                start = Clock::now();
-                std::memcpy(static_cast<uint8_t*>(mapped.pData) + offsetBytes,
-                    q.data.get(), batch.count * sizeof(Quad));
-                timing.copy += Millis(start);
-                start = Clock::now();
-                context->Unmap(ring.Get(), 0);
-                buffer = ring.Get();
-                byteOffset = UINT(offsetBytes);
-                UINT stride = sizeof(Quad);
-                context->IASetVertexBuffers(1, 1, &buffer, &stride, &byteOffset);
-                timing.unmapBind += Millis(start);
-            } else {
-                D3D11_MAPPED_SUBRESOURCE mapped{};
-                start = Clock::now();
-                Check(context->Map(q.pipeline.instanceBuffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
-                timing.map += Millis(start);
-                start = Clock::now();
-                std::memcpy(mapped.pData, q.data.get(), batch.count * sizeof(Quad));
-                timing.copy += Millis(start);
-                start = Clock::now();
-                context->Unmap(q.pipeline.instanceBuffer.Get(), 0);
-                buffer = q.pipeline.instanceBuffer.Get();
-                byteOffset = 0;
-                UINT stride = sizeof(Quad);
-                context->IASetVertexBuffers(1, 1, &buffer, &stride, &byteOffset);
-                timing.unmapBind += Millis(start);
-            }
+            auto offsetBytes = noOverwrite ? (slot * source.size() + batch.begin) * sizeof(Quad) : 0;
+            Require(offsetBytes <= UINT_MAX, "Ring buffer offset overflow");
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            start = Clock::now();
+            Check(context->Map(buffer, 0, mapMode, 0, &mapped));
+            timing.map += Millis(start);
+            start = Clock::now();
+            std::memcpy(static_cast<uint8_t*>(mapped.pData) + offsetBytes, scratch.data(), input.size_bytes());
+            timing.copy += Millis(start);
+            start = Clock::now();
+            context->Unmap(buffer, 0);
+            UINT stride = sizeof(Quad), byteOffset = UINT(offsetBytes);
+            context->IASetVertexBuffers(1, 1, &buffer, &stride, &byteOffset);
+            timing.unmapBind += Millis(start);
 
             start = Clock::now();
-            q.BindTexture(0, &texture);
-            q.pipeline.Draw(4, UINT(batch.count));
-            ++game.drawCall;
-            game.drawVerts += int32_t(batch.count * 6);
+            context->VSSetShaderResources(0, 1, texture.GetAddressOf());
+            context->PSSetShaderResources(0, 1, texture.GetAddressOf());
+            context->DrawInstanced(4, UINT(batch.count), 0, 0);
+            ++drawCall;
+            drawVerts += batch.count * 6;
             timing.submit += Millis(start);
         }
-        game.ShaderEnd();
         timing.cpu = Millis(frameStart);
-        Require(game.drawCall == int(batches.size()) && game.drawVerts == int(source.size() * 6),
+        Require(drawCall == batches.size() && drawVerts == source.size() * 6,
             "Upload ring draw count mismatch");
         return timing;
     }
@@ -180,8 +241,7 @@ struct Benchmark {
         desc.BindFlags = desc.MiscFlags = 0;
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         ComPtr<ID3D11Buffer> staging;
-        Check(xx::DX11GetDevice()->CreateBuffer(&desc, nullptr, &staging));
-        auto context = xx::DX11GetContext();
+        Check(device->CreateBuffer(&desc, nullptr, &staging));
         context->CopyResource(staging.Get(), buffer);
         D3D11_MAPPED_SUBRESOURCE mapped{};
         Check(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped));
@@ -202,18 +262,15 @@ struct Benchmark {
     }
 
     std::vector<uint8_t> ReadImage() {
-        xx::DX11Compose();
-        auto sourceTexture = xx::DX11GetOutputTexture();
         D3D11_TEXTURE2D_DESC desc{};
-        sourceTexture->GetDesc(&desc);
+        target->GetDesc(&desc);
         Require(desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM, "Readback expects SDR RGBA8");
         desc.Usage = D3D11_USAGE_STAGING;
         desc.BindFlags = desc.MiscFlags = 0;
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         ComPtr<ID3D11Texture2D> staging;
-        Check(xx::DX11GetDevice()->CreateTexture2D(&desc, nullptr, &staging));
-        auto context = xx::DX11GetContext();
-        context->CopyResource(staging.Get(), sourceTexture);
+        Check(device->CreateTexture2D(&desc, nullptr, &staging));
+        context->CopyResource(staging.Get(), target.Get());
         D3D11_MAPPED_SUBRESOURCE mapped{};
         Check(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped));
         std::vector<uint8_t> image(size_t(desc.Width) * desc.Height * 4);
@@ -225,15 +282,14 @@ struct Benchmark {
     }
 
     void Validate() {
-        game.GLClear(Background);
+        context->ClearRenderTargetView(rtv.Get(), Background);
         auto empty = ReadImage();
         std::array<std::vector<uint8_t>, 2> images;
         for (int mode = 0; mode < 2; ++mode) {
-            game.drawCall = game.drawVerts = 0;
-            auto ignored = DrawFrame(mode != 0, 0, 1);
+            DrawFrame(mode != 0, 0, 1);
             if (mode == 0) {
                 auto const& lastBatch = batches.back();
-                ValidateBuffer(game.shaderQuad.pipeline.instanceBuffer.Get(), 0,
+                ValidateBuffer(discard.Get(), 0,
                     std::span<Quad const>(source).subspan(lastBatch.begin, lastBatch.count), 1);
             } else ValidateBuffer(ring.Get(), 0, source, 1);
             images[mode] = ReadImage();
@@ -251,15 +307,15 @@ struct Benchmark {
     Timing Measure(bool noOverwrite, int frame, size_t slot) {
         auto& fence = fences[noOverwrite ? 1 : 0][slot];
         Timing timing;
-        auto ringWait = fence.Retire();
+        auto ringWait = fence.Retire(context.Get());
         timing = DrawFrame(noOverwrite, slot, frame);
         timing.ringWait = ringWait;
         // Both paths use the same four-frame limit. In the ring path this wait
         // also guarantees the selected upload segment is safe to overwrite.
-        xx::DX11GetContext()->End(fence.event.Get());
+        context->End(fence.event.Get());
         fence.pending = true;
         auto start = Clock::now();
-        xx::DX11GetContext()->Flush();
+        context->Flush();
         timing.flush = Millis(start);
         return timing;
     }
@@ -295,26 +351,7 @@ int main(int argc, char** argv) try {
     csv << "mode,quads,bytes,batches,samples,cpu_median_ms,cpu_p95_ms,cpu_plus_wait_median_ms,fill_median_ms,map_median_ms,copy_median_ms,unmap_bind_median_ms,submit_median_ms,ring_reuse_wait_mean_ms,ring_reuse_wait_p95_ms,flush_median_ms\n";
     raw << "repeat,mode,frame,cpu_ms,fill_ms,map_ms,copy_ms,unmap_bind_ms,submit_ms,ring_reuse_wait_ms,cpu_plus_wait_ms,flush_ms\n";
 
-    xx::GameBase game;
-    game.windowSize = game.designSize = {Width, Height};
-    game.ResizeCalc();
-    game.wnd = new xx::SystemWindow;
-    xx::SystemWindowDesc window;
-    window.width = Width;
-    window.height = Height;
-    window.visible = false;
-    window.title = "D3D11 upload ring benchmark (isolated desktop)";
-    Require(game.wnd->Create(window, {}), "Window creation failed");
-    std::cout << "Window created\n" << std::flush;
-    Require(xx::DX11Init(game.wnd->NativeHandle(), Width, Height, {xx::DX11OutputMode::SDR, false}),
-        "DX11Init failed");
-    std::cout << "DX11 initialized\n" << std::flush;
-    game.rendererReady = true;
-    game.GLViewport();
-    game.GLBlendFunc();
-    game.shaderQuad.Init();
-    std::cout << "Quad shader initialized\n" << std::flush;
-    Benchmark benchmark(game, count);
+    Benchmark benchmark(count);
     std::cout << "GPU upload ring benchmark; resolution=" << Width << 'x' << Height
         << "; quads=" << count << "; stride=" << sizeof(Quad) << "; ring_depth=" << RingDepth
         << "; repeats=" << Repeats << "; samples_per_repeat=" << SamplesPerRepeat << "; no Present\n" << std::flush;
@@ -325,15 +362,7 @@ int main(int argc, char** argv) try {
         std::array<std::vector<Timing>, 2> results;
         for (int warm = 0; warm < Warmup; ++warm) {
             for (int mode : (repeat & 1 ? std::array<int, 2>{1, 0} : std::array<int, 2>{0, 1})) {
-                auto frame = warm;
-                auto slot = size_t(frame % RingDepth);
-                auto& fence = benchmark.fences[mode][slot];
-                auto retired = fence.Retire();
-                auto timing = benchmark.DrawFrame(mode != 0, slot, frame);
-                xx::DX11GetContext()->End(fence.event.Get());
-                fence.pending = true;
-                xx::DX11GetContext()->Flush();
-                (void)retired;
+                benchmark.Measure(mode != 0, warm, size_t(warm % RingDepth));
             }
         }
         for (int sample = 0; sample < SamplesPerRepeat; ++sample) {

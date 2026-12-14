@@ -1,7 +1,7 @@
 #pragma once
 #include "xx_data.h"
 #include "xx_prims.h"
-#include "xx_dx11.h"
+#include "xx_dx12.h"
 
 namespace xx {
 
@@ -30,10 +30,8 @@ namespace xx {
     inline constexpr uint32_t GL_RGBA = 0x1908;
 
     struct GLTexture {
-        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
-        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
-        Microsoft::WRL::ComPtr<ID3D11RenderTargetView> rtv;
-        Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
+        DX12Texture texture;
+        D3D12_SAMPLER_DESC sampler{};
         XY size{};
 
         GLTexture() = default;
@@ -54,6 +52,10 @@ namespace xx {
         void SetParm(uint32_t minmagFilter = GL_NEAREST, uint32_t stWrap = GL_CLAMP_TO_EDGE);
         void TryGenerateMipmap();
     };
+
+    inline void DX12BindTexture(UINT slot, GLTexture const& texture) {
+        DX12BindTexture(slot, texture.texture, texture.sampler);
+    }
 
     using TextureHandle = GLTexture*;
 
@@ -76,7 +78,7 @@ namespace xx {
     };
 
     struct GLFrameBuffer {
-        Microsoft::WRL::ComPtr<ID3D11RenderTargetView> view;
+        DX12Texture view;
     };
 
     GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat);

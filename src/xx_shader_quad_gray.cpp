@@ -75,7 +75,7 @@ float4 main(I i) : SV_TARGET {
 
 void Shader_QuadGray::Begin() {
     assert(!GameBase::instance->shader);
-    pipeline.Bind(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+    pipeline.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
     SetCxy(GameBase::instance->windowSize, GameBase::instance->flipY);
 }
 

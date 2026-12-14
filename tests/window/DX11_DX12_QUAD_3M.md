@@ -1,6 +1,6 @@
 # xx11 绘制 300 万个小 Quad 的 DX11 / DX12 对照
 
-2026-12-15，Windows，Intel Core i7-14700K，AMD Radeon RX 9070，驱动 32.0.32029.2010。两次实验都使用临时 DX12 渲染管线，xx11 主渲染器仍使用 DX11。
+2026-12-15，Windows，Intel Core i7-14700K，AMD Radeon RX 9070，驱动 32.0.32029.2010。前两次实验使用临时 DX12 渲染管线和当时的 DX11 主渲染器。迁移后引擎使用原生 D3D12，见[主渲染器复测](#主渲染器复测)。
 
 ## 新会话先读
 
@@ -15,7 +15,7 @@
 - 3840×2160，SDR RGBA8，300 万个随机分布的 2×2 像素 Quad，零旋转，单张 1×1 白色纹理，随机颜色，Alpha 为 192/255，预乘 Alpha 混合。允许重叠，读回有 6,338,643 个非零像素。
 - [Shader_QuadData 与批次上限](../../include/xx_shader_quad.h#L7) 在本次 x64 构建中为 48 B，包含 4 B 对齐填充。每批 20 万个实例，9.6 MB。每帧 15 批共 144 MB，三帧环共 432 MB。60 FPS 需要每秒写入 8.64 GB，120 FPS 需要 17.28 GB，均按十进制计算。
 - [Quad 着色器与 Commit](../../src/xx_shader_quad.cpp#L12) 在两条路径使用相同的 HLSL 和输入布局。每批 `DrawInstanced(4, 200000, …)`，三角形带，每帧 1200 万个输入顶点、600 万个三角形。同纹理连续合批才有这里的 15 次绘制。引擎的 `drawVerts += count * 6` 是统计口径。
-- [DX11 动态缓冲上传](../../src/xx_dx11.cpp#L837) 默认每批 `WRITE_DISCARD`、`memcpy`、`Unmap`。实验中的 DX11 环形缓冲改用 `WRITE_NO_OVERWRITE`，按槽使用 `D3D11_QUERY_EVENT`，每帧显式 `Flush`。DX12 持久映射三槽缓冲，按槽使用 Fence。
+- 迁移前的 `39a12ad:src/xx_dx11.cpp` 默认每批 `WRITE_DISCARD`、`memcpy`、`Unmap`。实验中的 DX11 环形缓冲改用 `WRITE_NO_OVERWRITE`，按槽使用 `D3D11_QUERY_EVENT`，每帧显式 `Flush`。DX12 持久映射三槽缓冲，按槽使用 Fence。
 - “预备好”表示源实例已在普通内存，每帧仍全量复制。“重新 Fill”表示逐批从源数组读取，改变横坐标，调用 `Shader_QuadData::Fill` 写入普通内存临时数组，再复制到映射地址。两端都没有直接向映射地址逐实例 Fill。
 - MSVC Release `/O2`。各模式预热，三轮，每轮动态场景 36 帧、常驻场景 144 帧。用连续多帧的墙钟总时间除以帧数，计入清屏、提交、槽复用等待和轮末 GPU 完成等待，取三轮均值的中位数。分项独立取中位数，CPU 与 GPU 可重叠。
 - 离屏测试不含 `Present`、窗口合成、游戏逻辑、物理或逐对象调用 `Quad().Draw()` 的开销。帧率按 `1000 / 毫秒` 折算。两次正式测试均在独立不可见桌面退出 0，静态与移动画面跨路径读回逐像素一致。
@@ -88,7 +88,9 @@ DX11 的 `NO_OVERWRITE` 要求应用避开 GPU 仍在读取的区间，[Unmap �
 3. 若要保留 DX11 和 48 B 格式，可对照 `STAGING` 加 `CopySubresourceRegion`、`DEFAULT` 加 `UpdateSubresource`、三个独立缓冲和不同缓冲大小。记录本地与非本地用量、复制、等待及完整吞吐量。额外复制可能抵消收益，这些方案尚未验证。
 4. 若要决定是否迁移整个后端，补测真实场景的纹理切换、遮挡、更新比例、CPU 逻辑和 `Present`，并在其他 GPU 上验证。已有 [50 万个 1×1 Quad 的 DX11 上传基准](DX11_UPLOAD_RING_BENCHMARK.md) 可作参考，其负载和计时边界不同。
 
-## 本机复现与文件位置
+## 历史临时实验的文件位置
+
+下述临时程序依赖迁移前的 DX11 API 和原始 HLSL 文件位置。仅在 `39a12ad` 的源码及匹配的构建目录下运行。新版引擎的复测使用下文 CMake 目标。
 
 两个临时目录都在 Git 忽略的 `build/` 下，各自含 `main.cpp`、`twelve.h`、`build.py`、`cmp.exe`、`rounds.log`。本文保留关键数据，清理构建目录或换机器后，临时源码与日志可能不在。仓库中现有的 `d3d11_upload_ring_benchmark.cpp` 仅覆盖 DX11，默认不支持本次 300 万实例的完整对照。
 
@@ -100,3 +102,38 @@ python tests/phys/run_silent.py --exe build/dxcmp3m-diag/cmp.exe --log build/dxc
 ```
 
 重新编译需要 MSVC、Windows SDK 和 `cmake-build-release` 的 Ninja 构建配置及依赖。第一份 `build/dxcmp3m/build.py` 链接已有 `xx.lib`，先确保它和当前头文件一致。诊断初次启动曾因旧库和头文件布局不匹配出现 `0xC0000005`，改为用当前源码单独编译 `xx.obj` 后通过。优先用 `python -B build/dxcmp3m-diag/build.py` 构建诊断版。程序运行时从 `src/xx_shader_quad.cpp` 读取 HLSL，若着色器或实例布局变化，两端需要同步重建并重新校验画面。
+
+## 主渲染器复测
+
+2026-12-15，同机。迁移前使用 `39a12ad` 的引擎和实验一的 DX11 测试代码，迁移后使用 [dx12_quad_benchmark.cpp](dx12_quad_benchmark.cpp) 调用[正式后端](../../src/xx_dx12.cpp)。两端基准与引擎均使用 MSVC `/O2 /GL` 和 `/LTCG`，关闭调试层。分别运行两个程序，每个程序测五轮，表中为各轮平均 ms/帧的中位数。每轮动态 36 帧，常驻 144 帧。保留清屏、提交、槽复用和轮末等待，排除读回与 Present。仍使用 48 B 实例和相同的 [Quad HLSL](../../src/xx_shader_quad_hlsl.h)。
+
+| 主线程调度 | 负载 | DX11 | DX12 | DX12 吞吐倍率 |
+|---|---|---:|---:|---:|
+| 系统默认 | 显存常驻 | 4.56 | 4.79 | 0.95× |
+| 系统默认 | 预备好并上传 | 26.90 | 15.92 | 1.69× |
+| 系统默认 | 重新 Fill 并上传 | 43.85 | 26.28 | 1.67× |
+| 固定同一性能核 | 显存常驻 | 4.65 | 4.78 | 0.97× |
+| 固定同一性能核 | 预备好并上传 | 23.13 | 7.84 | 2.95× |
+| 固定同一性能核 | 重新 Fill 并上传 | 32.16 | 13.62 | 2.36× |
+
+默认调度下波动明显。DX12 重新 Fill 在先前三轮中为 13.56、13.02、26.21 ms，五轮中为 13.52、13.47、26.37、26.28、27.24 ms。额外对照只在临时测试程序入口用 `SetThreadAffinityMask(GetCurrentThread(), 1ull << 6)` 将两边主线程限制到本机逻辑 CPU 6，DX11 范围 31.02–34.10 ms，DX12 范围 12.86–13.80 ms。该结果不能单独确定波动原因。引擎和仓库内基准均不修改线程亲和性。动态场景有明显收益，常驻场景未见提速。即使固定性能核，全量 Fill 仍超过 120 FPS 的 8.33 ms 预算。
+
+两组测试都对静态和横移一像素的完整 RGBA8 画面做了跨 API 比较，每张 33,177,600 字节完全一致，静态非零像素 6,338,643。日志在本机 `build/dx12-check/` 的 `dx11-five.log`、`dx12-five.log`、`pin11.log` 和 `pin12.log`。另用 [FBX 回归工具](FBX_REGRESSION.md) 对照 16 组图像，所有通道逐字节相同。
+
+### 复测当前引擎
+
+在 MSVC x64 开发环境中使用仓库根目录的 Ninja Release 配置。最后一个参数是可选的已有输出目录，提供时会写出 `dx12.rgba` 和 `dx12-moved.rgba`。基准自动检查三条路径的静态读回、三槽环绕和移动帧变化。跨 API 比较另需旧版读回。
+
+```powershell
+cmake --build cmake-build-release --target dx12_quad_benchmark
+python tests/phys/run_silent.py --exe cmake-build-release/dx12_quad_benchmark.exe --log build/dx12-quad.log --timeout 90 -- 5 36 "$PWD/build"
+```
+
+### 接口变更
+
+Windows 引擎与示例使用 [xx_dx12.h](../../include/xx_dx12.h)，需要支持 D3D12 的硬件和驱动，最低功能级别 11.0。原 `DX11*` 底层接口已移除。使用 `GameBase`、`Quad()`、`FrameBuffer` 的上层绘制方式保留。历史 DX11 上传诊断独立创建 D3D11 设备，仅该测试链接 `d3d11.lib`。
+
+- `UpdateInstances` 从普通内存复制到持久映射的普通 `UPLOAD` 页并直接绘制。三槽分别跟踪分配器、上传页、描述符和在途资源。跨帧沿用的绑定会保留对应页，复用槽前等待其 Fence。
+- 多帧复用的实例可用 `DX12Buffer::Init/Upload` 一次写入 `DEFAULT`，再调用 `SetInstanceBuffer(buffer, firstInstance)` 选择批次。频繁更新的数据仍建议先测 `UpdateInstances`。
+- `DX12Present()` 自动提交，离屏循环每帧调用 `DX12Submit()`。`DX12WaitIdle()` 和 `Read()` 会等待 GPU。交换链纹理的副本应在尺寸或输出模式变化前释放。
+- 可在有 Windows 图形工具的环境中设置 `XX12_DEBUG=1` 开启调试层。运行性能基准前移除该环境变量。不同清屏颜色在部分测试中会触发性能提示 820。

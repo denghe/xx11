@@ -10,7 +10,6 @@
 // no OS mouse/keyboard events are generated. CPU times exclude GPU query waits.
 namespace {
 using Clock = std::chrono::steady_clock;
-using Microsoft::WRL::ComPtr;
 void VerifyDesktop() {
     wchar_t expected[256]{}, actual[256]{};
     auto length = GetEnvironmentVariableW(L"XX11_SILENT_DESKTOP", expected, 256);
@@ -24,31 +23,6 @@ void VerifyDesktop() {
 double Millis(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
-void Check(HRESULT hr) {
-    if (FAILED(hr)) throw std::runtime_error("D3D11 query failed");
-}
-template<class T> void ReadQuery(ID3D11Query* query, T& value) {
-    auto context = xx::DX11GetContext();
-    auto start = Clock::now();
-    for (;;) {
-        auto hr = context->GetData(query, &value, sizeof(value), 0);
-        Check(hr);
-        if (hr == S_OK) return;
-        if (Millis(start) > 10000.) throw std::runtime_error("GPU query timeout");
-        Sleep(0);
-    }
-}
-struct Queries {
-    ComPtr<ID3D11Query> disjoint, begin, end;
-    Queries() {
-        auto device = xx::DX11GetDevice();
-        D3D11_QUERY_DESC desc{ D3D11_QUERY_TIMESTAMP_DISJOINT, 0 };
-        Check(device->CreateQuery(&desc, &disjoint));
-        desc.Query = D3D11_QUERY_TIMESTAMP;
-        Check(device->CreateQuery(&desc, &begin));
-        Check(device->CreateQuery(&desc, &end));
-    }
-};
 struct Mode {
     char const* name;
     xx::XY pointer;
@@ -111,7 +85,9 @@ void Measure(SceneUIWindow& scene, int count, uint32_t limit, Mode const& mode, 
     gg.mousePos = mode.pointer;
     gg.delta = 1.f / 120.f;
     FilteredUpdates filteredUpdates(mode);
-    Queries queries;
+    xx::DX12Timestamps queries;
+    queries.Init(2);
+    auto frequency = queries.Frequency();
     xx::List<xx::ZNode> nodes;
     double update{}, sceneUpdate{}, gather{}, sort{}, submit{}, gpu{}, wall{};
     int validGPU{}, draws{}, verts{}, nodeCount{};
@@ -131,28 +107,26 @@ void Measure(SceneUIWindow& scene, int count, uint32_t limit, Mode const& mode, 
         start = Clock::now();
         std::sort(nodes.buf, nodes.buf + nodes.len, xx::ZNode::LessThanComparer);
         auto tSort = Millis(start);
-        auto context = xx::DX11GetContext();
-        context->Begin(queries.disjoint.Get());
-        context->End(queries.begin.Get());
+        queries.Write(0);
         gg.GLClear(gg.clearColor);
         gg.drawCall = gg.drawVerts = 0;
         start = Clock::now();
         for (auto& node : nodes) node->Draw();
         gg.ShaderEnd();
         auto tSubmit = Millis(start);
-        context->End(queries.end.Get());
-        context->End(queries.disjoint.Get());
-        context->Flush();
-        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT disjoint{};
-        UINT64 begin{}, end{};
-        ReadQuery(queries.disjoint.Get(), disjoint);
-        ReadQuery(queries.begin.Get(), begin);
-        ReadQuery(queries.end.Get(), end);
+        queries.Write(1);
+        queries.Resolve();
+        xx::DX12WaitIdle();
+        UINT64 ticks[2]{};
+        if (!queries.TryRead(ticks)) throw std::runtime_error("GPU timestamps unavailable after wait");
         if (frame >= 0) {
             update += tUpdate; sceneUpdate += tScene; gather += tGather; sort += tSort; submit += tSubmit;
             wall += Millis(startFrame);
             draws += gg.drawCall; verts += gg.drawVerts; nodeCount += nodes.len;
-            if (!disjoint.Disjoint) { gpu += double(end - begin) * 1000. / disjoint.Frequency; ++validGPU; }
+            if (frequency && ticks[1] >= ticks[0]) {
+                gpu += double(ticks[1] - ticks[0]) * 1000. / frequency;
+                ++validGPU;
+            }
         }
         nodes.Clear();
     }
@@ -194,17 +168,15 @@ int main(int argc, char** argv) try {
     std::ofstream csv(output);
     if (!csv) throw std::runtime_error("Cannot write CSV");
     csv << "windows,mode,ui_update_ms,scene_update_ms,gather_ms,sort_ms,submit_ms,gpu_ms,serial_frame_ms,draw_calls,vertices,draw_nodes,auto_updates,views_at_pointer,cell_candidates,window_limit,culled\n";
-    gg.outputConfig.mode = xx::DX11OutputMode::SDR;
+    gg.outputConfig.mode = xx::DX12OutputMode::SDR;
     gg.hiddenWindow = true;
     bool complete{};
     // Registered before GLInit's deferred scene selection, so make our scene directly.
     gg.delayUpdates.Emplace([&] {
-        ComPtr<IDXGIDevice> dxgiDevice;
-        ComPtr<IDXGIAdapter> adapter;
-        DXGI_ADAPTER_DESC adapterDesc{};
-        Check(xx::DX11GetDevice()->QueryInterface(IID_PPV_ARGS(&dxgiDevice)));
-        Check(dxgiDevice->GetAdapter(&adapter));
-        Check(adapter->GetDesc(&adapterDesc));
+        auto adapter = xx::DX12GetAdapter();
+        DXGI_ADAPTER_DESC1 adapterDesc{};
+        if (!adapter || FAILED(adapter->GetDesc1(&adapterDesc)))
+            throw std::runtime_error("Cannot query DX12 adapter");
         std::wcout << L"GPU adapter: " << adapterDesc.Description << '\n' << std::flush;
         auto created = gg.MakeScene<SceneUIWindow>();
         created->Init();

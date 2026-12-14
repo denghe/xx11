@@ -3,22 +3,16 @@
 #include "snake_motion.h"
 #include <algorithm>
 #include <bit>
-#include <cstring>
 #include <stdexcept>
 
 namespace snake {
 static_assert(sizeof(GpuHead) == 16);
 static_assert(sizeof(GpuInput) == 48);
 namespace {
-    // D3D11's minimum per-resource size guarantee. Bound the element count
-    // before narrowing spans to UINT or rounding capacities up.
-    constexpr UINT bufferBytes = D3D11_REQ_RESOURCE_SIZE_IN_MEGABYTES_EXPRESSION_A_TERM * 1024u * 1024u;
+    // Keep the 128 MiB per-buffer budget before narrowing spans or rounding capacities up.
+    constexpr UINT bufferBytes = 128u * 1024u * 1024u;
     constexpr UINT poseCapacityLimit = bufferBytes / (GpuSolver::MaxParts * sizeof(GpuHead));
-    static_assert(poseCapacityLimit <= D3D11_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION * 64u);
-
-    void Check(HRESULT hr, char const* operation) {
-        if (FAILED(hr)) throw std::runtime_error(std::format("Snake GPU {} failed: 0x{:08X}", operation, uint32_t(hr)));
-    }
+    static_assert(poseCapacityLimit <= D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION * 64u);
 
     constexpr std::string_view computeSource = R"(
 struct Input {
@@ -208,90 +202,40 @@ void GpuSolver::Upload::Set(void const* data, size_t count, UINT elementStride) 
     if (!count) return;
     auto limit = bufferBytes / elementStride;
     if (count > limit) throw std::length_error("Snake GPU upload exceeds buffer size");
-    auto device = xx::DX11GetDevice();
-    auto context = xx::DX11GetContext();
     if (!buffer || count > capacity || elementStride != stride) {
         auto nextCapacity = std::min(limit, std::max(UINT(count), capacity ? capacity * 2 : 64u));
-        ComPtr<ID3D11Buffer> nextBuffer;
-        ComPtr<ID3D11ShaderResourceView> nextView;
-        D3D11_BUFFER_DESC description{};
-        description.ByteWidth = nextCapacity * elementStride;
-        description.Usage = D3D11_USAGE_DYNAMIC;
-        description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-        description.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-        description.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-        description.StructureByteStride = elementStride;
-        Check(device->CreateBuffer(&description, nullptr, &nextBuffer), "create upload buffer");
-        D3D11_SHADER_RESOURCE_VIEW_DESC resource{};
-        resource.Format = DXGI_FORMAT_UNKNOWN;
-        resource.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-        resource.Buffer.NumElements = nextCapacity;
-        Check(device->CreateShaderResourceView(nextBuffer.Get(), &resource, &nextView), "create upload view");
-        buffer = std::move(nextBuffer);
-        view = std::move(nextView);
+        buffer.Init(nextCapacity * elementStride);
         capacity = nextCapacity;
         stride = elementStride;
     }
-    D3D11_MAPPED_SUBRESOURCE mapped{};
-    Check(context->Map(buffer.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped), "map upload");
-    std::memcpy(mapped.pData, data, count * stride);
-    context->Unmap(buffer.Get(), 0);
+    buffer.Upload(data, UINT(count) * stride);
 }
 
 void GpuSolver::EnsureState(uint32_t count, bool preserve) {
     if (count <= stateStride) return;
     auto nextStride = std::min(poseCapacityLimit, std::bit_ceil(std::max(64u, count)));
-    auto device = xx::DX11GetDevice();
-    ComPtr<ID3D11Buffer> nextState;
-    ComPtr<ID3D11ShaderResourceView> nextView;
-    ComPtr<ID3D11UnorderedAccessView> nextWrite;
-    D3D11_BUFFER_DESC description{};
-    description.ByteWidth = nextStride * MaxParts * sizeof(GpuHead);
-    description.Usage = D3D11_USAGE_DEFAULT;
-    description.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-    description.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-    description.StructureByteStride = sizeof(GpuHead);
-    Check(device->CreateBuffer(&description, nullptr, &nextState), "create pose buffer");
-    Check(device->CreateShaderResourceView(nextState.Get(), nullptr, &nextView), "create pose read view");
-    Check(device->CreateUnorderedAccessView(nextState.Get(), nullptr, &nextWrite), "create pose write view");
+    xx::DX12Buffer nextState;
+    nextState.Init(nextStride * MaxParts * UINT(sizeof(GpuHead)), true);
 
     // Each part occupies one row. A stride change moves the start of every
     // row, so preserve its active prefix with byte-addressed GPU copies.
     if (preserve && activeCount) {
-        auto context = xx::DX11GetContext();
         constexpr UINT bytes = sizeof(GpuHead);
         for (UINT part = 0; part < MaxParts; ++part) {
             auto start = part * stateStride * bytes;
-            D3D11_BOX source{start, 0, 0, start + activeCount * bytes, 1, 1};
-            context->CopySubresourceRegion(nextState.Get(), 0, part * nextStride * bytes, 0, 0,
-                state.Get(), 0, &source);
+            nextState.CopyFrom(state, activeCount * bytes, part * nextStride * bytes, start);
         }
     }
     state = std::move(nextState);
-    stateView = std::move(nextView);
-    stateWrite = std::move(nextWrite);
     stateStride = nextStride;
 }
 
 void GpuSolver::Init() {
-    auto device = xx::DX11GetDevice();
-    if (!device || device->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0)
+    auto device = xx::DX12GetDevice();
+    if (!device || xx::DX12GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0)
         throw std::runtime_error("Snake GPU requires Direct3D feature level 11.0");
-    Microsoft::WRL::ComPtr<ID3DBlob> code, errors;
-    auto hr = D3DCompile(computeSource.data(), computeSource.size(), "snake_compute", nullptr, nullptr,
-        "main", "cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
-    if (FAILED(hr)) {
-        auto detail = errors ? std::string(static_cast<char const*>(errors->GetBufferPointer()), errors->GetBufferSize()) : "no diagnostics";
-        throw std::runtime_error("Snake GPU compile: " + detail);
-    }
-    Check(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &solver), "create compute shader");
+    solver.Init(computeSource);
     InitBounds();
-    D3D11_BUFFER_DESC description{};
-    description.ByteWidth = 16;
-    description.Usage = D3D11_USAGE_DYNAMIC;
-    description.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-    description.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-    Check(device->CreateBuffer(&description, nullptr, &dispatchConstants), "create dispatch constants");
     drawing.Init(vertexSource, pixelSource);
     // Every track is a translation of the same path. Upload its 240 edges once;
     // camera changes and track reflow only change view/instance data.
@@ -299,15 +243,9 @@ void GpuSolver::Init() {
     for (auto const& edge : Track::DrawPath().points)
         edges.push_back({edge.pos.x, edge.pos.y, edge.distance, edge.radians});
     outlineEdgeCount = UINT(edges.size());
-    description = {};
-    description.ByteWidth = outlineEdgeCount * sizeof(GpuHead);
-    description.Usage = D3D11_USAGE_IMMUTABLE;
-    description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-    description.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-    description.StructureByteStride = sizeof(GpuHead);
-    D3D11_SUBRESOURCE_DATA initial{edges.data()};
-    Check(device->CreateBuffer(&description, &initial, &outlineEdges), "create immutable outline edges");
-    Check(device->CreateShaderResourceView(outlineEdges.Get(), nullptr, &outlineView), "create outline view");
+    auto edgeBytes = outlineEdgeCount * UINT(sizeof(GpuHead));
+    outlineEdges.Init(edgeBytes);
+    outlineEdges.Upload(edges.data(), edgeBytes);
 
     std::array<GpuHead, 17 * 4> markerGeometry{};
     constexpr xx::XY corners[4]{{0,0}, {0,1}, {1,0}, {1,1}};
@@ -328,10 +266,8 @@ void GpuSolver::Init() {
         auto offset = (corners[corner] - xx::XY{.5f,.5f}) * 4;
         markerGeometry[16 * 4 + corner] = {offset.x, offset.y, 0, 0};
     }
-    description.ByteWidth = sizeof(markerGeometry);
-    initial.pSysMem = markerGeometry.data();
-    Check(device->CreateBuffer(&description, &initial, &markerCorners), "create immutable marker corners");
-    Check(device->CreateShaderResourceView(markerCorners.Get(), nullptr, &markerCornerView), "create marker corner view");
+    markerCorners.Init(sizeof(markerGeometry));
+    markerCorners.Upload(markerGeometry.data(), sizeof(markerGeometry));
     // Indexed quads share their diagonal corners; at most 7004 vertices/snake.
     constexpr uint16_t maxMarkerQuads = 17 * (MaxParts - 1) + 34;
     static_assert(maxMarkerQuads * 4 <= UINT16_MAX);
@@ -355,7 +291,7 @@ void GpuSolver::Dispatch(std::span<GpuInput const> inputs, std::span<GpuHead con
         prepared = false;
         return;
     }
-    if (inputs.size() > poseCapacityLimit) throw std::length_error("Snake GPU pose buffer exceeds D3D11 size limit");
+    if (inputs.size() > poseCapacityLimit) throw std::length_error("Snake GPU pose buffer exceeds size limit");
     DrawInfo info;
     for (auto const& input : inputs) {
         info.Add(input.partCount);
@@ -364,12 +300,7 @@ void GpuSolver::Dispatch(std::span<GpuInput const> inputs, std::span<GpuHead con
             || (input.operation == 1 && input.headCount == 0))
             throw std::invalid_argument("Invalid snake GPU dispatch descriptor");
     }
-    auto context = xx::DX11GetContext();
     xx::GameBase::instance->ShaderEnd();
-    ID3D11ShaderResourceView* nullViews[3]{};
-    context->VSSetShaderResources(0, 3, nullViews);
-    context->PSSetShaderResources(0, 3, nullViews);
-    context->CSSetShaderResources(0, 2, nullViews);
     prepared = false;
     EnsureState(info.count, true);
     descriptors.Set(inputs.data(), inputs.size(), sizeof(GpuInput));
@@ -379,23 +310,9 @@ void GpuSolver::Dispatch(std::span<GpuInput const> inputs, std::span<GpuHead con
         samples.Set(&zero, 1, sizeof(GpuHead));
     } else samples.Set(heads.data(), heads.size(), sizeof(GpuHead));
     uint32_t constants[4]{info.count, stateStride};
-    D3D11_MAPPED_SUBRESOURCE mapped{};
-    Check(context->Map(dispatchConstants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped), "map dispatch constants");
-    std::memcpy(mapped.pData, constants, sizeof(constants));
-    context->Unmap(dispatchConstants.Get(), 0);
-    auto constantBuffer = dispatchConstants.Get();
-    context->CSSetConstantBuffers(0, 1, &constantBuffer);
-    ID3D11ShaderResourceView* views[]{descriptors.view.Get(), samples.view.Get()};
-    context->CSSetShaderResources(0, 2, views);
-    auto output = stateWrite.Get();
-    context->CSSetUnorderedAccessViews(0, 1, &output, nullptr);
-    context->CSSetShader(solver.Get(), nullptr, 0);
     if (beforeDispatch) beforeDispatch();
-    context->Dispatch((info.count + 63) / 64, 1, 1);
-    output = nullptr;
-    context->CSSetUnorderedAccessViews(0, 1, &output, nullptr);
-    context->CSSetShaderResources(0, 2, nullViews);
-    context->CSSetShader(nullptr, nullptr, 0);
+    solver.Dispatch((info.count + 63) / 64, 1, {descriptors.buffer, samples.buffer}, {state},
+        constants, sizeof(constants));
     activeCount = info.count;
     preparedDraw = info;
     prepared = true;
@@ -405,7 +322,7 @@ void GpuSolver::DrawPrepared(xx::Frame& head, xx::Frame& body, xx::Frame& tail, 
     xx::XY screenOrigin, float worldScale, bool attachments, bool outlines, uint32_t readyCount) {
     if (!activeCount) return;
     if (!prepared) throw std::logic_error("Snake GPU drawing needs a dispatch after UploadState");
-    DrawBatch(preparedDraw, descriptors.view.Get(), head, body, tail, dot,
+    DrawBatch(preparedDraw, descriptors.buffer, head, body, tail, dot,
         screenOrigin, worldScale, attachments, outlines, std::min(readyCount, activeCount));
 }
 
@@ -416,19 +333,17 @@ void GpuSolver::Draw(std::span<GpuInput const> inputs, xx::Frame& head, xx::Fram
     DrawInfo info;
     for (auto const& input : inputs) info.Add(input.partCount);
     validationDescriptors.Set(inputs.data(), inputs.size(), sizeof(GpuInput));
-    DrawBatch(info, validationDescriptors.view.Get(), head, body, tail, dot,
+    DrawBatch(info, validationDescriptors.buffer, head, body, tail, dot,
         screenOrigin, worldScale, attachments, outlines, info.count);
 }
 
-void GpuSolver::DrawBatch(DrawInfo const& info, ID3D11ShaderResourceView* inputs,
+void GpuSolver::DrawBatch(DrawInfo const& info, xx::DX12Buffer const& inputs,
     xx::Frame& head, xx::Frame& body, xx::Frame& tail, xx::Frame& dot,
     xx::XY screenOrigin, float worldScale, bool attachments, bool outlines, uint32_t readyCount) {
     auto game = xx::GameBase::instance;
     game->ShaderEnd();
     if (head.tex.pointer != body.tex.pointer || head.tex.pointer != tail.tex.pointer || head.tex.pointer != dot.tex.pointer)
         throw std::invalid_argument("Snake GPU frames must share the packed atlas");
-    auto context = xx::DX11GetContext();
-    ID3D11ShaderResourceView* nullViews[5]{};
     struct Constants {
         float cxy[2], origin[2], scale;
         uint32_t stride, maxParts, pass;
@@ -454,10 +369,12 @@ void GpuSolver::DrawBatch(DrawInfo const& info, ID3D11ShaderResourceView* inputs
         constants.trackColors[i][2] = color.b / 255.f;
         constants.trackColors[i][3] = color.a / 255.f;
     }
-    drawing.Bind(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    xx::DX11BindShaderResource(0, head.tex->srv.Get(), head.tex->sampler.Get());
-    ID3D11ShaderResourceView* views[]{stateView.Get(), inputs, outlineView.Get(), markerCornerView.Get()};
-    context->VSSetShaderResources(1, 4, views);
+    drawing.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    xx::DX12BindTexture(0, *head.tex.pointer);
+    drawing.SetBuffer(1, state);
+    drawing.SetBuffer(2, inputs);
+    drawing.SetBuffer(3, outlineEdges);
+    drawing.SetBuffer(4, markerCorners);
     if (outlines) {
         constants.pass = 2;
         drawing.SetConstants(0, &constants, sizeof(constants));
@@ -480,8 +397,6 @@ void GpuSolver::DrawBatch(DrawInfo const& info, ID3D11ShaderResourceView* inputs
             game->drawVerts += int32_t(indices * readyCount);
         }
     }
-    context->VSSetShaderResources(0, 5, nullViews);
-    context->PSSetShaderResources(0, 5, nullViews);
 }
 
 void GpuSolver::UploadState(std::span<GpuHead const> snakeMajorState) {
@@ -489,43 +404,25 @@ void GpuSolver::UploadState(std::span<GpuHead const> snakeMajorState) {
         || snakeMajorState.size() > size_t(poseCapacityLimit) * MaxParts)
         throw std::invalid_argument("Snake GPU upload requires snake-major stride 102");
     auto count = UINT(snakeMajorState.size() / MaxParts);
-    auto context = xx::DX11GetContext();
     xx::GameBase::instance->ShaderEnd();
-    ID3D11ShaderResourceView* nullViews[3]{};
-    context->VSSetShaderResources(0, 3, nullViews);
-    context->PSSetShaderResources(0, 3, nullViews);
     prepared = false;
     EnsureState(count, false);
     std::vector<GpuHead> transposed(size_t(stateStride) * MaxParts);
     for (uint32_t snake = 0; snake < count; ++snake)
         for (uint32_t part = 0; part < MaxParts; ++part)
             transposed[size_t(part) * stateStride + snake] = snakeMajorState[size_t(snake) * MaxParts + part];
-    context->UpdateSubresource(state.Get(), 0, nullptr, transposed.data(), 0, 0);
+    state.Upload(transposed.data(), UINT(transposed.size() * sizeof(GpuHead)));
     activeCount = count;
 }
 
 std::vector<GpuHead> GpuSolver::Readback() {
     if (!state || !activeCount) return {};
-    auto device = xx::DX11GetDevice();
-    auto context = xx::DX11GetContext();
-    D3D11_BUFFER_DESC description{};
-    state->GetDesc(&description);
-    description.Usage = D3D11_USAGE_STAGING;
-    description.BindFlags = 0;
-    description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-    description.MiscFlags = 0;
-    description.StructureByteStride = 0;
-    ComPtr<ID3D11Buffer> staging;
-    Check(device->CreateBuffer(&description, nullptr, &staging), "create validation staging buffer");
-    context->CopyResource(staging.Get(), state.Get());
-    D3D11_MAPPED_SUBRESOURCE mapped{};
-    Check(context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped), "read validation poses");
-    auto data = static_cast<GpuHead const*>(mapped.pData);
+    std::vector<GpuHead> data(size_t(stateStride) * MaxParts);
+    state.Read(data.data(), UINT(data.size() * sizeof(GpuHead)));
     std::vector<GpuHead> result(size_t(activeCount) * MaxParts);
     for (uint32_t snake = 0; snake < activeCount; ++snake)
         for (uint32_t part = 0; part < MaxParts; ++part)
             result[size_t(snake) * MaxParts + part] = data[size_t(part) * stateStride + snake];
-    context->Unmap(staging.Get(), 0);
     return result;
 }
 }

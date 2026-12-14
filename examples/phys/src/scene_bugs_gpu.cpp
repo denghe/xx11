@@ -79,7 +79,7 @@ void SceneBugsGpu::Init() {
 }
 
 void SceneBugsGpu::SetDepthCull(bool enabled) {
-    auto supported = xx::DX11DepthTestSupported();
+    auto supported = xx::DX12DepthTestSupported();
     solver.depthCull = enabled && supported;
     if (!supported) {
         // The widget is created checked or unchecked once, so leave it visibly off

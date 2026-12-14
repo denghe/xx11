@@ -86,17 +86,11 @@ public:
     std::vector<Body> ReadbackRange(uint32_t first, uint32_t count);
 
 private:
-    template<typename T> using ComPtr = Microsoft::WRL::ComPtr<T>;
-
     void EnsureRunCapacity(uint32_t needed);
 
-    ComPtr<ID3D11ComputeShader> solver;
-    ComPtr<ID3D11Buffer> state, runs, kinds, hits, hitStaging, params;
-    ComPtr<ID3D11Buffer> readback;
-    ComPtr<ID3D11ShaderResourceView> stateView, runsView, kindsView;
-    ComPtr<ID3D11UnorderedAccessView> stateWrite, hitsWrite;
-    xx::DX11Pipeline drawing;
-    uint32_t readbackBytes{};
+    xx::DX12Compute solver;
+    xx::DX12Buffer state, runs, kinds, hits;
+    xx::DX12Pipeline drawing;
     uint32_t runCount{};
     uint32_t runCapacity{};
     uint32_t tick{};

@@ -3,7 +3,7 @@
 #include "xx_platform.h"
 #include "xx_string.h"
 #include "xx_gamepad.h"
-#include "xx_dx11.h"
+#include "xx_dx12.h"
 #include "xx_grid2dbox.h"
 #include "xx_node.h"
 #include "xx_ui_defaults.h"
@@ -62,7 +62,7 @@ namespace xx {
         XY worldMinXY{}, worldMaxXY{};						// Node world bounds: worldMinXY = -windowSize / 2, worldMaxXY = windowSize / 2.
         XY size{}, size_2{};								// actual design size
         float scale{};										// Base scale: actual design size * base scale = physical resolution.
-        float flipY{ 1 };									// view Y multiplier; DX11 uses 1 for both window and render targets
+        float flipY{ 1 };									// view Y multiplier; DX12 uses 1 for both window and render targets
 
         /*
          screen anchor points
@@ -84,7 +84,7 @@ namespace xx {
         XY p1{}, p2{}, p3{};
 
 
-        DX11OutputConfig outputConfig;                    // initial presentation settings
+        DX12OutputConfig outputConfig;                    // initial presentation settings
         RGBA8 clearColor{};									// for glClearColor
         //std::array<uint32_t, 3> blendDefault{ GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_FUNC_ADD };
 		std::array<uint32_t, 3> blendDefault{ GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_FUNC_ADD };            // premultiplied alpha

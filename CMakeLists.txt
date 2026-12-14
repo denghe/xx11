@@ -80,7 +80,7 @@ set_target_properties(xx PROPERTIES
 )
 
 if (WIN32)
-	target_link_libraries(xx PRIVATE winmm d3d11 dxgi d3dcompiler user32 gdi32 imm32 shell32)
+	target_link_libraries(xx PRIVATE winmm d3d12 dxgi d3dcompiler user32 gdi32 imm32 shell32)
 endif()
 
 source_group("" FILES ${xx_sources})
@@ -169,6 +169,9 @@ endif()
 if(XX_BUILD_EXAMPLES AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	add_subdirectory(DirectXMath DirectXMath)
 	include(cmake/xx11-example-options.cmake)
+	add_executable(dx12_quad_benchmark EXCLUDE_FROM_ALL tests/window/dx12_quad_benchmark.cpp)
+	target_link_libraries(dx12_quad_benchmark PRIVATE xx)
+	xx_configure_example(dx12_quad_benchmark)
 	add_subdirectory(examples/window)
 	add_subdirectory(examples/meshing)
 	add_subdirectory(examples/phys)

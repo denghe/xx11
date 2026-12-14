@@ -134,7 +134,7 @@ namespace bugs {
             game.ShaderEnd();
             xx::BindGLFrameBufferTexture(framebuffer, target);
             float clear[4]{};
-            xx::DX11GetContext()->ClearRenderTargetView(framebuffer.view.Get(), clear);
+            xx::DX12ClearTarget(framebuffer.view, clear);
             solver.Draw(bodyCount, gg.bugHead, gg.bugBody, gg.bugTail, origin, worldScale);
             game.ShaderEnd();
             xx::Data image;
@@ -162,7 +162,7 @@ namespace bugs {
             // Same chain, same camera, drawn through the ordinary quad pipeline:
             // the instanced path must reproduce those pixels.
             xx::BindGLFrameBufferTexture(framebuffer, target);
-            xx::DX11GetContext()->ClearRenderTargetView(framebuffer.view.Get(), clear);
+            xx::DX12ClearTarget(framebuffer.view, clear);
             for (uint32_t slot = 0; slot < bodyCount; ++slot) {
                 auto kind = kinds[slot];
                 auto& frame = kind == 0 ? gg.bugHead : kind == 2 ? gg.bugTail : gg.bugBody;
@@ -199,7 +199,7 @@ namespace bugs {
                 solver.opaqueDraw = true;
                 game.ShaderEnd();
                 xx::BindGLFrameBufferTexture(framebuffer, target);
-                xx::DX11GetContext()->ClearRenderTargetView(framebuffer.view.Get(), clear);
+                xx::DX12ClearTarget(framebuffer.view, clear);
                 solver.Draw(bodyCount, gg.bugHead, gg.bugBody, gg.bugTail, origin, worldScale);
                 game.ShaderEnd();
                 xx::Data opaqueImage;
@@ -238,7 +238,7 @@ namespace bugs {
                     solver.opaqueDraw = opaque;
                     game.ShaderEnd();
                     xx::BindGLFrameBufferTexture(framebuffer, target);
-                    xx::DX11GetContext()->ClearRenderTargetView(framebuffer.view.Get(), clear);
+                    xx::DX12ClearTarget(framebuffer.view, clear);
                     solver.Draw(bodyCount, softFrame, softFrame, softFrame, softOrigin, softScale);
                     game.ShaderEnd();
                     xx::Data data;
@@ -265,11 +265,11 @@ namespace bugs {
             // last, so the set of covered pixels must not change: only the overlap
             // colours may differ. Without the opt-in depth pass the draw falls back
             // to blending, which this block reports instead of failing.
-            if (xx::DX11DepthTestSupported()) {
+            if (xx::DX12DepthTestSupported()) {
                 solver.depthCull = true;
                 game.ShaderEnd();
                 xx::BindGLFrameBufferTexture(framebuffer, target);
-                xx::DX11GetContext()->ClearRenderTargetView(framebuffer.view.Get(), clear);
+                xx::DX12ClearTarget(framebuffer.view, clear);
                 solver.Draw(bodyCount, gg.bugHead, gg.bugBody, gg.bugTail, origin, worldScale);
                 game.ShaderEnd();
                 xx::Data depthImage;
@@ -296,7 +296,7 @@ namespace bugs {
             // nothing, instead of drawing the whole scene off screen.
             game.ShaderEnd();
             xx::BindGLFrameBufferTexture(framebuffer, target);
-            xx::DX11GetContext()->ClearRenderTargetView(framebuffer.view.Get(), clear);
+            xx::DX12ClearTarget(framebuffer.view, clear);
             solver.Draw(bodyCount, gg.bugHead, gg.bugBody, gg.bugTail,
                 origin + XY{float(width) * 2.f, 0.f}, worldScale);
             game.ShaderEnd();
@@ -312,7 +312,7 @@ namespace bugs {
                 auto render = [&](auto draw) {
                     game.ShaderEnd();
                     xx::BindGLFrameBufferTexture(framebuffer, target);
-                    xx::DX11GetContext()->ClearRenderTargetView(framebuffer.view.Get(), clear);
+                    xx::DX12ClearTarget(framebuffer.view, clear);
                     draw();
                     game.ShaderEnd();
                     xx::Data data;
@@ -423,7 +423,7 @@ namespace bugs {
         // 8. One, two and three dispatch rows. Every head starts facing its target
         //    so a skipped or repeated update is visible in its displacement.
         {
-            constexpr uint32_t oneRow = 64u * D3D11_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION;
+            constexpr uint32_t oneRow = 64u * D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION;
             constexpr uint32_t chunk = 1u << 20;
             std::vector<bugs_gpu::Run> singletons(bugs_gpu::MaxBodies);
             for (uint32_t i = 0; i < singletons.size(); ++i) singletons[i] = {i, 1};

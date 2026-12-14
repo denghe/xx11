@@ -4,7 +4,7 @@
 
 // GPU renderer for baking high-resolution FBX animation frames.
 // Animation evaluation and skinning are performed by ufbx on CPU; triangle
-// rasterization, depth testing, multisampling, and lighting run on D3D11.
+// rasterization, depth testing, multisampling, and lighting run on D3D12.
 struct FbxGpuFrameBaker {
 	struct Impl;
 	enum class TextureFilter : uint8_t {

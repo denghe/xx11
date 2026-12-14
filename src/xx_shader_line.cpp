@@ -42,7 +42,7 @@ float4 main(I i) : SV_TARGET {
 
 void Shader_Line::Begin() {
     assert(!GameBase::instance->shader && pointsCount == 0 && indexsCount == 0);
-    pipeline.Bind(D3D11_PRIMITIVE_TOPOLOGY_LINESTRIP);
+    pipeline.Bind(D3D_PRIMITIVE_TOPOLOGY_LINESTRIP);
     SetCxy(GameBase::instance->windowSize, GameBase::instance->flipY);
 }
 

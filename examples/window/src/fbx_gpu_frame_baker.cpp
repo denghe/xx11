@@ -87,10 +87,8 @@ namespace {
 	};
 
 	struct GpuTexture {
-		Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
-		Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> linearView;
-		Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srgbView;
-		Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
+		xx::DX12Texture texture;
+		D3D12_SAMPLER_DESC sampler{};
 		bool hasTransparentPixels{};
 	};
 
@@ -123,40 +121,12 @@ namespace {
 
 	using MaterialKey = std::pair<size_t, uint32_t>;
 
-	struct GpuTargets {
-		Microsoft::WRL::ComPtr<ID3D11Texture2D> color;
-		Microsoft::WRL::ComPtr<ID3D11RenderTargetView> rtv;
-		Microsoft::WRL::ComPtr<ID3D11Texture2D> depth;
-		Microsoft::WRL::ComPtr<ID3D11DepthStencilView> dsv;
-	};
-
-	class D3DStateRestore {
-		ID3D11DeviceContext* context{};
-		Microsoft::WRL::ComPtr<ID3D11BlendState> blend;
-		Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depth;
-		Microsoft::WRL::ComPtr<ID3D11RasterizerState> rasterizer;
-		std::array<ID3D11ShaderResourceView*, 7> shaderResources{};
-		std::array<ID3D11SamplerState*, 7> samplers{};
-		FLOAT blendFactor[4]{};
-		UINT sampleMask{}, stencilRef{};
-	public:
-		explicit D3DStateRestore(ID3D11DeviceContext* c) : context(c) {
-			if (!context) return;
-			context->OMGetBlendState(&blend, blendFactor, &sampleMask);
-			context->OMGetDepthStencilState(&depth, &stencilRef);
-			context->RSGetState(&rasterizer);
-			context->PSGetShaderResources(0, static_cast<UINT>(shaderResources.size()), shaderResources.data());
-			context->PSGetSamplers(0, static_cast<UINT>(samplers.size()), samplers.data());
-		}
+	struct D3DStateRestore {
 		~D3DStateRestore() {
-			if (!context) return;
-			context->OMSetBlendState(blend.Get(), blendFactor, sampleMask);
-			context->OMSetDepthStencilState(depth.Get(), stencilRef);
-			context->RSSetState(rasterizer.Get());
-			context->PSSetShaderResources(0, static_cast<UINT>(shaderResources.size()), shaderResources.data());
-			context->PSSetSamplers(0, static_cast<UINT>(samplers.size()), samplers.data());
-			for (auto* resource : shaderResources) if (resource) resource->Release();
-			for (auto* sampler : samplers) if (sampler) sampler->Release();
+			xx::DX12UnbindShaderResources();
+			xx::DX12DepthTestEnd();
+			xx::DX12SetRasterizer();
+			xx::DX12SetBlend(xx::GameBase::instance->blend);
 		}
 	};
 
@@ -360,7 +330,7 @@ float4 main(I i) : SV_TARGET {
     return float4(saturate(LinearToSRGB(color)), alpha);
 })";
 
-	void InitMaterialPipeline(xx::DX11Pipeline& pipeline, bool singleBaseColor) {
+	void InitMaterialPipeline(xx::DX12Pipeline& pipeline, bool singleBaseColor) {
 		// Both variants share the lighting, alpha and output formulas above.
 		// Preprocessing removes the unused UVs, textures and material-map code.
 		auto defines = singleBaseColor ? "#define FBX_SINGLE_BASE_COLOR 1\n" : "#define FBX_SINGLE_BASE_COLOR 0\n";
@@ -601,8 +571,8 @@ float4 main(I i) : SV_TARGET {
 			}
 		}
 
-		auto device = xx::DX11GetDevice();
-		if (!device) throw std::runtime_error("GPU FBX baking requires an initialized D3D11 device");
+		auto device = xx::DX12GetDevice();
+		if (!device) throw std::runtime_error("GPU FBX baking requires an initialized D3D12 device");
 		auto result = std::make_shared<GpuTexture>();
 		// Alpha channel presence does not mean that the image contains any
 		// transparent texels. Treating an opaque RGBA atlas as transparent
@@ -614,36 +584,20 @@ float4 main(I i) : SV_TARGET {
 				if (rgba[i] != 255) { result->hasTransparentPixels = true; break; }
 			}
 		}
-		D3D11_TEXTURE2D_DESC desc{};
-		desc.Width = static_cast<UINT>(image.w); desc.Height = static_cast<UINT>(image.h);
-		desc.MipLevels = 1; desc.ArraySize = 1; desc.Format = DXGI_FORMAT_R8G8B8A8_TYPELESS;
-		desc.SampleDesc.Count = 1; desc.Usage = D3D11_USAGE_DEFAULT; desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-		D3D11_SUBRESOURCE_DATA initial{};
-		initial.pSysMem = rgba.data(); initial.SysMemPitch = static_cast<UINT>(image.w * 4);
-		auto hr = device->CreateTexture2D(&desc, &initial, &result->texture);
-		if (FAILED(hr)) throw std::runtime_error("Could not create a D3D11 texture for an FBX material");
-		D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-		srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; srvDesc.Texture2D.MipLevels = 1;
-		srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-		hr = device->CreateShaderResourceView(result->texture.Get(), &srvDesc, &result->linearView);
-		if (FAILED(hr)) throw std::runtime_error("Could not create a linear D3D11 view for an FBX material texture");
-		srvDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
-		hr = device->CreateShaderResourceView(result->texture.Get(), &srvDesc, &result->srgbView);
-		if (FAILED(hr)) throw std::runtime_error("Could not create an sRGB D3D11 view for an FBX material texture");
+		result->texture.Init(static_cast<UINT>(image.w), static_cast<UINT>(image.h), DXGI_FORMAT_R8G8B8A8_TYPELESS);
+		result->texture.Upload(rgba.data(), static_cast<UINT>(image.w) * 4);
 
-		D3D11_SAMPLER_DESC sampler{};
+		auto& sampler = result->sampler;
 		switch (options.textureFilter) {
-		case FbxGpuFrameBaker::TextureFilter::Point: sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT; break;
-		case FbxGpuFrameBaker::TextureFilter::Linear: sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; break;
-		case FbxGpuFrameBaker::TextureFilter::Anisotropic: sampler.Filter = D3D11_FILTER_ANISOTROPIC; break;
+		case FbxGpuFrameBaker::TextureFilter::Point: sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_POINT; break;
+		case FbxGpuFrameBaker::TextureFilter::Linear: sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR; break;
+		case FbxGpuFrameBaker::TextureFilter::Anisotropic: sampler.Filter = D3D12_FILTER_ANISOTROPIC; break;
 		}
-		sampler.AddressU = texture.wrap_u == UFBX_WRAP_REPEAT ? D3D11_TEXTURE_ADDRESS_WRAP : D3D11_TEXTURE_ADDRESS_CLAMP;
-		sampler.AddressV = texture.wrap_v == UFBX_WRAP_REPEAT ? D3D11_TEXTURE_ADDRESS_WRAP : D3D11_TEXTURE_ADDRESS_CLAMP;
-		sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+		sampler.AddressU = texture.wrap_u == UFBX_WRAP_REPEAT ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+		sampler.AddressV = texture.wrap_v == UFBX_WRAP_REPEAT ? D3D12_TEXTURE_ADDRESS_MODE_WRAP : D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+		sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
 		sampler.MaxAnisotropy = std::clamp(options.maxAnisotropy, 1u, 16u);
-		sampler.ComparisonFunc = D3D11_COMPARISON_NEVER; sampler.MinLOD = 0.f; sampler.MaxLOD = D3D11_FLOAT32_MAX;
-		hr = device->CreateSamplerState(&sampler, &result->sampler);
-		if (FAILED(hr)) throw std::runtime_error("Could not create a D3D11 sampler for an FBX material texture");
+		sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_NEVER; sampler.MinLOD = 0.f; sampler.MaxLOD = D3D12_FLOAT32_MAX;
 		BakerLog(std::format("texture: ready '{}' {}x{} channels={} transparentPixels={}", UfbxString(texture.filename), image.w, image.h, image.comp, result->hasTransparentPixels ? 1 : 0));
 		return result;
 	}
@@ -899,7 +853,7 @@ float4 main(I i) : SV_TARGET {
 			for (size_t batchIndex = 0; batchIndex < batches.size(); ++batchIndex) {
 				auto& batch = batches[batchIndex];
 				if (indices->size() > UINT32_MAX || batchIndices[batchIndex].size() > UINT32_MAX - indices->size())
-					throw std::runtime_error("FBX material draw data exceeds D3D11 indexed draw limits");
+					throw std::runtime_error("FBX material draw data exceeds D3D12 indexed draw limits");
 				batch.startIndex = static_cast<uint32_t>(indices->size());
 				batch.indexCount = static_cast<uint32_t>(batchIndices[batchIndex].size());
 				indices->insert(indices->end(), batchIndices[batchIndex].begin(), batchIndices[batchIndex].end());
@@ -979,107 +933,32 @@ float4 main(I i) : SV_TARGET {
 		return constants;
 	}
 
-	void MakeTargets(GpuTargets& targets, int32_t width, int32_t height, uint32_t samples) {
-		auto device = xx::DX11GetDevice();
-		if (!device) throw std::runtime_error("GPU FBX baking requires an initialized D3D11 device");
-		if (samples > 1) {
-			UINT colorLevels{}, depthLevels{};
-			if (FAILED(device->CheckMultisampleQualityLevels(DXGI_FORMAT_R8G8B8A8_UNORM, samples, &colorLevels))
-				|| FAILED(device->CheckMultisampleQualityLevels(DXGI_FORMAT_D24_UNORM_S8_UINT, samples, &depthLevels))
-				|| colorLevels == 0 || depthLevels == 0) {
-				throw std::runtime_error(std::format("D3D11 does not support {}x MSAA for the frame target", samples));
-			}
-		}
-		D3D11_TEXTURE2D_DESC colorDesc{};
-		colorDesc.Width = width; colorDesc.Height = height; colorDesc.MipLevels = 1; colorDesc.ArraySize = 1;
-		colorDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-		colorDesc.SampleDesc.Count = samples;
-		colorDesc.Usage = D3D11_USAGE_DEFAULT;
-		colorDesc.BindFlags = D3D11_BIND_RENDER_TARGET;
-		auto hr = device->CreateTexture2D(&colorDesc, nullptr, &targets.color);
-		if (FAILED(hr)) throw std::runtime_error("Could not create D3D11 color target for FBX baking");
-		hr = device->CreateRenderTargetView(targets.color.Get(), nullptr, &targets.rtv);
-		if (FAILED(hr)) throw std::runtime_error("Could not create D3D11 color view for FBX baking");
-
-		D3D11_TEXTURE2D_DESC depthDesc{};
-		depthDesc.Width = width; depthDesc.Height = height; depthDesc.MipLevels = 1; depthDesc.ArraySize = 1;
-		depthDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
-		depthDesc.SampleDesc.Count = samples;
-		depthDesc.Usage = D3D11_USAGE_DEFAULT;
-		depthDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-		hr = device->CreateTexture2D(&depthDesc, nullptr, &targets.depth);
-		if (FAILED(hr)) throw std::runtime_error("Could not create D3D11 depth target for FBX baking");
-		hr = device->CreateDepthStencilView(targets.depth.Get(), nullptr, &targets.dsv);
-		if (FAILED(hr)) throw std::runtime_error("Could not create D3D11 depth view for FBX baking");
+	D3D12_RENDER_TARGET_BLEND_DESC MakeAlphaBlendDesc() {
+		D3D12_RENDER_TARGET_BLEND_DESC desc{};
+		desc.LogicOp = D3D12_LOGIC_OP_NOOP;
+		desc.BlendEnable = TRUE;
+		desc.SrcBlend = D3D12_BLEND_SRC_ALPHA;
+		desc.DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
+		desc.BlendOp = D3D12_BLEND_OP_ADD;
+		desc.SrcBlendAlpha = D3D12_BLEND_ONE;
+		desc.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+		desc.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+		desc.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+		return desc;
 	}
 
-	Microsoft::WRL::ComPtr<ID3D11DepthStencilState> MakeDepthState() {
-		D3D11_DEPTH_STENCIL_DESC desc{};
-		desc.DepthEnable = TRUE;
-		desc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
-		desc.DepthFunc = D3D11_COMPARISON_LESS;
-		Microsoft::WRL::ComPtr<ID3D11DepthStencilState> state;
-		auto hr = xx::DX11GetDevice()->CreateDepthStencilState(&desc, &state);
-		if (FAILED(hr)) throw std::runtime_error("Could not create D3D11 depth state for FBX baking");
-		return state;
-	}
-
-	Microsoft::WRL::ComPtr<ID3D11DepthStencilState> MakeTransparentDepthState() {
-		D3D11_DEPTH_STENCIL_DESC desc{};
-		desc.DepthEnable = TRUE;
-		desc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
-		desc.DepthFunc = D3D11_COMPARISON_LESS_EQUAL;
-		Microsoft::WRL::ComPtr<ID3D11DepthStencilState> state;
-		auto hr = xx::DX11GetDevice()->CreateDepthStencilState(&desc, &state);
-		if (FAILED(hr)) throw std::runtime_error("Could not create D3D11 transparent depth state for FBX baking");
-		return state;
-	}
-
-	Microsoft::WRL::ComPtr<ID3D11BlendState> MakeAlphaBlendState() {
-		D3D11_BLEND_DESC desc{};
-		desc.RenderTarget[0].BlendEnable = TRUE;
-		desc.RenderTarget[0].SrcBlend = D3D11_BLEND_SRC_ALPHA;
-		desc.RenderTarget[0].DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
-		desc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
-		desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
-		desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
-		desc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-		desc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
-		Microsoft::WRL::ComPtr<ID3D11BlendState> state;
-		auto hr = xx::DX11GetDevice()->CreateBlendState(&desc, &state);
-		if (FAILED(hr)) throw std::runtime_error("Could not create D3D11 alpha blend state for FBX baking");
-		return state;
-	}
-
-	Microsoft::WRL::ComPtr<ID3D11RasterizerState> MakeRasterizerState(bool cullBackFaces, bool multisample) {
-		D3D11_RASTERIZER_DESC desc{};
-		desc.FillMode = D3D11_FILL_SOLID;
-		desc.CullMode = cullBackFaces ? D3D11_CULL_BACK : D3D11_CULL_NONE;
-		desc.DepthClipEnable = TRUE;
-		desc.MultisampleEnable = multisample;
-		Microsoft::WRL::ComPtr<ID3D11RasterizerState> state;
-		auto hr = xx::DX11GetDevice()->CreateRasterizerState(&desc, &state);
-		if (FAILED(hr)) throw std::runtime_error("Could not create D3D11 rasterizer state for FBX baking");
-		return state;
-	}
-
-	Microsoft::WRL::ComPtr<ID3D11Buffer> MakeIndexBuffer(std::vector<uint32_t> const& indices) {
+	xx::DX12Buffer MakeIndexBuffer(std::vector<uint32_t> const& indices) {
 		if (indices.empty() || indices.size() > UINT_MAX / sizeof(uint32_t)) throw std::runtime_error("FBX index buffer size is invalid");
-		D3D11_BUFFER_DESC desc{};
-		desc.ByteWidth = static_cast<UINT>(indices.size() * sizeof(uint32_t));
-		desc.Usage = D3D11_USAGE_IMMUTABLE;
-		desc.BindFlags = D3D11_BIND_INDEX_BUFFER;
-		D3D11_SUBRESOURCE_DATA data{};
-		data.pSysMem = indices.data();
-		Microsoft::WRL::ComPtr<ID3D11Buffer> buffer;
-		auto hr = xx::DX11GetDevice()->CreateBuffer(&desc, &data, &buffer);
-		if (FAILED(hr)) throw std::runtime_error("Could not create D3D11 FBX index buffer");
+		auto bytes = static_cast<UINT>(indices.size() * sizeof(uint32_t));
+		xx::DX12Buffer buffer;
+		buffer.Init(bytes);
+		buffer.Upload(indices.data(), bytes);
 		return buffer;
 	}
 
 	void SetLetterboxViewport(int32_t width, int32_t height, float aspect) {
 		auto targetAspect = static_cast<float>(width) / height;
-		D3D11_VIEWPORT viewport{};
+		D3D12_VIEWPORT viewport{};
 		if (targetAspect > aspect) {
 			viewport.Height = static_cast<float>(height);
 			viewport.Width = viewport.Height * aspect;
@@ -1090,7 +969,7 @@ float4 main(I i) : SV_TARGET {
 			viewport.TopLeftY = (height - viewport.Height) * 0.5f;
 		}
 		viewport.MinDepth = 0.f; viewport.MaxDepth = 1.f;
-		xx::DX11GetContext()->RSSetViewports(1, &viewport);
+		xx::DX12Viewport(viewport);
 	}
 }
 
@@ -1111,13 +990,10 @@ struct FbxGpuFrameBaker::Impl {
 
 	// 0: general material, 1: base-color texture only. Compile each on first use.
 	std::array<bool, 2> pipelineReady{};
-	std::array<xx::DX11Pipeline, 2> pipelines;
-	Microsoft::WRL::ComPtr<ID3D11Buffer> indexBuffer;
-	Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depthState, transparentDepthState;
-	Microsoft::WRL::ComPtr<ID3D11BlendState> alphaBlendState;
-	std::array<Microsoft::WRL::ComPtr<ID3D11RasterizerState>, 4> rasterizerStates;
+	std::array<xx::DX12Pipeline, 2> pipelines;
+	std::optional<xx::DX12Buffer> indexBuffer;
 	xx::Shared<xx::GLTexture> previewTarget;
-	GpuTargets renderTargets;
+	xx::DX12Texture msaaTarget;
 	int32_t targetWidth{}, targetHeight{};
 	uint32_t targetSamples{};
 	xx::FrameBuffer frameBuffer;
@@ -1210,7 +1086,7 @@ static std::unique_ptr<FbxGpuFrameBaker::Impl> LoadAssetImpl(
 		BuildGeometry(*sampleScene, sampleOptions, asset->sampledVertices.back(), frameIndex == 0 ? &asset->indices : nullptr,
 			unusedBounds, asset->drawBatches, batchByMaterial);
 		auto const& vertices = asset->sampledVertices.back();
-		if (vertices.size() > UINT_MAX) throw std::runtime_error("FBX geometry exceeds D3D11 draw limits");
+		if (vertices.size() > UINT_MAX) throw std::runtime_error("FBX geometry exceeds D3D12 draw limits");
 		sampledVertexBytes += static_cast<uint64_t>(vertices.size()) * sizeof(Vertex);
 		if (sampledVertexBytes > 512ull * 1024 * 1024)
 			throw std::runtime_error("Baked vertex samples exceed the 512 MiB staging-memory limit; lower FPS or use a smaller mesh");
@@ -1218,7 +1094,7 @@ static std::unique_ptr<FbxGpuFrameBaker::Impl> LoadAssetImpl(
 	if (asset->indices.empty() || asset->sampledVertices.empty() || asset->sampledVertices.front().empty())
 		throw std::runtime_error(std::format("FBX '{}' contains no renderable triangles", nativePath));
 	if (asset->sampledVertices.front().size() > UINT_MAX || asset->indices.size() > UINT_MAX)
-		throw std::runtime_error("FBX geometry exceeds D3D11 draw limits");
+		throw std::runtime_error("FBX geometry exceeds D3D12 draw limits");
 	BakerLog(std::format("Load done: frames={} vertices/frame={} indices={} textures={}",
 		asset->sampledVertices.size(), asset->sampledVertices.front().size(), asset->indices.size(), asset->textureCache.size()));
 	asset->animation = stack ? stack->anim : nullptr;
@@ -1302,16 +1178,6 @@ static std::vector<xx::Frame> BakeLoadedImpl(
 	// Validate camera vectors before the render loop.
 	NormalizeVector(XMLoadFloat3(&options.camera.up), "camera up");
 	auto cameraConstants = MakeCameraConstants(options, bounds, aspect);
-	BakerLog("creating render states");
-	if (!asset.depthState) asset.depthState = MakeDepthState();
-	if (!asset.transparentDepthState) asset.transparentDepthState = MakeTransparentDepthState();
-	if (!asset.alphaBlendState) asset.alphaBlendState = MakeAlphaBlendState();
-	auto& depthState = asset.depthState;
-	auto& transparentDepthState = asset.transparentDepthState;
-	auto& alphaBlendState = asset.alphaBlendState;
-	auto rasterizerIndex = (options.backfaceCulling ? 1u : 0u) | (options.msaaSamples > 1 ? 2u : 0u);
-	auto& rasterizerState = asset.rasterizerStates[rasterizerIndex];
-	if (!rasterizerState) rasterizerState = MakeRasterizerState(options.backfaceCulling, options.msaaSamples > 1);
 	std::vector<uint8_t> batchPipelines(drawBatches.size());
 	std::array<bool, 2> usedPipelines{};
 	for (size_t i = 0; i < drawBatches.size(); ++i) {
@@ -1329,7 +1195,7 @@ static std::vector<xx::Frame> BakeLoadedImpl(
 	}
 	if (!usedPipelines[0] && !usedPipelines[1]) throw std::logic_error("GPU FBX model has no material draw batches");
 	if (!asset.indexBuffer) asset.indexBuffer = MakeIndexBuffer(indices);
-	// Upload the shared mesh and scene constants once, even for mixed materials.
+	// Upload the shared mesh once per frame, even for mixed materials.
 	auto& uploadPipeline = asset.pipelines[usedPipelines[0] ? 0u : 1u];
 
 	auto clearColor = xx::RGBA8{
@@ -1345,24 +1211,15 @@ static std::vector<xx::Frame> BakeLoadedImpl(
 		asset.frameBufferReady = true;
 	}
 	if (asset.targetWidth != options.width || asset.targetHeight != options.height || asset.targetSamples != options.msaaSamples) {
-		asset.renderTargets = {};
+		xx::DX12Texture msaaTarget;
+		if (options.msaaSamples > 1) msaaTarget.Init(options.width, options.height,
+			DXGI_FORMAT_R8G8B8A8_UNORM, true, options.msaaSamples);
+		asset.msaaTarget = std::move(msaaTarget);
 		asset.previewTarget.Reset();
 		asset.targetWidth = options.width;
 		asset.targetHeight = options.height;
 		asset.targetSamples = options.msaaSamples;
-		if (options.msaaSamples > 1) MakeTargets(asset.renderTargets, options.width, options.height, options.msaaSamples);
-		else {
-		D3D11_TEXTURE2D_DESC depthDesc{};
-		depthDesc.Width = options.width; depthDesc.Height = options.height; depthDesc.MipLevels = 1; depthDesc.ArraySize = 1;
-		depthDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; depthDesc.SampleDesc.Count = 1;
-		depthDesc.Usage = D3D11_USAGE_DEFAULT; depthDesc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
-		auto hr = xx::DX11GetDevice()->CreateTexture2D(&depthDesc, nullptr, &asset.renderTargets.depth);
-		if (FAILED(hr)) throw std::runtime_error("Could not create D3D11 depth target for FBX baking");
-		hr = xx::DX11GetDevice()->CreateDepthStencilView(asset.renderTargets.depth.Get(), nullptr, &asset.renderTargets.dsv);
-		if (FAILED(hr)) throw std::runtime_error("Could not create D3D11 depth view for FBX baking");
-		}
 	}
-	auto& renderTargets = asset.renderTargets;
 	BakerLog("frame rendering begin");
 	int32_t renderedFrame{};
 	for (int32_t sampleOffset = 0; sampleOffset < frameCount; ++sampleOffset) {
@@ -1402,55 +1259,53 @@ static std::vector<xx::Frame> BakeLoadedImpl(
 			if (realtimeVertices) asset.previewTarget = target;
 		}
 
-		auto context = xx::DX11GetContext();
-		D3DStateRestore restoreState(context);
 		asset.frameBuffer.DrawTo(target, clearColor, [&] {
-			auto colorView = options.msaaSamples > 1 ? renderTargets.rtv.Get() : target->rtv.Get();
-			context->OMSetRenderTargets(1, &colorView, renderTargets.dsv.Get());
-			context->RSSetState(rasterizerState.Get());
+			if (options.msaaSamples > 1) {
+				xx::DX12BindRenderTarget(asset.msaaTarget);
+				xx::DX12ClearTarget(asset.msaaTarget, background);
+			}
+			if (!xx::DX12DepthTestBegin()) throw std::runtime_error("Could not bind D3D12 depth target for FBX baking");
+			D3DStateRestore restoreState;
+			xx::DX12SetRasterizer(options.backfaceCulling ? D3D12_CULL_MODE_BACK : D3D12_CULL_MODE_NONE,
+				false, options.msaaSamples > 1);
 			SetLetterboxViewport(options.width, options.height, aspect);
-			if (options.msaaSamples > 1) context->ClearRenderTargetView(colorView, background);
-			context->ClearDepthStencilView(renderTargets.dsv.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.f, 0);
 			uploadPipeline.UpdateVertices(vertices.data(), static_cast<UINT>(vertices.size()));
-			uploadPipeline.SetConstants(0, &cameraConstants, sizeof(cameraConstants));
-			xx::DX11Pipeline* currentPipeline{};
-			auto drawBatch = [&](size_t batchIndex, bool transparent) {
+			for (size_t i = 0; i < usedPipelines.size(); ++i) {
+				if (!usedPipelines[i]) continue;
+				auto& pipeline = asset.pipelines[i];
+				if (&pipeline != &uploadPipeline) pipeline.ShareVertices(uploadPipeline);
+				pipeline.SetIndexBuffer(*asset.indexBuffer, DXGI_FORMAT_R32_UINT);
+				pipeline.SetConstants(0, &cameraConstants, sizeof(cameraConstants));
+			}
+			auto drawBatch = [&](size_t batchIndex) {
 				auto const& batch = drawBatches[batchIndex];
 				if (!batch.indexCount) return;
 				auto variant = batchPipelines[batchIndex];
 				auto& pipeline = asset.pipelines[variant];
-				if (currentPipeline != &pipeline) {
-					pipeline.vertexBuffer = uploadPipeline.vertexBuffer;
-					pipeline.vertexCapacity = uploadPipeline.vertexCapacity;
-					pipeline.Bind(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-					context->IASetIndexBuffer(asset.indexBuffer.Get(), DXGI_FORMAT_R32_UINT, 0);
-					currentPipeline = &pipeline;
-				}
-				context->OMSetDepthStencilState(transparent ? transparentDepthState.Get() : depthState.Get(), 0);
-				context->OMSetBlendState(transparent ? alphaBlendState.Get() : nullptr, nullptr, 0xffffffff);
+				pipeline.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 				auto materialConstants = MakeMaterialConstants(batch, options);
 				pipeline.SetConstants(1, &materialConstants, sizeof(materialConstants), false, true);
-				std::array<ID3D11ShaderResourceView*, 7> resources{};
-				std::array<ID3D11SamplerState*, 7> samplers{};
-				auto resourceCount = variant == 1 ? 1u : static_cast<UINT>(resources.size());
+				xx::DX12UnbindShaderResources();
+				auto resourceCount = variant == 1 ? 1u : static_cast<UINT>(batch.surface.maps.size());
 				auto textureMask = EffectiveTextureMask(batch.surface, options);
-				for (size_t i = 0; i < resourceCount; ++i) {
-					auto const& map = batch.surface.maps[i];
+				for (UINT i = 0; i < resourceCount; ++i) {
 					if (!(textureMask & (1u << i))) continue;
-					resources[i] = map.srgb ? map.gpu->srgbView.Get() : map.gpu->linearView.Get();
-					samplers[i] = map.gpu->sampler.Get();
+					auto const& map = batch.surface.maps[i];
+					xx::DX12BindTexture(i, map.gpu->texture, map.gpu->sampler,
+						map.srgb ? DXGI_FORMAT_R8G8B8A8_UNORM_SRGB : DXGI_FORMAT_R8G8B8A8_UNORM);
 				}
-				context->PSSetShaderResources(0, resourceCount, resources.data());
-				context->PSSetSamplers(0, resourceCount, samplers.data());
 				pipeline.DrawIndexed(batch.indexCount, 1, batch.startIndex);
 			};
-			for (auto batchIndex : opaqueBatches) drawBatch(batchIndex, false);
-			for (auto const& [depth, batchIndex] : transparentBatches) {
-				(void)depth;
-				drawBatch(batchIndex, true);
+			xx::DX12SetDepth(true, true);
+			xx::DX12SetBlend({ xx::GL_ONE, xx::GL_ZERO, xx::GL_FUNC_ADD });
+			for (auto batchIndex : opaqueBatches) drawBatch(batchIndex);
+			if (!transparentBatches.empty()) {
+				xx::DX12SetDepth(true, false, D3D12_COMPARISON_FUNC_LESS_EQUAL);
+				xx::DX12SetBlendDesc(MakeAlphaBlendDesc());
+				for (auto const& entry : transparentBatches) drawBatch(entry.second);
 			}
 		});
-		if (options.msaaSamples > 1) context->ResolveSubresource(target->texture.Get(), 0, renderTargets.color.Get(), 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+		if (options.msaaSamples > 1) xx::DX12Resolve(target->texture, asset.msaaTarget);
 		frames.emplace_back(std::move(target));
 		++renderedFrame;
 	}

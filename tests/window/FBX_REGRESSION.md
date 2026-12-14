@@ -3,7 +3,7 @@ Build the optional deterministic capture executable from the window example:
 ```powershell
 cmake -S examples/window -B .codex-build-window -DXX_BUILD_FBX_REGRESSION=ON
 cmake --build .codex-build-window --config Release --target fbx_math_regression --parallel 4
-.codex-build-window/Release/fbx_math_regression.exe .codex-build-window/fbx-directxmath/baseline examples/window
+python tests/phys/run_silent.py --exe .codex-build-window/Release/fbx_math_regression.exe --log build/fbx-baseline.log --timeout 90 -- "$PWD/.codex-build-window/fbx-directxmath/baseline" "$PWD/examples/window"
 ```
 
 Capture the baseline before changing the baker. Preserve that executable, its
@@ -11,11 +11,11 @@ source snapshot, and the output directory. After rebuilding the changed baker,
 capture into a separate, fresh directory, then compare:
 
 ```powershell
-.codex-build-window/Release/fbx_math_regression.exe .codex-build-window/fbx-directxmath/candidate examples/window
+python tests/phys/run_silent.py --exe .codex-build-window/Release/fbx_math_regression.exe --log build/fbx-candidate.log --timeout 90 -- "$PWD/.codex-build-window/fbx-directxmath/candidate" "$PWD/examples/window"
 python tests/window/compare_fbx_captures.py .codex-build-window/fbx-directxmath/baseline .codex-build-window/fbx-directxmath/candidate --output .codex-build-window/fbx-directxmath/comparison
 ```
 
-The executable uses a hidden window, a minimal `GameBase`, and a D3D11 device.
+The executable uses a hidden window, a minimal `GameBase`, and a D3D12 device.
 It reads the baker's RGBA8 output textures directly. Every pose is selected by
 frame index or `Seek(time)`; captures do not depend on wall-clock playback or
 desktop visibility. Output contains a manifest, tightly packed top-to-bottom

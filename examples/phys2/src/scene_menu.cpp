@@ -9,7 +9,7 @@ void SceneMenu::Init() {
 	ui->Make<xx::LabelButton>()->Init(2, { 0, 40 }, gg.a5, 30, "Snake").onClicked = [] {
 		gg.SwitchScene<SceneSnake>();
 	};
-	ui->Make<xx::Label>()->Init(1, { 0, -40 }, gg.a5, 20).SetText("Physics / D3D11");
+	ui->Make<xx::Label>()->Init(1, { 0, -40 }, gg.a5, 20).SetText("Physics / D3D12");
 	ui->Make<xx::Label>()->Init(1, { 0, -310 }, gg.a5, 17).SetText("Esc: Exit");
 }
 

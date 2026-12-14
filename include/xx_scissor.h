@@ -31,9 +31,8 @@ namespace xx {
 		struct SavedState {
 			XY windowSize{};
 			std::array<uint32_t, 3> blend{};
-			D3D11_RECT rect{};
-			D3D11_VIEWPORT viewport{};
-			UINT rectCount{}, viewportCount{};
+			D3D12_RECT rect{};
+			D3D12_VIEWPORT viewport{};
 			bool enabled{}, offset{};
 		};
 		std::vector<SavedState> savedStates;
