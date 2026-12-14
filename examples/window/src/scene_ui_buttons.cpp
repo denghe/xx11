@@ -5,6 +5,11 @@
 namespace {
 	using namespace scene_ui;
 
+	float ButtonBrightness(xx::UIState state) {
+		using enum xx::UIState;
+		return state == Disabled ? .5f : state == Highlight ? 3.5f : 1.f;
+	}
+
 	// Assemble the parts before the initial state callback runs.
 	xx::Shared<xx::Button> PlainButton(xx::Node& parent, xx::XY pos, xx::XY size,
 		std::string_view caption, std::function<void()> onClick, int32_t z = 20) {
@@ -14,29 +19,45 @@ namespace {
 		button->Make<xx::Scale9>()->Init(z, 0, 0, size, cfg.background);
 		button->Make<xx::Label>()->Init(z + 1, size * .5f, gg.a5, 18, cfg.textColor, 1, cfg.font).SetText(caption);
 		button->onStateChanged = [](xx::Button& b, xx::UIState state) {
-			using enum xx::UIState;
-			auto v = state == Disabled ? .5f : state == Highlight ? 3.5f : 1.f;
-			b.At<xx::Scale9>(0).s9.colorplus = b.At<xx::Label>(1).colorplus = v;
+			b.At<xx::Scale9>(0).s9.colorplus = b.At<xx::Label>(1).colorplus = ButtonBrightness(state);
 		};
 		button->Commit().onClicked = std::move(onClick);
 		return button;
 	}
 
-	xx::Shared<xx::ImageButton> IconButton(xx::Node& parent, xx::XY pos, float side,
+	xx::Shared<xx::Button> ButtonWithIcon(xx::Node& parent, xx::XY pos, float side,
 		float border, xx::Frame const& frame, std::function<void()> onClick) {
-		auto button = parent.Make<xx::ImageButton>();
-		button->Init(20, pos, gg.a7, border, frame, { side, side }).onClicked = std::move(onClick);
+		auto button = parent.Make<xx::Button>();
+		button->BeginInit(20, pos, gg.a7, { side, side });
+		button->Make<xx::Scale9>()->Init(20, -border, 0, button->size + border * 2, gg.uiDefaults.labelButton.background);
+		button->Make<xx::Image>()->Init(21, 0, 0, frame, button->size);
+		button->onStateChanged = [](xx::Button& b, xx::UIState state) {
+			b.At<xx::Scale9>(0).s9.colorplus = b.At<xx::Image>(1).colorplus = ButtonBrightness(state);
+		};
+		button->Commit().onClicked = std::move(onClick);
 		return button;
 	}
 
-	xx::Shared<xx::ImageLabelButton> IconLabel(xx::Node& parent, xx::XY pos,
-		std::string_view caption, xx::Frame const& frame, xx::XY fixedSize = {}, float iconSize = 28) {
-		auto button = parent.Make<xx::ImageLabelButton>();
-		auto height = fixedSize.y > 0 ? fixedSize.y : 44.f;
-		button->BeginInit(20, pos, gg.a7, fixedSize.x > 0 ? 0.f : 20.f, 0, fixedSize)
-			.SetDefaults(Compact(gg.uiDefaults.imageLabelButton))
-			.SetIcon(frame, { iconSize, iconSize }, { 28, height * 0.5f }).SetText(caption);
+	xx::Shared<xx::LabelButton> LabelButtonWithIcon(xx::Node& parent, xx::XY pos,
+		std::string_view caption, xx::Frame const& frame, xx::XY size = { 0, 44 }, float iconSize = 28) {
+		auto button = parent.Make<xx::LabelButton>();
+		auto cfg = Compact(gg.uiDefaults.labelButton);
+		xx::XY center{ 28, size.y * .5f };
+		cfg.paddings.left = center.x + iconSize * .5f + 12;
+		cfg.onStateChanged = [](xx::LabelButton& b, xx::UIState state) {
+			auto v = ButtonBrightness(state);
+			b.SetColorplus(v);
+			b.At<xx::Image>(2).colorplus = v;
+		};
+		button->BeginInit(20, pos, gg.a7, size).SetDefaults(cfg);
+		button->Make<xx::Image>()->Init(21, center, gg.a5, frame, { iconSize, iconSize });
+		button->SetTextFTR(caption);
 		return button;
+	}
+
+	void SwapIcon(xx::Image& icon, bool gear) {
+		icon.frame = gear ? gg.tp_base.ui_gear : gg.tp_base.ui_heart;
+		icon.RebuildScale();
 	}
 }
 
@@ -93,15 +114,16 @@ void SceneUI::InitLabelButton(xx::Node& page) {
 	auto alternate = automatic->Make<xx::LabelButton>();
 	auto alternateCfg = Compact(gg.uiDefaults.labelButton);
 	alternateCfg.font = gg.font2;
-	alternate->Init(20, { 20, -158 }, gg.a7, gg.font2->fontSize, {}, alternateCfg).SetTextFTR("Second font").onClicked = [this] {
+	alternate->BeginInit(20, { 20, -158 }, gg.a7, gg.font2->fontSize).SetDefaults(alternateCfg)
+		.SetTextFTR("Second font").onClicked = [this] {
 		SetStatus("LabelButton: alternate font");
 	};
 
 	auto fixed = Card(page, 1, "Fixed dimensions", "Stable bounds with two height configurations.");
 	for (int32_t i = 0; i < 2; ++i) {
 		auto button = fixed->Make<xx::LabelButton>();
-		button->Init(20, { 20, -88.f - i * 70.f }, gg.a7, i ? xx::XY{ 400, 58 } : xx::XY{ 220, 48 }, Compact(gg.uiDefaults.labelButton))
-			.SetTextFTR(i ? "Wide fixed size" : "220 x 48").onClicked = [this, i] {
+		button->BeginInit(20, { 20, -88.f - i * 70.f }, gg.a7, i ? xx::XY{ 400, 58 } : xx::XY{ 220, 48 })
+			.SetDefaults(Compact(gg.uiDefaults.labelButton)).SetTextFTR(i ? "Wide fixed size" : "220 x 48").onClicked = [this, i] {
 			SetStatus(std::format("LabelButton: fixed {} x {}", i ? 400 : 220, i ? 58 : 48));
 		};
 	}
@@ -196,21 +218,21 @@ void SceneUI::InitLink(xx::Node& page) {
 	}, 20);
 }
 
-void SceneUI::InitImageButton(xx::Node& page) {
+void SceneUI::InitButtonWithIcon(xx::Node& page) {
 	using namespace scene_ui;
 	auto sizes = Card(page, 0, "Icon dimensions", "32, 56 and 80 px with the same border.");
 	constexpr std::array<float, 3> sides{ 32, 56, 80 };
 	for (int32_t i = 0; i < 3; ++i) {
-		IconButton(*sizes, { 38.f + i * 136.f, -96 }, sides[i], 4, gg.tp_base.ui_gear, [this, side = int32_t(sides[i])] {
-			SetStatus(std::format("ImageButton: {} px icon clicked", side));
+		ButtonWithIcon(*sizes, { 38.f + i * 136.f, -96 }, sides[i], 4, gg.tp_base.ui_gear, [this, side = int32_t(sides[i])] {
+			SetStatus(std::format("Clicked the {} px gear.", side));
 		});
 		Text(*sizes, { 32.f + i * 136.f, -194 }, std::format("{} px", int32_t(sides[i])), 16);
 	}
 
 	auto borders = Card(page, 1, "Border width", "Identical icons with 0, 6 and 12 px borders.");
 	for (int32_t i = 0; i < 3; ++i) {
-		IconButton(*borders, { 40.f + i * 136.f, -104 }, 56, i * 6.f, gg.tp_base.ui_heart, [this, i] {
-			SetStatus(std::format("ImageButton: border width = {} px", i * 6));
+		ButtonWithIcon(*borders, { 40.f + i * 136.f, -104 }, 56, i * 6.f, gg.tp_base.ui_heart, [this, i] {
+			SetStatus(std::format("Clicked the heart with a {} px border.", i * 6));
 		});
 		Text(*borders, { 32.f + i * 136.f, -188 }, std::format("{} px", i * 6), 16);
 	}
@@ -218,75 +240,72 @@ void SceneUI::InitImageButton(xx::Node& page) {
 	auto states = Card(page, 2, "Appearance states", "Hover, persistent highlight and disabled.");
 	constexpr std::array<char const*, 3> captions{ "Normal", "Selected", "Disabled" };
 	for (int32_t i = 0; i < 3; ++i) {
-		auto button = IconButton(*states, { 44.f + i * 140.f, -100 }, 60, 5, gg.tp_base.ui_gear, [this, i] {
-			SetStatus(std::format("ImageButton: {} sample clicked", i ? "selected" : "normal"));
+		auto button = ButtonWithIcon(*states, { 44.f + i * 140.f, -100 }, 60, 5, gg.tp_base.ui_gear, [this, i] {
+			SetStatus(std::format("Clicked the {} gear.", i ? "selected" : "normal"));
 		});
 		State(*button, i != 2, i == 1);
 		Text(*states, { 28.f + i * 140.f, -184 }, captions[i], 16);
 	}
 
 	auto interactive = Card(page, 3, "Interactive icon", "Click the icon to toggle persistent selection.");
-	auto sample = IconButton(*interactive, { 44, -104 }, 72, 6, gg.tp_base.ui_heart, {});
+	auto sample = ButtonWithIcon(*interactive, { 44, -104 }, 72, 6, gg.tp_base.ui_heart, {});
 	auto weak = xx::WeakFromThis(sample.pointer);
 	sample->onClicked = [this, weak] {
 		State(*weak, true, !weak->selected);
-		SetStatus(std::format("ImageButton: selected = {}", weak->selected));
+		SetStatus(weak->selected ? "Selected the icon." : "Cleared the icon selection.");
 	};
 	Action(*interactive, { 190, -94 }, "Enable / disable", [this, weak] {
 		State(*weak, !weak->enabled, weak->selected);
-		SetStatus(std::format("ImageButton: enabled = {}", weak->enabled));
+		SetStatus(weak->enabled ? "Enabled the icon." : "Disabled the icon.");
 	});
 	Action(*interactive, { 190, -158 }, "Swap icon", [this, weak, gear = false]() mutable {
 		gear = !gear;
-		auto& icon = weak->RefIcon();
-		icon.frame = gear ? gg.tp_base.ui_gear : gg.tp_base.ui_heart;
-		icon.RebuildScale();
-		State(*weak, weak->enabled, weak->selected);
-		SetStatus("ImageButton: icon replaced; state preserved");
+		SwapIcon(weak->At<xx::Image>(1), gear);
+		SetStatus("Swapped the icon and kept the button state.");
 	});
 }
 
-void SceneUI::InitImageLabelButton(xx::Node& page) {
+void SceneUI::InitLabelButtonWithIcon(xx::Node& page) {
 	using namespace scene_ui;
 	auto automatic = Card(page, 0, "Icon and automatic width", "Independent icons with text-sized buttons.");
-	auto heart = IconLabel(*automatic, { 20, -92 }, "Favorite", gg.tp_base.ui_heart);
-	heart->onClicked = [this] { SetStatus("ImageLabelButton: Favorite clicked"); };
-	auto gear = IconLabel(*automatic, { 244, -92 }, "Settings", gg.tp_base.ui_gear);
-	gear->onClicked = [this] { SetStatus("ImageLabelButton: Settings clicked"); };
+	auto heart = LabelButtonWithIcon(*automatic, { 20, -92 }, "Favorite", gg.tp_base.ui_heart);
+	heart->onClicked = [this] { SetStatus("Clicked Favorite."); };
+	auto gear = LabelButtonWithIcon(*automatic, { 244, -92 }, "Settings", gg.tp_base.ui_gear);
+	gear->onClicked = [this] { SetStatus("Clicked Settings."); };
 	Text(*automatic, { 20, -176 }, "28 px icons / 20 px labels / auto width", 16);
 
-	auto fixed = Card(page, 1, "Fixed dimensions", "Match button widths while changing icon size.");
-	auto wide = IconLabel(*fixed, { 20, -88 }, "Wide action", gg.tp_base.ui_gear, { 400, 52 }, 32);
-	wide->onClicked = [this] { SetStatus("ImageLabelButton: fixed 400 x 52 with 32 px icon"); };
-	auto compact = IconLabel(*fixed, { 20, -160 }, "Compact", gg.tp_base.ui_heart, { 230, 48 }, 24);
-	compact->onClicked = [this] { SetStatus("ImageLabelButton: fixed 230 x 48 with 24 px icon"); };
+	auto fixed = Card(page, 1, "Fixed dimensions", "Set the button and icon sizes independently.");
+	auto wide = LabelButtonWithIcon(*fixed, { 20, -88 }, "Wide action", gg.tp_base.ui_gear, { 400, 52 }, 32);
+	wide->onClicked = [this] { SetStatus("Clicked the 400 x 52 button with a 32 px icon."); };
+	auto compact = LabelButtonWithIcon(*fixed, { 20, -160 }, "Compact", gg.tp_base.ui_heart, { 230, 48 }, 24);
+	compact->onClicked = [this] { SetStatus("Clicked the 230 x 48 button with a 24 px icon."); };
 
 	auto states = Card(page, 2, "Appearance states", "Icon, label and background share one state.");
 	constexpr std::array<char const*, 3> captions{ "Normal", "Selected", "Disabled" };
 	for (int32_t i = 0; i < 3; ++i) {
-		auto button = IconLabel(*states, { i == 1 ? 244.f : 20.f, i == 2 ? -158.f : -88.f },
+		auto button = LabelButtonWithIcon(*states, { i == 1 ? 244.f : 20.f, i == 2 ? -158.f : -88.f },
 			captions[i], gg.tp_base.ui_heart, { 192, 48 }, 24);
 		button->onClicked = [this, i] {
-			SetStatus(std::format("ImageLabelButton: {} sample clicked", i ? "selected" : "normal"));
+			SetStatus(std::format("Clicked the {} button.", i ? "selected" : "normal"));
 		};
 		State(*button, i != 2, i == 1);
 	}
 
 	auto dynamic = Card(page, 3, "Dynamic content and state", "Click the sample to select it.");
-	auto sample = IconLabel(*dynamic, { 20, -88 }, "Save item", gg.tp_base.ui_heart);
+	auto sample = LabelButtonWithIcon(*dynamic, { 20, -88 }, "Save item", gg.tp_base.ui_heart);
 	auto weak = xx::WeakFromThis(sample.pointer);
 	sample->onClicked = [this, weak] {
 		State(*weak, true, !weak->selected);
-		SetStatus(std::format("ImageLabelButton: selected = {}", weak->selected));
+		SetStatus(weak->selected ? "Selected the button." : "Cleared the button selection.");
 	};
 	Action(*dynamic, { 20, -158 }, "Change content", [this, weak, alternate = false]() mutable {
 		alternate = !alternate;
-		weak->SetIcon(alternate ? gg.tp_base.ui_gear : gg.tp_base.ui_heart, { 28, 28 }, { 28, 22 })
-			.SetText(alternate ? "Settings" : "Save item");
-		SetStatus("ImageLabelButton: changed icon and text; width recalculated");
+		SwapIcon(weak->At<xx::Image>(2), alternate);
+		weak->SetTextFTR(alternate ? "Settings" : "Save item");
+		SetStatus(std::format("Changed the icon and text. The button is now {} px wide.", weak->size.x));
 	});
 	Action(*dynamic, { 230, -158 }, "Enable / disable", [this, weak] {
 		State(*weak, !weak->enabled, weak->selected);
-		SetStatus(std::format("ImageLabelButton: enabled = {}", weak->enabled));
+		SetStatus(weak->enabled ? "Enabled the button." : "Disabled the button.");
 	});
 }

@@ -38,13 +38,18 @@ namespace xx {
 		onStateChanged = cfg.onStateChanged;
 		lastState = UIState::Unknown;
 		auto& label = RefText();
-		paddingSize = cfg.paddings.Total();
-		if (autoFontSize) label.fontSize = size.y - paddingSize.y;
-		label.position = cfg.paddings.LeftBottom();
 		label.bmf = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
 		label.color = cfg.textColor;
 		label.colorplus = cfg.colorplus;
 		RefBackground().Set(cfg.background, cfg.colorplus);
+		return SetPaddings(cfg.paddings);
+	}
+
+	LabelButton& LabelButton::SetPaddings(Paddings const& paddings) {
+		auto& label = RefText();
+		paddingSize = paddings.Total();
+		label.position = paddings.LeftBottom();
+		if (autoFontSize) label.fontSize = size.y - paddingSize.y;
 		return *this;
 	}
 

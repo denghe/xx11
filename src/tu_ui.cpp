@@ -11,8 +11,6 @@
 #include "xx_ui_dropdownlist.cpp"
 #include "xx_ui_dropdownlist2.cpp"
 #include "xx_ui_image.cpp"
-#include "xx_ui_imagebutton.cpp"
-#include "xx_ui_imagelabelbutton.cpp"
 #include "xx_ui_label.cpp"
 #include "xx_ui_labelbutton.cpp"
 #include "xx_ui_link.cpp"

@@ -53,13 +53,31 @@ label.fontSize = 18;
 b->SetTextFTR("Apply");
 ```
 
-`SetTextFTR()` 写入文字后调用 `Commit()`，只刷新一次整棵按钮子树。上例再次调用 `SetTextFTR()` 时文字保持居中。普通悬停、禁用、改变颜色或移动父节点都会复用字形。自定义状态回调若直接修改字体或字号，应在回调内调用 `label.RebuildGlyphs()`，让本次布局使用新尺寸。
+`SetTextFTR()` 写入文字后调用 `Commit()`。已知初始文字时，按上例从 `BeginInit()` 开始，最后用 `SetTextFTR()` 一次完成布局，省去 `Init()` 对空文字的首次布局。再次更新文字时仍保持上例的居中设置。普通悬停、禁用、改变颜色或移动父节点都会复用字形。
 
-### 图片按钮
+`SetPaddings({ top, right, bottom, left })` 同时设置文字起点和自动测量用的总边距。若初始化时省略字号，它还会按当前高度重新推导字号。调整后调用 `Commit()` 或 `SetTextFTR()`。若要手动居中，在设置边距后再修改 `RefText().position`。在状态回调中更换字体或改变字号时，只调用 `RefText().RebuildGlyphs()`，当前布局会使用新尺寸。
 
-`ImageButton` 的 `size` 是命中范围，背景按 `borderWidth` 向四周扩展。改变 `size` 后调用 `FillTransRecursive()` 可同步背景。图标有自己的尺寸，修改 `RefIcon().size` 或贴图后用 `RefIcon().RebuildScale()` 更新缩放。
+### 组合图标按钮
 
-`ImageLabelButton` 也支持分别设置宽高。默认文字起点跟随图标右侧，传入非零 `marginLeft` 可固定起点。初始化时可在 `SetDefaults()` 后连续调用 `SetIcon(...).SetText(...)`，由 `SetText()` 一次完成布局。已提交的按钮单独调用 `SetIcon()` 也会刷新文字位置、背景和命中范围。
+展示页 04 的 `ButtonWithIcon` 在 `Button` 下依次添加 `Scale9` 和 `Image`。`Button::size` 决定命中范围，背景位置为 `-border`，尺寸为 `size + border * 2`。改变按钮大小时，由组合方同步设置子节点的尺寸，再调用 `FillTransRecursive()`。
+
+展示页 05 的 `LabelButtonWithIcon` 把图标放进文字左边距。高度固定为 44 时，上下各留 12，自动字号为 20。左边距 54 包含图标中心到左侧的距离 28、图标半宽 14 和文字间隙 12。
+
+```cpp
+auto b = parent.Make<xx::LabelButton>();
+b->BeginInit(20, pos, gg.a7, { 0, 44 }).SetDefaults(gg.uiDefaults.labelButton)
+    .SetPaddings({ 12, 18, 12, 54 });
+b->Make<xx::Image>()->Init(21, { 28, 22 }, gg.a5, frame, { 28, 28 });
+b->onStateChanged = [](xx::LabelButton& button, xx::UIState state) {
+    using enum xx::UIState;
+    auto v = state == Disabled ? .5f : state == Highlight ? 3.5f : 1.f;
+    button.SetColorplus(v);
+    button.At<xx::Image>(2).colorplus = v;
+};
+b->SetTextFTR("Save item");
+```
+
+`LabelButton` 的前两个子节点是文字和背景。`SetColorplus()` 更新这两项，回调再将相同亮度赋给追加的图标。替换贴图时设置 `image.frame` 后调用 `image.RebuildScale()`。若图标占用的宽度也改变，重新设置左边距，再提交布局。
 
 ### Slider 和 CheckBox
 

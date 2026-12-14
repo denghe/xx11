@@ -24,8 +24,8 @@ struct SceneUI : xx::SceneBase {
 	void InitButton(xx::Node& page);
 	void InitLabelButton(xx::Node& page);
 	void InitLink(xx::Node& page);
-	void InitImageButton(xx::Node& page);
-	void InitImageLabelButton(xx::Node& page);
+	void InitButtonWithIcon(xx::Node& page);
+	void InitLabelButtonWithIcon(xx::Node& page);
 	void InitCheckBox(xx::Node& page);
 	void InitDropDownList(xx::Node& page);
 	void InitDropDownList2(xx::Node& page);

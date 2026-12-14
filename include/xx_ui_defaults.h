@@ -8,8 +8,6 @@ namespace xx {
 	struct TaskBar;
 	struct Button;
 	struct LabelButton;
-	struct ImageButton;
-	struct ImageLabelButton;
 	struct Link;
 	struct CheckBox;
 	struct Slider;
@@ -98,21 +96,6 @@ namespace xx {
 		// Gap from the bottom of the glyphs to the top of the underline.
 		float underlineOffset{ 2.f };
 		void (*onStateChanged)(Link&, UIState){};
-	};
-
-	struct ImageButtonDefaults {
-		S9Cfg background{};
-		float colorplus{ 1.f };
-		void (*onStateChanged)(ImageButton&, UIState){};
-	};
-
-	struct ImageLabelButtonDefaults {
-		S9Cfg background{};
-		Paddings paddings{};
-		Shared<BMFont> font{};
-		RGBA8 textColor{ RGBA8_White };
-		float colorplus{ 1.f };
-		void (*onStateChanged)(ImageLabelButton&, UIState){};
 	};
 
 	struct CheckBoxDefaults {
@@ -204,8 +187,6 @@ namespace xx {
 		WindowDefaults window{};
 		TaskBarDefaults taskBar{};
 		LinkDefaults link{};
-		ImageButtonDefaults imageButton{};
-		ImageLabelButtonDefaults imageLabelButton{};
 		CheckBoxDefaults checkBox{};
 		DropDownListDefaults dropDownList{};
 		DropDownListItemDefaults dropDownListItem{};
@@ -243,8 +224,6 @@ namespace xx {
 			};
 			init(labelButton);
 			init(link);
-			init(imageButton);
-			init(imageLabelButton);
 			init(checkBox);
 			init(dropDownList);
 			init(dropDownListItem);

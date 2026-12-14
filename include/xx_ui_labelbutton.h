@@ -27,6 +27,8 @@ namespace xx {
 			return BeginInit(z_, position_, anchor_, 0, size_);
 		}
 		LabelButton& SetDefaults(LabelButtonDefaults const& cfg);
+		// Stage the text origin, auto sizing and any height-derived font size together.
+		LabelButton& SetPaddings(Paddings const& paddings);
 		LabelButton& Commit();
 		LabelButton& SetColorplus(float v);
 		void ApplyLayout() override;

@@ -1,4 +1,6 @@
 #pragma once
+#include "game.h"
+#include "scene_ui.h"
 #include "textinput_smoke.h"
 #include "dropdownlist2_smoke.h"
 #include "logview_smoke.h"
@@ -25,27 +27,19 @@ namespace ui_input_smoke {
         static constexpr uint32_t cTypeId{ 0x00111111 };
     };
 
-    template<typename T>
-    struct FontButton : LayoutProbe<T> {
+    struct FontButton : LayoutProbe<xx::LabelButton> {
         xx::Shared<xx::BMFont> normalFont, alternateFont;
         xx::Paddings normalPadding, alternatePadding;
+
         void ChangeFont(bool alternate) {
-            auto& text = this->RefText();
-            auto p = alternate ? alternatePadding : normalPadding;
-            text.position = p.LeftBottom();
-            if constexpr (std::is_same_v<T, xx::ImageLabelButton>) {
-                this->paddings = p;
-                auto& icon = this->RefIcon();
-                text.position.x = icon.position.x + icon.size.x * .5f + p.top;
-            } else {
-                this->paddingSize = p.Total();
-            }
-            if (this->autoFontSize) text.fontSize = this->size.y - p.TopBottom();
+            SetPaddings(alternate ? alternatePadding : normalPadding);
+            auto& text = RefText();
             text.bmf = alternate ? alternateFont : normalFont;
             text.RebuildGlyphs();
         }
     };
-    inline int Run(xx::GameBase& game) {
+
+    inline int Run(Game& game) {
         auto originalDefaults = std::move(game.uiDefaults);
         game.uiDefaults = {};
         game.uiGrid.Init(64, 128);
@@ -213,8 +207,6 @@ namespace ui_input_smoke {
         };
         checkLayout.operator()<xx::LabelButton>("LabelButton");
         checkLayout.operator()<xx::Link>("Link");
-        checkLayout.operator()<xx::ImageButton>("ImageButton");
-        checkLayout.operator()<xx::ImageLabelButton>("ImageLabelButton");
         checkLayout.operator()<xx::CheckBox>("CheckBox");
         checkLayout.operator()<xx::DropDownList>("DropDownList");
         checkLayout.operator()<xx::DropDownList2>("DropDownList2");
@@ -1682,15 +1674,13 @@ namespace ui_input_smoke {
                     cfg.paddings = { 20, 40, 20, 40 };
                 };
                 initText(result.labelButton);
-                initText(result.imageLabelButton);
                 initText(result.checkBox);
                 initText(result.dropDownList);
                 initText(result.dropDownListItem);
                 initText(result.slider);
                 result.dropDownListItem.textColor = result.dropDownListItem.markerColor = xx::RGBA8_White;
                 result.dropDownListItem.selectedMarkerColor = xx::RGBA8_Green;
-                result.labelButton.background = result.imageButton.background = result.imageLabelButton.background
-                    = result.dropDownList.background = makeAppearance(textureScale, xx::RGBA8_Red);
+                result.labelButton.background = result.dropDownList.background = makeAppearance(textureScale, xx::RGBA8_Red);
                 result.checkBox.background = result.slider.background = makeAppearance(textureScale, xx::RGBA8_White);
                 result.dropDownList.popup = result.scrollView.background = makeAppearance(textureScale, backgroundColor);
                 result.scrollView.backgroundPaddings = { 4, 4, 4, 4 };
@@ -1704,28 +1694,18 @@ namespace ui_input_smoke {
             auto firstDefaults = makeConfigDefaults(1, xx::RGBA8_Red);
             auto secondDefaults = makeConfigDefaults(2, xx::RGBA8_Blue);
             firstDefaults.labelButton.font = makeFont(24);
-            firstDefaults.imageLabelButton.font = makeFont(28);
             firstDefaults.checkBox.font = makeFont(36);
             firstDefaults.dropDownList.font = makeFont(40);
             firstDefaults.dropDownListItem.font = makeFont(44);
             firstDefaults.slider.font = makeFont(48);
             firstDefaults.labelButton.paddings = { 2, 4, 6, 8 };
-            firstDefaults.imageLabelButton.paddings = { 6, 8, 10, 12 };
             firstDefaults.checkBox.paddings = { 3, 5, 7, 9 };
             firstDefaults.dropDownList.paddings = { 4, 6, 8, 10 };
             firstDefaults.labelButton.background.color = xx::RGBA8_Yellow;
-            firstDefaults.imageButton.background.color = xx::RGBA8_Blue;
-            firstDefaults.imageLabelButton.background.color = xx::RGBA8_White;
             firstDefaults.checkBox.background.color = xx::RGBA8_Green;
             firstDefaults.dropDownList.background.color = xx::RGBA8_Yellow;
             firstDefaults.labelButton.onStateChanged = [](xx::LabelButton& b, xx::UIState state) {
                 b.RefBackground().s9.color = state == xx::UIState::Highlight ? xx::RGBA8_Blue : xx::RGBA8_Yellow;
-            };
-            firstDefaults.imageButton.onStateChanged = [](xx::ImageButton& b, xx::UIState state) {
-                b.RefBackground().s9.color = state == xx::UIState::Highlight ? xx::RGBA8_Yellow : xx::RGBA8_Blue;
-            };
-            firstDefaults.imageLabelButton.onStateChanged = [](xx::ImageLabelButton& b, xx::UIState state) {
-                b.RefBackground().s9.color = state == xx::UIState::Highlight ? xx::RGBA8_Red : xx::RGBA8_White;
             };
             firstDefaults.checkBox.onStateChanged = [](xx::CheckBox& b, xx::UIState state) {
                 bool highlight = state == xx::UIState::Highlight;
@@ -1787,19 +1767,9 @@ namespace ui_input_smoke {
                 }
             }
 
-            auto labelButton = configRoot->Make<FontButton<xx::LabelButton>>();
+            auto labelButton = configRoot->Make<FontButton>();
             labelButton->Init(1, 0, 0, 20).SetTextFTR("AA");
-            auto imageButton = configRoot->Make<xx::ImageButton>();
             auto icon = firstDefaults.dropDownList.icon;
-            imageButton->Init(1, 0, 0, 3, icon, { 16, 16 });
-            imageButton->size = { 28, 20 };
-            imageButton->FillTransRecursive();
-            check(imageButton->worldSize == xx::XY{ 28, 20 }
-                && imageButton->RefBackground().worldMinXY == xx::XY{ -3, -3 }
-                && imageButton->RefBackground().worldSize == xx::XY{ 34, 26 },
-                "resizing an ImageButton preserves its outer border around the hit area");
-            auto imageLabelButton = configRoot->Make<FontButton<xx::ImageLabelButton>>();
-            imageLabelButton->Init(1, 0, 0, 20).SetIcon(icon, { 16, 16 }, { 12, 12 }).SetText("A");
             auto checkbox = configRoot->Make<xx::CheckBox>();
             checkbox->Init(1, 0, 0, { 200, 100 }, false).SetText("A");
             {
@@ -1984,41 +1954,34 @@ namespace ui_input_smoke {
                 "typed controls inherit button input independently from the free-form button");
             check(!firstDefaults.font
                 && labelButton->RefText().bmf == firstDefaults.labelButton.font
-                && imageLabelButton->RefText().bmf == firstDefaults.imageLabelButton.font
                 && checkbox->RefText().bmf == firstDefaults.checkBox.font
                 && dropdown->RefSelectedText().bmf == firstDefaults.dropDownList.font
                 && styledSlider->RefCaption().bmf == firstDefaults.slider.font
                 && styledSlider->RefValueText().bmf == firstDefaults.slider.font,
                 "composed controls use their own fonts without requiring the global default font");
             check(labelButton->RefText().position == xx::XY{ 8, 6 }
-                && imageLabelButton->RefText().position.y == 10
                 && checkbox->RefText().position == xx::XY{ 9, 7 }
                 && dropdown->RefSelectedText().position == xx::XY{ 10, 8 }
                 && styledSlider->RefCaption().position == xx::XY{ 40, 20 }
                 && labelButton->RefBackground().s9.color == xx::RGBA8_Yellow
-                && imageButton->RefBackground().s9.color == xx::RGBA8_Blue
-                && imageLabelButton->RefBackground().s9.color == xx::RGBA8_White
                 && checkbox->RefBackground().s9.color == xx::RGBA8_Green
                 && dropdown->RefBackground().s9.color == xx::RGBA8_Yellow
                 && styledSlider->RefBackground().s9.color == xx::RGBA8_Red,
                 "each control applies independent paddings and backgrounds");
-            auto fixedLabelButton = configRoot->Make<FontButton<xx::LabelButton>>();
-            fixedLabelButton->Init(1, 0, 0, 0, { 200, 80 }).SetTextFTR("A");
-            auto fixedImageLabelButton = configRoot->Make<xx::ImageLabelButton>();
-            fixedImageLabelButton->Init(1, 0, 0, 0, 0, { 200, 80 }).SetIcon(icon, { 16, 16 }, { 12, 12 }).SetText("A");
-            check(fixedLabelButton->RefText().fontSize == 72
-                && fixedImageLabelButton->RefText().fontSize == 64
-                && fixedLabelButton->size == xx::XY{ 200, 80 }
-                && fixedImageLabelButton->size == xx::XY{ 200, 80 },
-                "fixed-size text buttons derive font size from their height and own paddings");
+            auto fixedLabelButton = configRoot->Make<FontButton>();
+            fixedLabelButton->Init(1, 0, 0, { 200, 80 }).SetTextFTR("A");
+            check(fixedLabelButton->RefText().fontSize == 72 && fixedLabelButton->size == xx::XY{ 200, 80 },
+                "a fixed-size LabelButton derives its font size from the height and padding");
             {
-                auto centered = configRoot->Make<xx::LabelButton>();
+                auto centered = configRoot->Make<LayoutProbe<xx::LabelButton>>();
                 centered->BeginInit(1, { 30, 40 }, 0, { 200, 80 }).SetDefaults(firstDefaults.labelButton);
                 auto& label = centered->RefText();
                 label.anchor = .5f;
                 label.position = centered->size * .5f;
                 label.fontSize = 24;
-                centered->Commit().SetTextFTR("A");
+                centered->SetTextFTR("A");
+                check(centered->layoutCalls == 1 && label.worldSize.x == 10,
+                    "staging a LabelButton caption after defaults commits the complete layout once");
                 auto center = centered->trans()(label.position);
                 auto centeredAt = [&] { return label.worldMinXY + label.worldSize * .5f == center; };
                 auto shortCentered = centeredAt();
@@ -2045,31 +2008,19 @@ namespace ui_input_smoke {
                 check(fit->RefText().fontSize == 64 && fit->RefText().size.y == 72
                     && fit->size.y == 80 && fit->size.x > width,
                     "automatic width and a supplied height survive padding and line height changes");
-                auto withIcon = configRoot->Make<xx::ImageLabelButton>();
-                withIcon->Init(1, 0, 0, 0, 0, { 0, 80 }).SetIcon(icon, 16, { 12, 12 });
-                auto emptyHeight = withIcon->size.y;
-                withIcon->RefText().bmf = cfg.font;
-                withIcon->SetText("A");
-                check(emptyHeight == 80 && withIcon->size.y == 80 && withIcon->RefText().size.y == 72,
-                    "an automatic-width ImageLabelButton preserves its height with and without text");
+                auto oldWidth = fit->worldSize.x;
+                fit->SetPaddings({ 6, 8, 10, 32 }).Commit();
+                check(fit->worldSize.x == oldWidth + 20 && fit->RefText().position == xx::XY{ 32, 10 }
+                    && fit->RefText().bmf == cfg.font && fit->RefBackground().worldSize == fit->worldSize,
+                    "updating only the left padding reserves space without replacing the button style");
                 auto fixedWidth = configRoot->Make<DerivedLabelButton>();
                 fixedWidth->Init(1, 0, 0, 32, { 180, 0 }, cfg).SetTextFTR("A");
                 check(fixedWidth->IsBaseOf<xx::LabelButton>() && fixedWidth->worldSize == xx::XY{ 180, 52 }
                     && fixedWidth->RefBackground().worldSize == fixedWidth->worldSize,
                     "a derived LabelButton can fit its height to the text while preserving its width");
             }
-            {
-                auto b = configRoot->Make<xx::ImageLabelButton>();
-                b->Init(1, { 30, 40 }, 0, 28).SetIcon(icon, { 16, 16 }, { 12, 12 }).SetText("A");
-                auto before = b->worldSize.x;
-                b->SetIcon(icon, { 24, 24 }, { 20, 16 });
-                check(b->RefIcon().worldMinXY == b->trans()({ 8, 4 })
-                    && b->RefText().worldMinXY == b->trans()({ 38, 10 })
-                    && b->worldSize.x == before + 12 && b->RefBackground().worldSize == b->worldSize,
-                    "replacing an icon alone updates image, text, background and hit bounds");
-            }
-            auto delayedImageLabelButton = configRoot->Make<xx::ImageLabelButton>();
-            delayedImageLabelButton->Init(1, 0, 0, 20).SetIcon(icon, { 16, 16 }, { 12, 12 });
+            auto delayed = configRoot->Make<xx::LabelButton>();
+            delayed->Init(1, 0, 0, 20);
             auto highlightIs = [&](xx::InteractionNode* control, xx::Scale9& background, xx::RGBA8 expected) {
                 control->selected = true;
                 control->FillTransRecursive();
@@ -2079,8 +2030,6 @@ namespace ui_input_smoke {
                 return matches;
             };
             check(highlightIs(labelButton.pointer, labelButton->RefBackground(), xx::RGBA8_Blue)
-                && highlightIs(imageButton.pointer, imageButton->RefBackground(), xx::RGBA8_Yellow)
-                && highlightIs(imageLabelButton.pointer, imageLabelButton->RefBackground(), xx::RGBA8_Red)
                 && highlightIs(checkbox.pointer, checkbox->RefBackground(), xx::RGBA8_White)
                 && highlightIs(dropdown.pointer, dropdown->RefBackground(), xx::RGBA8_Blue)
                 && highlightIs(styledSlider.pointer, styledSlider->RefBackground(), xx::RGBA8_Yellow),
@@ -2108,19 +2057,15 @@ namespace ui_input_smoke {
             stateFont->charArray['A'].x = 23;
             stateFont->charArray['A'].width = 13;
             stateFont->charArray['A'].xadvance = 18;
-            auto enableFontChange = [&](auto& control, xx::Paddings padding) {
-                using Probe = std::remove_reference_t<decltype(control)>;
-                control.normalFont = control.RefText().bmf;
-                control.normalPadding = std::is_base_of_v<xx::LabelButton, Probe>
-                    ? firstDefaults.labelButton.paddings : firstDefaults.imageLabelButton.paddings;
-                control.alternateFont = stateFont;
-                control.alternatePadding = padding;
-                control.onStateChanged = [](auto& b, xx::UIState state) {
-                    static_cast<Probe&>(b).ChangeFont(state == xx::UIState::Highlight);
+            for (auto control : { labelButton.pointer, fixedLabelButton.pointer }) {
+                control->normalFont = control->RefText().bmf;
+                control->normalPadding = firstDefaults.labelButton.paddings;
+                control->alternateFont = stateFont;
+                control->alternatePadding = { 7, 11, 13, 17 };
+                control->onStateChanged = [](xx::LabelButton& b, xx::UIState state) {
+                    static_cast<FontButton&>(b).ChangeFont(state == xx::UIState::Highlight);
                 };
-            };
-            enableFontChange(*labelButton, { 7, 11, 13, 17 });
-            enableFontChange(*fixedLabelButton, { 7, 11, 13, 17 });
+            }
             {
                 auto normal = firstDefaults.labelButton;
                 normal.background.frame.tex = xx::MakeShared<xx::GLTexture>();
@@ -2132,14 +2077,14 @@ namespace ui_input_smoke {
                 dark.colorplus = 0.25f;
                 auto stateRoot = configRoot->Make<xx::Node>();
                 stateRoot->Init(1, { 300, -300 }, 0, { 2, 3 });
-                auto control = stateRoot->Make<FontButton<xx::LabelButton>>();
+                auto control = stateRoot->Make<FontButton>();
                 control->normalFont = normal.font;
                 control->normalPadding = normal.paddings;
                 control->alternateFont = dark.font;
                 control->alternatePadding = dark.paddings;
                 normal.onStateChanged = [](xx::LabelButton& b, xx::UIState state) {
                     bool disabled = state == xx::UIState::Disabled;
-                    static_cast<FontButton<xx::LabelButton>&>(b).ChangeFont(disabled);
+                    static_cast<FontButton&>(b).ChangeFont(disabled);
                     b.SetColorplus(disabled ? .25f : .9f);
                     b.RefBackground().s9.color = disabled ? xx::RGBA8_Red : xx::RGBA8_Yellow;
                 };
@@ -2241,19 +2186,6 @@ namespace ui_input_smoke {
             fixedLabelButton->FillTransRecursive();
             check(fixedLabelButton->RefText().fontSize == 72,
                 "fixed-height button restores its normal font size after highlight");
-
-            enableFontChange(*imageLabelButton, { 5, 7, 9, 11 });
-            auto normalImageTextPosition = imageLabelButton->RefText().position;
-            imageLabelButton->focused = true;
-            imageLabelButton->FillTransRecursive();
-            check(imageLabelButton->RefText().bmf == stateFont
-                && imageLabelButton->RefText().chars[0].uvRect.x == 23
-                && imageLabelButton->RefText().position == xx::XY{ 25, 9 },
-                "image text button refreshes its font and automatic image margin for highlight");
-            imageLabelButton->focused = false;
-            imageLabelButton->FillTransRecursive();
-            check(imageLabelButton->RefText().position == normalImageTextPosition,
-                "image text button restores its automatic normal margin on mouse leave");
 
             firstDefaults.checkBox.onStateChanged = nullptr;
             firstDefaults.checkBox.icon1.uvRect.x = 99;
@@ -2639,13 +2571,12 @@ namespace ui_input_smoke {
                 && secondAppearance.color == xx::RGBA8_White && secondAppearance.textureScale == xx::XY{ 7, 7 }
                 && defaultScale9->s9.color == xx::RGBA8_White && defaultScale9->s9.texScale == xx::XY{ 7, 7 },
                 "explicit Set updates one node without changing another node or its source appearance");
-            delayedImageLabelButton->SetText("A");
-            check(delayedImageLabelButton->RefText().bmf == firstDefaults.imageLabelButton.font,
-                "ImageLabelButton delayed text uses its copied configuration");
-            delayedImageLabelButton->SetDefaults(secondDefaults.imageLabelButton).Commit();
-            delayedImageLabelButton->SetText("A");
-            check(delayedImageLabelButton->RefText().bmf == secondDefaults.imageLabelButton.font,
-                "ImageLabelButton delayed text follows its explicitly applied defaults");
+            delayed->SetTextFTR("A");
+            check(delayed->RefText().bmf == firstDefaults.labelButton.font,
+                "delayed button text uses the font copied at initialization");
+            delayed->SetDefaults(secondDefaults.labelButton).SetTextFTR("A");
+            check(delayed->RefText().bmf == secondDefaults.labelButton.font,
+                "delayed button text follows explicitly reapplied defaults");
             labelButton->SetTextFTR("AA");
             check(labelButton->RefText().bmf == firstDefaults.labelButton.font
                 && labelButton->size == normalLabelSize,
@@ -2745,6 +2676,84 @@ namespace ui_input_smoke {
                 return true;
             };
             {
+                // Exercise the gallery's actual builders and callbacks without a renderer.
+                auto oldFont = game.font0;
+                auto oldDefaultFont = game.uiDefaults.font, oldButtonFont = game.uiDefaults.labelButton.font;
+                auto& atlas = game.tp_base;
+                auto oldHeart = atlas.ui_heart, oldGear = atlas.ui_gear;
+                game.font0 = makeFont(16);
+                game.font0->charArray['A'].xadvance = 8;
+                game.font0->charArray.fill(game.font0->charArray['A']);
+                game.uiDefaults.font = game.uiDefaults.labelButton.font = game.font0;
+                atlas.ui_heart.uvRect = { 0, 0, 32, 32 };
+                atlas.ui_gear.uvRect = { 0, 0, 64, 32 };
+                SceneUI gallery;
+                gallery.ui.Emplace()->InitRoot(1);
+                gallery.status = gallery.ui->Make<xx::Label>();
+                gallery.status->Init(1, 0);
+                auto icons = gallery.ui->Make<xx::Node>();
+                auto captions = gallery.ui->Make<xx::Node>();
+                gallery.InitButtonWithIcon(icons->Init());
+                gallery.InitLabelButtonWithIcon(captions->Init());
+                auto action = [](xx::Node& card, std::u32string_view caption) {
+                    for (auto& node : card.children) {
+                        if (node->typeId != xx::LabelButton::cTypeId) continue;
+                        auto& button = *static_cast<xx::LabelButton*>(node.pointer);
+                        if (button.RefText().text == caption) return button.OnMouseDown(GLFW_MOUSE_BUTTON_LEFT) == 1;
+                    }
+                    return false;
+                };
+                auto& iconCard = icons->At<xx::Node>(3);
+                auto plain = iconCard.FindFirstType<xx::Button>();
+                auto& border = plain->At<xx::Scale9>(0);
+                auto& picture = plain->At<xx::Image>(1);
+                check(plain->worldSize == picture.worldSize && border.worldSize == plain->worldSize + 12
+                    && border.worldMinXY == plain->worldMinXY - 6 && !plain->PosInArea(border.worldMinXY),
+                    "the gallery icon border extends beyond the clickable button");
+                plain->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
+                check(plain->selected && action(iconCard, U"Swap icon")
+                    && picture.frame.uvRect.data == atlas.ui_gear.uvRect.data
+                    && picture.fixedScale == xx::XY{ 72.f / 64 } && childBrightnessIs(plain, 3.5f),
+                    "swapping in a wide icon refits it uniformly and preserves the highlighted border");
+                check(action(iconCard, U"Enable / disable") && childBrightnessIs(plain, .5f)
+                    && !plain->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT) && plain->selected
+                    && action(iconCard, U"Enable / disable") && childBrightnessIs(plain, 3.5f),
+                    "the disabled icon rejects clicks and restores its selection when enabled");
+
+                auto fixed = captions->At<xx::Node>(1).FindFirstType<xx::LabelButton>();
+                check(fixed->worldSize == xx::XY{ 400, 52 } && fixed->RefText().fontSize == 28
+                    && fixed->At<xx::Image>(2).worldSize == xx::XY{ 32, 32 } && childBrightnessIs(fixed, 1.f),
+                    "the gallery fixed-size LabelButton sizes its icon independently from the caption");
+                auto& textCard = captions->At<xx::Node>(3);
+                auto sample = textCard.FindFirstType<xx::LabelButton>();
+                auto& image = sample->At<xx::Image>(2);
+                auto originalSize = sample->worldSize;
+                auto originalPosition = image.worldMinXY;
+                check(image.worldMaxXY.x + 12 == sample->RefText().worldMinXY.x
+                    && sample->RefText().worldMaxXY.x + 18 == sample->worldMaxXY.x
+                    && sample->PosInArea(image.worldMinXY) && sample->worldSize.y == 44,
+                    "the gallery LabelButton reserves left padding for its icon inside the hit area");
+                sample->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
+                check(sample->selected && childBrightnessIs(sample, 3.5f)
+                    && action(textCard, U"Enable / disable") && childBrightnessIs(sample, .5f)
+                    && !sample->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT),
+                    "the gallery icon, text and background share selected and disabled states");
+                check(action(textCard, U"Change content") && sample->RefText().text == U"Settings"
+                    && image.frame.uvRect.data == atlas.ui_gear.uvRect.data && image.worldMinXY == originalPosition
+                    && image.fixedScale == xx::XY{ 28.f / 64 }
+                    && sample->worldSize.x < originalSize.x && sample->worldSize.y == originalSize.y
+                    && sample->RefBackground().worldSize == sample->worldSize && childBrightnessIs(sample, .5f),
+                    "replacing the disabled caption and icon resizes the background and hit area together");
+                check(action(textCard, U"Change content") && sample->worldSize == originalSize
+                    && action(textCard, U"Enable / disable") && childBrightnessIs(sample, 3.5f),
+                    "restoring the original content and enabling the button restores its width and highlight");
+                atlas.ui_heart = oldHeart;
+                atlas.ui_gear = oldGear;
+                game.font0 = oldFont;
+                game.uiDefaults.font = oldDefaultFont;
+                game.uiDefaults.labelButton.font = oldButtonFont;
+            }
+            {
                 xx::UIDefaults defaults;
                 auto background = makeAppearance(1, xx::RGBA8_White);
                 defaults.FillSettings<1.f, 3.5f, .5f>(makeFont(), xx::RGBA8_White, background, { 2, 4, 2, 4 },
@@ -2817,8 +2826,6 @@ namespace ui_input_smoke {
                     std::format("{} applies each state brightness and border and clears removed borders", name));
             };
             checkControlStates(labelButton.pointer, firstDefaults.labelButton, labelButton->RefBackground(), "LabelButton");
-            checkControlStates(imageButton.pointer, firstDefaults.imageButton, imageButton->RefBackground(), "ImageButton");
-            checkControlStates(imageLabelButton.pointer, firstDefaults.imageLabelButton, imageLabelButton->RefBackground(), "ImageLabelButton");
             checkControlStates(dropdown.pointer, firstDefaults.dropDownList, dropdown->RefBackground(), "DropDownList");
 
             auto checkCopiedStates = [&](auto* control, auto defaults, std::string_view name) {
@@ -2943,26 +2950,26 @@ namespace ui_input_smoke {
                 "drawing children use their control's brightness regardless of their own enabled state");
 
             xx::List<xx::ZNode> refreshedControlNodes;
-            imageButton->enabled = false;
-            imageButton->FillTransRecursive();
-            xx::FillZNodes(refreshedControlNodes, imageButton.pointer);
+            labelButton->enabled = false;
+            labelButton->FillTransRecursive();
+            xx::FillZNodes(refreshedControlNodes, labelButton.pointer);
             auto explicitStateApplied = !refreshedControlNodes.Empty()
-                && imageButton->RefBackground().s9.frame.uvRect.x == 61
-                && closeBrightness(imageButton->RefBackground().s9.colorplus, .3f);
+                && labelButton->RefBackground().s9.frame.uvRect.x == 61
+                && closeBrightness(labelButton->RefBackground().s9.colorplus, .3f);
             for (int pass = 0; pass < 2; ++pass) {
                 refreshedControlNodes.Clear();
-                imageButton->FillTransRecursive();
-                xx::FillZNodes(refreshedControlNodes, imageButton.pointer);
+                labelButton->FillTransRecursive();
+                xx::FillZNodes(refreshedControlNodes, labelButton.pointer);
                 explicitStateApplied = explicitStateApplied
-                    && childBrightnessIs(imageButton.pointer, .3f);
+                    && childBrightnessIs(labelButton.pointer, .3f);
             }
             refreshedControlNodes.Clear();
-            imageButton->enabled = true;
-            imageButton->FillTransRecursive();
-            xx::FillZNodes(refreshedControlNodes, imageButton.pointer);
+            labelButton->enabled = true;
+            labelButton->FillTransRecursive();
+            xx::FillZNodes(refreshedControlNodes, labelButton.pointer);
             check(explicitStateApplied && !refreshedControlNodes.Empty()
-                && imageButton->RefBackground().s9.frame.uvRect.x == firstDefaults.imageButton.background.frame.uvRect.x
-                && closeBrightness(imageButton->RefBackground().s9.colorplus, .8f),
+                && labelButton->RefBackground().s9.frame.uvRect.x == firstDefaults.labelButton.background.frame.uvRect.x
+                && closeBrightness(labelButton->RefBackground().s9.colorplus, .8f),
                 "FillTransRecursive applies enabled changes before collecting drawing nodes");
 
             {
