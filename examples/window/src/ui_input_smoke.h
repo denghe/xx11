@@ -3321,6 +3321,49 @@ namespace ui_input_smoke {
 
                 auto cacheRoot = configRoot->Make<xx::Node>();
                 cacheRoot->Init(1, { 5, 6 }, 0, { 2, 3 });
+                for (auto turn : { xx::ImageRadians::PiDiv2, xx::ImageRadians::NegPiDiv2 }) {
+                    auto image = cacheRoot->Make<xx::Image>();
+                    xx::Frame wide{ texture, 0, 0, 40, 20 };
+                    auto angle = turn == xx::ImageRadians::PiDiv2 ? 1.5707963f : -1.5707963f;
+                    auto submittedImageIs = [&](xx::XY center, xx::XY scale) {
+                        if (!drawBrightnessIs(image.pointer, 1.f)) return false;
+                        auto const& q = quad.data[0];
+                        return q.pos == center && q.anchor == xx::XY{ .5f, .5f }
+                            && q.scale == scale && closeBrightness(q.radians, angle);
+                    };
+                    // Local origin (7, 8) maps to (19, 30). World scale (4, 3) acts
+                    // on the rotated box, so the source quad starts with scale (3, 4).
+                    image->Init(1, { 7, 8 }, 0, wide, 0, true, turn, 0xFFFFFF_rgb, 1.f, { 2, 1 });
+                    check(image->size == xx::XY{ 20, 40 } && submittedImageIs({ 59, 90 }, { 3, 4 }),
+                        "quarter turns swap natural Image dimensions and rotate about the box center");
+
+                    image->Init(1, { 7, 8 }, 0, wide, { 100, 80 }, true, turn);
+                    check(image->scale == xx::XY{ 2, 1 } && image->size == xx::XY{ 100, 80 }
+                        && submittedImageIs({ 219, 150 }, { 6, 8 }),
+                        "Image re-init preserves explicit scale and centers aspect-fit content in the rotated box");
+                    image->Init(1, { 7, 8 }, 0, wide, { 100, 80 }, false, turn);
+                    check(submittedImageIs({ 219, 150 }, { 6, 20 }),
+                        "Image stretch fills both axes of the rotated box");
+                    image->SetFrame(xx::Frame{ texture, 0, 0, 20, 10 });
+                    check(!image->keepAspect && submittedImageIs({ 219, 150 }, { 12, 40 }),
+                        "Image SetFrame immediately refits the replacement frame using stretch");
+                    image->size = { 60, 100 };
+                    image->FillTrans();
+                    check(!image->keepAspect && submittedImageIs({ 139, 180 }, { 15, 24 }),
+                        "Image FillTrans preserves stretch after a layout resize");
+                    image->RebuildScale(true);
+                    image->FillTrans();
+                    check(image->keepAspect && submittedImageIs({ 139, 180 }, { 15, 20 }),
+                        "legacy Image RebuildScale(bool) persists the fit policy");
+
+                    auto submittedAlphaIs = [&](float alpha, int expected) {
+                        image->alpha = alpha;
+                        return drawBrightnessIs(image.pointer, 1.f) && quad.data[0].color.a == expected;
+                    };
+                    check(submittedAlphaIs(-1.f, 0) && submittedAlphaIs(.5f, 128) && submittedAlphaIs(2.f, 255),
+                        "Image clamps and rounds submitted alpha");
+                }
+
                 auto cachedPanel = cacheRoot->Make<xx::Scale9>();
                 cachedPanel->Init(1, { 7, 8 }, 0, { 120, 130 }, drawingAppearance.frame,
                     drawingAppearance.center, 1, 0xFFFFFF_rgb);

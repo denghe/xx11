@@ -59,7 +59,6 @@ static int32_t RunApp(int argc, char** argv) {
 
 #if defined(_WIN32)
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) { return xx::WinMainUtf8(RunApp); }
-int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) { return xx::WinMainUtf8(RunApp); }
 #else
 int32_t main(int argc, char** argv) { return RunApp(argc, argv); }
 #endif

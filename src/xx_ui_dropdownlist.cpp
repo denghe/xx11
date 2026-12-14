@@ -20,10 +20,9 @@ namespace xx {
 		auto& arrow = RefArrow();
 		arrow.position = { size.x - cfg.paddings.right, cfg.paddings.bottom };
 		arrow.size = h;
-		arrow.frame = cfg.icon;
+		arrow.SetFrame(cfg.icon);
 		arrow.color = RGBA8_White;
 		arrow.colorplus = cfg.colorplus;
-		arrow.RebuildScale();
 
 		RefBackground().Set(cfg.background, cfg.colorplus);
 		if (IsOpen()) RefPopupBackground().Set(cfg.popup, cfg.colorplus);
@@ -340,10 +339,9 @@ namespace xx {
 		auto& marker = RefSelectionMarker();
 		marker.position = cfg.paddings.LeftBottom();
 		marker.size = h;
-		marker.frame = cfg.icon;
+		marker.SetFrame(cfg.icon);
 		marker.color = markerSelected ? cfg.selectedMarkerColor : cfg.markerColor;
 		marker.colorplus = cfg.colorplus;
-		marker.RebuildScale();
 		auto& text = RefText();
 		text.position = marker.position + XY{ h, 0 };
 		if (cfg.font) text.bmf = cfg.font;

@@ -1,10 +1,14 @@
 ﻿#include "xx_ui_image.h"
 #include "xx_gamebase.h"
 
-#include <cmath>
-#include <numbers>
-
 namespace xx {
+
+	static constexpr float imageQuarterTurn = std::numbers::pi_v<float> * 0.5f;
+
+	// A quarter turn exchanges the axes of sizes and scale factors in either direction.
+	static XY ImageAxes(XY value, float radians) {
+		return std::abs(radians) == imageQuarterTurn ? XY{ value.y, value.x } : value;
+	}
 
 	Image& Image::Init(int64_t z_, XY position_, XY anchor_
 		, Frame frame_
@@ -14,24 +18,17 @@ namespace xx {
 		, RGBA8 color_
 		, float colorplus_
 		, XY scale_) {
-		assert(typeId == cTypeId);
-		z = z_;
-		position = position_;
-		anchor = anchor_;
-		scale = scale_;
-		if (fixedSize_.IsZeroSimple()) {
-			fixedSize_ = { frame_.uvRect.w, frame_.uvRect.h };
-		}
-		size = fixedSize_;
 		frame = std::move(frame_);
 		keepAspect = keepAspect_;
-		radians = std::numbers::pi_v<float> * 0.5f * (int32_t)radians_;
+		radians = imageQuarterTurn * static_cast<int32_t>(radians_);
 		color = color_;
 		colorplus = colorplus_;
+		if (fixedSize_.IsZeroSimple()) fixedSize_ = GetNaturalSize();
+		return InitDerived<Image>(z_, position_, anchor_, scale_, fixedSize_);
+	}
 
-		RebuildScale();
-		FillTrans();
-		return *this;
+	XY Image::GetNaturalSize() const {
+		return ImageAxes(frame.Size(), radians);
 	}
 
 	Image& Image::SetFrame(Frame const& frame_) {
@@ -51,7 +48,7 @@ namespace xx {
 			fixedScale = 0;
 			return;
 		}
-		fixedScale = { size.x / frame.uvRect.w, size.y / frame.uvRect.h };
+		fixedScale = ImageAxes(size, radians) / frame.Size();
 		if (keepAspect) fixedScale = std::min(fixedScale.x, fixedScale.y);
 	}
 
@@ -64,11 +61,10 @@ namespace xx {
 	void Image::Draw() {
 		if (!frame.tex || !frame.uvRect.w || !frame.uvRect.h) return;
 		auto const a = uint8_t(std::lround(std::clamp(float(color.a) * alpha, 0.f, 255.f)));
-		// Draw around the center of the node box: aspect-fit content stays centered inside it and
-		// radians rotates around the visual center instead of the top-left corner.
+		// Quad scales before rotating, so express non-uniform world scale in source axes.
 		GameBase::instance->Quad().Draw(*frame.tex, frame.uvRect
 			, worldMinXY + worldSize * 0.5f, 0.5f
-			, worldScale * fixedScale, radians, colorplus
+			, ImageAxes(worldScale, radians) * fixedScale, radians, colorplus
 			, { color.r, color.g, color.b, a });
 	}
 
