@@ -65,19 +65,15 @@ void SceneUI::InitImage(xx::Node& page) {
 	Text(*aspect, { 28, -198 }, "Keep aspect", 17);
 	Text(*aspect, { 250, -198 }, "Stretch to fit", 17);
 
-	auto rotations = Card(page, 2, "Quarter turns", "Rotation is applied around the image origin.");
+	auto rotations = Card(page, 2, "Quarter turns", "Rotation is applied around the image center.");
 	constexpr std::array<xx::ImageRadians, 4> angles{
 		xx::ImageRadians::Zero, xx::ImageRadians::PiDiv2,
 		xx::ImageRadians::Pi, xx::ImageRadians::NegPiDiv2
 	};
-	constexpr std::array<xx::XY, 4> offsets{
-		xx::XY{ -28, -28 }, xx::XY{ 28, -28 },
-		xx::XY{ 28, 28 }, xx::XY{ -28, 28 }
-	};
 	constexpr std::array<char const*, 4> captions{ "0 deg", "90 deg", "180 deg", "-90 deg" };
 	for (size_t i = 0; i < angles.size(); ++i) {
 		auto x = 66.f + i * 108.f;
-		rotations->Make<xx::Image>()->Init(10, xx::XY{ x, -140 } + offsets[i], 0,
+		rotations->Make<xx::Image>()->Init(10, xx::XY{ x, -140 }, gg.a5,
 			gg.tp_base.ui_heart, { 56, 56 }, true, angles[i]);
 		Text(*rotations, { x - 34, -194 }, captions[i], 16);
 	}

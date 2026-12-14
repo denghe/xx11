@@ -76,9 +76,7 @@ namespace xx {
 	}
 
 	void CheckBox::RefreshCheckMark() {
-		auto& mark = RefCheckMark();
-		mark.frame = value ? icon1 : icon0;
-		mark.RebuildScale();
+		RefCheckMark().SetFrame(value ? icon1 : icon0);
 	}
 
 }

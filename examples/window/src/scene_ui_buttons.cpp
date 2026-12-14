@@ -56,8 +56,7 @@ namespace {
 	}
 
 	void SwapIcon(xx::Image& icon, bool gear) {
-		icon.frame = gear ? gg.tp_base.ui_gear : gg.tp_base.ui_heart;
-		icon.RebuildScale();
+		icon.SetFrame(gear ? gg.tp_base.ui_gear : gg.tp_base.ui_heart);
 	}
 }
 
