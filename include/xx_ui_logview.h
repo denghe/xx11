@@ -112,6 +112,7 @@ namespace xx {
 		void UpdateLayout() override;
 		void TransUpdate() override;
 		void Draw() override;
+		void OnDescendantDrag(XY origin) override;
 		int32_t OnMouseDown(int32_t btnId_) override;
 		int32_t OnKey(int32_t key_, int32_t action_, int32_t mods_) override;
 		void OnKeyboardFocusLost() override;

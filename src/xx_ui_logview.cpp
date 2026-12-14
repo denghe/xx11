@@ -539,6 +539,11 @@ namespace xx {
 		return !overlay || !overlay->IsBaseOf<Background>() || !overlay->visible || !overlay->enabled || overlay->z <= z;
 	}
 
+	void LogView::OnDescendantDrag(XY origin) {
+		OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
+		if (GameBase::instance->uiHandler.TryGetPointer() == this) mouseLastPos = origin;
+	}
+
 	int32_t LogView::OnMouseDown(int32_t btnId_) {
 		if (btnId_ != GLFW_MOUSE_BUTTON_LEFT || !IsActive()) return 0;
 		auto self = WeakFromThis(this).Lock();

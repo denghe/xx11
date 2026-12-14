@@ -61,7 +61,7 @@ namespace xx {
 	}
 
 	int32_t Link::Update() {
-		auto self = SharedFromThis(this);  // A click callback may remove this node.
+		auto self = SharedFromThis(this);  // Focus changes may remove this node.
 		if (auto r = ButtonBase::Update()) {
 			hoverRoot.Reset();
 			return r;

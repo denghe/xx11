@@ -205,53 +205,6 @@ namespace xx {
 		if (IsOpen()) popupLayoutValid = UpdatePopupLayout();
 	}
 
-	int32_t DropDownList2::OnMouseDown(int32_t btnId_) {
-		if (!scissor) return ButtonBase::OnMouseDown(btnId_);
-		if (!enabled || !visible) return 0;
-		if (btnId_ != GLFW_MOUSE_BUTTON_LEFT) return 1;
-		mouseDownPos = GameBase::instance->mousePos;
-		pressedInScissor = true;
-		if (!focused) SetFocus();
-		SetToUIHandler(true);
-		TryRegisterAutoUpdate();
-		return 1;
-	}
-
-	int32_t DropDownList2::OnMouseMove() {
-		if (!scissor) return ButtonBase::OnMouseMove();
-		if (!enabled || !visible) return 0;
-		auto& g = *GameBase::instance;
-		auto handler = g.uiHandler.TryGetPointer();
-		if (handler == this && pressedInScissor && g.mouse[GLFW_MOUSE_BUTTON_LEFT]
-			&& (g.mousePos - mouseDownPos).Mag2() > 3.f * 3.f) {
-			pressedInScissor = false;
-			LostFocus();
-			if (scissor->IsBaseOf<ScrollView>()) {
-				auto view = static_cast<ScrollView*>(scissor.GetPointer());
-				view->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
-				view->mouseLastPos = view->mouseDownPos = mouseDownPos;
-			}
-			return 1;
-		}
-		if (handler && handler != this) return handler == scissor.TryGetPointer();
-		if (!focused) {
-			SetFocus();
-			TryRegisterAutoUpdate();
-		}
-		return 1;
-	}
-
-	int32_t DropDownList2::OnMouseUp(int32_t btnId_) {
-		if (btnId_ != GLFW_MOUSE_BUTTON_LEFT || !pressedInScissor) return 0;
-		auto keepAlive = WeakFromThis(this).Lock();
-		pressedInScissor = false;
-		auto clicked = enabled && visible && MousePosInArea()
-			&& (GameBase::instance->mousePos - mouseDownPos).Mag2() <= 3.f * 3.f;
-		LostFocus();
-		if (clicked) { auto callback = onClicked; if (callback) callback(); }
-		return 1;
-	}
-
 	int32_t DropDownList2::Update() {
 		auto keepAlive = WeakFromThis(this).Lock();
 		if (IsOpen()) {
@@ -268,17 +221,7 @@ namespace xx {
 					|| lastMaxPopupHeight != maxPopupHeight) && !UpdatePopupLayout()) CloseList();
 			}
 		}
-		int32_t result = 1;
-		if (scissor) {
-			auto& g = *GameBase::instance;
-			if (pressedInScissor) {
-				if (g.mouse[GLFW_MOUSE_BUTTON_LEFT]) OnMouseMove();
-				else OnMouseUp(GLFW_MOUSE_BUTTON_LEFT);
-			}
-			if (focused && (!enabled || !visible || !MousePosInArea() || g.uiHandler.TryGetPointer() != this)) LostFocus();
-			if (focused || pressedInScissor) result = 0;
-		}
-		else if (focused) result = ButtonBase::Update();
+		auto result = focused ? ButtonBase::Update() : 1;
 		return IsOpen() ? 0 : result;
 	}
 
@@ -305,15 +248,11 @@ namespace xx {
 	int32_t DropDownList2Item::OnMouseMove() {
 		if (!enabled || !visible || !owner || !owner->enabled) return 0;
 		auto& g = *GameBase::instance;
-		if (pressed && g.uiHandler.TryGetPointer() == this && g.mouse[GLFW_MOUSE_BUTTON_LEFT]
-			&& (g.mousePos - mouseDownPos).Mag2() > 3.f * 3.f) {
+		if (pressed && g.uiHandler.TryGetPointer() == this && g.mouse[GLFW_MOUSE_BUTTON_LEFT] && ExceededDragThreshold()) {
 			pressed = false;
 			SetToUIHandler(false);
 			SetHighLight(false);
-			auto& view = owner->RefPopupScrollView();
-			view.OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
-			// Include the displacement that crossed the drag threshold.
-			view.mouseLastPos = view.mouseDownPos = mouseDownPos;
+			owner->RefPopupScrollView().OnDescendantDrag(mouseDownPos);
 			return 1;
 		}
 		if (g.uiHandler && g.uiHandler.TryGetPointer() != this) return 1;
@@ -327,7 +266,7 @@ namespace xx {
 		SetToUIHandler(false);
 		auto control = owner.Lock();
 		if (enabled && visible && control && control->enabled && MousePosInArea()
-			&& (GameBase::instance->mousePos - mouseDownPos).Mag2() <= 3.f * 3.f) control->ItemCommit(idx);
+			&& !ExceededDragThreshold()) control->ItemCommit(idx);
 		return 1;
 	}
 

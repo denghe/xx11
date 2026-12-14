@@ -1,7 +1,6 @@
 #pragma once
 #include "xx_ui_colorpicker.h"
 #include "xx_ui_utils.h"
-#include "xx_ui_slider.h"
 #include "xx_gamebase.h"
 #include "xx_glfw.h"
 
@@ -271,9 +270,9 @@ namespace xx {
 				if (g.mouse[i]) return 1;
 			}
 			if (!handler->IsBaseOf<InteractionNode>()) return 1;
-			if (handler->IsBaseOf<Slider>() && static_cast<Slider*>(handler)->blockMoving) return 1;
-			if (handler->IsBaseOf<ColorPicker>() && static_cast<ColorPicker*>(handler)->dragging != Parts::None) return 1;
-			static_cast<InteractionNode*>(handler)->LostFocus();
+			auto interaction = static_cast<InteractionNode*>(handler);
+			if (!interaction->CanYieldFocus()) return 1;
+			interaction->LostFocus();
 			if (g.uiHandler) return 1;
 		}
 		auto part = HitTest(ToLocalPos(g.mousePos));
@@ -298,9 +297,7 @@ namespace xx {
 				if (scissor || handler == scissor || (handler->z >= z && handler->PosInArea(g.mousePos))) return 0;
 				if (!handler->IsBaseOf<InteractionNode>()) return 0;
 				auto interaction = static_cast<InteractionNode*>(handler);
-				if (interaction->scissor || interaction->pressedInScissor || !interaction->focused) return 0;
-				if (handler->IsBaseOf<Slider>() && static_cast<Slider*>(handler)->blockMoving) return 0;
-				if (handler->IsBaseOf<ColorPicker>() && static_cast<ColorPicker*>(handler)->dragging != Parts::None) return 0;
+				if (interaction->scissor || !interaction->focused || !interaction->CanYieldFocus()) return 0;
 				interaction->LostFocus();
 				if (g.uiHandler) return 0;
 			}

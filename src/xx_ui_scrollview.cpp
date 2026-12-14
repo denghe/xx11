@@ -404,6 +404,11 @@ namespace xx {
 		else drawContent();
 	};
 
+	void ScrollView::OnDescendantDrag(XY origin) {
+		OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
+		if (GameBase::instance->uiHandler.TryGetPointer() == this) mouseLastPos = mouseDownPos = origin;
+	}
+
 	int32_t ScrollView::OnMouseDown(int32_t btnId_) {
 		if (!enabled || !visible) return 0;
 		if (btnId_ != GLFW_MOUSE_BUTTON_LEFT) return 0;

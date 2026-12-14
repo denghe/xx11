@@ -107,6 +107,7 @@ namespace xx {
 		virtual void Draw() override;
 
 		XY mouseDownPos{}, mouseLastPos{};
+		void OnDescendantDrag(XY origin) override;
 		virtual int32_t OnMouseDown(int32_t btnId_) override;
 		virtual int32_t OnKey(int32_t key_, int32_t action_, int32_t mods_) override;
 		virtual void OnKeyboardFocusLost() override;

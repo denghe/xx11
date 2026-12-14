@@ -510,6 +510,15 @@ namespace xx {
 		mousePos = mp_;
 		UpdateUILayout();
 
+		// A single move can cross both the button edge and the drag threshold.
+		if (auto node = uiHandler.TryGetPointer(); node && node->IsBaseOf<MouseEventHandlerNode>()
+			&& static_cast<MouseEventHandlerNode*>(node)->pressedInScissor) {
+			auto handler = uiHandler.Lock();
+			if (!IsUIInputAllowed(node)) CancelUIMouseHandler();
+			else static_cast<MouseEventHandlerNode*>(node)->OnMouseMove();
+			return;
+		}
+
 		// search
 		uiGrid.ForeachPoint(uiGrid.worldSize * 0.5f + mousePos);
 
@@ -605,8 +614,10 @@ namespace xx {
 		if (!mouse[idx]) return;
 		auto handler = uiHandler.Lock();
 		mouse[idx].Release();
-		if (handler && IsUIInputAllowed(handler.pointer) && handler->IsBaseOf<MouseEventHandlerNode>()) {
-			static_cast<MouseEventHandlerNode*>(handler.pointer)->OnMouseUp(idx);
+		if (handler && handler->IsBaseOf<MouseEventHandlerNode>()) {
+			auto target = static_cast<MouseEventHandlerNode*>(handler.pointer);
+			if (IsUIInputAllowed(target)) target->OnMouseUp(idx);
+			else if (target->pressedInScissor) CancelUIMouseHandler();
 		}
 	}
 

@@ -240,6 +240,21 @@ namespace logview_smoke {
             check(button->indexAtUiGrid != -1 && registered(pulse.pointer)
                 && pulse->updates > pulseCount && clicks == 1,
                 "LogView returning to a row resumes updates and permits its button to click");
+            view->SetInertiaEnabled(false);
+            auto beforeDrag = view->GetScrollOffset();
+            game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+            auto captured = game.uiHandler.TryGetPointer() == button.pointer && button->pressedInScissor;
+            game.HandleMouseMove(game.mousePos + xx::XY{ 0, 8 });
+            view->Update();
+            auto transferred = game.uiHandler.TryGetPointer() == view.pointer;
+            check(captured && transferred && closeTo(view->GetScrollOffset() - beforeDrag, 8),
+                std::format("LogView takes over a button drag including the initial movement (from {} to {})",
+                    beforeDrag, view->GetScrollOffset()));
+            game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+            view->Update();
+            check(!game.uiHandler && !button->pressedInScissor && clicks == 1,
+                "releasing the LogView drag does not activate the button");
+            view->ScrollToTop();
             root->enabled = false;
             view->Update();
             check(button->indexAtUiGrid == -1 && !registered(pulse.pointer),

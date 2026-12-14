@@ -239,7 +239,7 @@ namespace ui_input_smoke {
             check(added->alpha == .75f && low->alpha == 1.f, "a copied callback survives replacement");
             added->LostFocus();
             check(added->alpha == .5f, "button restores normal appearance on focus loss");
-            auto custom = root->Make<xx::Button>();
+            auto custom = root->Make<LayoutProbe<xx::Button>>();
             custom->BeginInit(1, { -500, -500 }, 0, { 30, 30 });
             auto child = custom->Make<xx::Image>();
             custom->onStateChanged = [](xx::Button& b, xx::UIState s) {
@@ -251,12 +251,29 @@ namespace ui_input_smoke {
             check(child->z == 1 && !child->visible, "Commit applies the initial state after assembling custom button parts");
             custom->selected = true;
             custom->FillTransRecursive();
+            auto highlightedLayouts = custom->layoutCalls;
+            custom->SetFocus();
+            check(custom->focused && owns(custom) && custom->layoutCalls == highlightedLayouts,
+                "selected button captures focus without laying out the highlighted subtree again");
+            custom->LostFocus();
+            check(!custom->focused && !game.uiHandler && custom->layoutCalls == highlightedLayouts,
+                "selected button releases focus without repeating highlight layout");
             custom->hovered = true;
             custom->FillTransRecursive();
             check(child->z == 2 && child->visible, "hover on a selected button does not reapply highlight");
             custom->SetEnabledRecursive(false);
             custom->FillTransRecursive();
             check(child->z == 3 && !child->visible, "disabled takes priority over highlight");
+            custom->SetEnabledRecursive(true);
+            custom->selected = custom->hovered = false;
+            custom->FillTransRecursive();
+            auto normalLayouts = custom->layoutCalls;
+            custom->SetFocus();
+            check(custom->layoutCalls == normalLayouts + 1 && child->visible,
+                "focus refreshes the custom button when its appearance changes to highlight");
+            custom->LostFocus();
+            check(custom->layoutCalls == normalLayouts + 2 && !child->visible,
+                "focus loss refreshes the custom button when its appearance returns to normal");
             custom->SwapRemove();
             added->SwapRemove();
         }
@@ -1412,6 +1429,90 @@ namespace ui_input_smoke {
             game.uiHandler.Reset();
             game.uiAutoUpdates.Clear();
             game.uiDefaults.scrollView = std::move(savedScrollDefaults);
+        }
+
+        reset();
+        {
+            int clicks{};
+            auto buttonRoot = xx::MakeShared<xx::Node>();
+            buttonRoot->InitRoot(1);
+            auto plain = buttonRoot->Make<xx::Button>();
+            plain->Init(2000, { -600, -200 }, 0, { 80, 40 });
+            plain->onClicked = [&] { ++clicks; };
+            game.HandleMouseMove(plain->trans()({ 40, 20 }));
+            game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+            check(clicks == 1, "ordinary button clicks immediately on left press");
+            game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+            plain->Update();
+            check(clicks == 1, "ordinary button does not click again on release or update");
+            plain->onClicked = {};
+            game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+            game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+            check(!game.uiHandler && clicks == 1, "ordinary button safely accepts an empty callback");
+
+            auto view = buttonRoot->Make<xx::ScrollView>();
+            view->Init(2000, { -600, -400 }, 0, 1, { 200, 160 }, { 200, 320 });
+            auto button = view->MakeContent<xx::Button>();
+            button->Init(2100, { 50, 220 }, 0, { 80, 40 });
+            button->onClicked = [&] { ++clicks; };
+            auto start = button->trans()({ 40, 20 });
+            auto press = [&](xx::XY pos) {
+                clicks = 0;
+                game.mousePos = pos;
+                game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+                check(owns(button) && button->pressedInScissor && !clicks, "scroll button captures left press without clicking");
+            };
+            auto release = [&] {
+                game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+                button->Update();
+            };
+            press(start);  // No preceding hover event.
+            game.HandleMouseMove(start + xx::XY{ 3, 0 });
+            check(owns(button) && !clicks, "three units of movement keep the scroll button pressed");
+            game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+            check(clicks == 1, "scroll button clicks immediately on release");
+            button->Update();
+            check(clicks == 1 && !button->pressedInScissor, "scroll button update does not repeat the click");
+
+            clicks = 0;
+            game.HandleMouseMove(start);
+            game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_RIGHT);
+            button->Update();
+            game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_RIGHT);
+            button->Update();
+            check(!clicks && !button->pressedInScissor, "right click never activates a scroll button");
+
+            auto edge = button->trans()({ 1, 20 });
+            press(edge);
+            game.HandleMouseMove(button->trans()({ -1, 20 }));
+            game.HandleMouseMove(edge);
+            release();
+            check(!clicks && !button->pressedInScissor, "leaving and reentering within one frame below the drag threshold cancels the click");
+            press(start);
+            button->enabled = false;
+            game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+            check(!clicks && !button->pressedInScissor && !owns(button), "disabled scroll button cancels capture on release before update");
+            button->enabled = true;
+            button->Update();
+            check(!clicks && !button->pressedInScissor, "disabling a pressed scroll button cancels the click");
+            press(start);
+            button->LostFocus();
+            release();
+            check(!clicks && !button->pressedInScissor, "losing focus cancels a pending scroll button click");
+
+            button->onClicked = {};
+            press(start);
+            game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+            check(!button->pressedInScissor, "scroll button safely releases with an empty callback");
+            button->onClicked = [&] { ++clicks; };
+            press(edge);
+            game.HandleMouseMove(edge - xx::XY{ 4, 0 });
+            check(owns(view) && view->mouseDownPos == edge && !button->pressedInScissor,
+                "one move past the button edge transfers capture and the original press position to the scroll view");
+            release();
+            view->Update();
+            check(!clicks, "releasing a transferred drag does not click the scroll button");
+            game.SetUIKeyboardHandler({});
         }
 
         reset();
@@ -3720,10 +3821,12 @@ namespace ui_input_smoke {
                     game.BaseUpdate();
                     auto hoveredHand = game.uiCursor.tex == handTexture;
                     game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+                    check(hoveredHand && weakLink && !aliveAfterRemoval, "clipped Link waits for release before invoking its callback");
                     game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
+                    check(aliveAfterRemoval && !weakLink,
+                        "a self-removing clipped Link survives its release callback and is destroyed before Update");
                     game.BaseUpdate();
-                    check(hoveredHand && aliveAfterRemoval && !weakLink && game.uiCursor.tex == arrowTexture,
-                        "a clipped Link removed by its click callback survives through Update and leaves the default arrow");
+                    check(game.uiCursor.tex == arrowTexture, "removing the clipped Link restores the default arrow");
                 }
                 game.uiCursor = std::move(previousCursor);
                 game.uiCursor_arrow = std::move(previousArrow);

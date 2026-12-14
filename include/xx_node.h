@@ -151,6 +151,8 @@ namespace xx {
         Node* FindTopESCHandler();
         virtual void HandleESC();								// Override if needed.
         virtual void OnDescendantMouseDown() {};
+        // A clipped control yielded its left drag. The origin is in world coordinates.
+        virtual void OnDescendantDrag(XY origin) {}
         void TryRegisterAutoUpdate();
         // Layout registration is independent of input updates and modal filtering.
         void TryRegisterLayoutUpdate();

@@ -69,6 +69,7 @@ namespace xx {
 		Scale9& RefBackground() { return background; }
 
 		void SetFocus() override;
+		bool CanYieldFocus() const override { return dragging == Parts::None && InteractionNode::CanYieldFocus(); }
 		virtual int32_t OnMouseDown(int32_t btnId_) override;
 		int32_t OnMouseMove() override;
 		int32_t Update() override;

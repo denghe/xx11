@@ -8,22 +8,27 @@ namespace xx {
 
 		virtual void SetFocus();
 		virtual void LostFocus();
+		// Keep capture until an active press or drag has finished its cleanup.
+		virtual bool CanYieldFocus() const { return !pressedInScissor; }
 	};
 
 	struct ButtonBase : InteractionNode {
 		static constexpr uint32_t cTypeId{ 0x00001111 };
 		// Interaction only; derived controls provide drawing and appearance.
 
-		// Assign a callback.
-		std::function<void()> onClicked = [] {
-			printf("Button onClicked\n");
-		};
+		// Ordinary buttons click on press. Clipped buttons wait for a valid release.
+		std::function<void()> onClicked;
 
 		ButtonBase& Init(int64_t z_, XY position_, XY anchor_, XY size_);
 
-		virtual int32_t OnMouseDown(int32_t btnId_) override;
-		virtual int32_t OnMouseMove() override;
-		virtual int32_t Update() override;
+		int32_t OnMouseDown(int32_t btnId_) override;
+		int32_t OnMouseMove() override;
+		int32_t OnMouseUp(int32_t btnId_) override;
+		int32_t Update() override;
+
+	protected:
+		XY mouseDownPos{};
+		bool ExceededDragThreshold() const;
 	};
 
 	// A free-form button has no prescribed children. Assemble them before Commit.

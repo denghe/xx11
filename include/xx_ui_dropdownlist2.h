@@ -11,7 +11,7 @@ namespace xx {
 		int32_t idx{ -1 };
 		bool highLight{}, pressed{};
 		float hoverBackgroundBrightness{};
-		XY mouseDownPos{};
+		using ButtonBase::mouseDownPos;
 		void (*onStateChanged)(DropDownList2Item&, UIState){};
 
 		void Init(int64_t z_, Weak<DropDownList2> owner_, int32_t idx_);
@@ -73,9 +73,6 @@ namespace xx {
 		Scale9& RefPopupBackground() const { return RefPopupScrollView().RefBackground(); }
 		Background& RefPopupDismissArea() const;
 		void TransUpdate() override;
-		int32_t OnMouseDown(int32_t btnId_) override;
-		int32_t OnMouseMove() override;
-		int32_t OnMouseUp(int32_t btnId_) override;
 		int32_t Update() override;
 		~DropDownList2() override;
 
@@ -83,7 +80,6 @@ namespace xx {
 		Weak<Node> popupLayer;
 		XY lastScreenMin{}, lastScreenMax{};
 		float lastMaxPopupHeight{};
-		XY mouseDownPos{};
 		bool popupLayoutValid{ true };
 		bool UpdatePopupLayout();
 		void EnsureSelectedVisible();
