@@ -243,7 +243,7 @@ namespace logview_smoke {
             game.HandleMouseMove(button->trans()({ 50, 15 }));
             game.BaseUpdate();
             check(!button->RefCheckMark().PosInArea(game.mousePos) && caption.PosInArea(game.mousePos)
-                && button->RefCheckMark().colorplus == 2.f && caption.colorplus == 2.f
+                && button->RefCheckMark().colorplus == 2.f && caption.txt.colorplus == 2.f
                 && button->At<xx::Scale9>(2).s9.colorplus == 2.f,
                 "hovering the caption highlights the entire checkbox row with its original style");
             game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);

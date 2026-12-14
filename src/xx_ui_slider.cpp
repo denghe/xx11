@@ -45,7 +45,7 @@ namespace xx {
 		caption.z = z + 1;
 		caption.anchor = { 0, .5f };
 		caption.position.y = y;
-		caption.color = RGBA8_White;
+		caption.txt.color = RGBA8_White;
 		auto& fill = *Make<SliderFill>();
 		fill.z = z + 1;
 		fill.position = { widthTxtLeft, y };
@@ -57,7 +57,7 @@ namespace xx {
 		label.z = z + 1;
 		label.anchor = { 1, .5f };
 		label.position = { size.x, y };
-		label.color = RGBA8_White;
+		label.txt.color = RGBA8_White;
 		auto& background = *Make<Scale9>();
 		background.z = z;
 		background.size = size;
@@ -73,10 +73,10 @@ namespace xx {
 		auto setLabel = [&](Label& label, XY pos, XY anchor) {
 			label.position = pos;
 			label.anchor = anchor;
-			label.color = cfg.textColor;
-			label.colorplus = cfg.colorplus;
-			label.bmf = font;
-			label.fontSize = h;
+			label.txt.color = cfg.textColor;
+			label.txt.colorplus = cfg.colorplus;
+			label.txt.bmf = font;
+			label.txt.fontSize = h;
 		};
 		setLabel(RefCaption(), cfg.paddings.LeftBottom(), 0);
 		setLabel(RefValueText(), { size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 });
@@ -98,7 +98,7 @@ namespace xx {
 	}
 
 	Slider& Slider::SetColorplus(float v) {
-		RefCaption().colorplus = RefValueText().colorplus = v;
+		RefCaption().txt.colorplus = RefValueText().txt.colorplus = v;
 		RefBackground().s9.colorplus = RefFill().s9.colorplus = RefThumb().s9.colorplus = v;
 		return *this;
 	}
@@ -113,8 +113,8 @@ namespace xx {
 		fill.size.x = std::max(minFillWidth, x - fill.position.x);
 		if (displayedValue != value) {
 			auto& label = RefValueText();
-			label.text.clear();
-			if (label.bmf && valueToString) StringU8ToU32(label.text, valueToString(value));
+			label.txt.text.clear();
+			if (label.txt.bmf && valueToString) StringU8ToU32(label.txt.text, valueToString(value));
 			label.RebuildGlyphs();
 			displayedValue = value;
 		}

@@ -53,9 +53,9 @@ namespace snake_ui_smoke {
             if (node.typeId == xx::CheckBox::cTypeId) attachments = static_cast<xx::CheckBox*>(&node);
             if (node.typeId == xx::LabelButton::cTypeId) {
                 auto* button = static_cast<xx::LabelButton*>(&node);
-                if (button->RefText().text == U"Restart") restart = button;
-                if (button->RefText().text == U"OK") confirmAngles = button;
-                if (button->RefText().text == U"Fit view") fitView = button;
+                if (button->RefText().txt.text == U"Restart") restart = button;
+                if (button->RefText().txt.text == U"OK") confirmAngles = button;
+                if (button->RefText().txt.text == U"Fit view") fitView = button;
             }
             for (auto& child : node.children) self(self, *child);
         };
@@ -167,7 +167,7 @@ namespace snake_ui_smoke {
             auto before = motion.segments;
             input.SetTextEx(text);
             limits(minimum, maximum);
-            check(scene.angleStatus->text == U"Click OK to apply angles", "angle edits request explicit confirmation");
+            check(scene.angleStatus->txt.text == U"Click OK to apply angles", "angle edits request explicit confirmation");
             bool unchanged = before.size() == motion.segments.size();
             for (std::size_t i = 0; i < before.size(); ++i) {
                 unchanged &= gap(before[i].position, motion.segments[i].position) == 0
@@ -187,7 +187,7 @@ namespace snake_ui_smoke {
                     && before[i].angle == motion.segments[i].angle;
             }
             check(unchanged, "invalid confirmation preserves all applied segment transforms");
-            check(scene.angleStatus->text == U"Use 0 <= min <= max <= 360",
+            check(scene.angleStatus->txt.text == U"Use 0 <= min <= max <= 360",
                 "confirming invalid angles presents the validation message");
             chain();
         };
@@ -199,7 +199,7 @@ namespace snake_ui_smoke {
         edit(*scene.maximumInput, "210");
         confirmAngles->onClicked();
         limits(150, 210);
-        check(scene.angleStatus->text.starts_with(U"Applied:"), "confirming corrected input clears the validation error");
+        check(scene.angleStatus->txt.text.starts_with(U"Applied:"), "confirming corrected input clears the validation error");
 
         // The new minimum may temporarily exceed the previously applied maximum.
         edit(*scene.minimumInput, "220");

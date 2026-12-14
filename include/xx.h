@@ -23,6 +23,7 @@
 #include "xx_camera.h"
 #include "xx_node.h"
 #include "xx_bmfont.h"
+#include "xx_bmtext.h"
 #include "xx_input.h"
 #include "xx_embeds.h"
 #include "xx_sound.h"

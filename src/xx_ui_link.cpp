@@ -16,8 +16,8 @@ namespace xx {
 		auto& label = *Make<Label>();
 		label.z = z + 1;
 		label.anchor = 0;
-		label.fontSize = fontSize_;
-		label.color = RGBA8_White;
+		label.txt.fontSize = fontSize_;
+		label.txt.color = RGBA8_White;
 		return *this;
 	}
 
@@ -27,14 +27,14 @@ namespace xx {
 		underlineThickness = cfg.underlineThickness;
 		underlineOffset = cfg.underlineOffset;
 		auto& label = RefText();
-		label.colorplus = cfg.colorplus;
-		label.color = cfg.textColor;
-		label.bmf = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
+		label.txt.colorplus = cfg.colorplus;
+		label.txt.color = cfg.textColor;
+		label.txt.bmf = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
 		return *this;
 	}
 
 	Link& Link::SetColorplus(float v) {
-		RefText().colorplus = v;
+		RefText().txt.colorplus = v;
 		return *this;
 	}
 
@@ -83,17 +83,16 @@ namespace xx {
 		if (children.Empty()) return;
 		if (underlineThickness <= 0) return;
 		auto& label = RefText();
-		if (!label.IsShown() || label.chars.Empty()) return;
+		if (!label.IsShown() || label.txt.chars.Empty()) return;
 		auto& g = *GameBase::instance;
 		auto& frame = g.uiTextInputRect;
 		if (!frame) return;
-		auto bottom = label.chars[0].offset.y;
-		for (auto& c : label.chars) bottom = std::min(bottom, c.offset.y);
+		auto bottom = label.txt.glyphMin.y;
 		auto pos = label.worldMinXY + XY{ 0, bottom - underlineOffset - underlineThickness } * label.worldScale;
 		auto scale = XY{ label.size.x, underlineThickness } * label.worldScale / frame.Size();
-		auto color = label.color;
+		auto color = label.txt.color;
 		color.a = (uint8_t)(color.a * label.alpha);
-		g.Quad().Draw(frame, frame.uvRect, pos, 0, scale, 0, label.colorplus, color);
+		g.Quad().Draw(frame, frame.uvRect, pos, 0, scale, 0, label.txt.colorplus, color);
 	}
 
 }

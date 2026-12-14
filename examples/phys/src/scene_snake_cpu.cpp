@@ -145,7 +145,7 @@ void SceneSnakeCpu::Init() {
         control->SetMaxLength(12).SetText(text);
         control->onChanged = [this](std::string const&) {
             angleStatus->SetText("Click OK to apply angles");
-            angleStatus->color = muted;
+            angleStatus->txt.color = muted;
             angleStatus->FillTrans();
         };
         control->onSubmit = [this](std::string const&) { ApplyAngles(); };
@@ -189,10 +189,10 @@ void SceneSnakeCpu::ApplyAngles() {
             motion.Repose();
         }
         angleStatus->SetText(std::format("Applied: {:g} - {:g} deg", minimum, maximum));
-        angleStatus->color = accent;
+        angleStatus->txt.color = accent;
     } else {
         angleStatus->SetText("Use 0 <= min <= max <= 360");
-        angleStatus->color = red;
+        angleStatus->txt.color = red;
     }
     angleStatus->FillTrans();
 }

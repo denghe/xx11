@@ -21,7 +21,7 @@ namespace xx {
 		float checkerSize{ 8.f };        // preview / alpha bar checker cell size
 		float borderThickness{ 1.f };    // 0 disables the region borders
 		float markerSize{ 12.f };        // saturation / value marker size
-		float fontSize{ 16.f };          // initial size. Edit RefHexText().fontSize and Commit after BeginInit.
+		float fontSize{ 16.f };          // initial size. Edit RefHexText().txt.fontSize and Commit after BeginInit.
 		bool alphaEnabled{ true };       // false forces opaque colors, including on layout changes
 		bool showHexText{ true };
 		bool callbackWhenDragging{};     // true: onChanged also fires while dragging

@@ -94,7 +94,7 @@ namespace taskbar_smoke {
                 };
                 auto windowCfg = defaults.window;
                 windowCfg.onStateChanged = [](xx::Window& w, xx::UIState state) {
-                    w.RefTitle().color = state == xx::UIState::Disabled ? 0xFF0000_rgb : 0xFFFFFF_rgb;
+                    w.RefTitle().txt.color = state == xx::UIState::Disabled ? 0xFF0000_rgb : 0xFFFFFF_rgb;
                 };
                 bar->Init(10000, taskCfg);
                 window->Init(100, {}, {}, { 320, 200 }, "State", windowCfg);
@@ -102,12 +102,12 @@ namespace taskbar_smoke {
             bar->selected = true;
             window->SetEnabledRecursive(false);
             root->FillTransRecursive();
-            check(bar->size.y == 64 && window->RefTitle().color == 0xFF0000_rgb,
+            check(bar->size.y == 64 && window->RefTitle().txt.color == 0xFF0000_rgb,
                 "taskbar and window state callbacks survive their local defaults and run before layout");
             bar->selected = false;
             window->SetEnabledRecursive(true);
             root->FillTransRecursive();
-            check(bar->size.y == 48 && window->RefTitle().color == 0xFFFFFF_rgb,
+            check(bar->size.y == 48 && window->RefTitle().txt.color == 0xFFFFFF_rgb,
                 "taskbar and window restore their normal state");
         }
 

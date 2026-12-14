@@ -72,7 +72,7 @@ namespace dropdownlist_smoke {
         auto ordered = [&](xx::DropDownList& control) {
             for (int32_t i = 0; i < control.items.len; ++i) {
                 auto row = control.ItemsAt(i);
-                if (row->idx != i || row->RefText().text != control.items[i]) return false;
+                if (row->idx != i || row->RefText().txt.text != control.items[i]) return false;
                 if (i && row->worldMaxXY.y >= control.ItemsAt(i - 1)->worldMaxXY.y) return false;
             }
             return true;
@@ -87,8 +87,8 @@ namespace dropdownlist_smoke {
             control->items.Emplace(U"A");
             control->InitEnd();
             control->PopList();
-            check(control->RefSelectedText().bmf == font && control->itemDefaults.font == font
-                && control->IsOpen() && control->ItemsAt(0)->RefText().bmf == font,
+            check(control->RefSelectedText().txt.bmf == font && control->itemDefaults.font == font
+                && control->IsOpen() && control->ItemsAt(0)->RefText().txt.bmf == font,
                 "DropDownList captures the fallback font for its field and delayed rows");
             control->CloseList();
             control->SwapRemove();
@@ -174,8 +174,8 @@ namespace dropdownlist_smoke {
 
         {
             auto control = make(*root, { -100, 200 }, { 200, 40 });
-            check(control->RefSelectedText().color.a == 255
-                && control->RefSelectedText().text == control->items[0],
+            check(control->RefSelectedText().txt.color.a == 255
+                && control->RefSelectedText().txt.text == control->items[0],
                 "DropDownList renders its selected field text with an opaque label");
             auto original = defaults;
             defaults.dropDownListItem = {};
@@ -184,13 +184,13 @@ namespace dropdownlist_smoke {
             control->PopList();
             auto& view = control->RefPopupScrollView();
             auto first = control->ItemsAt(0);
-            check(first->RefText().bmf == font && first->RefSelectionMarker().color == 0x00FF00_rgb
+            check(first->RefText().txt.bmf == font && first->RefSelectionMarker().color == 0x00FF00_rgb
                 && view.RefBackground().s9.color == 0xFFFFFF_rgb && view.barDefaults.scrollBarWidth == 8,
                 "DropDownList keeps the initial row, popup and scrollbar inputs until the popup opens");
             defaults = original;
             first->SetHighLight(true);
-            check(first->RefText().colorplus == 3.f && first->RefSelectionMarker().colorplus == 3.f
-                && control->RefSelectedText().colorplus == 1.f && control->ItemsAt(1)->RefText().colorplus == 1.f,
+            check(first->RefText().txt.colorplus == 3.f && first->RefSelectionMarker().colorplus == 3.f
+                && control->RefSelectedText().txt.colorplus == 1.f && control->ItemsAt(1)->RefText().txt.colorplus == 1.f,
                 "DropDownList highlights only the hovered item");
             first->SetHighLight(false);
             check(!control->popupAbove && closeTo(view.worldSize.y, 300) && insideScreen(view)
@@ -202,9 +202,9 @@ namespace dropdownlist_smoke {
             auto selected = control->ItemsAt(19);
             check(selected->worldMinXY.y >= view.worldMinXY.y - 0.001f
                 && selected->worldMaxXY.y <= view.worldMaxXY.y + 0.001f
-                && control->RefSelectedText().text == control->items[19]
+                && control->RefSelectedText().txt.text == control->items[19]
                 && selected->RefSelectionMarker().color == 0x00FF00_rgb
-                && first->RefSelectionMarker().color == 0xFFFFFF_rgb && first->RefText().colorplus == 1.f,
+                && first->RefSelectionMarker().color == 0xFFFFFF_rgb && first->RefText().txt.colorplus == 1.f,
                 "DropDownList programmatic selection scrolls the selected row into view");
             control->selected = true;
             control->FillTransRecursive();
@@ -386,7 +386,7 @@ namespace dropdownlist_smoke {
             game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
             game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
             check(!control->IsOpen() && control->selectedIndex == 2 && changes == 1 && closes == 1
-                && control->RefSelectedText().text == control->items[2] && !game.uiHandler,
+                && control->RefSelectedText().txt.text == control->items[2] && !game.uiHandler,
                 "DropDownList release on a clicked row commits once updates its label and removes capture");
             control->PopList();
             game.HandleMouseMove({ 390, -290 });
@@ -505,7 +505,7 @@ namespace dropdownlist_smoke {
             auto empty = make(*root, { -100, 100 }, { 200, 40 }, 0);
             empty->PopList();
             empty->SetSelectedIndex(0);
-            check(empty->selectedIndex == -1 && empty->RefSelectedText().text.empty() && !empty->IsOpen(),
+            check(empty->selectedIndex == -1 && empty->RefSelectedText().txt.text.empty() && !empty->IsOpen(),
                 "DropDownList empty items keep an empty selection and never open a popup");
             empty->SwapRemove();
             auto shortList = make(*root, { -100, 100 }, { 200, 40 }, 2);

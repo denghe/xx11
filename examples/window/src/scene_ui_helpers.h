@@ -54,7 +54,7 @@ namespace scene_ui {
 			void ApplyLayout() override {
 				xx::CheckBox::ApplyLayout();
 				if (children.len < 3) return;
-				At<xx::Label>(1).colorplus = At<xx::Scale9>(2).s9.colorplus = RefCheckMark().colorplus;
+				At<xx::Label>(1).txt.colorplus = At<xx::Scale9>(2).s9.colorplus = RefCheckMark().colorplus;
 			}
 		};
 		auto box = parent.Make<Row>();

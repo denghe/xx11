@@ -75,9 +75,9 @@ namespace xx {
 
 		auto& label = *Make<Label>();
 		label.z = z + 1;
-		label.fontSize = fontSize;
+		label.txt.fontSize = fontSize;
 		label.anchor = { .5f, 0 };
-		label.color = RGBA8_White;
+		label.txt.color = RGBA8_White;
 		labelText.clear();
 		return *this;
 	}
@@ -93,15 +93,15 @@ namespace xx {
 		checkerColor0 = cfg.checkerColor0;
 		checkerColor1 = cfg.checkerColor1;
 		auto& label = RefHexText();
-		label.color = cfg.textColor;
-		label.bmf = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
-		label.colorplus = cfg.colorplus;
+		label.txt.color = cfg.textColor;
+		label.txt.bmf = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
+		label.txt.colorplus = cfg.colorplus;
 		return *this;
 	}
 
 	ColorPicker& ColorPicker::Commit() {
 		auto& label = RefHexText();
-		if (!label.bmf) {
+		if (!label.txt.bmf) {
 			label.Clear();
 			labelText.clear();
 		}
@@ -111,7 +111,7 @@ namespace xx {
 	}
 
 	ColorPicker& ColorPicker::SetColorplus(float v) {
-		background.s9.colorplus = RefHexText().colorplus = v;
+		background.s9.colorplus = RefHexText().txt.colorplus = v;
 		return *this;
 	}
 
@@ -183,11 +183,11 @@ namespace xx {
 
 	float ColorPicker::HexHeight() const {
 		if (!showHexText || previewWidth <= 0) return 0;
-		return children.Empty() ? fontSize : static_cast<Label const&>(*children[0]).fontSize;
+		return children.Empty() ? fontSize : static_cast<Label const&>(*children[0]).txt.fontSize;
 	}
 
 	bool ColorPicker::CanShowHex() const {
-		return visible && layoutValid && HexHeight() > 0 && static_cast<Label const&>(*children[0]).bmf;
+		return visible && layoutValid && HexHeight() > 0 && static_cast<Label const&>(*children[0]).txt.bmf;
 	}
 
 	XY ColorPicker::GetMinSize() const {
@@ -247,7 +247,7 @@ namespace xx {
 
 	bool ColorPicker::UpdateHexText() {
 		auto& label = RefHexText();
-		if (!label.visible || !label.bmf) return false;
+		if (!label.visible || !label.txt.bmf) return false;
 		auto txt = GetColorText();
 		if (txt == labelText) return false;
 		labelText = std::move(txt);
@@ -292,12 +292,12 @@ namespace xx {
 		auto& label = RefHexText();
 		auto input = Make<HexEditor>();
 		TextInputDefaults cfg;
-		cfg.font = label.bmf;
-		cfg.textColor = label.color;
+		cfg.font = label.txt.bmf;
+		cfg.textColor = label.txt.color;
 		input->alpha = label.alpha;
-		input->Init(label.z, textPos, { .5f, 0 }, { previewWidth, HexHeight() }, label.fontSize, cfg);
+		input->Init(label.z, textPos, { .5f, 0 }, { previewWidth, HexHeight() }, label.txt.fontSize, cfg);
 		input->SetText(ToHex(color, alphaEnabled)).SelectAll();
-		input->onChanged = [p = input.pointer, normal = label.color](auto const&) { p->color = normal; };
+		input->onChanged = [p = input.pointer, normal = label.txt.color](auto const&) { p->color = normal; };
 		input->onSubmit = [p = input.pointer](auto const& text) { p->Submit(text); };
 		input->SetFocus();
 		if (!input->focused) {

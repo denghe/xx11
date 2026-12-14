@@ -49,14 +49,14 @@ namespace {
 	struct PanelLabel : xx::Label {
 		void Draw() override {
 			auto& q = gg.Quad();
-			auto scale = worldScale * baseScale;
+			auto scale = worldScale * txt.baseScale;
 			auto draw = [&](XY offset, xx::RGBA8 tint) {
-				for (auto& ch : chars) {
+				for (auto& ch : txt.chars) {
 					q.Draw(ch.texId, ch.uvRect, worldMinXY + ch.offset * worldScale + offset,
 						0, scale, 0, 1, tint);
 				}
 			};
-			bool heading = fontSize >= 16;
+			bool heading = txt.fontSize >= 16;
 			auto stroke = scale.y * (heading ? .55f : .4f);
 			if (heading) {
 				for (auto d : { XY{-1, 0}, XY{0, 1}, XY{2, 0}, XY{0, -2}, XY{1, -2} }) {
@@ -64,9 +64,9 @@ namespace {
 				}
 			}
 			else draw({ 0, -worldScale.y }, colors::textOutline);
-			draw({ stroke, 0 }, color);
-			draw({ 0, -stroke }, color);
-			draw({}, color);
+			draw({ stroke, 0 }, txt.color);
+			draw({ 0, -stroke }, txt.color);
+			draw({}, txt.color);
 		}
 	};
 
@@ -180,14 +180,14 @@ void SceneSettings::BuildPanel() {
 		thumb.size = 12;
 		auto& label = s->RefValueText();
 		label.z = textLayer;
-		label.bmf = font;
-		label.fontSize = 12;
+		label.txt.bmf = font;
+		label.txt.fontSize = 12;
 		s->onStateChanged = [](xx::Slider& slider, xx::UIState state) {
 			auto highlight = state == xx::UIState::Highlight;
 			auto disabled = state == xx::UIState::Disabled;
 			slider.SetColorplus(disabled ? .5f : 1.f);
-			slider.RefValueText().color = highlight ? colors::accent : colors::textPrimary;
-			if (!disabled) slider.RefValueText().colorplus = 1.15f;
+			slider.RefValueText().txt.color = highlight ? colors::accent : colors::textPrimary;
+			if (!disabled) slider.RefValueText().txt.colorplus = 1.15f;
 			if (highlight) slider.RefFill().s9.colorplus = 1.25f;
 		};
 		s->callbackWhenBlockMoving = true;

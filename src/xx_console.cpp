@@ -222,7 +222,7 @@ namespace xx {
         auto& copyText = copyButton->RefText();
         copyText.anchor = { .5f, .5f };
         copyText.position = copyButton->size * .5f;
-        copyText.fontSize = fontSize * (copyWidth / cCopyWidth);
+        copyText.txt.fontSize = fontSize * (copyWidth / cCopyWidth);
         copyText.RebuildGlyphs();
         root->FillTransRecursive();
         Rebuild();

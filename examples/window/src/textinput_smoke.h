@@ -61,7 +61,7 @@ namespace textinput_smoke {
             };
             picker->BeginInit(50, 0, 0, { 240, 160 }).SetDefaults(cfg);
             picker->RefHexText().z = 123;
-            picker->RefHexText().fontSize = 17;
+            picker->RefHexText().txt.fontSize = 17;
             picker->Commit();
             cfg = {};
             auto scheduled = [&] {
@@ -71,16 +71,16 @@ namespace textinput_smoke {
             };
             auto inside = picker->worldMinXY + xx::XY{ 40, 80 };
             auto outside = picker->worldMinXY - xx::XY{ 20, 20 };
-            check(!scheduled() && picker->RefHexText().bmf == font && picker->RefHexText().z == 123,
+            check(!scheduled() && picker->RefHexText().txt.bmf == font && picker->RefHexText().z == 123,
                 "ColorPicker keeps its initialized label without idle updates");
             game.HandleMouseMove(inside);
             game.UpdateUI();
-            check(scheduled() == 1 && picker->focused && picker->RefHexText().colorplus == 2.f
+            check(scheduled() == 1 && picker->focused && picker->RefHexText().txt.colorplus == 2.f
                 && picker->RefBackground().s9.colorplus == 2.f,
                 "ColorPicker hover schedules one update and highlights the label and background");
             game.HandleMouseMove(outside);
             game.UpdateUI();
-            check(!scheduled() && !picker->focused && picker->RefHexText().colorplus == 1.f,
+            check(!scheduled() && !picker->focused && picker->RefHexText().txt.colorplus == 1.f,
                 "ColorPicker hover exit restores brightness and unregisters updates");
             int changes{};
             picker->onChanged = [&](xx::RGBA8) { ++changes; };
@@ -92,7 +92,7 @@ namespace textinput_smoke {
             game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
             game.UpdateUI();
             check(captured && !scheduled() && !picker->focused && changes == 1
-                && picker->RefHexText().z == 123 && picker->RefHexText().bmf == font && picker->RefHexText().fontSize == 17,
+                && picker->RefHexText().z == 123 && picker->RefHexText().txt.bmf == font && picker->RefHexText().txt.fontSize == 17,
                 "ColorPicker direct press tracks a drag outside and unregisters on release");
 
             auto at = [&](float x, float y) { return picker->worldMinXY + xx::XY{ x, y } * picker->worldScale; };
@@ -109,7 +109,7 @@ namespace textinput_smoke {
             game.HandleMouseMove(outside);
             game.UpdateUI();
             check(picker->color == xx::RGBA8{ 255, 0, 0, 128 } && changes == 1 && !scheduled()
-                && picker->RefHexText().text == U"#FF000080",
+                && picker->RefHexText().txt.text == U"#FF000080",
                 "ColorPicker samples a fast drag at release before another move or UI update");
 
             int formats{};
@@ -123,7 +123,7 @@ namespace textinput_smoke {
             release();
             game.UpdateUI();
             check(picker->color == xx::RGBA8{ 0, 255, 255, 128 } && changes == 2 && formats == initialFormats
-                && picker->RefHexText().text == U"#00FFFF",
+                && picker->RefHexText().txt.text == U"#00FFFF",
                 "ColorPicker skips stationary drag work and avoids a duplicate live callback on release");
             press(at(120, 46));
             game.UpdateUI();
@@ -136,7 +136,7 @@ namespace textinput_smoke {
 
             picker->colorToString = {};
             picker->SetColorEx(picker->color).SetHSVEx(1. / 3, 1, 1);
-            check(changes == 3 && picker->RefHexText().text == U"#00FF0080",
+            check(changes == 3 && picker->RefHexText().txt.text == U"#00FF0080",
                 "ColorPicker same-value setters refresh the formatter without notifications");
             picker->SetColor(xx::RGBA8_Black);
             auto retained = picker->hue == 1. / 3 && picker->saturation == 1;
@@ -187,7 +187,7 @@ namespace textinput_smoke {
             type(U"#AbcdEF20");
             submit();
             check(!game.GetUIKeyboardHandler() && picker->children.len == 1 && label.visible
-                && label.text == U"#ABCDEF20" && picker->color == xx::RGBA8{ 171, 205, 239, 32 } && changes == 1,
+                && label.txt.text == U"#ABCDEF20" && picker->color == xx::RGBA8{ 171, 205, 239, 32 } && changes == 1,
                 "ColorPicker applies mixed-case RGBA hex with Enter and restores the label");
             edit();
             type(U"102030");

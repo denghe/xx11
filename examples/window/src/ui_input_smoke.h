@@ -8,6 +8,7 @@
 #include "taskbar_smoke.h"
 #include "hover_cache_smoke.h"
 #include "layout_update_smoke.h"
+#include "bmtext_smoke.h"
 
 namespace ui_input_smoke {
 
@@ -38,7 +39,7 @@ namespace ui_input_smoke {
         void ChangeFont(bool alternate) {
             SetPaddings(alternate ? alternatePadding : normalPadding);
             auto& text = RefText();
-            text.bmf = alternate ? alternateFont : normalFont;
+            text.txt.bmf = alternate ? alternateFont : normalFont;
             text.RebuildGlyphs();
         }
     };
@@ -1936,13 +1937,13 @@ namespace ui_input_smoke {
                     presetDropdown->InitBegin(1, 0, 0, { 200, 100 }, presetDefaults);
                     presetDropdown->InitEnd();
                     check(game.uiDefaults.slider.font == firstDefaults.slider.font
-                        && presetLabel->bmf == presetDefaults.font
+                        && presetLabel->txt.bmf == presetDefaults.font
                         && presetScale9->s9.color == 0x0000FF_rgb && presetScale9->s9.texScale == xx::XY{ 3, 3 }
                         && presetButton->children.Empty()
                         && presetSlider->RefFill().s9.color == 0x00FF00_rgb
-                        && presetSlider->RefCaption().bmf == presetDefaults.slider.font
+                        && presetSlider->RefCaption().txt.bmf == presetDefaults.slider.font
                         && presetDropdown->RefBackground().s9.color == 0x00FF00_rgb
-                        && presetDropdown->RefSelectedText().bmf == presetDefaults.dropDownList.font,
+                        && presetDropdown->RefSelectedText().txt.bmf == presetDefaults.dropDownList.font,
                         pass == 0 ? "Init preserves explicit presets and applies the supplied drawing inputs"
                             : "repeated Init preserves explicitly supplied appearance");
                 }
@@ -1950,7 +1951,7 @@ namespace ui_input_smoke {
 
             auto labelButton = configRoot->Make<FontButton>();
             labelButton->Init(1, 0, 0, 20, "AA");
-            check(labelButton->layoutCalls == 1 && labelButton->RefText().chars.len == 2
+            check(labelButton->layoutCalls == 1 && labelButton->RefText().txt.chars.len == 2
                 && labelButton->size == labelButton->RefText().size + firstDefaults.labelButton.paddings.Total()
                 && labelButton->RefBackground().worldSize == labelButton->worldSize
                 && labelButton->indexAtUiGrid != -1 && labelButton->PosInArea(labelButton->worldMaxXY - 1),
@@ -2056,8 +2057,8 @@ namespace ui_input_smoke {
                 check(local->value && changes == 1 && clicks == 1 && local->states == 3 && mark.colorplus == .5f
                     && mark.frame.uvRect.x == 8 && mark.z == 9 && mark.color == 0x00FF00_rgb && mark.anchor == xx::XY{ 1, 0 }
                     && mark.position == xx::XY{ 118, 0 } && mark.size == xx::XY{ 16, 12 } && mark.worldSize == xx::XY{ 24, 18 }
-                    && local->children.len == 2 && local->children[1].pointer == label.pointer && label->text == U"A"
-                    && label->position == xx::XY{ 3, 2 } && label->z == 10 && label->colorplus == .6f,
+                    && local->children.len == 2 && local->children[1].pointer == label.pointer && label->txt.text == U"A"
+                    && label->position == xx::XY{ 3, 2 } && label->z == 10 && label->txt.colorplus == .6f,
                     "disable overrides selection, ignores clicks and preserves custom mark and caption styling");
                 local->SetEnabledRecursive(true);
                 local->FillTransRecursive();
@@ -2068,7 +2069,7 @@ namespace ui_input_smoke {
                     "clearing onClicked keeps toggling and restores selected brightness independently");
                 local->selected = false;
                 local->FillTransRecursive();
-                check(local->states == 5 && mark.colorplus == .7f && label->colorplus == .6f,
+                check(local->states == 5 && mark.colorplus == .7f && label->txt.colorplus == .6f,
                     "returning to normal updates only the mark once");
                 local->SwapRemove();
             }
@@ -2089,9 +2090,9 @@ namespace ui_input_smoke {
                 fill.size.y = 4;
                 thumb.size = 12;
                 label.z = 10;
-                label.bmf = makeFont(24);
-                label.fontSize = 12;
-                label.color = 0x00FF00_rgb;
+                label.txt.bmf = makeFont(24);
+                label.txt.fontSize = 12;
+                label.txt.color = 0x00FF00_rgb;
                 int formats{}, changes{};
                 local->valueToString = [&](double v) {
                     ++formats;
@@ -2104,20 +2105,20 @@ namespace ui_input_smoke {
                 check(local->indexAtUiGrid == -1 && formats == 0, "BeginInit exposes children before layout and hit registration");
                 local->Commit();
                 check(local->indexAtUiGrid != -1 && changes == 0 && formats == 1
-                    && label.text == U"默认" && label.baseScale == .5f && track.z == 4 && fill.z == 5
+                    && label.txt.text == U"默认" && label.txt.baseScale == .5f && track.z == 4 && fill.z == 5
                     && thumb.z == 6 && label.z == 10 && thumb.position == xx::XY{ 51, 10 } && fill.size == xx::XY{ 48, 4 },
                     "Commit lays out independent slider layers and UTF-8 text without firing a change");
                 local->SetFocus();
                 configRoot->FillTransRecursive();
-                check(formats == 1 && fill.s9.colorplus == 1.25f && label.color == 0x00FF00_rgb,
+                check(formats == 1 && fill.s9.colorplus == 1.25f && label.txt.color == 0x00FF00_rgb,
                     "slider focus and parent layout preserve local styling and skip unchanged formatting");
                 local->SetValueEx(0);
-                check(changes == 1 && label.text == U"0%" && fill.size.x == 2 && thumb.position.x == 5,
+                check(changes == 1 && label.txt.text == U"0%" && fill.size.x == 2 && thumb.position.x == 5,
                     "a zero slider value retains the explicit fill outset");
                 local->LostFocus();
                 local->SetValueEx(1);
                 local->Resize(1.5f);
-                check(changes == 2 && formats == 3 && label.text == U"100%" && label.z == 10
+                check(changes == 2 && formats == 3 && label.txt.text == U"100%" && label.z == 10
                     && fill.size == xx::XY{ 94, 4 } && fill.s9.colorplus == 1.f && thumb.position.x == 97
                     && thumb.worldSize == xx::XY{ 18, 18 } && track.s9.color == 0x0000FF_rgb
                     && track.worldSize == xx::XY{ 150, 12 } && styledSlider->RefFill().size.x == 5,
@@ -2133,7 +2134,7 @@ namespace ui_input_smoke {
                 fill.Set(appearance);
                 fill.size.y = 4;
                 bare->Commit();
-                auto empty = !fill.s9.cacheValid && fill.visible && bare->RefValueText().text.empty();
+                auto empty = !fill.s9.cacheValid && fill.visible && bare->RefValueText().txt.text.empty();
                 bare->SetValue(.25).Commit();
                 check(!bare->onStateChanged && empty && fill.s9.cacheValid && fill.size.x == 25 && fill.visible,
                     "a slider without labels skips a zero-width nine-slice fill and restores it on change");
@@ -2144,7 +2145,7 @@ namespace ui_input_smoke {
                 xx::UIDefaults defaults;
                 defaults.slider = firstDefaults.slider;
                 local->BeginInit(1, 0, 0, 100, 20, 100, 20, 0).SetDefaults(defaults.slider);
-                local->RefCaption().text = U"A";
+                local->RefCaption().txt.text = U"A";
                 local->RefThumb().z = 31;
                 local->Commit();
                 defaults.slider.onStateChanged = nullptr;
@@ -2152,7 +2153,7 @@ namespace ui_input_smoke {
                 local->focused = true;
                 local->FillTransRecursive();
                 check(local->RefFill().size.x == 5 && local->RefFill().s9.color == 0x00FF00_rgb
-                    && local->RefThumb().z == 31 && local->RefCaption().chars.len == 1,
+                    && local->RefThumb().z == 31 && local->RefCaption().txt.chars.len == 1,
                     "SetDefaults copies the slider preset and callback while preserving subsequent local overrides");
                 local->SwapRemove();
             }
@@ -2184,10 +2185,10 @@ namespace ui_input_smoke {
                 && checkbox->IsBaseOf<xx::ButtonBase>() && !checkbox->IsBaseOf<xx::Button>(),
                 "typed controls inherit button input independently from the free-form button");
             check(!firstDefaults.font
-                && labelButton->RefText().bmf == firstDefaults.labelButton.font
-                && dropdown->RefSelectedText().bmf == firstDefaults.dropDownList.font
-                && styledSlider->RefCaption().bmf == firstDefaults.slider.font
-                && styledSlider->RefValueText().bmf == firstDefaults.slider.font,
+                && labelButton->RefText().txt.bmf == firstDefaults.labelButton.font
+                && dropdown->RefSelectedText().txt.bmf == firstDefaults.dropDownList.font
+                && styledSlider->RefCaption().txt.bmf == firstDefaults.slider.font
+                && styledSlider->RefValueText().txt.bmf == firstDefaults.slider.font,
                 "composed controls use their own fonts without requiring the global default font");
             check(labelButton->RefText().position == xx::XY{ 8, 6 }
                 && dropdown->RefSelectedText().position == xx::XY{ 10, 8 }
@@ -2198,8 +2199,8 @@ namespace ui_input_smoke {
                 "each control applies independent paddings and backgrounds");
             auto fixedLabelButton = configRoot->Make<FontButton>();
             fixedLabelButton->Init(1, 0, 0, { 200, 80 }, U"A");
-            check(fixedLabelButton->layoutCalls == 1 && fixedLabelButton->RefText().text == U"A"
-                && fixedLabelButton->RefText().fontSize == 72 && fixedLabelButton->size == xx::XY{ 200, 80 },
+            check(fixedLabelButton->layoutCalls == 1 && fixedLabelButton->RefText().txt.text == U"A"
+                && fixedLabelButton->RefText().txt.fontSize == 72 && fixedLabelButton->size == xx::XY{ 200, 80 },
                 "a fixed-size LabelButton derives its font size from the height and padding");
             {
                 auto centered = configRoot->Make<LayoutProbe<xx::LabelButton>>();
@@ -2207,7 +2208,7 @@ namespace ui_input_smoke {
                 auto& label = centered->RefText();
                 label.anchor = .5f;
                 label.position = centered->size * .5f;
-                label.fontSize = 24;
+                label.txt.fontSize = 24;
                 centered->SetTextFTR("A");
                 check(centered->layoutCalls == 1 && label.worldSize.x == 10,
                     "staging a LabelButton caption after defaults commits the complete layout once");
@@ -2234,13 +2235,13 @@ namespace ui_input_smoke {
                 fit->SetDefaults(cfg).Commit();
                 auto width = fit->size.x;
                 fit->SetTextFTR("AA");
-                check(fit->RefText().fontSize == 64 && fit->RefText().size.y == 72
+                check(fit->RefText().txt.fontSize == 64 && fit->RefText().size.y == 72
                     && fit->size.y == 80 && fit->size.x > width,
                     "automatic width and a supplied height survive padding and line height changes");
                 auto oldWidth = fit->worldSize.x;
                 fit->SetPaddings({ 6, 8, 10, 32 }).Commit();
                 check(fit->worldSize.x == oldWidth + 20 && fit->RefText().position == xx::XY{ 32, 10 }
-                    && fit->RefText().bmf == cfg.font && fit->RefBackground().worldSize == fit->worldSize,
+                    && fit->RefText().txt.bmf == cfg.font && fit->RefBackground().worldSize == fit->worldSize,
                     "updating only the left padding reserves space without replacing the button style");
                 auto fixedWidth = configRoot->Make<DerivedLabelButton>();
                 fixedWidth->Init(1, 0, 0, 32, { 180, 0 }, "A", cfg);
@@ -2265,19 +2266,19 @@ namespace ui_input_smoke {
 
             {
                 auto& label = labelButton->RefText();
-                auto cached = label.chars[0].uvRect.x;
-                auto original = label.bmf->charArray['A'].x;
-                label.bmf->charArray['A'].x = original + 1;
+                auto cached = label.txt.chars[0].uvRect.x;
+                auto original = label.txt.bmf->charArray['A'].x;
+                label.txt.bmf->charArray['A'].x = original + 1;
                 label.position.x += 6;
                 label.z = 37;
                 labelButton->SetFocus();
                 configRoot->FillTransRecursive();
                 labelButton->LostFocus();
-                check(label.chars[0].uvRect.x == cached && label.position.x == 14 && label.z == 37,
+                check(label.txt.chars[0].uvRect.x == cached && label.position.x == 14 && label.z == 37,
                     "hover, focus loss and parent transforms reuse glyphs and preserve manual offsets and layers");
                 labelButton->SetTextFTR("AA");
-                check(label.chars[0].uvRect.x == original + 1, "a text update rebuilds glyphs from the font");
-                label.bmf->charArray['A'].x = original;
+                check(label.txt.chars[0].uvRect.x == original + 1, "a text update rebuilds glyphs from the font");
+                label.txt.bmf->charArray['A'].x = original;
                 label.position.x -= 6;
                 labelButton->Commit();
             }
@@ -2286,7 +2287,7 @@ namespace ui_input_smoke {
             stateFont->charArray['A'].width = 13;
             stateFont->charArray['A'].xadvance = 18;
             for (auto control : { labelButton.pointer, fixedLabelButton.pointer }) {
-                control->normalFont = control->RefText().bmf;
+                control->normalFont = control->RefText().txt.bmf;
                 control->normalPadding = firstDefaults.labelButton.paddings;
                 control->alternateFont = stateFont;
                 control->alternatePadding = { 7, 11, 13, 17 };
@@ -2329,7 +2330,7 @@ namespace ui_input_smoke {
                 check(!stateRoot->enabled && !control->enabled && !label.enabled && !background.enabled
                     && control->layoutCalls == layoutCalls
                     && control->size == normalSize && control->worldMinXY == normalMin
-                    && label.worldMinXY == normalLabelMin && label.bmf == normal.font
+                    && label.worldMinXY == normalLabelMin && label.txt.bmf == normal.font
                     && background.s9.cacheValid && background.s9.colorplus == normal.colorplus
                     && background.s9.cachedQuads[0].pos == normalCachedQuad.pos
                     && background.s9.cachedQuads[0].color == normalCachedQuad.color
@@ -2350,7 +2351,7 @@ namespace ui_input_smoke {
                 };
                 control->FillTrans();
                 check(control->layoutCalls == layoutCalls + 1
-                    && label.bmf == dark.font && label.position == dark.paddings.LeftBottom()
+                    && label.txt.bmf == dark.font && label.position == dark.paddings.LeftBottom()
                     && control->size != normalSize
                     && closeXY(control->worldMinXY,
                         stateRoot->trans()(control->position - control->anchor * control->size))
@@ -2382,7 +2383,7 @@ namespace ui_input_smoke {
                     && background.s9.cachedQuads[0].colorplus == dark.colorplus;
                 stateRoot->FillTransRecursive();
                 check(restoreDeferred && control->layoutCalls == layoutCalls + 3
-                    && label.bmf == normal.font && control->size == normalSize
+                    && label.txt.bmf == normal.font && control->size == normalSize
                     && closeXY(control->worldMinXY, normalMin)
                     && background.s9.cachedQuads[0].colorplus == normal.colorplus
                     && descendantsMatchControl() && gridMatchesControl(),
@@ -2392,27 +2393,27 @@ namespace ui_input_smoke {
             labelButton->focused = true;
             labelButton->FillTransRecursive();
             auto& stateLabel = labelButton->RefText();
-            check(stateLabel.bmf == stateFont && stateLabel.chars.len == 2
-                && stateLabel.chars[0].uvRect.x == 23
+            check(stateLabel.txt.bmf == stateFont && stateLabel.txt.chars.len == 2
+                && stateLabel.txt.chars[0].uvRect.x == 23
                 && stateLabel.position == xx::XY{ 17, 13 }
                 && stateLabel.size.x == 18.f
                 && labelButton->size == (stateLabel.scale * stateLabel.size) + labelButton->alternatePadding.Total(),
                 "highlight switches the entire text-button style and rebuilds cached glyphs and layout");
             labelButton->focused = false;
             labelButton->FillTransRecursive();
-            check(stateLabel.bmf == firstDefaults.labelButton.font
-                && stateLabel.chars[0].uvRect.x == 0
+            check(stateLabel.txt.bmf == firstDefaults.labelButton.font
+                && stateLabel.txt.chars[0].uvRect.x == 0
                 && stateLabel.position == xx::XY{ 8, 6 }
                 && labelButton->size == normalLabelSize,
                 "leaving highlight restores the normal font glyphs paddings and auto size");
             fixedLabelButton->focused = true;
             fixedLabelButton->FillTransRecursive();
-            check(fixedLabelButton->RefText().fontSize == 60
+            check(fixedLabelButton->RefText().txt.fontSize == 60
                 && fixedLabelButton->size == xx::XY{ 200, 80 },
                 "fixed-height button derives its highlighted font size from highlighted paddings");
             fixedLabelButton->focused = false;
             fixedLabelButton->FillTransRecursive();
-            check(fixedLabelButton->RefText().fontSize == 72,
+            check(fixedLabelButton->RefText().txt.fontSize == 72,
                 "fixed-height button restores its normal font size after highlight");
 
             firstDefaults.checkBox.onStateChanged = nullptr;
@@ -2458,15 +2459,15 @@ namespace ui_input_smoke {
                 check(probe->RefBackground().s9.color == 0x0000FF_rgb
                     && probe->RefArrow().frame.uvRect.x == 64
                     && probe->RefArrow().position == xx::XY{ 193, 9 }
-                    && probe->RefSelectedText().bmf == stateFont
-                    && probe->RefSelectedText().chars[0].uvRect.x == 23
+                    && probe->RefSelectedText().txt.bmf == stateFont
+                    && probe->RefSelectedText().txt.chars[0].uvRect.x == 23
                     && probe->RefSelectedText().position == xx::XY{ 11, 9 },
                     "dropdown hover switches arrow font glyphs and paddings with its background");
                 probe->focused = false;
                 probe->FillTransRecursive();
                 check(probe->RefArrow().frame.uvRect.x == 0
                     && probe->RefSelectedText().position == xx::XY{ 10, 8 }
-                    && probe->RefSelectedText().bmf == firstDefaults.dropDownList.font,
+                    && probe->RefSelectedText().txt.bmf == firstDefaults.dropDownList.font,
                     "dropdown mouse leave restores its complete normal style");
                 probe->SwapRemove();
             }
@@ -2479,7 +2480,7 @@ namespace ui_input_smoke {
             check(styledSlider->RefFill().size.x == 5
                 && styledSlider->RefFill().s9.color == 0x00FF00_rgb
                 && styledSlider->RefThumb().s9.color == 0xFF0000_rgb
-                && styledSlider->RefCaption().bmf == firstDefaults.slider.font
+                && styledSlider->RefCaption().txt.bmf == firstDefaults.slider.font
                 && styledSlider->RefCaption().position == xx::XY{ 8, 6 },
                 "slider uses its copied callback and retains the initial font and minimum fill width");
             styledSlider->SetValue(.5).FillTransRecursive();
@@ -2498,13 +2499,13 @@ namespace ui_input_smoke {
             game.uiDefaults = secondDefaults;
             styledSlider->FillTransRecursive();
             check(styledSlider->RefFill().size.x == 5 && styledSlider->RefFill().s9.color == 0x0000FF_rgb
-                && styledSlider->RefCaption().bmf == firstDefaults.slider.font && styledSlider->onStateChanged,
+                && styledSlider->RefCaption().txt.bmf == firstDefaults.slider.font && styledSlider->onStateChanged,
                 "changing the defaults after Init leaves the slider's drawing inputs and callback intact");
             styledSlider->SetDefaults(secondDefaults.slider).Commit();
             check(!styledSlider->onStateChanged && styledSlider->RefFill().size.x == 9
                 && styledSlider->RefFill().s9.color == 0x00FF00_rgb
                 && styledSlider->RefThumb().s9.color == 0x0000FF_rgb
-                && styledSlider->RefCaption().bmf == secondDefaults.slider.font
+                && styledSlider->RefCaption().txt.bmf == secondDefaults.slider.font
                 && styledSlider->RefBackground().s9.color == secondDefaults.slider.background.color,
                 "explicit SetDefaults replaces slider geometry, font and callback");
             game.uiDefaults = firstDefaults;
@@ -2514,7 +2515,7 @@ namespace ui_input_smoke {
             auto layoutFont = makeFont();
             xx::Layouter layout;
             layout.SetFont(layoutFont).InitBegin(layoutTarget, 1, 0, 0, 200).Text(U"AA", 20).InitEnd();
-            check(layoutTarget->At<xx::Label>(0).bmf == layoutFont && !firstDefaults.font,
+            check(layoutTarget->At<xx::Label>(0).txt.bmf == layoutFont && !firstDefaults.font,
                 "Layouter uses its own font while the default font is empty");
             auto standaloneFont = makeFont(16);
             game.uiDefaults.font = firstDefaults.font = standaloneFont;
@@ -2529,15 +2530,15 @@ namespace ui_input_smoke {
                 .Text(U"AA", 20, 0, 0xFFFFFF_rgb, 1, xx::VAligns::Center, 0, standaloneFont).EndLine()
                 .Text(U"AA", 20).InitEnd();
             game.uiDefaults = firstDefaults;
-            check(standaloneLabel->bmf == standaloneFont
-                && explicitLabel->bmf == explicitFont
+            check(standaloneLabel->txt.bmf == standaloneFont
+                && explicitLabel->txt.bmf == explicitFont
                 && xx::Label::Calc(20, 200, U"AA").width == standaloneLabel->size.x
-                && layoutTarget->At<xx::Label>(0).bmf == layoutFont
+                && layoutTarget->At<xx::Label>(0).txt.bmf == layoutFont
                 && layoutTarget->At<xx::Label>(0).size.x != standaloneLabel->size.x
-                && overrideTarget->At<xx::Label>(0).bmf == standaloneFont
-                && overrideTarget->At<xx::Label>(1).bmf == layoutFont
+                && overrideTarget->At<xx::Label>(0).txt.bmf == standaloneFont
+                && overrideTarget->At<xx::Label>(1).txt.bmf == layoutFont
                 && layout.bmf == layoutFont
-                && labelButton->RefText().bmf == firstDefaults.labelButton.font,
+                && labelButton->RefText().txt.bmf == firstDefaults.labelButton.font,
                 "Layouter keeps its local font across default changes and accepts a per-text font override");
             firstDefaults.font.Reset();
             game.uiDefaults.font.Reset();
@@ -2800,13 +2801,13 @@ namespace ui_input_smoke {
                 && defaultScale9->s9.color == 0xFFFFFF_rgb && defaultScale9->s9.texScale == xx::XY{ 7, 7 },
                 "explicit Set updates one node without changing another node or its source appearance");
             delayed->SetTextFTR("A");
-            check(delayed->RefText().bmf == firstDefaults.labelButton.font,
+            check(delayed->RefText().txt.bmf == firstDefaults.labelButton.font,
                 "delayed button text uses the font copied at initialization");
             delayed->SetDefaults(secondDefaults.labelButton).SetTextFTR("A");
-            check(delayed->RefText().bmf == secondDefaults.labelButton.font,
+            check(delayed->RefText().txt.bmf == secondDefaults.labelButton.font,
                 "delayed button text follows explicitly reapplied defaults");
             labelButton->SetTextFTR("AA");
-            check(labelButton->RefText().bmf == firstDefaults.labelButton.font
+            check(labelButton->RefText().txt.bmf == firstDefaults.labelButton.font
                 && labelButton->size == normalLabelSize,
                 "LabelButton text updates retain the copied configuration's font paddings and auto size");
             styledSlider->FillTransRecursive();
@@ -2840,7 +2841,7 @@ namespace ui_input_smoke {
                     && dropdown->RefPopupBackground().s9.texScale.x == 1
                     && dropdown->RefPopupBackground().s9.borderFrame.uvRect.x == 73
                     && dropdown->RefPopupBackground().s9.borderColor == 0xFF0000_rgb
-                    && capturedItem->RefText().bmf == firstDefaults.dropDownListItem.font,
+                    && capturedItem->RefText().txt.bmf == firstDefaults.dropDownListItem.font,
                     "delayed dropdown popup and items retain local defaults after they leave scope");
                 dropdown->RefPopupDismissArea().RequestDismiss();
 
@@ -2849,7 +2850,7 @@ namespace ui_input_smoke {
                 local.dropDownListItem.onStateChanged = [](xx::DropDownListItem& row, xx::UIState state) {
                     auto cfg = row.owner->itemDefaults;
                     if (state == xx::UIState::Highlight) {
-                        cfg.font = row.owner->RefSelectedText().bmf;
+                        cfg.font = row.owner->RefSelectedText().txt.bmf;
                         cfg.paddings = { 5, 7, 9, 11 };
                         cfg.icon.uvRect = { 70, 0, 16, 8 };
                         cfg.textColor = cfg.selectedMarkerColor = 0xFF0000_rgb;
@@ -2863,24 +2864,24 @@ namespace ui_input_smoke {
                     && dropdown->RefPopupBackground().s9.borderFrame.uvRect.data == 0,
                     "dropdown popup uses explicitly reassigned inputs independently from Scale9 defaults");
                 auto item = dropdown->ItemsAt(0);
-                check(item->RefText().bmf == secondDefaults.dropDownListItem.font
+                check(item->RefText().txt.bmf == secondDefaults.dropDownListItem.font
                     && item->RefSelectionMarker().position == xx::XY{ 4, 3 }
                     && item->RefSelectionMarker().color == 0xFFFF00_rgb
-                    && item->RefText().color == 0x0000FF_rgb,
+                    && item->RefText().txt.color == 0x0000FF_rgb,
                     "dropdown items use their own font, paddings and marker colors");
                 item->SetHighLight(true);
-                check(item->RefText().color == 0xFF0000_rgb
-                    && item->RefText().bmf == stateFont
-                    && item->RefText().chars[0].uvRect.x == 23
+                check(item->RefText().txt.color == 0xFF0000_rgb
+                    && item->RefText().txt.bmf == stateFont
+                    && item->RefText().txt.chars[0].uvRect.x == 23
                     && item->RefSelectionMarker().position == xx::XY{ 11, 9 }
                     && item->RefSelectionMarker().frame.uvRect.x == 70
                     && item->RefSelectionMarker().color == 0xFF0000_rgb
                     && std::abs(item->RefSelectionMarker().fixedScale.x - 86.f / 16.f) < 0.001f,
                     "dropdown item hover applies its complete font glyph icon layout and selected marker style");
                 item->SetHighLight(false);
-                check(item->RefText().color == 0x0000FF_rgb
-                    && item->RefText().bmf == secondDefaults.dropDownListItem.font
-                    && item->RefText().chars[0].uvRect.x == 0
+                check(item->RefText().txt.color == 0x0000FF_rgb
+                    && item->RefText().txt.bmf == secondDefaults.dropDownListItem.font
+                    && item->RefText().txt.chars[0].uvRect.x == 0
                     && item->RefSelectionMarker().position == xx::XY{ 4, 3 }
                     && item->RefSelectionMarker().frame.uvRect.x == 0
                     && item->RefSelectionMarker().color == 0xFFFF00_rgb,
@@ -2901,7 +2902,7 @@ namespace ui_input_smoke {
                         }
                     }
                     else if (child->IsBaseOf<xx::Label>()) {
-                        if (!closeBrightness(static_cast<xx::Label*>(child.pointer)->colorplus, expected)) return false;
+                        if (!closeBrightness(static_cast<xx::Label*>(child.pointer)->txt.colorplus, expected)) return false;
                     }
                     else if (child->IsBaseOf<xx::Image>()) {
                         if (!closeBrightness(static_cast<xx::Image*>(child.pointer)->colorplus, expected)) return false;
@@ -2933,7 +2934,7 @@ namespace ui_input_smoke {
                     for (auto& node : card.children) {
                         if (node->typeId != xx::LabelButton::cTypeId) continue;
                         auto& button = *static_cast<xx::LabelButton*>(node.pointer);
-                        if (button.RefText().text == caption) return button.OnMouseDown(GLFW_MOUSE_BUTTON_LEFT) == 1;
+                        if (button.RefText().txt.text == caption) return button.OnMouseDown(GLFW_MOUSE_BUTTON_LEFT) == 1;
                     }
                     return false;
                 };
@@ -2955,7 +2956,7 @@ namespace ui_input_smoke {
                     "the disabled icon rejects clicks and restores its selection when enabled");
 
                 auto fixed = captions->At<xx::Node>(1).FindFirstType<xx::LabelButton>();
-                check(fixed->worldSize == xx::XY{ 400, 52 } && fixed->RefText().fontSize == 28
+                check(fixed->worldSize == xx::XY{ 400, 52 } && fixed->RefText().txt.fontSize == 28
                     && fixed->At<xx::Image>(2).worldSize == xx::XY{ 32, 32 } && childBrightnessIs(fixed, 1.f),
                     "the gallery fixed-size LabelButton sizes its icon independently from the caption");
                 auto& textCard = captions->At<xx::Node>(3);
@@ -2972,7 +2973,7 @@ namespace ui_input_smoke {
                     && action(textCard, U"Enable / disable") && childBrightnessIs(sample, .5f)
                     && !sample->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT),
                     "the gallery icon, text and background share selected and disabled states");
-                check(action(textCard, U"Change content") && sample->RefText().text == U"Settings"
+                check(action(textCard, U"Change content") && sample->RefText().txt.text == U"Settings"
                     && image.frame.uvRect.data == atlas.ui_gear.uvRect.data && image.worldMinXY == originalPosition
                     && image.fixedScale == xx::XY{ 28.f / 64 }
                     && sample->worldSize.x < originalSize.x && sample->worldSize.y == originalSize.y
@@ -2990,7 +2991,7 @@ namespace ui_input_smoke {
                 game.uiDefaults.scrollView = savedScroll;
                 auto listAt = [&](int slot) { return lists->At<xx::Node>(slot).FindFirstType<xx::DropDownList>(); };
                 auto color = listAt(0), longList = listAt(1), limited = listAt(2), locked = listAt(3);
-                check(action(*lists->children[0], U"Next item") && color->RefSelectedText().text == U"Green",
+                check(action(*lists->children[0], U"Next item") && color->RefSelectedText().txt.text == U"Green",
                     "the gallery cycles the short dropdown selection");
                 longList->Click();
                 check(longList->IsOpen() && !longList->popupAbove && longList->selectedIndex == 18
@@ -3154,7 +3155,7 @@ namespace ui_input_smoke {
             styledSlider->FillTransRecursive();
             styledSlider->SetValue(.4).FillTransRecursive();
             check(childBrightnessIs(styledSlider.pointer, .3f)
-                && styledSlider->RefFill().size.x == 40 && styledSlider->RefCaption().bmf == firstDefaults.slider.font,
+                && styledSlider->RefFill().size.x == 40 && styledSlider->RefCaption().txt.bmf == firstDefaults.slider.font,
                 "updating a disabled slider value preserves its font and disabled brightness");
             styledSlider->SetEnabledRecursive(true);
             styledSlider->FillTransRecursive();
@@ -3169,7 +3170,7 @@ namespace ui_input_smoke {
                 local.dropDownListItem.onStateChanged = [](xx::DropDownListItem& row, xx::UIState state) {
                     auto cfg = row.owner->itemDefaults;
                     if (state == xx::UIState::Disabled) {
-                        cfg.font = row.owner->RefSelectedText().bmf;
+                        cfg.font = row.owner->RefSelectedText().txt.bmf;
                         cfg.textColor = 0xFF0000_rgb;
                     }
                     cfg.colorplus = state == xx::UIState::Disabled ? .2f : state == xx::UIState::Highlight ? 1.4f : .7f;
@@ -3187,14 +3188,14 @@ namespace ui_input_smoke {
                 dropdown->SetEnabledRecursive(false);
                 dropdown->FillTransRecursive();
                 popupBrightness = popupBrightness && childBrightnessIs(stateItem, 0.2f)
-                    && stateItem->RefText().bmf == stateFont
-                    && stateItem->RefText().color == 0xFF0000_rgb
+                    && stateItem->RefText().txt.bmf == stateFont
+                    && stateItem->RefText().txt.color == 0xFF0000_rgb
                     && dropdown->RefPopupBackground().s9.color == 0x0000FF_rgb
                     && closeBrightness(dropdown->RefPopupBackground().s9.colorplus, 0.3f);
                 dropdown->SetEnabledRecursive(true);
                 dropdown->FillTransRecursive();
                 check(popupBrightness && childBrightnessIs(stateItem, 1.4f)
-                    && stateItem->RefText().bmf == local.dropDownListItem.font
+                    && stateItem->RefText().txt.bmf == local.dropDownListItem.font
                     && dropdown->RefPopupBackground().s9.color == 0xFFFFFF_rgb
                     && closeBrightness(dropdown->RefPopupBackground().s9.colorplus, 1.25f),
                     "open dropdown popup and highlighted item switch to dark and restore after re-enabling");
@@ -3305,7 +3306,7 @@ namespace ui_input_smoke {
                     && drawBrightnessIs(drawingScale9.pointer, 1.2f),
                     "Enabled flags preserve caller-assigned drawing brightness");
 
-                drawingLabel->colorplus = 0.17f;
+                drawingLabel->txt.colorplus = 0.17f;
                 drawingImage->colorplus = 0.29f;
                 drawingScale9->s9.colorplus = 0.43f;
                 drawingScale9->FillTrans();
@@ -3744,16 +3745,16 @@ namespace ui_input_smoke {
             linkDefaults.onStateChanged = [](xx::Link& control, xx::UIState state) {
                 auto& text = control.RefText();
                 if (state == xx::UIState::Highlight) {
-                    text.color = 0xFFFF00_rgb;
-                    text.colorplus = 1.25f;
+                    text.txt.color = 0xFFFF00_rgb;
+                    text.txt.colorplus = 1.25f;
                 }
                 else if (state == xx::UIState::Disabled) {
-                    text.color = 0x505050_rgb;
-                    text.colorplus = .25f;
+                    text.txt.color = 0x505050_rgb;
+                    text.txt.colorplus = .25f;
                 }
                 else {
-                    text.color = 0x0000FF_rgb;
-                    text.colorplus = .75f;
+                    text.txt.color = 0x0000FF_rgb;
+                    text.txt.colorplus = .75f;
                 }
             };
             auto linkRoot = xx::MakeShared<xx::Node>();
@@ -3761,17 +3762,17 @@ namespace ui_input_smoke {
             auto link = linkRoot->Make<LayoutProbe<xx::Link>>();
             link->Init(50, { -1200, -1000 }, 0, 20, "AA", linkDefaults);
             auto& label = link->RefText();
-            check(link->layoutCalls == 1 && label.chars.len == 2 && link->worldSize == label.worldSize
+            check(link->layoutCalls == 1 && label.txt.chars.len == 2 && link->worldSize == label.worldSize
                 && link->indexAtUiGrid != -1 && link->PosInArea(link->worldMaxXY - 1),
                 "Link Init measures its text and registers the full hit area in one layout");
             auto appearanceIs = [&](xx::RGBA8 color, float brightness) {
-                return label.color == color && label.colorplus == brightness;
+                return label.txt.color == color && label.txt.colorplus == brightness;
             };
             check(link->children.len == 1 && link->children[0]->typeId == xx::Label::cTypeId
                 && link->IsBaseOf<xx::ButtonBase>() && !link->IsBaseOf<xx::Button>() && link->size == xx::XY{ 20, 20 }
                 && label.position == xx::XY{} && label.anchor == xx::XY{} && appearanceIs(0x0000FF_rgb, .75f),
                 "Link creates only a Label and its clickable bounds match the text");
-            check(label.bmf == linkDefaults.font && label.bmf != game.uiDefaults.font,
+            check(label.txt.bmf == linkDefaults.font && label.txt.bmf != game.uiDefaults.font,
                 "Link uses the explicit preset font ahead of the game default");
             {
                 auto fallback = linkRoot->Make<xx::Link>();
@@ -3779,7 +3780,7 @@ namespace ui_input_smoke {
                 auto resolved = game.uiDefaults.font;
                 game.uiDefaults.font = previousFont;
                 fallback->FillTransRecursive();
-                check(fallback->RefText().bmf == resolved && fallback->size == xx::XY{ 10, 20 },
+                check(fallback->RefText().txt.bmf == resolved && fallback->size == xx::XY{ 10, 20 },
                     "Link resolves a missing preset font once and retains it after the default changes");
                 fallback->SwapRemove();
             }
@@ -3967,7 +3968,7 @@ namespace ui_input_smoke {
                 bool highlight = state == xx::UIState::Highlight;
                 control.underlineThickness = highlight ? 1.5f : 0.f;
                 control.underlineOffset = 2.5f;
-                control.RefText().color = highlight ? WithAlpha(0x1464F0_rgb, 160) : 0x0000FF_rgb;
+                control.RefText().txt.color = highlight ? WithAlpha(0x1464F0_rgb, 160) : 0x0000FF_rgb;
                 control.SetColorplus(highlight ? 1.25f : .75f);
             };
             link->SetDefaults(underlined).Commit();
@@ -4024,6 +4025,7 @@ namespace ui_input_smoke {
             game.uiAutoUpdates.Clear();
             game.mousePos = previousMousePos;
         }
+        bmtext_smoke::Run(game, check);
         dropdownlist_smoke::Run(game, check);
         logview_smoke::Run(game, check);
         textinput_smoke::Run(game, check);

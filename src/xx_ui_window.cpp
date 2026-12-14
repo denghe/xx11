@@ -130,9 +130,9 @@ namespace xx {
         lastState = UIState::Unknown;
         auto& label = RefTitle();
         label.anchor = { 0, .5f };
-        label.bmf = defaults_.font ? defaults_.font : GameBase::instance->uiDefaults.font;
-        label.fontSize = std::max(1.f, defaults_.fontSize);
-        label.color = defaults_.textColor;
+        label.txt.bmf = defaults_.font ? defaults_.font : GameBase::instance->uiDefaults.font;
+        label.txt.fontSize = std::max(1.f, defaults_.fontSize);
+        label.txt.color = defaults_.textColor;
         label.Clear();
         RefBackground().Set(defaults_.background, defaults_.colorplus);
         RefreshLayout();
@@ -290,10 +290,10 @@ namespace xx {
         label.position = { titlePaddings.left, titleBottom + titleInnerHeight * .5f };
         auto text = StringU8ToU32(title);
         auto available = std::max(0.f, size.x - width * buttonCount - titlePaddings.LeftRight() - 12.f);
-        auto count = text.empty() ? 0 : Label::Calc(label.fontSize, available, text, label.bmf).len;
+        auto count = text.empty() || available <= 0.f ? 0 : Label::Calc(label.txt.fontSize, available, text, label.txt.bmf).len;
         auto shown = std::u32string_view(text).substr(0, count);
-        if (label.text != shown) {
-            label.text = shown;
+        if (label.txt.text != shown) {
+            label.txt.text = shown;
             label.RebuildGlyphs();
         }
         auto right = size.x - titlePaddings.right;

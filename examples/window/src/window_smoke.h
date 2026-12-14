@@ -521,7 +521,7 @@ namespace window_smoke {
                 && !content.RefBackground().s9.frame.tex
                 && close(backgroundNode.s9.cachedQuads[4].colorplus, .75f)
                 && backgroundNode.s9.cachedQuads[4].color == cfg.background.color
-                && window->RefTitle().text == U"Styled"
+                && window->RefTitle().txt.text == U"Styled"
                 && window->z < backgroundNode.z && backgroundNode.z < content.z
                 && backgroundNode.z < window->RefTitle().z && backgroundNode.z < window->RefCloseButton().z,
                 "one Scale9 covers the Window while independent title, buttons and padded content sit above it");
@@ -620,7 +620,7 @@ namespace window_smoke {
             auto& minButton = lower->RefMinimizeButton();
             auto& maxButton = lower->RefMaximizeButton();
             auto& closeButton = lower->RefCloseButton();
-            check(lower->RefTitle().text == U"Window A"
+            check(lower->RefTitle().txt.text == U"Window A"
                 && lower->RefTitle().worldMinXY.x < minButton.worldMinXY.x
                 && minButton.worldMinXY.x < maxButton.worldMinXY.x
                 && maxButton.worldMinXY.x < closeButton.worldMinXY.x
@@ -873,7 +873,7 @@ namespace window_smoke {
                     ++visibleCount;
                 }
                 combinationsFit &= window->RefTitle().worldMaxXY.x < nextEdge;
-                titleLengths[visibleCount] = window->RefTitle().text.size();
+                titleLengths[visibleCount] = window->RefTitle().txt.text.size();
             }
             check(combinationsFit && titleLengths[0] > titleLengths[1]
                 && titleLengths[1] > titleLengths[2] && titleLengths[2] > titleLengths[3],

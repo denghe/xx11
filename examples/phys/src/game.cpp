@@ -27,7 +27,7 @@ void PhysCheckBox::InitRow(int64_t layer, XY pos, XY pivot, XY dimensions, bool 
 
 void PhysCheckBox::ApplyLayout() {
 	xx::CheckBox::ApplyLayout();
-	At<xx::Label>(1).colorplus = At<xx::Scale9>(2).s9.colorplus = RefCheckMark().colorplus;
+	At<xx::Label>(1).txt.colorplus = At<xx::Scale9>(2).s9.colorplus = RefCheckMark().colorplus;
 }
 
 void Game::Init() {

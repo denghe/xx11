@@ -105,6 +105,8 @@ namespace xx {
 
     // Convert a UCS-4 code point to UTF-8, write it to out, and return the byte count.
     size_t Char32ToUtf8(char32_t c32, char* out);
+    // Decode the first UTF-8 scalar. Return its byte count, or zero on empty/invalid input.
+    size_t ReadUtf8Char(std::string_view sv, char32_t& out);
     // Append decoded UTF-8; on invalid input, return false and keep the decoded prefix.
     bool StringU8ToU32(std::u32string& out, std::string_view const& sv);
     std::u32string StringU8ToU32(std::string_view const& sv);
@@ -400,8 +402,8 @@ namespace xx {
             using C = std::remove_cvref_t<std::remove_pointer_t<S>>;
             return std::basic_string_view<C>(s).size();
         }
-        else  if constexpr (IsLiteral_v<S>) {
-            return LiteralLen<S> - 1;
+        else if constexpr (std::is_array_v<S>) {
+            return std::extent_v<S> - 1;
         }
         else {
             return s.size();
@@ -410,7 +412,8 @@ namespace xx {
 
     template<typename S>
     auto StrPtr(S const& s) {
-        return &s[0];
+        if constexpr (std::is_pointer_v<S> || std::is_array_v<S>) return s;
+        else return s.data();
     }
 
     constexpr std::string_view base64chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"sv;

@@ -21,7 +21,7 @@ namespace xx {
 		void Init(int64_t z_, Weak<DropDownList> owner_, int32_t idx_);
 		void SetDefaults(DropDownListItemDefaults const& cfg);
 		void SetAppearance(DropDownListItemDefaults const& cfg);
-		void SetColorplus(float v) { RefSelectionMarker().colorplus = RefText().colorplus = v; }
+		void SetColorplus(float v) { RefSelectionMarker().colorplus = RefText().txt.colorplus = v; }
 		void ApplyLayout() override;
 		void Draw() override;
 		void SetHighLight(bool enable);

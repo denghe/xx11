@@ -63,7 +63,7 @@ b->BeginInit(20, pos, gg.a7, { 180, 48 }).SetDefaults(gg.uiDefaults.labelButton)
 auto& label = b->RefText();
 label.anchor = gg.a5;
 label.position = b->size * .5f;
-label.fontSize = 18;
+label.txt.fontSize = 18;
 b->SetTextFTR("Apply");
 ```
 

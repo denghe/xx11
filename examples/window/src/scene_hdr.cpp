@@ -10,28 +10,8 @@ namespace {
 
 	void CenterButtonText(xx::LabelButton& button) {
 		auto& label = button.RefText();
-		bool hasGlyph{};
-		xx::XY glyphMin{}, glyphMax{};
-		for (auto const& c : label.chars) {
-			xx::XY min{ c.offset.x, c.offset.y };
-			xx::XY max{
-				c.offset.x + c.uvRect.w * label.baseScale,
-				c.offset.y + c.uvRect.h * label.baseScale
-			};
-			if (!hasGlyph) {
-				glyphMin = min;
-				glyphMax = max;
-				hasGlyph = true;
-			}
-			else {
-				if (min.x < glyphMin.x) glyphMin.x = min.x;
-				if (min.y < glyphMin.y) glyphMin.y = min.y;
-				if (max.x > glyphMax.x) glyphMax.x = max.x;
-				if (max.y > glyphMax.y) glyphMax.y = max.y;
-			}
-		}
-		if (!hasGlyph) return;
-		label.position = (button.size - (glyphMax - glyphMin)) * 0.5f - glyphMin;
+		if (label.txt.chars.Empty()) return;
+		label.position = (button.size - (label.txt.glyphMax - label.txt.glyphMin)) * 0.5f - label.txt.glyphMin;
 		label.FillTrans();
 	}
 }

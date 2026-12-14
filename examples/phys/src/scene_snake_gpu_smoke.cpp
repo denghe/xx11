@@ -23,9 +23,9 @@ void SceneSnake::RunGpuControlsSmoke() {
         if (node.typeId == xx::CheckBox::cTypeId) markers = static_cast<xx::CheckBox*>(&node);
         if (node.typeId == xx::LabelButton::cTypeId) {
             auto button = static_cast<xx::LabelButton*>(&node);
-            if (button->RefText().text == U"Restart") restart = button;
-            if (button->RefText().text == U"OK") confirmAngles = button;
-            if (button->RefText().text == U"Fit view") fit = button;
+            if (button->RefText().txt.text == U"Restart") restart = button;
+            if (button->RefText().txt.text == U"OK") confirmAngles = button;
+            if (button->RefText().txt.text == U"Fit view") fit = button;
         }
         for (auto& child : node.children) self(self, *child);
     };
@@ -213,7 +213,7 @@ void SceneSnake::RunGpuControlsSmoke() {
     auto validAngles = gpu.Readback();
     setAngles("211", "210");
     UpdateGpu(0);
-    require(angleStatus->text == U"Use 0 <= min <= max <= 360", "invalid angle callback reports validation");
+    require(angleStatus->txt.text == U"Use 0 <= min <= max <= 360", "invalid angle callback reports validation");
     exactPoses(validAngles, validate("invalid angle confirmation"), tracks.motions.size(), "invalid angle edit");
     setAngles("150", "210");
 

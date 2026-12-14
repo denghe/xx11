@@ -98,27 +98,36 @@ namespace xx {
         return {};
     }
 
+    size_t ReadUtf8Char(std::string_view sv, char32_t& out) {
+        if (sv.empty()) return 0;
+        auto lead = static_cast<uint8_t>(sv[0]);
+        size_t count{};
+        uint32_t code{};
+        if (lead < 0x80) { count = 1; code = lead; }
+        else if (lead >= 0xc2 && lead <= 0xdf) { count = 2; code = lead & 0x1f; }
+        else if (lead >= 0xe0 && lead <= 0xef) { count = 3; code = lead & 0x0f; }
+        else if (lead >= 0xf0 && lead <= 0xf4) { count = 4; code = lead & 7; }
+        else return 0;
+        if (count > sv.size()) return 0;
+        for (size_t j = 1; j < count; ++j) {
+            auto c = static_cast<uint8_t>(sv[j]);
+            if ((c & 0xc0) != 0x80) return 0;
+            code = (code << 6) | (c & 0x3f);
+        }
+        if ((count == 3 && code < 0x800) || (count == 4 && code < 0x10000)
+            || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return 0;
+        out = static_cast<char32_t>(code);
+        return count;
+    }
+
     bool StringU8ToU32(std::u32string& out, std::string_view const& sv) {
         out.reserve(out.size() + sv.size());
-        for (size_t i = 0; i < sv.size();) {
-            auto lead = static_cast<uint8_t>(sv[i]);
-            size_t count{};
-            uint32_t code{};
-            if (lead < 0x80) { count = 1; code = lead; }
-            else if (lead >= 0xc2 && lead <= 0xdf) { count = 2; code = lead & 0x1f; }
-            else if (lead >= 0xe0 && lead <= 0xef) { count = 3; code = lead & 0x0f; }
-            else if (lead >= 0xf0 && lead <= 0xf4) { count = 4; code = lead & 7; }
-            else return false;
-            if (count > sv.size() - i) return false;
-            for (size_t j = 1; j < count; ++j) {
-                auto c = static_cast<uint8_t>(sv[i + j]);
-                if ((c & 0xc0) != 0x80) return false;
-                code = (code << 6) | (c & 0x3f);
-            }
-            if ((count == 3 && code < 0x800) || (count == 4 && code < 0x10000)
-                || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return false;
-            out += static_cast<char32_t>(code);
-            i += count;
+        for (auto rest = sv; !rest.empty();) {
+            char32_t code;
+            auto count = ReadUtf8Char(rest, code);
+            if (!count) return false;
+            out += code;
+            rest.remove_prefix(count);
         }
         return true;
     }

@@ -246,8 +246,8 @@ int main(int argc, char** argv) try {
             for (auto const& child : scene.ui->children) {
                 if (child && child->IsBaseOf<xx::LabelButton>()) {
                     auto& button = *static_cast<xx::LabelButton*>(child.pointer);
-                    if (button.RefText().text == U"Empty windows") addEmptyWindows = button.onClicked;
-                    if (button.RefText().text.starts_with(U"Window limit")) toggleLimit = button.onClicked;
+                    if (button.RefText().txt.text == U"Empty windows") addEmptyWindows = button.onClicked;
+                    if (button.RefText().txt.text.starts_with(U"Window limit")) toggleLimit = button.onClicked;
                 }
             }
             if (!addEmptyWindows) throw std::runtime_error("Cannot find Empty windows callback");

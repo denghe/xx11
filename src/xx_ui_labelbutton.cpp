@@ -20,8 +20,8 @@ namespace xx {
 		auto& label = *Make<Label>();
 		label.z = z + 1;
 		label.anchor = 0;
-		label.color = RGBA8_White;
-		label.fontSize = autoFontSize ? size.y : fontSize_;
+		label.txt.color = RGBA8_White;
+		label.txt.fontSize = autoFontSize ? size.y : fontSize_;
 		auto& bg = *Make<Scale9>();
 		bg.z = z;
 		bg.anchor = 0;
@@ -33,9 +33,9 @@ namespace xx {
 		onStateChanged = cfg.onStateChanged;
 		lastState = UIState::Unknown;
 		auto& label = RefText();
-		label.bmf = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
-		label.color = cfg.textColor;
-		label.colorplus = cfg.colorplus;
+		label.txt.bmf = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
+		label.txt.color = cfg.textColor;
+		label.txt.colorplus = cfg.colorplus;
 		RefBackground().Set(cfg.background, cfg.colorplus);
 		return SetPaddings(cfg.paddings);
 	}
@@ -44,12 +44,12 @@ namespace xx {
 		auto& label = RefText();
 		paddingSize = paddings.Total();
 		label.position = paddings.LeftBottom();
-		if (autoFontSize) label.fontSize = size.y - paddingSize.y;
+		if (autoFontSize) label.txt.fontSize = size.y - paddingSize.y;
 		return *this;
 	}
 
 	LabelButton& LabelButton::SetColorplus(float v) {
-		RefText().colorplus = RefBackground().s9.colorplus = v;
+		RefText().txt.colorplus = RefBackground().s9.colorplus = v;
 		return *this;
 	}
 

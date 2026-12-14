@@ -1,7 +1,7 @@
 ﻿#pragma once
 #include "xx_node.h"
 #include "xx_ui_image.h"
-#include "xx_bmfont.h"
+#include "xx_ui_label.h"
 
 namespace xx {
 
@@ -78,14 +78,20 @@ namespace xx {
 			while (len > 0) {
 				// Calc treats a non-positive width as unlimited.
 				auto widthLimit = std::max(std::numeric_limits<float>::min(), width - xy.x);
-				auto r = T::Calc(fontSize_, widthLimit, txt, charMode ? 1 : len, bmf_);
+				// Both character mode and oversized glyphs must consume a whole code point.
+				size_t firstLen = 1;
+				if constexpr (sizeof(txt[0]) == 1) {
+					char32_t first;
+					firstLen = ReadUtf8Char({ reinterpret_cast<char const*>(txt), len }, first);
+					if (!firstLen) break;
+				}
+				auto r = T::Calc(fontSize_, widthLimit, txt, charMode ? firstLen : len, bmf_);
 				if (r.len == 0) {
 					if (lineItemsCount > 0) {
 						EndLine(true, newX_);
 						continue;
 					}
-					// An oversized first glyph still consumes one input code unit.
-					r = T::Calc(fontSize_, std::numeric_limits<float>::max(), txt, 1, bmf_);
+					r = T::Calc(fontSize_, 0, txt, firstLen, bmf_);
 				}
 				lineHeight = std::max(lineHeight, textLineHeight);
 				if (r.width > 0) {

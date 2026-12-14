@@ -11,11 +11,11 @@ namespace xx {
 		auto h = size.y - cfg.paddings.TopBottom();
 		auto& text = RefSelectedText();
 		text.position = cfg.paddings.LeftBottom();
-		if (cfg.font) text.bmf = cfg.font;
-		text.fontSize = h;
-		text.color = cfg.textColor;
-		text.colorplus = cfg.colorplus;
-		if (!text.text.empty()) text.RebuildGlyphs();
+		if (cfg.font) text.txt.bmf = cfg.font;
+		text.txt.fontSize = h;
+		text.txt.color = cfg.textColor;
+		text.txt.colorplus = cfg.colorplus;
+		if (!text.txt.text.empty()) text.RebuildGlyphs();
 
 		auto& arrow = RefArrow();
 		arrow.position = { size.x - cfg.paddings.right, cfg.paddings.bottom };
@@ -34,7 +34,7 @@ namespace xx {
 	}
 
 	void DropDownList::SetColorplus(float v) {
-		RefSelectedText().colorplus = RefArrow().colorplus = RefBackground().s9.colorplus = v;
+		RefSelectedText().txt.colorplus = RefArrow().colorplus = RefBackground().s9.colorplus = v;
 		popupDefaults.colorplus = v;
 		if (IsOpen()) RefPopupBackground().s9.colorplus = v;
 	}
@@ -45,7 +45,7 @@ namespace xx {
 		// The field styles the popup background. Only the scrollbars have independent states.
 		static_cast<ScrollBarDefaults&>(popupDefaults) = defaults.scrollView;
 		auto const& fallback = defaults.font ? defaults.font : GameBase::instance->uiDefaults.font;
-		if (!defaults.dropDownList.font) RefSelectedText().bmf = fallback;
+		if (!defaults.dropDownList.font) RefSelectedText().txt.bmf = fallback;
 		SetAppearance(defaults.dropDownList);
 		itemDefaults = defaults.dropDownListItem;
 		if (!itemDefaults.font) itemDefaults.font = fallback;
@@ -60,7 +60,7 @@ namespace xx {
 	static void ResizeDropDownParts(Label& text, Image& icon, float dy) {
 		icon.size += dy;
 		icon.RebuildScale();
-		text.fontSize += dy;
+		text.txt.fontSize += dy;
 		text.RebuildGlyphs();
 	}
 
@@ -344,11 +344,11 @@ namespace xx {
 		marker.colorplus = cfg.colorplus;
 		auto& text = RefText();
 		text.position = marker.position + XY{ h, 0 };
-		if (cfg.font) text.bmf = cfg.font;
-		text.fontSize = h;
-		text.color = cfg.textColor;
-		text.colorplus = cfg.colorplus;
-		if (!text.text.empty()) text.RebuildGlyphs();
+		if (cfg.font) text.txt.bmf = cfg.font;
+		text.txt.fontSize = h;
+		text.txt.color = cfg.textColor;
+		text.txt.colorplus = cfg.colorplus;
+		if (!text.txt.text.empty()) text.RebuildGlyphs();
 	}
 
 	void DropDownListItem::SetDefaults(DropDownListItemDefaults const& cfg) {

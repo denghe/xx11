@@ -19,7 +19,7 @@ namespace {
 		button->Make<xx::Scale9>()->Init(z, 0, 0, size, cfg.background);
 		button->Make<xx::Label>()->Init(z + 1, size * .5f, gg.a5, 18, cfg.textColor, 1, cfg.font).SetText(caption);
 		button->onStateChanged = [](xx::Button& b, xx::UIState state) {
-			b.At<xx::Scale9>(0).s9.colorplus = b.At<xx::Label>(1).colorplus = ButtonBrightness(state);
+			b.At<xx::Scale9>(0).s9.colorplus = b.At<xx::Label>(1).txt.colorplus = ButtonBrightness(state);
 		};
 		button->Commit().onClicked = std::move(onClick);
 		return button;
