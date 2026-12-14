@@ -526,10 +526,14 @@ namespace snake_ui_smoke {
         confirmAngles->onClicked();
         for (int count : {snake::TrackSet::MinTracks, 100, snake::TrackSet::MaxTracks,
                          snake::TrackSet::DefaultTracks, static_cast<int>(initialCount)}) {
+            auto previousCount = scene.tracks.motions.size();
             trackCount.blockMoving = true;
             trackCount.value = snake::TrackSet::SliderValue(count);
-            check(trackCount.valueToString(trackCount.value) == std::to_string(count),
-                "track slider displays the exact pending count");
+            trackCount.FillTransRecursive();
+            auto* readout = trackCount.FindFirstType<xx::Label>();
+            check(readout && readout->txt.text == xx::StringU8ToU32(std::to_string(count))
+                && scene.tracks.motions.size() == previousCount,
+                "track slider previews the exact pending count without applying it before release");
             trackCount.DragEnd();
             check(scene.tracks.motions.size() == static_cast<std::size_t>(count),
                 "track slider creates exactly one snake per track at both count endpoints");

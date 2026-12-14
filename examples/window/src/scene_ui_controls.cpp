@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "scene_ui.h"
 #include "scene_ui_helpers.h"
+#include "slider_row.h"
 
 using namespace scene_ui;
 
@@ -116,10 +117,8 @@ void SceneUI::InitDropDownList(xx::Node& page) {
 void SceneUI::InitSlider(xx::Node& page) {
 	auto make = [](xx::Node& parent, xx::XY pos, float height, double value, std::string_view name,
 		std::function<std::string(double)> format) {
-		auto control = parent.Make<xx::Slider>();
-		control->valueToString = std::move(format);
-		control->Init(20, pos, gg.a7, height, 90, 220, 110, value, Compact(gg.uiDefaults.slider))(name);
-		return control;
+		return example_ui::SliderRow(parent, 20, pos, gg.a7, { 420, height }, { 90, 110 },
+			value, name, std::move(format), Compact(gg.uiDefaults.slider));
 	};
 	auto percent = [](double value) { return std::format("{:.0f}%", value * 100); };
 	auto live = Card(page, 0, "Live callback", "Drag the handle; feedback changes as it moves.");

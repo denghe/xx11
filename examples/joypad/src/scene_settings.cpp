@@ -3,6 +3,7 @@
 #include "scene_settings.h"
 #include "scene_keymap.h"
 #include "scene_menu.h"
+#include "slider_row.h"
 #include <tp_base_font0_chars.h>
 
 namespace {
@@ -164,34 +165,34 @@ void SceneSettings::BuildPanel() {
 	};
 	auto slider = [&](float x, float y, Text text, double value, SliderType type) {
 		Label(*ui, font, At(x + 11, y), text);
-		auto s = ui->Make<xx::Slider>();
-		s->BeginInit(4, At(x + 135, y), gg.a4, 20, 5, 92, 45, value);
+		auto s = ui->Make<example_ui::ValueSlider>();
+		s->BeginInit(4, At(x + 135, y), gg.a4, { 142, 20 }, value);
+		s->insetLeft = 5;
+		s->insetRight = 45;
 		auto& track = s->RefBackground();
 		track.Set(p.pics_settings_slider_track, p._scale9_pics_settings_slider_track);
 		track.anchor = gg.a4;
-		track.position = { s->widthTxtLeft - 4, s->height / 2 };
-		track.size = { s->widthBar + 8, 8 };
+		track.position = { s->insetLeft - 4, s->size.y / 2 };
+		track.size = { s->size.x - s->insetLeft - s->insetRight + 8, 8 };
 		auto& fill = s->RefFill();
 		fill.Set(p.pics_settings_slider_fill, p._scale9_pics_settings_slider_fill);
-		fill.position.x -= 2;
+		fill.position.x = s->insetLeft - 2;
 		fill.size.y = 4;
 		auto& thumb = s->RefThumb();
 		thumb.Set(p.pics_settings_slider_thumb, p._scale9_pics_settings_slider_thumb);
 		thumb.size = 12;
-		auto& label = s->RefValueText();
-		label.z = textLayer;
-		label.txt.bmf = font;
-		label.txt.fontSize = 12;
+		s->Make<xx::Label>()->Init(textLayer, { s->size.x, s->size.y / 2 }, { 1, .5f }, 12, colors::textPrimary, 1, font);
 		s->onStateChanged = [](xx::Slider& slider, xx::UIState state) {
 			auto highlight = state == xx::UIState::Highlight;
 			auto disabled = state == xx::UIState::Disabled;
 			slider.SetColorplus(disabled ? .5f : 1.f);
-			slider.RefValueText().txt.color = highlight ? colors::accent : colors::textPrimary;
-			if (!disabled) slider.RefValueText().txt.colorplus = 1.15f;
+			auto& text = slider.At<xx::Label>(3).txt;
+			text.color = highlight ? colors::accent : colors::textPrimary;
+			text.colorplus = disabled ? .5f : 1.15f;
 			if (highlight) slider.RefFill().s9.colorplus = 1.25f;
 		};
 		s->callbackWhenBlockMoving = true;
-		s->valueToString = [type](double v) {
+		s->format = [type](double v) {
 			auto percent = std::lround(v * 100);
 			return type == SliderType::Brightness && percent == 50 ? std::string("默认") : std::format("{}%", percent);
 		};

@@ -1,6 +1,7 @@
 include_guard(GLOBAL)
 
 function(xx_configure_example target)
+	target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../examples/common")
 	target_compile_features(${target} PRIVATE cxx_std_23)
 	set_target_properties(${target} PROPERTIES
 		CXX_EXTENSIONS OFF

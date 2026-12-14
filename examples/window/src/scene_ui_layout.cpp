@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "scene_ui.h"
 #include "scene_ui_helpers.h"
+#include "slider_row.h"
 
 namespace {
 	void FillView(SceneUI& scene, xx::ScrollView& view, int32_t rows, bool wide, bool fit = false) {
@@ -44,22 +45,22 @@ void SceneUI::InitScrollView(xx::Node& page) {
 			SetStatus(std::format("ScrollView: {} bar {}.", axis ? "vertical" : "horizontal", value ? "shown" : "hidden"));
 		};
 	}
-	auto thickness = barsCard->Make<xx::Slider>();
-	thickness->valueToString = [](double value) { return std::format("{:.0f}px", value * 40); };
-	auto initialThickness = both->barDefaults.scrollBarWidth;
-	thickness->Init(20, { 20, -128 }, gg.a7, 42, 104, 226, 90, initialThickness / 40.0, Compact(gg.uiDefaults.slider))("Bar size");
-	thickness->callbackWhenBlockMoving = true;
+	auto slider = [](xx::Node& card, float y, double value, std::string_view caption, std::function<std::string(double)> format) {
+		auto row = example_ui::SliderRow(card, 20, { 20, y }, gg.a7, { 420, 42 }, { 104, 90 },
+			value, caption, std::move(format), Compact(gg.uiDefaults.slider));
+		row->callbackWhenBlockMoving = true;
+		return row;
+	};
+	auto thickness = slider(*barsCard, -128, both->barDefaults.scrollBarWidth / 40.0, "Bar size",
+		[](double value) { return std::format("{:.0f}px", value * 40); });
 	thickness->onChanged = [this, bw](double value) {
 		auto size = float(std::round(value * 40));
 		bw->SetHorizontalScrollBarEnabled(bw->scrollBarEnabled[0], size)
 			.SetVerticalScrollBarEnabled(bw->scrollBarEnabled[1], size);
 		SetStatus(std::format("ScrollView: horizontal height / vertical width = {:.0f}px.", size));
 	};
-	auto opacity = barsCard->Make<xx::Slider>();
-	opacity->valueToString = [](double value) { return std::format("{:.0f}%", value * 100); };
-	opacity->Init(20, { 20, -178 }, gg.a7, 42, 104, 226, 90,
-		both->barDefaults.scrollBarVerticalAlpha, Compact(gg.uiDefaults.slider))("Opacity");
-	opacity->callbackWhenBlockMoving = true;
+	auto opacity = slider(*barsCard, -178, both->barDefaults.scrollBarVerticalAlpha, "Opacity",
+		[](double value) { return std::format("{:.0f}%", value * 100); });
 	opacity->onChanged = [this, bw](double value) {
 		bw->SetHorizontalScrollBarAlpha(float(value)).SetVerticalScrollBarAlpha(float(value));
 		SetStatus(std::format("ScrollView: scrollbar opacity = {:.0f}%.", value * 100));
@@ -76,10 +77,8 @@ void SceneUI::InitScrollView(xx::Node& page) {
 		FillView(*this, *bw, rows, true);
 		SetStatus(std::format("ScrollView: rebuilt both views with {} rows.", rows));
 	});
-	auto speed = motionCard->Make<xx::Slider>();
-	speed->valueToString = [](double value) { return std::format("{:.1f}x", value * 6); };
-	speed->Init(20, { 20, -128 }, gg.a7, 42, 104, 226, 90, 1.0 / 6, Compact(gg.uiDefaults.slider))("Wheel");
-	speed->callbackWhenBlockMoving = true;
+	auto speed = slider(*motionCard, -128, 1.0 / 6, "Wheel",
+		[](double value) { return std::format("{:.1f}x", value * 6); });
 	speed->onChanged = [this, vw, bw](double value) {
 		vw->SetMouseWheelSpeed(float(value * 6));
 		bw->SetMouseWheelSpeed(float(value * 6));

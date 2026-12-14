@@ -14,17 +14,14 @@ namespace xx {
 		}
 	};
 
-	Slider& Slider::Init(int64_t z_, XY position_, XY anchor_, float height_,
-		float widthTxtLeft_, float widthBar_, float widthTxtRight_, double value_, SliderDefaults const& cfg) {
-		return BeginInit(z_, position_, anchor_, height_, widthTxtLeft_, widthBar_, widthTxtRight_, value_)
-			.SetDefaults(cfg).Commit();
+	Slider& Slider::Init(int64_t z_, XY position_, XY anchor_, XY size_, double value_, SliderDefaults const& cfg) {
+		return BeginInit(z_, position_, anchor_, size_, value_).SetDefaults(cfg).Commit();
 	}
 
-	Slider& Slider::BeginInit(int64_t z_, XY position_, XY anchor_, float height_,
-		float widthTxtLeft_, float widthBar_, float widthTxtRight_, double value_) {
+	Slider& Slider::BeginInit(int64_t z_, XY position_, XY anchor_, XY size_, double value_) {
 		assert(children.Empty());
 		assert(typeId == cTypeId);
-		assert(widthBar_ > 0);
+		assert(size_.x > 0);
 		onStateChanged = nullptr;
 		lastState = UIState::Unknown;
 		focused = false;
@@ -32,32 +29,19 @@ namespace xx {
 		z = z_;
 		position = position_;
 		anchor = anchor_;
-		height = height_;
-		widthTxtLeft = widthTxtLeft_;
-		widthBar = widthBar_;
-		widthTxtRight = widthTxtRight_;
+		size = size_;
+		insetLeft = insetRight = 0;
 		blockMoving = false;
 		SetValue(value_);
-		size = { widthTxtLeft + widthBar + widthTxtRight, height };
 
-		auto y = height * .5f;
-		auto& caption = *Make<Label>();
-		caption.z = z + 1;
-		caption.anchor = { 0, .5f };
-		caption.position.y = y;
-		caption.txt.color = RGBA8_White;
+		auto y = size.y * .5f;
 		auto& fill = *Make<SliderFill>();
 		fill.z = z + 1;
-		fill.position = { widthTxtLeft, y };
+		fill.position.y = y;
 		fill.anchor = { 0, .5f };
 		auto& thumb = *Make<Scale9>();
 		thumb.z = z + 2;
 		thumb.position.y = y;
-		auto& label = *Make<Label>();
-		label.z = z + 1;
-		label.anchor = { 1, .5f };
-		label.position = { size.x, y };
-		label.txt.color = RGBA8_White;
 		auto& background = *Make<Scale9>();
 		background.z = z;
 		background.size = size;
@@ -68,18 +52,7 @@ namespace xx {
 	Slider& Slider::SetDefaults(SliderDefaults const& cfg) {
 		onStateChanged = cfg.onStateChanged;
 		lastState = UIState::Unknown;
-		auto h = height - cfg.paddings.TopBottom();
-		auto const& font = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
-		auto setLabel = [&](Label& label, XY pos, XY anchor) {
-			label.position = pos;
-			label.anchor = anchor;
-			label.txt.color = cfg.textColor;
-			label.txt.colorplus = cfg.colorplus;
-			label.txt.bmf = font;
-			label.txt.fontSize = h;
-		};
-		setLabel(RefCaption(), cfg.paddings.LeftBottom(), 0);
-		setLabel(RefValueText(), { size.x - cfg.paddings.right, cfg.paddings.bottom }, { 1, 0 });
+		auto h = size.y - cfg.paddings.TopBottom();
 		RefBackground().Set(cfg.background, cfg.colorplus);
 		RefFill().Set(cfg.bar, cfg.colorplus);
 		RefFill().size.y = h * .33f;
@@ -90,34 +63,26 @@ namespace xx {
 	}
 
 	Slider& Slider::Commit() {
-		assert(children.len >= 5);
-		displayedValue = -1;
-		RefCaption().RebuildGlyphs();
+		assert(children.len >= 3);
 		FillTransRecursive();
 		return *this;
 	}
 
 	Slider& Slider::SetColorplus(float v) {
-		RefCaption().txt.colorplus = RefValueText().txt.colorplus = v;
 		RefBackground().s9.colorplus = RefFill().s9.colorplus = RefThumb().s9.colorplus = v;
 		return *this;
 	}
 
 	void Slider::ApplyLayout() {
-		if (children.len < 5) return;
+		if (children.len < 3) return;
 		assert(value >= 0 && value <= 1);
 		ApplyUIState(*this, lastState, GetState());
 		auto& fill = RefFill();
-		auto x = widthTxtLeft + float(value) * widthBar;
+		auto travel = size.x - insetRight - insetLeft;
+		assert(travel > 0);
+		auto x = insetLeft + float(value) * travel;
 		RefThumb().position.x = x;
 		fill.size.x = std::max(minFillWidth, x - fill.position.x);
-		if (displayedValue != value) {
-			auto& label = RefValueText();
-			label.txt.text.clear();
-			if (label.txt.bmf && valueToString) StringU8ToU32(label.txt.text, valueToString(value));
-			label.RebuildGlyphs();
-			displayedValue = value;
-		}
 	}
 
 	Slider& Slider::SetValue(double v) {
@@ -143,8 +108,8 @@ namespace xx {
 
 	void Slider::MousePos2Value() {
 		auto mx = GameBase::instance->mousePos.x;
-		auto x1 = worldMinXY.x + widthTxtLeft * worldScale.x;
-		auto x2 = worldMinXY.x + (widthTxtLeft + widthBar) * worldScale.x;
+		auto x1 = worldMinXY.x + insetLeft * worldScale.x;
+		auto x2 = worldMinXY.x + (size.x - insetRight) * worldScale.x;
 		assert(x2 > x1);
 		if (mx <= x1) {
 			value = 0;

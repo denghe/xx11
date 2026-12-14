@@ -33,7 +33,7 @@ Console::Draw
 
 1. `BeginInit(...)` 建好子节点和默认层级，初始状态回调为空。可选的 `SetDefaults(cfg)` 一次性复制样式、资源引用和 `onStateChanged` 函数指针。
 2. 通过 `RefXxx()` 配置子节点。需要自行控制亮度时，在 `SetDefaults()` 之后替换回调或将其设为 `nullptr`。自定义外观可参考 `examples/joypad/src/scene_settings.cpp` 中的 `slider` 和 `check`。
-3. `Commit()` 首次应用当前外观，完成布局和命中注册，不触发数值变化回调。直接修改字体、字号或格式化函数后，可再次调用 `Commit()` 刷新。
+3. `Commit()` 首次应用当前外观，完成布局和命中注册，不触发数值变化回调。直接修改文字控件的字体或字号后，可再次调用该控件的 `Commit()` 刷新。
 
 `UIDefaults::FillSettings<1.f, 3.5f, .5f>(...)` 将普通、高亮和禁用亮度编译进默认回调。可分别替换 `defaults.checkBox.onStateChanged` 和 `defaults.slider.onStateChanged`。回调签名为 `void(CheckBox&, UIState)` 或 `void(Slider&, UIState)`，可用无捕获 lambda。默认回调调用 `SetColorplus(v)` 更新内置子节点。
 
@@ -104,7 +104,29 @@ b->SetTextFTR("Save item");
 
 ### Slider
 
-滑条随数值更新滑块的横坐标、填充宽度和数值文本。填充条左端由 `RefFill().position.x` 决定，右端随滑块移动。数值标签使用 `valueToString` 返回的 UTF-8 文本，未指定字体时省略数值。滑条在悬停或直接按下获得焦点时才注册每帧更新。拖出范围时保持捕获，松开后若仍在控件内则继续悬停。失焦且拖动结束后，`Update()` 返回 1 注销。
+`Slider` 只创建填充条、滑块和背景三个子节点，分别用 `RefFill()`、`RefThumb()` 和 `RefBackground()` 访问，索引为 0、1、2。`Init()` 和 `BeginInit()` 接收整个命中区域的 `XY size`。旧接口的高度和三段宽度可换算为 `{ 左宽 + 条宽 + 右宽, 高度 }`。
+
+```cpp
+auto s = parent.Make<xx::Slider>();
+s->Init(20, pos, gg.a7, { 200, 32 }, .5);
+s->onChanged = [](double v) { /* 松手时提交变化 */ };
+```
+
+默认滑块中心从 0 移动到 `size.x`。`BeginInit()` 会把 `insetLeft` 和 `insetRight` 清零。要给滑块留边，在提交前设置这两个局部坐标边距，确保两者之和小于 `size.x`。点击边距内会取对应端点值。填充条从 `RefFill().position.x` 开始，默认起点为 0，可独立调整。`SliderDefaults::paddings` 的上下边距用于计算填充条和滑块的尺寸。
+
+```cpp
+auto row = parent.Make<xx::Slider>();
+row->BeginInit(20, pos, gg.a7, { 240, 40 }, .5).SetDefaults(gg.uiDefaults.slider);
+row->insetLeft = 80;
+row->insetRight = 10;
+row->RefFill().position.x = row->insetLeft;
+row->Make<xx::Label>()->Init(21, { 8, 20 }, { 0, .5f }, 18).SetText("Speed");
+row->Commit();
+```
+
+标题和数值文字由调用方添加、着色和更新。`SetValue(v).Commit()` 静默刷新，`SetValueEx(v)` 刷新后调用 `onChanged`。默认拖动时只更新布局，松手时提交变化。设置 `callbackWhenBlockMoving = true` 可在拖动中提交变化。需要实时显示数值、松手才提交时，可参照 `examples/common/slider_row.h` 的 `ValueSlider`，在派生类的 `ApplyLayout()` 中按值更新文字。
+
+滑条在悬停或直接按下获得焦点时才注册每帧更新。拖出范围时保持捕获，松开后若仍在控件内则继续悬停。失焦且拖动结束后，`Update()` 返回 1 注销。
 
 ### CheckBox
 

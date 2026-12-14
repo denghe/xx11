@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "game.h"
 #include "scene_snake.h"
+#include "slider_row.h"
 #include <charconv>
 
 namespace {
@@ -67,25 +68,26 @@ void SceneSnake::Init() {
 	ui->Make<xx::Label>()->Init(2, { -620, 314 }, gg.a7, 15, colorMuted)
 		.SetText("lemniscate path / plug into socket");
 
-	speedSlider = ui->Make<xx::Slider>();
+	auto slider = [&](float y, double value, std::string_view caption, std::function<std::string(double)> format) {
+		return example_ui::SliderRow(*ui, 3, { -620, y }, gg.a7, { 320, 44 }, { 126, 90 },
+			value, caption, std::move(format), gg.uiDefaults.slider);
+	};
+	speedSlider = slider(258, (speed - kMinSpeed) / (kMaxSpeed - kMinSpeed), "Speed",
+		[](double v) { return std::format("{:.0f} px/s", kMinSpeed + v * (kMaxSpeed - kMinSpeed)); });
 	speedSlider->callbackWhenBlockMoving = true;
-	speedSlider->valueToString = [](double v) { return std::format("{:.0f} px/s", kMinSpeed + v * (kMaxSpeed - kMinSpeed)); };
-	speedSlider->Init(3, { -620, 258 }, gg.a7, 44, 126, 104, 90, (speed - kMinSpeed) / (kMaxSpeed - kMinSpeed))("Speed");
 	speedSlider->onChanged = [this](double v) { speed = kMinSpeed + float(v) * (kMaxSpeed - kMinSpeed); };
 
-	scaleSlider = ui->Make<xx::Slider>();
+	scaleSlider = slider(204, (userScale - kMinScale) / (kMaxScale - kMinScale), "Scale",
+		[](double v) { return std::format("{:.2f}x", kMinScale + v * (kMaxScale - kMinScale)); });
 	scaleSlider->callbackWhenBlockMoving = true;
-	scaleSlider->valueToString = [](double v) { return std::format("{:.2f}x", kMinScale + v * (kMaxScale - kMinScale)); };
-	scaleSlider->Init(3, { -620, 204 }, gg.a7, 44, 126, 104, 90, (userScale - kMinScale) / (kMaxScale - kMinScale))("Scale");
 	scaleSlider->onChanged = [this](double v) {
 		userScale = kMinScale + float(v) * (kMaxScale - kMinScale);
 		Rebuild();
 	};
 
-	partsSlider = ui->Make<xx::Slider>();
+	partsSlider = slider(150, bodyCount / 100.0, "Segments",
+		[](double v) { return std::format("{:.0f}", std::round(v * 100)); });
 	partsSlider->callbackWhenBlockMoving = true;
-	partsSlider->valueToString = [](double v) { return std::format("{:.0f}", std::round(v * 100)); };
-	partsSlider->Init(3, { -620, 150 }, gg.a7, 44, 126, 104, 90, bodyCount / 100.0)("Segments");
 	partsSlider->onChanged = [this](double v) {
 		auto n = int32_t(std::round(v * 100));
 		if (n == bodyCount) return;

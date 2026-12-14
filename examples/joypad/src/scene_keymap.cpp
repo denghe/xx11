@@ -3,6 +3,7 @@
 #include "keymap_layout.h"
 #include "scene_keymap.h"
 #include "scene_keymap_editor.h"
+#include "slider_row.h"
 #include <source_location>
 
 namespace {
@@ -94,17 +95,15 @@ void SceneKeymap::InitCanvas(bool editor_) {
 
 void SceneKeymap::BuildLineStyleControls(xx::LabelButtonDefaults const& buttonCfg) {
     auto& layout = GetKeymapLayout();
-    lineWidthSlider = toolbar->Make<xx::Slider>();
     auto sliderCfg = gg.uiDefaults.slider;
     sliderCfg.paddings = { 8, 8, 8, 8 };
+    lineWidthSlider = example_ui::SliderRow(*toolbar, 20, { -290, 374 }, { 0, .5f }, { 300, 38 }, { 62, 68 },
+        (layout.lineWidth - KeymapMinimumLineWidth) / (KeymapMaximumLineWidth - KeymapMinimumLineWidth),
+        "线宽", [](double value) {
+            return std::format("{:.1f}px", KeymapMinimumLineWidth
+                + value * (KeymapMaximumLineWidth - KeymapMinimumLineWidth));
+        }, sliderCfg);
     lineWidthSlider->callbackWhenBlockMoving = true;
-    lineWidthSlider->valueToString = [](double value) {
-        return std::format("{:.1f}px", KeymapMinimumLineWidth
-            + value * (KeymapMaximumLineWidth - KeymapMinimumLineWidth));
-    };
-    lineWidthSlider->Init(20, { -290, 374 }, { 0, .5f }, 38, 62, 170, 68,
-        (layout.lineWidth - KeymapMinimumLineWidth) / (KeymapMaximumLineWidth - KeymapMinimumLineWidth), sliderCfg);
-    lineWidthSlider->RefCaption().SetText(U"线宽");
     lineWidthSlider->onChanged = [this](double value) {
         GetKeymapLayout().lineWidth = KeymapMinimumLineWidth
             + static_cast<float>(value) * (KeymapMaximumLineWidth - KeymapMinimumLineWidth);

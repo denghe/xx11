@@ -122,8 +122,6 @@ namespace xx {
 	struct SliderDefaults {
 		S9Cfg background{}, bar{}, block{};
 		Paddings paddings{};
-		Shared<BMFont> font{};
-		RGBA8 textColor{ RGBA8_White };
 		float colorplus{ 1.f };
 		void (*onStateChanged)(Slider&, UIState){};
 	};

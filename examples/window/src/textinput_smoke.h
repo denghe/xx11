@@ -369,8 +369,7 @@ namespace textinput_smoke {
 
         auto hoverSlider = root->Make<xx::Slider>();
         xx::SliderDefaults sliderDefaults;
-        sliderDefaults.font = font;
-        hoverSlider->Init(60, { 300, 160 }, 0, 48, 0, 200, 0, 0.5, sliderDefaults);
+        hoverSlider->Init(60, { 300, 160 }, 0, { 200, 48 }, 0.5, sliderDefaults);
         game.HandleMouseMove({ -1180, -1180 });
         game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
         game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);

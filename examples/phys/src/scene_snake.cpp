@@ -3,6 +3,7 @@
 #include "scene_snake.h"
 #include "scene_menu.h"
 #include "snake_backend_badge.h"
+#include "slider_row.h"
 #include "snake_ui_smoke.h"
 #include "snake_gpu_smoke.h"
 #include "snake_gpu_render_smoke.h"
@@ -125,7 +126,6 @@ void SceneSnake::Init() {
     sliderCfg.paddings = {8, 0, 8, 0};
     sliderCfg.background.color = 0x192631_rgb;
     sliderCfg.bar.color = accent;
-    sliderCfg.textColor = 0xFFFFFF_rgb;
     sliderCfg.onStateChanged = nullptr;
     auto inputCfg = gg.uiDefaults.textInput;
     inputCfg.paddings = {8, 12, 8, 12};
@@ -134,9 +134,8 @@ void SceneSnake::Init() {
 
     auto slider = [&](float y, double value, std::function<std::string(double)> format,
                       std::function<void(double)> changed, bool live = true) {
-        auto control = panel->Make<xx::Slider>();
-        control->valueToString = std::move(format);
-        control->Init(102, {20, y}, gg.a7, 36, 0, 178, 66, value, sliderCfg)("");
+        auto control = example_ui::SliderRow(*panel, 102, {20, y}, gg.a7, {244, 36}, {0, 66},
+            value, {}, std::move(format), sliderCfg);
         control->callbackWhenBlockMoving = live;
         control->onChanged = std::move(changed);
     };

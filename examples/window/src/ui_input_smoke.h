@@ -410,11 +410,7 @@ namespace ui_input_smoke {
 
         reset();
         {
-            auto font = xx::MakeShared<xx::BMFont>();
-            font->charArray.fill({});
-            font->fontSize = font->lineHeight = 32;
             xx::SliderDefaults cfg;
-            cfg.font = font;
             cfg.paddings = { 20, 40, 20, 40 };
             for (auto* appearance : { &cfg.background, &cfg.bar, &cfg.block }) {
                 appearance->frame.uvRect = { 0, 0, 16, 16 };
@@ -430,7 +426,12 @@ namespace ui_input_smoke {
             hoverRoot->InitRoot(1);
             auto previousUpdates = std::move(game.uiAutoUpdates);
             auto hoveredSlider = hoverRoot->Make<xx::Slider>();
-            hoveredSlider->Init(20, { 600, 100 }, 0, 80, 20, 160, 20, 0.25, cfg);
+            hoveredSlider->BeginInit(20, { 600, 100 }, 0, { 100, 80 }, 0.25);
+            hoveredSlider->insetLeft = 10;
+            hoveredSlider->insetRight = 15;
+            hoveredSlider->RefFill().position.x = hoveredSlider->insetLeft;
+            hoveredSlider->SetDefaults(cfg).Commit();
+            hoveredSlider->Resize({ 2, 1 });
             int changes{};
             hoveredSlider->onChanged = [&](double) { ++changes; };
             auto normal = [&] { return hoveredSlider->RefBackground().s9.color == 0xFF0000_rgb; };
@@ -460,7 +461,19 @@ namespace ui_input_smoke {
             game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
             check(scheduled() == 1 && hoveredSlider->blockMoving,
                 "pressing a slider without prior hover registers its drag for updates");
+            game.HandleMouseMove({ 620, 140 });
             game.UpdateUI();
+            check(hoveredSlider->value == 0 && hoveredSlider->RefThumb().position.x == 10,
+                "scaled slider drag reaches zero at the left inset");
+            game.HandleMouseMove({ 695, 140 });
+            game.UpdateUI();
+            check(hoveredSlider->value == .5 && hoveredSlider->RefThumb().position.x == 47.5f
+                && hoveredSlider->RefFill().size.x == 37.5f,
+                "scaled slider maps the midpoint between asymmetric insets to half travel");
+            game.HandleMouseMove({ 770, 140 });
+            game.UpdateUI();
+            check(hoveredSlider->value == 1 && hoveredSlider->RefThumb().position.x == 85,
+                "scaled slider drag reaches one at the right inset");
             game.HandleMouseMove({ 950, 50 });
             game.UpdateUI();
             check(scheduled() == 1 && owns(hoveredSlider) && hoveredSlider->focused && highlighted()
@@ -1834,7 +1847,7 @@ namespace ui_input_smoke {
                 initText(result.labelButton);
                 initText(result.dropDownList);
                 initText(result.dropDownListItem);
-                initText(result.slider);
+                result.slider.paddings = { 20, 40, 20, 40 };
                 result.dropDownListItem.textColor = result.dropDownListItem.markerColor = 0xFFFFFF_rgb;
                 result.dropDownListItem.selectedMarkerColor = 0x00FF00_rgb;
                 result.labelButton.background = result.dropDownList.background = makeAppearance(textureScale, 0xFF0000_rgb);
@@ -1853,7 +1866,6 @@ namespace ui_input_smoke {
             firstDefaults.labelButton.font = makeFont(24);
             firstDefaults.dropDownList.font = makeFont(40);
             firstDefaults.dropDownListItem.font = makeFont(44);
-            firstDefaults.slider.font = makeFont(48);
             firstDefaults.labelButton.paddings = { 2, 4, 6, 8 };
             firstDefaults.dropDownList.paddings = { 4, 6, 8, 10 };
             firstDefaults.labelButton.background.color = 0xFFFF00_rgb;
@@ -1875,7 +1887,6 @@ namespace ui_input_smoke {
                 s.RefBackground().s9.color = highlight ? 0xFFFF00_rgb : 0xFF0000_rgb;
                 s.RefFill().s9.color = highlight ? 0x00FF00_rgb : 0x0000FF_rgb;
                 s.RefThumb().s9.color = highlight ? 0xFF0000_rgb : 0xFFFF00_rgb;
-                s.RefCaption().position = highlight ? xx::XY{ 8, 6 } : xx::XY{ 40, 20 };
             };
             secondDefaults.slider.bar.color = 0x00FF00_rgb;
             secondDefaults.slider.block.color = 0x0000FF_rgb;
@@ -1903,19 +1914,24 @@ namespace ui_input_smoke {
                     presetScale9->Init(1, 0, 0, { 100, 80 }, presetAppearance.frame, presetAppearance.center,
                         presetAppearance.textureScale, presetAppearance.color);
                     presetButton->Init(1, 0, 0, { 100, 80 });
-                    presetSlider->Init(1, 0, 0, 100, 20, 100, 20, 0, presetDefaults.slider);
+                    presetSlider->Init(1, 0, 0, { 140, 100 }, 0, presetDefaults.slider);
                     presetDropdown->InitBegin(1, 0, 0, { 200, 100 }, presetDefaults);
                     presetDropdown->InitEnd();
-                    check(game.uiDefaults.slider.font == firstDefaults.slider.font
+                    check(game.uiDefaults.slider.bar.color == firstDefaults.slider.bar.color
                         && presetLabel->txt.bmf == presetDefaults.font
                         && presetScale9->s9.color == 0x0000FF_rgb && presetScale9->s9.texScale == xx::XY{ 3, 3 }
                         && presetButton->children.Empty()
                         && presetSlider->RefFill().s9.color == 0x00FF00_rgb
-                        && presetSlider->RefCaption().txt.bmf == presetDefaults.slider.font
+                        && presetSlider->children.len == 3 && presetSlider->RefBackground().size == xx::XY{ 140, 100 }
+                        && presetSlider->insetLeft == 0 && presetSlider->insetRight == 0
                         && presetDropdown->RefBackground().s9.color == 0x00FF00_rgb
                         && presetDropdown->RefSelectedText().txt.bmf == presetDefaults.dropDownList.font,
                         pass == 0 ? "Init preserves explicit presets and applies the supplied drawing inputs"
                             : "repeated Init preserves explicitly supplied appearance");
+                    if (!pass) {
+                        presetSlider->insetLeft = 10;
+                        presetSlider->insetRight = 15;
+                    }
                 }
             }
 
@@ -2044,51 +2060,51 @@ namespace ui_input_smoke {
                 local->SwapRemove();
             }
             auto styledSlider = configRoot->Make<xx::Slider>();
-            styledSlider->Init(1, 0, 0, 100, 20, 100, 20, 0);
+            styledSlider->BeginInit(1, 0, 0, { 140, 100 }, 0);
+            styledSlider->insetLeft = styledSlider->insetRight = 20;
+            styledSlider->RefFill().position.x = styledSlider->insetLeft;
+            styledSlider->SetDefaults(game.uiDefaults.slider).Commit();
             check(styledSlider->RefFill().size.x == 5,
                 "slider starts with the initial configuration's minimum bar width");
             {
                 auto local = configRoot->Make<xx::Slider>();
-                local->BeginInit(4, 0, 0, 20, 5, 92, 45, .5);
+                local->BeginInit(4, 0, 0, { 142, 20 }, .5);
+                local->insetLeft = 5;
+                local->insetRight = 45;
                 auto& track = local->RefBackground();
                 auto& fill = local->RefFill();
                 auto& thumb = local->RefThumb();
-                auto& label = local->RefValueText();
+                check(local->indexAtUiGrid == -1 && local->children.len == 3 && fill.position.x == 0
+                    && &fill == &local->At<xx::Scale9>(0) && &thumb == &local->At<xx::Scale9>(1)
+                    && &track == &local->At<xx::Scale9>(2),
+                    "BeginInit exposes fill, thumb and background before hit registration");
+                auto& label = *local->Make<xx::Label>();
+                label.Init(10, { 105, 4 }, 0, 12, 0x00FF00_rgb, 1, makeFont(24)).SetText("A");
                 track.Set(makeAppearance(1, 0x0000FF_rgb));
                 track.size = { 100, 8 };
-                fill.position.x -= 2;
+                fill.position.x = local->insetLeft - 2;
                 fill.size.y = 4;
                 thumb.size = 12;
-                label.z = 10;
-                label.txt.bmf = makeFont(24);
-                label.txt.fontSize = 12;
-                label.txt.color = 0x00FF00_rgb;
-                int formats{}, changes{};
-                local->valueToString = [&](double v) {
-                    ++formats;
-                    return v == .5 ? std::string("默认") : std::format("{}%", std::lround(v * 100));
-                };
+                int changes{};
                 local->onStateChanged = [](xx::Slider& s, xx::UIState state) {
                     s.RefFill().s9.colorplus = state == xx::UIState::Highlight ? 1.25f : 1.f;
                 };
                 local->onChanged = [&](double) { ++changes; };
-                check(local->indexAtUiGrid == -1 && formats == 0, "BeginInit exposes children before layout and hit registration");
                 local->Commit();
-                check(local->indexAtUiGrid != -1 && changes == 0 && formats == 1
-                    && label.txt.text == U"默认" && label.txt.baseScale == .5f && track.z == 4 && fill.z == 5
+                check(local->indexAtUiGrid != -1 && changes == 0 && track.z == 4 && fill.z == 5
                     && thumb.z == 6 && label.z == 10 && thumb.position == xx::XY{ 51, 10 } && fill.size == xx::XY{ 48, 4 },
-                    "Commit lays out independent slider layers and UTF-8 text without firing a change");
+                    "Commit lays out independent slider layers without firing a change");
                 local->SetFocus();
                 configRoot->FillTransRecursive();
-                check(formats == 1 && fill.s9.colorplus == 1.25f && label.txt.color == 0x00FF00_rgb,
-                    "slider focus and parent layout preserve local styling and skip unchanged formatting");
+                check(fill.s9.colorplus == 1.25f && label.txt.color == 0x00FF00_rgb,
+                    "slider focus and parent layout preserve the custom label style");
                 local->SetValueEx(0);
-                check(changes == 1 && label.txt.text == U"0%" && fill.size.x == 2 && thumb.position.x == 5,
+                check(changes == 1 && fill.size.x == 2 && thumb.position.x == 5,
                     "a zero slider value retains the explicit fill outset");
                 local->LostFocus();
                 local->SetValueEx(1);
                 local->Resize(1.5f);
-                check(changes == 2 && formats == 3 && label.txt.text == U"100%" && label.z == 10
+                check(changes == 2 && label.txt.text == U"A" && label.z == 10 && label.position == xx::XY{ 105, 4 }
                     && fill.size == xx::XY{ 94, 4 } && fill.s9.colorplus == 1.f && thumb.position.x == 97
                     && thumb.worldSize == xx::XY{ 18, 18 } && track.s9.color == 0x0000FF_rgb
                     && track.worldSize == xx::XY{ 150, 12 } && styledSlider->RefFill().size.x == 5,
@@ -2097,33 +2113,39 @@ namespace ui_input_smoke {
             }
             {
                 auto bare = configRoot->Make<xx::Slider>();
-                bare->BeginInit(4, 0, 0, 20, 0, 100, 0, 0);
+                bare->BeginInit(4, 0, 0, { 120, 20 }, 0);
+                bare->insetLeft = 8;
+                bare->insetRight = 12;
                 auto appearance = makeAppearance(1, 0xFFFFFF_rgb);
                 appearance.frame.tex = xx::MakeShared<xx::GLTexture>();
                 auto& fill = bare->RefFill();
                 fill.Set(appearance);
+                fill.position.x = bare->insetLeft;
                 fill.size.y = 4;
                 bare->Commit();
-                auto empty = !fill.s9.cacheValid && fill.visible && bare->RefValueText().txt.text.empty();
+                auto empty = !fill.s9.cacheValid && fill.visible && fill.size.x == 0 && bare->children.len == 3;
                 bare->SetValue(.25).Commit();
                 check(!bare->onStateChanged && empty && fill.s9.cacheValid && fill.size.x == 25 && fill.visible,
-                    "a slider without labels skips a zero-width nine-slice fill and restores it on change");
+                    "a slider skips a zero-width nine-slice fill and restores it on change");
                 bare->SwapRemove();
             }
             {
                 auto local = configRoot->Make<xx::Slider>();
                 xx::UIDefaults defaults;
                 defaults.slider = firstDefaults.slider;
-                local->BeginInit(1, 0, 0, 100, 20, 100, 20, 0).SetDefaults(defaults.slider);
-                local->RefCaption().txt.text = U"A";
+                local->BeginInit(1, 0, 0, { 140, 100 }, 0);
+                local->insetLeft = 20;
+                local->insetRight = 10;
+                local->SetDefaults(defaults.slider);
                 local->RefThumb().z = 31;
                 local->Commit();
                 defaults.slider.onStateChanged = nullptr;
                 defaults.slider.bar.textureScale = 4;
                 local->focused = true;
                 local->FillTransRecursive();
-                check(local->RefFill().size.x == 5 && local->RefFill().s9.color == 0x00FF00_rgb
-                    && local->RefThumb().z == 31 && local->RefCaption().txt.chars.len == 1,
+                check(local->RefFill().position.x == 0 && local->RefFill().size.x == 20
+                    && local->RefFill().s9.color == 0x00FF00_rgb && local->RefFill().s9.texScale == xx::XY{ 1, 1 }
+                    && local->RefThumb().z == 31 && local->RefThumb().position.x == 20,
                     "SetDefaults copies the slider preset and callback while preserving subsequent local overrides");
                 local->SwapRemove();
             }
@@ -2132,16 +2154,16 @@ namespace ui_input_smoke {
                 struct CompactSlider : xx::Slider {
                     void ApplyLayout() override {
                         Slider::ApplyLayout();
-                        if (children.len >= 5) RefThumb().size = 12;
+                        if (children.len >= 3) RefThumb().size = 12;
                     }
                 };
                 auto compact = configRoot->Make<CompactSlider>();
-                compact->Init(1, 0, 0, 100, 20, 100, 20, 0);
+                compact->Init(1, 0, 0, { 100, 100 }, 0);
                 xx::Slider* slider = compact.pointer;
                 slider->onChanged = [](double) {};
                 slider->SetValueEx(0.75);
                 configRoot->FillTransRecursive();
-                check(slider->RefThumb().position == xx::XY{ 95, 50 }
+                check(slider->RefThumb().position == xx::XY{ 75, 50 }
                     && slider->RefThumb().worldSize == xx::XY{ 12, 12 }
                     && styledSlider->RefThumb().worldSize != slider->RefThumb().worldSize,
                     "a derived Slider keeps its own layout across value and parent updates with a common preset");
@@ -2156,13 +2178,10 @@ namespace ui_input_smoke {
                 "typed controls inherit button input independently from the free-form button");
             check(!firstDefaults.font
                 && labelButton->RefText().txt.bmf == firstDefaults.labelButton.font
-                && dropdown->RefSelectedText().txt.bmf == firstDefaults.dropDownList.font
-                && styledSlider->RefCaption().txt.bmf == firstDefaults.slider.font
-                && styledSlider->RefValueText().txt.bmf == firstDefaults.slider.font,
+                && dropdown->RefSelectedText().txt.bmf == firstDefaults.dropDownList.font,
                 "composed controls use their own fonts without requiring the global default font");
             check(labelButton->RefText().position == xx::XY{ 8, 6 }
                 && dropdown->RefSelectedText().position == xx::XY{ 10, 8 }
-                && styledSlider->RefCaption().position == xx::XY{ 40, 20 }
                 && labelButton->RefBackground().s9.color == 0xFFFF00_rgb
                 && dropdown->RefBackground().s9.color == 0xFFFF00_rgb
                 && styledSlider->RefBackground().s9.color == 0xFF0000_rgb,
@@ -2450,9 +2469,8 @@ namespace ui_input_smoke {
             check(styledSlider->RefFill().size.x == 5
                 && styledSlider->RefFill().s9.color == 0x00FF00_rgb
                 && styledSlider->RefThumb().s9.color == 0xFF0000_rgb
-                && styledSlider->RefCaption().txt.bmf == firstDefaults.slider.font
-                && styledSlider->RefCaption().position == xx::XY{ 8, 6 },
-                "slider uses its copied callback and retains the initial font and minimum fill width");
+                && styledSlider->RefThumb().position.x == 20,
+                "slider uses its copied callback and retains the initial inset and minimum fill width");
             styledSlider->SetValue(.5).FillTransRecursive();
             check(styledSlider->RefFill().size.x == 50 && styledSlider->RefThumb().position.x == 70
                 && styledSlider->RefThumb().s9.color == 0xFF0000_rgb && styledSlider->RefThumb().z == 19
@@ -2463,21 +2481,21 @@ namespace ui_input_smoke {
             check(styledSlider->RefFill().size.x == 5
                 && styledSlider->RefFill().s9.color == 0x0000FF_rgb
                 && styledSlider->RefThumb().s9.color == 0xFFFF00_rgb
-                && styledSlider->RefCaption().position == xx::XY{ 40, 20 },
-                "slider mouse leave restores its normal bar block geometry and paddings");
+                && styledSlider->RefThumb().position.x == 20 && styledSlider->RefFill().position.x == 20,
+                "slider mouse leave restores normal colors and preserves the fill origin");
 
             game.uiDefaults = secondDefaults;
             styledSlider->FillTransRecursive();
             check(styledSlider->RefFill().size.x == 5 && styledSlider->RefFill().s9.color == 0x0000FF_rgb
-                && styledSlider->RefCaption().txt.bmf == firstDefaults.slider.font && styledSlider->onStateChanged,
+                && styledSlider->RefFill().s9.texScale == xx::XY{ 1, 1 } && styledSlider->onStateChanged,
                 "changing the defaults after Init leaves the slider's drawing inputs and callback intact");
             styledSlider->SetDefaults(secondDefaults.slider).Commit();
             check(!styledSlider->onStateChanged && styledSlider->RefFill().size.x == 9
                 && styledSlider->RefFill().s9.color == 0x00FF00_rgb
                 && styledSlider->RefThumb().s9.color == 0x0000FF_rgb
-                && styledSlider->RefCaption().txt.bmf == secondDefaults.slider.font
+                && styledSlider->RefFill().position.x == 20 && styledSlider->RefFill().s9.texScale == xx::XY{ 2, 2 }
                 && styledSlider->RefBackground().s9.color == secondDefaults.slider.background.color,
-                "explicit SetDefaults replaces slider geometry, font and callback");
+                "explicit SetDefaults replaces slider appearance and callback while preserving the fill origin");
             game.uiDefaults = firstDefaults;
             styledSlider->SetDefaults(firstDefaults.slider).Commit();
 
@@ -3013,7 +3031,7 @@ namespace ui_input_smoke {
                 box->enabled = false;
                 box->selected = range->selected = true;
                 box->Init(1, 0, 0, { 100, 20 }, false, defaults.checkBox);
-                range->Init(1, 0, 0, 20, 20, 100, 20, .5, defaults.slider);
+                range->Init(1, 0, 0, { 140, 20 }, .5, defaults.slider);
                 check(childBrightnessIs(box.pointer, .5f) && childBrightnessIs(range.pointer, 3.5f),
                     "FillSettings default callbacks apply initial disabled and selected states to every part");
                 defaults.FillSettings<1.f, 2.f, .5f>(makeFont(), 0xFFFFFF_rgb, background, { 2, 4, 2, 4 },
@@ -3110,8 +3128,8 @@ namespace ui_input_smoke {
             styledSlider->FillTransRecursive();
             styledSlider->SetValue(.4).FillTransRecursive();
             check(childBrightnessIs(styledSlider.pointer, .3f)
-                && styledSlider->RefFill().size.x == 40 && styledSlider->RefCaption().txt.bmf == firstDefaults.slider.font,
-                "updating a disabled slider value preserves its font and disabled brightness");
+                && styledSlider->RefFill().size.x == 40 && styledSlider->RefThumb().position.x == 60,
+                "updating a disabled slider moves the thumb and fill while preserving disabled brightness");
             styledSlider->SetEnabledRecursive(true);
             styledSlider->FillTransRecursive();
 
