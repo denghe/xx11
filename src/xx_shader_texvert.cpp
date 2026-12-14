@@ -68,7 +68,7 @@ void Shader_TexVert::Commit() {
     if (!count) return;
     pipeline.UpdateInstances(data.get(), static_cast<UINT>(count));
     BindTexture(0, lastTexture);
-    DX12BindTexture(1, *lastVertTexture);
+    DXBindTexture(1, *lastVertTexture);
     pipeline.Draw(numVerts, static_cast<UINT>(count));
     GameBase::instance->drawVerts += count * static_cast<int32_t>(numVerts);
     ++GameBase::instance->drawCall;

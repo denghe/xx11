@@ -20,9 +20,9 @@ static int32_t RunApp(int argc, char** argv) {
                 if (++i == argc) throw std::invalid_argument("--load-benchmark requires an output directory");
                 return RunMeshingLoadBenchmark(gg, std::filesystem::absolute(argv[i]));
             }
-            if (arg == "--sdr") gg.outputConfig.mode = xx::DX12OutputMode::SDR;
-            else if (arg == "--hdr") gg.outputConfig.mode = xx::DX12OutputMode::HDR;
-            else if (arg == "--auto") gg.outputConfig.mode = xx::DX12OutputMode::Auto;
+            if (arg == "--sdr") gg.outputConfig.mode = xx::DXOutputMode::SDR;
+            else if (arg == "--hdr") gg.outputConfig.mode = xx::DXOutputMode::HDR;
+            else if (arg == "--auto") gg.outputConfig.mode = xx::DXOutputMode::Auto;
             else if (arg == "--vsync") gg.outputConfig.vsync = true;
             else if (arg == "--wireframe") gg.startWireframe = true;
             else if (arg == "--auto-edit") gg.startAutoEdit = true;

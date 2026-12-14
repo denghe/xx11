@@ -8,16 +8,18 @@ namespace xx {
 	
     struct FrameBuffer {
         GLFrameBuffer fb;
+#if XX_DX_VERSION == 12
         DX12Texture previousTarget;
         D3D12_VIEWPORT previousViewport{};
         D3D12_RECT previousRect{};
         bool previousScissor{};
+#endif
         XY bakWndSiz{};
         XYu bakTexSiz{};
         std::array<uint32_t, 3> bakBlend{};
         GLTexture* target{};
 
-        // Requires an initialized DX12 device.
+        // Requires an initialized D3D device.
         FrameBuffer& Init();
 
         template<typename Func>

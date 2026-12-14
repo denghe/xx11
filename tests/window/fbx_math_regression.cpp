@@ -181,9 +181,9 @@ int main(int argc, char** argv) try {
     Check(window.Create(desc), "Cannot create hidden regression window");
     xx::GameBase game;
     game.SetWindowSize({ 256.f, 256.f });
-    xx::DX12OutputConfig outputConfig;
-    outputConfig.mode = xx::DX12OutputMode::SDR;
-    Check(xx::DX12Init(window.NativeHandle(), desc.width, desc.height, outputConfig), "DX12Init failed");
+    xx::DXOutputConfig outputConfig;
+    outputConfig.mode = xx::DXOutputMode::SDR;
+    Check(xx::DXInit(window.NativeHandle(), desc.width, desc.height, outputConfig), "DXInit failed");
     game.GLViewport(); game.GLBlendFunc();
     std::ofstream manifest(output / "manifest.json");
     Check(static_cast<bool>(manifest), "Cannot create manifest");

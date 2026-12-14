@@ -89,11 +89,11 @@ void Game::Delay() {
 
 void Game::Stat() {
 	fps = drawFPS;
-	auto info = xx::DX12GetOutputInfo();
+	auto info = xx::DXGetOutputInfo();
 	CoutN(std::format("t={:.1f}s fps={} drawCall={} drawVerts={} delayUpdates.len={} "
 		"request={} active={} vsync={} white={:.0f} nits status={}",
 		time, fps, drawCall, drawVerts, delayUpdates.len,
-		xx::DX12OutputModeName(info.requested),
+		xx::DXOutputModeName(info.requested),
 		info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off", info.paperWhiteNits,
 		info.status));
 	if (auto meshingScene = dynamic_cast<SceneMeshing*>(scene.pointer)) {

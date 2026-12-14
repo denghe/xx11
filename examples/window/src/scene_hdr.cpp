@@ -35,15 +35,15 @@ void SceneHDR::Init() {
 		CenterButtonText(*button);
 		return button;
 	};
-	static constexpr xx::DX12OutputMode modes[]{ xx::DX12OutputMode::Auto, xx::DX12OutputMode::SDR, xx::DX12OutputMode::HDR };
+	static constexpr xx::DXOutputMode modes[]{ xx::DXOutputMode::Auto, xx::DXOutputMode::SDR, xx::DXOutputMode::HDR };
 	for (size_t i = 0; i < outputModeButtons.size(); ++i) {
-		outputModeButtons[i] = makeButton({ 16.f + 124.f * i, -60 }, { 112, 44 }, xx::DX12OutputModeName(modes[i]));
+		outputModeButtons[i] = makeButton({ 16.f + 124.f * i, -60 }, { 112, 44 }, xx::DXOutputModeName(modes[i]));
 		outputModeButtons[i]->onClicked = [this, mode = modes[i]] { SetOutputMode(mode); };
 	}
 	vsyncButton = makeButton({ 16, -112 }, { 176, 44 }, "VSync: Off");
 	vsyncButton->onClicked = [this] {
 		gg.outputConfig.vsync = !gg.outputConfig.vsync;
-		xx::DX12SetVSync(gg.outputConfig.vsync);
+		xx::DXSetVSync(gg.outputConfig.vsync);
 		gg.CoutN(std::format("VSync: {}", gg.outputConfig.vsync ? "on" : "off"));
 		UpdateHDRControls(true);
 	};
@@ -59,7 +59,7 @@ void SceneHDR::Init() {
 		paperWhiteButtons[i] = makeButton({ 16.f + 94.f * i, -202 }, { 86, 40 }, text.c_str());
 		paperWhiteButtons[i]->onClicked = [this, i] {
 			gg.outputConfig.paperWhiteNits = paperWhitePresets[i];
-			xx::DX12SetPaperWhite(gg.outputConfig.paperWhiteNits);
+			xx::DXSetPaperWhite(gg.outputConfig.paperWhiteNits);
 			gg.CoutN(std::format("Paper white: {:.0f} nits", gg.outputConfig.paperWhiteNits));
 			UpdateHDRControls(true);
 		};
@@ -110,19 +110,19 @@ void SceneHDR::Init() {
 
 }
 
-void SceneHDR::SetOutputMode(xx::DX12OutputMode mode) {
-	if (!xx::DX12SetOutputMode(mode)) {
-		gg.CoutN(std::format("Could not queue output request: {}", xx::DX12OutputModeName(mode)));
+void SceneHDR::SetOutputMode(xx::DXOutputMode mode) {
+	if (!xx::DXSetOutputMode(mode)) {
+		gg.CoutN(std::format("Could not queue output request: {}", xx::DXOutputModeName(mode)));
 		return;
 	}
 	gg.outputConfig.mode = mode;
-	gg.CoutN(std::format("Output request queued: {} (actual output updates next frame)", xx::DX12OutputModeName(mode)));
+	gg.CoutN(std::format("Output request queued: {} (actual output updates next frame)", xx::DXOutputModeName(mode)));
 	UpdateHDRControls(true);
 }
 
 void SceneHDR::UpdateHDRControls(bool force) {
 	if (!hdrPanel) return;
-	auto info = xx::DX12GetOutputInfo();
+	auto info = xx::DXGetOutputInfo();
 	// Poll actual output after queued changes/monitor moves, but leave labels alone
 	// until something changes. Label does not implement multiline text.
 	if (!force && hdrControlsReady
@@ -134,7 +134,7 @@ void SceneHDR::UpdateHDRControls(bool force) {
 	hdrControlsReady = true;
 	lastOutputInfo = info;
 
-	static constexpr xx::DX12OutputMode modes[]{ xx::DX12OutputMode::Auto, xx::DX12OutputMode::SDR, xx::DX12OutputMode::HDR };
+	static constexpr xx::DXOutputMode modes[]{ xx::DXOutputMode::Auto, xx::DXOutputMode::SDR, xx::DXOutputMode::HDR };
 	for (size_t i = 0; i < outputModeButtons.size(); ++i) {
 		outputModeButtons[i]->selected = gg.outputConfig.mode == modes[i];
 		outputModeButtons[i]->FillTransRecursive();
@@ -152,7 +152,7 @@ void SceneHDR::UpdateHDRControls(bool force) {
 	patternUI->SetVisibleRecursive(hdrPattern);
 
 	std::array<std::string, 9> text;
-	text[0] = std::format("Request: {}{}", xx::DX12OutputModeName(gg.outputConfig.mode),
+	text[0] = std::format("Request: {}{}", xx::DXOutputModeName(gg.outputConfig.mode),
 		info.requested != gg.outputConfig.mode ? " (queued)" : "");
 	text[1] = std::format("Active: {}", info.hdrActive ? "HDR scRGB" : "SDR");
 	text[2] = std::format("Buffer: {}", info.format == DXGI_FORMAT_R16G16B16A16_FLOAT ? "FP16 scRGB" : "RGBA8 SDR");
@@ -182,7 +182,7 @@ void SceneHDR::UpdateHDRControls(bool force) {
 		whiteNitsLabels[i]->SetText(NitsText((1u << i) * info.paperWhiteNits));
 	}
 	gg.CoutN(std::format("Output actual: request={} active={} vsync={} white={:.0f} nits displayHDR={} status={}",
-		xx::DX12OutputModeName(info.requested), info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off",
+		xx::DXOutputModeName(info.requested), info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off",
 		info.paperWhiteNits, info.hdrAvailable ? "yes" : "no", info.status));
 }
 
@@ -198,8 +198,8 @@ void SceneHDR::Draw() {
 	if (hdrPattern) {
 		// Flush engine batches before binding the custom pattern pipeline.
 		gg.ShaderEnd();
-		xx::DX12SetScissorEnabled(false);
-		xx::DX12SetBlend({ xx::GL_ONE, xx::GL_ZERO, xx::GL_FUNC_ADD });
+		xx::DXSetScissorEnabled(false);
+		xx::DXSetBlend({ xx::GL_ONE, xx::GL_ZERO, xx::GL_FUNC_ADD });
 		hdrTest.Draw(gg.size.x, gg.size.y);
 		++gg.drawCall;
 		gg.drawVerts += 3;

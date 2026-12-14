@@ -12,8 +12,10 @@ void FrameBuffer::Begin(Shared<GLTexture>& t, std::optional<RGBA8> const& c) {
     assert(t);
     auto& g = *GameBase::instance;
     g.ShaderEnd();
+#if XX_DX_VERSION == 12
     previousTarget = DX12GetRenderTarget();
     previousScissor = DX12GetScissor(previousRect, previousViewport);
+#endif
     bakWndSiz = g.windowSize;
     bakBlend = g.blend;
     bakTexSiz = t->size;
@@ -33,14 +35,22 @@ void FrameBuffer::End(Data* store) {
     if (store && target) {
         GLFrameBufferSaveTo(*store, *target, 0, 0, static_cast<int>(bakTexSiz.x), static_cast<int>(bakTexSiz.y));
     }
+#if XX_DX_VERSION == 11
+    UnbindGLFrameBuffer();
+#else
     DX12BindRenderTarget(previousTarget);
     previousTarget = {};
+#endif
     g.SetWindowSize(bakWndSiz);
     g.flipY = 1;
+#if XX_DX_VERSION == 11
+    g.GLViewport();
+#else
     DX12Viewport(previousViewport);
     DX12SetScissorRect(previousRect.left, previousRect.top,
         previousRect.right - previousRect.left, previousRect.bottom - previousRect.top);
     DX12SetScissorEnabled(previousScissor);
+#endif
     g.GLBlendFunc(bakBlend);
 }
 

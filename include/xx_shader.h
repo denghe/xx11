@@ -3,12 +3,12 @@
 
 namespace xx {
 
-    // DX12 shader base. Built-in renderers use b0 for the view-scale constants.
+    // DX shader base. Built-in renderers use b0 for the view-scale constants.
     struct Shader {
         static constexpr size_t maxVertNums{ 65535 };
         static constexpr size_t maxIndexNums{ 65535 };
 
-        DX12Pipeline pipeline;
+        DXPipeline pipeline;
 
         Shader() = default;
         Shader(Shader const&) = delete;
@@ -23,7 +23,7 @@ namespace xx {
         }
         void BindTexture(UINT slot, TextureHandle texture) {
             if (!texture) throw std::string("Cannot bind a null texture handle");
-            DX12BindTexture(slot, *texture);
+            DXBindTexture(slot, *texture);
         }
 
         template<typename T, typename GB>

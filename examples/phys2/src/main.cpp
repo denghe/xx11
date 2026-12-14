@@ -11,9 +11,9 @@ static int32_t RunApp(int argc, char** argv) {
     try {
         for (int i = 1; i < argc; ++i) {
             auto arg = std::string_view(argv[i]);
-            if (arg == "--sdr") gg.outputConfig.mode = xx::DX12OutputMode::SDR;
-            else if (arg == "--hdr") gg.outputConfig.mode = xx::DX12OutputMode::HDR;
-            else if (arg == "--auto") gg.outputConfig.mode = xx::DX12OutputMode::Auto;
+            if (arg == "--sdr") gg.outputConfig.mode = xx::DXOutputMode::SDR;
+            else if (arg == "--hdr") gg.outputConfig.mode = xx::DXOutputMode::HDR;
+            else if (arg == "--auto") gg.outputConfig.mode = xx::DXOutputMode::Auto;
             else if (arg == "--vsync") gg.outputConfig.vsync = true;
             else if (arg == "--hidden") gg.hiddenWindow = true;
             else if (arg == "--seconds") {

@@ -10,6 +10,15 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(XX_BUILD_EXAMPLES "Build all example applications" ${PROJECT_IS_TOP_LEVEL})
+
+#set(XX_DX_VERSION "12" CACHE STRING "Direct3D backend (11 or 12)" FORCE)
+#set(XX_DX_VERSION "11" CACHE STRING "Direct3D backend (11 or 12)" FORCE)
+set(XX_DX_VERSION "12" CACHE STRING "Direct3D backend (11 or 12)")
+
+set_property(CACHE XX_DX_VERSION PROPERTY STRINGS 11 12)
+if(NOT XX_DX_VERSION MATCHES "^(11|12)$")
+	message(FATAL_ERROR "XX_DX_VERSION must be 11 or 12, got '${XX_DX_VERSION}'")
+endif()
 SET(BUILD_TESTING OFF CACHE BOOL "BUILD_TESTING" FORCE)
 SET(USE_MSVC_RUNTIME_LIBRARY_DLL OFF CACHE BOOL "USE_MSVC_RUNTIME_LIBRARY_DLL" FORCE)
 SET(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "ZSTD_BUILD_PROGRAMS" FORCE)
@@ -74,13 +83,15 @@ add_library(xx
     ${xx_sources}
 )
 target_compile_features(xx PRIVATE cxx_std_23)
+# The backend changes public types, including GLTexture and Shader.
+target_compile_definitions(xx PUBLIC XX_DX_VERSION=${XX_DX_VERSION})
 set_target_properties(xx PROPERTIES
 	CXX_EXTENSIONS OFF
 	CXX_SCAN_FOR_MODULES OFF
 )
 
 if (WIN32)
-	target_link_libraries(xx PRIVATE winmm d3d12 dxgi d3dcompiler user32 gdi32 imm32 shell32)
+	target_link_libraries(xx PRIVATE winmm d3d${XX_DX_VERSION} dxgi d3dcompiler user32 gdi32 imm32 shell32)
 endif()
 
 source_group("" FILES ${xx_sources})
@@ -169,9 +180,11 @@ endif()
 if(XX_BUILD_EXAMPLES AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	add_subdirectory(DirectXMath DirectXMath)
 	include(cmake/xx11-example-options.cmake)
-	add_executable(dx12_quad_benchmark EXCLUDE_FROM_ALL tests/window/dx12_quad_benchmark.cpp)
-	target_link_libraries(dx12_quad_benchmark PRIVATE xx)
-	xx_configure_example(dx12_quad_benchmark)
+	if(XX_DX_VERSION STREQUAL "12")
+		add_executable(dx12_quad_benchmark EXCLUDE_FROM_ALL tests/window/dx12_quad_benchmark.cpp)
+		target_link_libraries(dx12_quad_benchmark PRIVATE xx)
+		xx_configure_example(dx12_quad_benchmark)
+	endif()
 	add_subdirectory(examples/window)
 	add_subdirectory(examples/meshing)
 	add_subdirectory(examples/phys)

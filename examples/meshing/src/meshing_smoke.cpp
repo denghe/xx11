@@ -51,7 +51,12 @@ struct Image {
 
 Image ReadFrame(xx::Frame const& frame, int width, int height) {
     Require(frame.tex && frame.tex->texture, "Renderer returned no GPU texture");
+#if XX_DX_VERSION == 11
+    D3D11_TEXTURE2D_DESC desc{};
+    frame.tex->texture->GetDesc(&desc);
+#else
     auto const desc = frame.tex->texture.GetDesc();
+#endif
     Require(desc.Width == static_cast<UINT>(width) && desc.Height == static_cast<UINT>(height),
         "Renderer output dimensions do not match the requested size");
     Require(desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM && desc.SampleDesc.Count == 1,
@@ -88,7 +93,9 @@ Image Render(meshing::VoxelRenderer& renderer, meshing::Map& map, meshing::Camer
             image.stats.uploadMilliseconds = total.uploadMilliseconds;
             return image;
         }
+#if XX_DX_VERSION == 12
         xx::DX12Submit();
+#endif
         Require(std::chrono::steady_clock::now() < deadline, "Background meshing did not settle within ten seconds");
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -179,11 +186,46 @@ void CheckFrustumCulling(std::filesystem::path const& outputDir, Pixel backgroun
 }
 #endif
 
+#if XX_DX_VERSION == 11
+template<typename T>
+T QueryResult(ID3D11DeviceContext* context, ID3D11Query* query) {
+    T result{};
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    for (;;) {
+        auto status = context->GetData(query, &result, sizeof(result), 0);
+        if (status == S_OK) return result;
+        Require(status == S_FALSE, "D3D11 benchmark query failed");
+        Require(std::chrono::steady_clock::now() < deadline, "D3D11 benchmark query timed out");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+Microsoft::WRL::ComPtr<ID3D11Query> MakeQuery(D3D11_QUERY type) {
+    Microsoft::WRL::ComPtr<ID3D11Query> query;
+    D3D11_QUERY_DESC desc{type, 0};
+    Require(SUCCEEDED(xx::DXGetDevice()->CreateQuery(&desc, &query)), "Cannot create D3D11 benchmark query");
+    return query;
+}
+#endif
+
 void CheckCullingBenchmark(std::filesystem::path const& outputDir) {
+#if XX_DX_VERSION == 11
+    auto device = xx::DXGetDevice();
+    auto context = xx::DX11GetContext();
+    Microsoft::WRL::ComPtr<IDXGIDevice> dxgiDevice;
+    Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
+    DXGI_ADAPTER_DESC adapterDesc{};
+    Require(SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&dxgiDevice)))
+        && SUCCEEDED(dxgiDevice->GetAdapter(&adapter)) && SUCCEEDED(adapter->GetDesc(&adapterDesc)),
+        "Cannot identify benchmark GPU");
+    auto const featureLevel = device->GetFeatureLevel();
+#else
     auto adapter = xx::DX12GetAdapter();
     DXGI_ADAPTER_DESC1 adapterDesc{};
     Require(adapter && SUCCEEDED(adapter->GetDesc1(&adapterDesc)),
         "Cannot identify benchmark GPU");
+    auto const featureLevel = xx::DX12GetFeatureLevel();
+#endif
     auto nameLength = WideCharToMultiByte(CP_UTF8, 0, adapterDesc.Description, -1, nullptr, 0, nullptr, nullptr);
     Require(nameLength > 0, "Cannot encode benchmark GPU name");
     std::string adapterName(static_cast<std::size_t>(nameLength), '\0');
@@ -206,7 +248,7 @@ void CheckCullingBenchmark(std::filesystem::path const& outputDir) {
         "resolution=640x400\nworld=256x128x256\nsamples=7\nframes_per_sample=20\n"
         "cpu=Render wall time; excludes build, warmup, readback and query wait\n"
         "gpu=timestamp elapsed over a 20-frame command batch; excludes query wait and Present\n",
-        implementation, configuration, adapterName, static_cast<unsigned>(xx::DX12GetFeatureLevel()));
+        implementation, configuration, adapterName, static_cast<unsigned>(featureLevel));
     Require(static_cast<bool>(info), "Cannot write benchmark metadata");
     std::ofstream csv(outputDir / "culling-benchmark.csv");
     Require(static_cast<bool>(csv), "Cannot create benchmark output");
@@ -225,10 +267,17 @@ void CheckCullingBenchmark(std::filesystem::path const& outputDir) {
         {"local", {128, 70, 128}, {128, 24, 240}},
         {"away", {368, 250, 368}, {600, 350, 600}},
     }};
+#if XX_DX_VERSION == 11
+    auto event = MakeQuery(D3D11_QUERY_EVENT);
+    auto disjoint = MakeQuery(D3D11_QUERY_TIMESTAMP_DISJOINT);
+    auto begin = MakeQuery(D3D11_QUERY_TIMESTAMP);
+    auto end = MakeQuery(D3D11_QUERY_TIMESTAMP);
+#else
     xx::DX12Timestamps timestamps;
     timestamps.Init(2);
     auto const frequency = timestamps.Frequency();
     Require(frequency != 0, "GPU timestamp frequency unavailable");
+#endif
     for (auto const& view : views) {
         meshing::Camera camera;
         camera.position = view.eye;
@@ -249,12 +298,28 @@ void CheckCullingBenchmark(std::filesystem::path const& outputDir) {
         for (int sample = 0; sample < 7; ++sample) for (int pass = 0; pass < modes; ++pass) {
             bool culling = modes == 2 && ((sample + pass) % 2 != 0);
             for (int frame = 0; frame < 12; ++frame) renderer.Render(map, camera, 640, 400, false, culling);
+#if XX_DX_VERSION == 11
+            context->End(event.Get());
+            Require(QueryResult<BOOL>(context, event.Get()), "GPU benchmark event was not signaled");
+            context->Begin(disjoint.Get());
+            context->End(begin.Get());
+#else
             xx::DX12WaitIdle();
             timestamps.Write(0);
+#endif
             auto started = std::chrono::steady_clock::now();
             constexpr int frames = 20;
             for (int frame = 0; frame < frames; ++frame) renderer.Render(map, camera, 640, 400, false, culling);
             auto cpuMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count() / frames;
+#if XX_DX_VERSION == 11
+            context->End(end.Get());
+            context->End(disjoint.Get());
+            auto timing = QueryResult<D3D11_QUERY_DATA_TIMESTAMP_DISJOINT>(context, disjoint.Get());
+            auto first = QueryResult<UINT64>(context, begin.Get());
+            auto last = QueryResult<UINT64>(context, end.Get());
+            Require(!timing.Disjoint && timing.Frequency && last >= first, "GPU clock changed during benchmark sample");
+            auto gpuMilliseconds = static_cast<double>(last - first) * 1000.0 / static_cast<double>(timing.Frequency) / frames;
+#else
             timestamps.Write(1);
             timestamps.Resolve();
             xx::DX12Submit();
@@ -266,6 +331,7 @@ void CheckCullingBenchmark(std::filesystem::path const& outputDir) {
             }
             Require(ticks[1] >= ticks[0], "Invalid GPU benchmark timestamps");
             auto gpuMilliseconds = static_cast<double>(ticks[1] - ticks[0]) * 1000.0 / static_cast<double>(frequency) / frames;
+#endif
             auto const& stats = renderer.Stats();
             Require(!stats.pendingChunkCount && !stats.pendingTaskCount && !stats.meshedChunkCount
                 && !stats.uploadMilliseconds && !stats.failedChunkCount, "Static benchmark unexpectedly rebuilt or uploaded a chunk");
@@ -429,7 +495,7 @@ struct DeviceCleanup {
         game.shaderQuad.count = 0;
         game.shaderQuad.lastTexture = nullptr;
         game.shaderQuad.pipeline.Reset();
-        xx::DX12Shutdown();
+        xx::DXShutdown();
     }
 };
 
@@ -446,7 +512,7 @@ int RunMeshingSmoke(xx::GameBase& game, std::filesystem::path const& outputDir) 
         desc.visible = false;
         desc.disableIME = true;
         Require(window.Create(desc), "Cannot create the hidden smoke window");
-        Require(xx::DX12Init(window.NativeHandle(), desc.width, desc.height), "Cannot initialize D3D12 for smoke");
+        Require(xx::DXInit(window.NativeHandle(), desc.width, desc.height), "Cannot initialize Direct3D for smoke");
         DeviceCleanup cleanup{ game };
         game.designSize = { 640, 400 };
         game.SetWindowSize(game.designSize);
@@ -576,7 +642,7 @@ int RunMeshingLoadBenchmark(xx::GameBase& game, std::filesystem::path const& out
         desc.title = "meshing load benchmark";
         desc.visible = false; desc.disableIME = true;
         Require(window.Create(desc), "Cannot create the hidden benchmark window");
-        Require(xx::DX12Init(window.NativeHandle(), desc.width, desc.height), "Cannot initialize D3D12 for benchmark");
+        Require(xx::DXInit(window.NativeHandle(), desc.width, desc.height), "Cannot initialize Direct3D for benchmark");
         DeviceCleanup cleanup{game};
         game.designSize = {640, 400};
         game.SetWindowSize(game.designSize);
@@ -618,7 +684,9 @@ int RunMeshingLoadBenchmark(xx::GameBase& game, std::filesystem::path const& out
             Require(!stats.failedChunkCount, "Full-map construction or GPU upload failed");
             Require(Clock::now() < deadline, "Full-map construction exceeded three minutes");
             if (stats.pendingChunkCount || stats.pendingTaskCount) {
+#if XX_DX_VERSION == 12
                 xx::DX12Submit();
+#endif
                 continue;
             }
             auto const settledMs = milliseconds(meshStarted);

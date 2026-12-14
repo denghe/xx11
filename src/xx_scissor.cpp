@@ -3,7 +3,7 @@
 
 namespace xx {
 namespace {
-    constexpr D3D12_RECT IntersectScissorRects(D3D12_RECT a, D3D12_RECT b) {
+    constexpr RECT IntersectScissorRects(RECT a, RECT b) {
         auto left = std::max(a.left, b.left);
         auto top = std::max(a.top, b.top);
         return { left, top, std::max(left, std::min(a.right, b.right)),
@@ -27,19 +27,40 @@ void Scissor::Begin(float x, float y, float w, float h, bool offset) {
     saved.windowSize = g.windowSize;
     saved.blend = g.blend;
     saved.offset = offset;
+#if XX_DX_VERSION == 11
+    if (auto context = DX11GetContext()) {
+        Microsoft::WRL::ComPtr<ID3D11RasterizerState> rasterizer;
+        context->RSGetState(rasterizer.GetAddressOf());
+        if (rasterizer) {
+            D3D11_RASTERIZER_DESC desc;
+            rasterizer->GetDesc(&desc);
+            saved.enabled = desc.ScissorEnable != FALSE;
+        }
+        saved.rectCount = saved.viewportCount = 1;
+        context->RSGetScissorRects(&saved.rectCount, &saved.rect);
+        context->RSGetViewports(&saved.viewportCount, &saved.viewport);
+        saved.rectCount = std::min(saved.rectCount, UINT{ 1 });
+        saved.viewportCount = std::min(saved.viewportCount, UINT{ 1 });
+    }
+#else
     saved.enabled = DX12GetScissor(saved.rect, saved.viewport);
+#endif
     savedStates.push_back(saved);
     auto sx = static_cast<int>(saved.viewport.TopLeftX + g.worldMaxXY.x + x);
     auto sy = static_cast<int>(saved.viewport.TopLeftY + g.worldMaxXY.y - y - h);
-    D3D12_RECT rect{ sx, sy, sx + std::max(0, static_cast<int>(w)), sy + std::max(0, static_cast<int>(h)) };
+    RECT rect{ sx, sy, sx + std::max(0, static_cast<int>(w)), sy + std::max(0, static_cast<int>(h)) };
+#if XX_DX_VERSION == 11
+    if (saved.enabled && saved.rectCount) rect = IntersectScissorRects(saved.rect, rect);
+#else
     if (saved.enabled) rect = IntersectScissorRects(saved.rect, rect);
+#endif
     if (offset) {
         g.SetWindowSize({ w, h });
-        DX12Viewport(static_cast<int>(w), static_cast<int>(h), sx, sy);
+        DXViewport(static_cast<int>(w), static_cast<int>(h), sx, sy);
     }
     g.GLBlendFunc(g.blendDefault);
-    DX12SetScissorRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
-    DX12SetScissorEnabled(true);
+    DXSetScissorRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top);
+    DXSetScissorEnabled(true);
 }
 
 void Scissor::End() {
@@ -49,9 +70,16 @@ void Scissor::End() {
     auto saved = savedStates.back();
     savedStates.pop_back();
     if (saved.offset) g.SetWindowSize(saved.windowSize);
+#if XX_DX_VERSION == 11
+    if (auto context = DX11GetContext()) {
+        if (saved.offset) context->RSSetViewports(saved.viewportCount, &saved.viewport);
+        context->RSSetScissorRects(saved.rectCount, &saved.rect);
+    }
+#else
     if (saved.offset) DX12Viewport(saved.viewport);
-    DX12SetScissorRect(saved.rect.left, saved.rect.top, saved.rect.right - saved.rect.left, saved.rect.bottom - saved.rect.top);
-    DX12SetScissorEnabled(saved.enabled);
+    DXSetScissorRect(saved.rect.left, saved.rect.top, saved.rect.right - saved.rect.left, saved.rect.bottom - saved.rect.top);
+#endif
+    DXSetScissorEnabled(saved.enabled);
     g.GLBlendFunc(saved.blend);
 }
 

@@ -42,6 +42,13 @@ def engine_command(build):
                 if entry["file"].replace("\\", "/").endswith("/src/xx.cpp"))
 
 
+def backend_define(command):
+    match = re.search(r'[-/]DXX_DX_VERSION=(11|12)\b', command)
+    if not match:
+        raise RuntimeError("Missing XX_DX_VERSION in engine compile command")
+    return match.group(0)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--build-dir", type=Path, default=ROOT / "cmake-build-release")
@@ -74,7 +81,7 @@ def main():
     obj = OUTPUT / "ui_window_benchmark.obj"
     compile_args = [str(compiler), "/nologo", "/TP", "/std:c++latest", "/EHsc", "/MD", "/O2",
                     "/DNDEBUG", "/bigobj", "/utf-8", "/fp:fast", "/Zc:preprocessor",
-                    "/DUNICODE", "/D_UNICODE", "/DWIN32", "/D_WINDOWS",
+                    "/DUNICODE", "/D_UNICODE", "/DWIN32", "/D_WINDOWS", backend_define(command),
                     "/DENKITS_TASK_PRIORITIES_NUM=3", "/D_SECURE_SCL=0", "/D_HAS_ITERATOR_DEBUGGING=0",
                     *["/I" + path for path in includes], "/c",
                     str(ROOT / "tests/window/ui_window_benchmark.cpp"), "/Fo" + str(obj)]

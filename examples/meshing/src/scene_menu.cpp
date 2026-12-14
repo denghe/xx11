@@ -9,7 +9,7 @@ void SceneMenu::Init() {
 	ui->Make<xx::LabelButton>()->Init(2, {0, 40}, gg.a5, 30, "Voxel terrain").onClicked = [] {
 		gg.SwitchScene<SceneMeshing>();
 	};
-	ui->Make<xx::Label>()->Init(1, {0, -40}, gg.a5, 20).SetText("Greedy voxel meshing / D3D12");
+	ui->Make<xx::Label>()->Init(1, {0, -40}, gg.a5, 20).SetText(std::format("Greedy voxel meshing / {}", xx::DXName));
 	ui->Make<xx::Label>()->Init(1, { 0, -310 }, gg.a5, 17).SetText("Esc: Exit");
 }
 

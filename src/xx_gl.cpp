@@ -7,6 +7,43 @@
 namespace xx {
 namespace {
 
+#if XX_DX_VERSION == 11
+    using Microsoft::WRL::ComPtr;
+
+    D3D11_FILTER ToFilter(uint32_t filter) {
+        switch (filter) {
+        case GL_NEAREST: return D3D11_FILTER_MIN_MAG_MIP_POINT;
+        case GL_LINEAR: return D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        default: throw std::format("Unsupported texture filter: {}", filter);
+        }
+    }
+
+    D3D11_TEXTURE_ADDRESS_MODE ToAddress(uint32_t mode) {
+        switch (mode) {
+        case GL_REPEAT: return D3D11_TEXTURE_ADDRESS_WRAP;
+        case GL_CLAMP_TO_EDGE: return D3D11_TEXTURE_ADDRESS_CLAMP;
+        default: throw std::format("Unsupported texture address mode: {}", mode);
+        }
+    }
+
+    void CreateSampler(GLTexture& texture, uint32_t minFilter, uint32_t magFilter, uint32_t sWrap, uint32_t tWrap) {
+        auto device = DX11GetDevice();
+        if (!device) throw std::string("Texture creation requires DX11Init");
+        D3D11_SAMPLER_DESC desc{};
+        desc.Filter = (minFilter == magFilter) ? ToFilter(minFilter) :
+            (minFilter == GL_NEAREST ? D3D11_FILTER_MIN_MAG_MIP_POINT : D3D11_FILTER_MIN_MAG_MIP_LINEAR);
+        desc.AddressU = ToAddress(sWrap);
+        desc.AddressV = ToAddress(tWrap);
+        desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        desc.MipLODBias = 0;
+        desc.MaxAnisotropy = 1;
+        desc.ComparisonFunc = D3D11_COMPARISON_ALWAYS;
+        desc.MinLOD = 0;
+        desc.MaxLOD = D3D11_FLOAT32_MAX;
+        auto hr = device->CreateSamplerState(&desc, &texture.sampler);
+        if (FAILED(hr)) throw std::string("CreateSamplerState failed");
+    }
+#else
     D3D12_FILTER ToFilter(uint32_t filter) {
         switch (filter) {
         case GL_NEAREST: return D3D12_FILTER_MIN_MAG_MIP_POINT;
@@ -40,12 +77,50 @@ namespace {
         desc.MinLOD = 0;
         desc.MaxLOD = D3D12_FLOAT32_MAX;
     }
+#endif
 
     void CreateTexture(GLTexture& out, int width, int height, DXGI_FORMAT format,
         void const* data, UINT rowPitch, bool renderTarget) {
         if (width <= 0 || height <= 0) throw std::string("Invalid texture dimensions");
+#if XX_DX_VERSION == 11
+        auto device = DX11GetDevice();
+        if (!device) throw std::string("Texture creation requires DX11Init");
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = static_cast<UINT>(width);
+        desc.Height = static_cast<UINT>(height);
+        desc.MipLevels = 1;
+        desc.ArraySize = 1;
+        desc.Format = format;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | (renderTarget ? D3D11_BIND_RENDER_TARGET : 0);
+        D3D11_SUBRESOURCE_DATA initial{};
+        if (data) {
+            initial.pSysMem = data;
+            initial.SysMemPitch = rowPitch;
+        }
+        auto hr = device->CreateTexture2D(&desc, data ? &initial : nullptr, &out.texture);
+        if (FAILED(hr)) throw std::format("CreateTexture2D failed (format {})", static_cast<unsigned>(format));
+
+        D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc{};
+        srvDesc.Format = format;
+        srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+        srvDesc.Texture2D.MostDetailedMip = 0;
+        srvDesc.Texture2D.MipLevels = 1;
+        hr = device->CreateShaderResourceView(out.texture.Get(), &srvDesc, &out.srv);
+        if (FAILED(hr)) throw std::string("CreateShaderResourceView failed");
+        if (renderTarget) {
+            D3D11_RENDER_TARGET_VIEW_DESC rtvDesc{};
+            rtvDesc.Format = format;
+            rtvDesc.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
+            rtvDesc.Texture2D.MipSlice = 0;
+            hr = device->CreateRenderTargetView(out.texture.Get(), &rtvDesc, &out.rtv);
+            if (FAILED(hr)) throw std::string("CreateRenderTargetView failed");
+        }
+#else
         out.texture.Init(width, height, format, renderTarget);
         if (data) out.texture.Upload(data, rowPitch);
+#endif
         out.size = { static_cast<float>(width), static_cast<float>(height) };
         CreateSampler(out, GL_NEAREST, GL_NEAREST, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE);
     }
@@ -68,12 +143,20 @@ void GLTexture::SetParm(uint32_t minmagFilter, uint32_t stWrap) {
 }
 
 void GLTexture::TryGenerateMipmap() {
-    // Engine textures have one mip level, as in the original loader.
+#if XX_DX_VERSION == 11
+    if (size.x == size.y && std::has_single_bit(static_cast<size_t>(size.x)) && srv) {
+        DX11GenerateMips(srv.Get());
+    }
+#endif
 }
 
 GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat) {
-    if (width <= 0 || height <= 0 || width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION
-        || height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION) throw std::string("Invalid texture dimensions");
+#if XX_DX_VERSION == 11
+    constexpr int maxDimension = D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+#else
+    constexpr int maxDimension = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+#endif
+    if (width <= 0 || height <= 0 || width > maxDimension || height > maxDimension) throw std::string("Invalid texture dimensions");
     GLTexture texture;
     if (!data) {
         texture.Make({ static_cast<float>(width), static_cast<float>(height) }, true);
@@ -134,22 +217,68 @@ GLFrameBuffer MakeGLFrameBuffer() {
 }
 
 void BindGLFrameBufferTexture(GLFrameBuffer& framebuffer, GLTexture& texture) {
+#if XX_DX_VERSION == 11
+    if (!texture.rtv) throw std::string("Framebuffer target texture has no RTV");
+    framebuffer.view = texture.rtv;
+    auto w = static_cast<int>(texture.size.x);
+    auto h = static_cast<int>(texture.size.y);
+    DX11BindRenderTarget(framebuffer.view.Get(), w, h);
+#else
     framebuffer.view = texture.texture;
     DX12BindRenderTarget(framebuffer.view);
+#endif
 }
 
 void UnbindGLFrameBuffer() {
-    DX12BindBackBuffer();
+    DXBindBackBuffer();
 }
 
 void GLFrameBufferSaveTo(Data& target, GLTexture& texture, int x, int y, int width, int height) {
     if (!texture.texture || width <= 0 || height <= 0) return;
+#if XX_DX_VERSION == 11
+    auto device = DX11GetDevice();
+    auto context = DX11GetContext();
+    if (!device || !context) return;
+    D3D11_TEXTURE2D_DESC desc{};
+    texture.texture->GetDesc(&desc);
+    if (x < 0 || y < 0 || x + width > static_cast<int>(desc.Width) || y + height > static_cast<int>(desc.Height))
+        throw std::string("Framebuffer readback rectangle is outside the texture");
+    D3D11_TEXTURE2D_DESC stagingDesc = desc;
+    stagingDesc.Width = static_cast<UINT>(width);
+    stagingDesc.Height = static_cast<UINT>(height);
+    stagingDesc.MipLevels = 1;
+    stagingDesc.ArraySize = 1;
+    stagingDesc.Usage = D3D11_USAGE_STAGING;
+    stagingDesc.BindFlags = 0;
+    stagingDesc.MiscFlags = 0;
+    stagingDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ComPtr<ID3D11Texture2D> staging;
+    auto hr = device->CreateTexture2D(&stagingDesc, nullptr, &staging);
+    if (FAILED(hr)) throw std::string("CreateTexture2D staging failed");
+    D3D11_BOX box{};
+    box.left = static_cast<UINT>(x); box.top = static_cast<UINT>(y); box.front = 0;
+    box.right = static_cast<UINT>(x + width); box.bottom = static_cast<UINT>(y + height); box.back = 1;
+    context->CopySubresourceRegion(staging.Get(), 0, 0, 0, 0, texture.texture.Get(), 0, &box);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    hr = context->Map(staging.Get(), 0, D3D11_MAP_READ, 0, &mapped);
+    if (FAILED(hr)) throw std::string("Map framebuffer readback failed");
+    target.Resize(static_cast<size_t>(width) * height * 4);
+    auto dst = target.buf;
+    auto rowBytes = static_cast<size_t>(width) * 4;
+    for (int row = 0; row < height; ++row) {
+        // Keep the same top-to-bottom row order as texture loading and sampling.
+        auto sourceRow = static_cast<uint8_t const*>(mapped.pData) + static_cast<size_t>(row) * mapped.RowPitch;
+        std::memcpy(dst + static_cast<size_t>(row) * rowBytes, sourceRow, rowBytes);
+    }
+    context->Unmap(staging.Get(), 0);
+#else
     auto desc = texture.texture.GetDesc();
     if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM || x < 0 || y < 0 ||
         uint64_t(x) + width > desc.Width || uint64_t(y) + height > desc.Height)
         throw std::string("Invalid RGBA8 framebuffer readback");
     target.Resize(size_t(width) * height * 4);
     texture.texture.Read(target.buf, width * 4, x, y, width, height);
+#endif
 }
 
 GLVertTexture LoadGLVertTexture(void* data, int width, int height, int32_t numVerts, int32_t numFrames) {

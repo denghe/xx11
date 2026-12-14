@@ -7,6 +7,12 @@
 
 namespace bugs_gpu {
 namespace {
+#if XX_DX_VERSION == 11
+    void Check(HRESULT hr, char const* operation) {
+        if (FAILED(hr)) throw std::runtime_error(std::format("Bugs GPU {} failed: 0x{:08X}", operation, uint32_t(hr)));
+    }
+
+#endif
     // The shader below hard-codes these values; fail the build if the CPU scene moves.
     static_assert(bugs::Cfg::physNumRows == 1024);
     static_assert(bugs::Cfg::physNumCols == 1638);
@@ -263,16 +269,85 @@ float4 main(I i) : SV_TARGET {
 }
 
 void Solver::Init() {
+#if XX_DX_VERSION == 11
+    auto device = xx::DX11GetDevice();
+    if (!device || device->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0)
+#else
     auto device = xx::DX12GetDevice();
     if (!device || xx::DX12GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0)
+#endif
         throw std::runtime_error("Bugs GPU requires Direct3D feature level 11.0");
 
+#if XX_DX_VERSION == 11
+    Microsoft::WRL::ComPtr<ID3DBlob> code, errors;
+    auto hr = D3DCompile(computeSource.data(), computeSource.size(), "bugs_compute", nullptr, nullptr,
+        "main", "cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
+    if (FAILED(hr)) {
+        auto detail = errors
+            ? std::string(static_cast<char const*>(errors->GetBufferPointer()), errors->GetBufferSize())
+            : std::string("no diagnostics");
+        throw std::runtime_error("Bugs GPU compile: " + detail);
+    }
+    Check(device->CreateComputeShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &solver),
+        "create compute shader");
+
+    D3D11_BUFFER_DESC description{};
+    description.ByteWidth = MaxBodies * sizeof(Body);
+    description.Usage = D3D11_USAGE_DEFAULT;
+    description.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+    description.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+    description.StructureByteStride = sizeof(Body);
+    Check(device->CreateBuffer(&description, nullptr, &state), "create state buffer");
+    Check(device->CreateShaderResourceView(state.Get(), nullptr, &stateView), "create state view");
+    Check(device->CreateUnorderedAccessView(state.Get(), nullptr, &stateWrite), "create state write view");
+
+    description = {};
+    description.ByteWidth = InitialRuns * sizeof(Run);
+    description.Usage = D3D11_USAGE_DYNAMIC;
+    description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    description.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    description.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+    description.StructureByteStride = sizeof(Run);
+    Check(device->CreateBuffer(&description, nullptr, &runs), "create run buffer");
+    Check(device->CreateShaderResourceView(runs.Get(), nullptr, &runsView), "create run view");
+#else
     solver.Init(computeSource);
     state.Init(MaxBodies * sizeof(Body), true);
     runs.Init(InitialRuns * sizeof(Run));
+#endif
     runCapacity = InitialRuns;
+#if XX_DX_VERSION == 11
+
+    description.StructureByteStride = sizeof(uint32_t);
+    description.ByteWidth = MaxBodies * sizeof(uint32_t);
+    Check(device->CreateBuffer(&description, nullptr, &kinds), "create kind buffer");
+    Check(device->CreateShaderResourceView(kinds.Get(), nullptr, &kindsView), "create kind view");
+
+    description = {};
+    description.ByteWidth = (MaxHits + 1) * sizeof(uint32_t);
+    description.Usage = D3D11_USAGE_DEFAULT;
+    description.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+    description.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+    description.StructureByteStride = sizeof(uint32_t);
+    Check(device->CreateBuffer(&description, nullptr, &hits), "create hit buffer");
+    Check(device->CreateUnorderedAccessView(hits.Get(), nullptr, &hitsWrite), "create hit write view");
+
+    description.Usage = D3D11_USAGE_STAGING;
+    description.BindFlags = 0;
+    description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    Check(device->CreateBuffer(&description, nullptr, &hitStaging), "create hit staging buffer");
+
+    description = {};
+    description.ByteWidth = sizeof(StepParams);
+    description.Usage = D3D11_USAGE_DYNAMIC;
+    description.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    description.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    Check(device->CreateBuffer(&description, nullptr, &params), "create step constants");
+
+#else
     kinds.Init(MaxBodies * sizeof(uint32_t));
     hits.Init((MaxHits + 1) * sizeof(uint32_t), true);
+#endif
     drawing.Init(vertexSource, pixelSource);
 }
 
@@ -281,7 +356,15 @@ void Solver::UploadBodies(uint32_t first, std::span<Body const> bodies) {
     if (first > MaxBodies || bodies.size() > MaxBodies - first)
         throw std::out_of_range("Bugs GPU body upload exceeds storage");
     xx::GameBase::instance->ShaderEnd();
+#if XX_DX_VERSION == 11
+    D3D11_BOX box{};
+    box.left = first * uint32_t(sizeof(Body));
+    box.right = box.left + uint32_t(bodies.size() * sizeof(Body));
+    box.top = 0; box.bottom = 1; box.front = 0; box.back = 1;
+    xx::DX11GetContext()->UpdateSubresource(state.Get(), 0, &box, bodies.data(), 0, 0);
+#else
     state.Upload(bodies.data(), UINT(bodies.size_bytes()), first * UINT(sizeof(Body)));
+#endif
 }
 
 // Cutting turns one chain into two pieces, so the run count grows with use. The
@@ -291,8 +374,27 @@ void Solver::EnsureRunCapacity(uint32_t needed) {
     auto capacity = runCapacity ? runCapacity : InitialRuns;
     while (capacity < needed) capacity *= 2;
 
+#if XX_DX_VERSION == 11
+    auto device = xx::DX11GetDevice();
+#endif
     xx::GameBase::instance->ShaderEnd();
+#if XX_DX_VERSION == 11
+    ID3D11ShaderResourceView* none[1]{};
+    xx::DX11GetContext()->CSSetShaderResources(0, 1, none);   // detach before the old buffer dies
+    D3D11_BUFFER_DESC description{};
+    description.ByteWidth = capacity * sizeof(Run);
+    description.Usage = D3D11_USAGE_DYNAMIC;
+    description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    description.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    description.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+    description.StructureByteStride = sizeof(Run);
+    runs.Reset();
+    runsView.Reset();
+    Check(device->CreateBuffer(&description, nullptr, &runs), "grow run buffer");
+    Check(device->CreateShaderResourceView(runs.Get(), nullptr, &runsView), "grow run view");
+#else
     runs.Init(capacity * UINT(sizeof(Run)));
+#endif
     runCapacity = capacity;
 }
 
@@ -305,29 +407,67 @@ void Solver::SetRuns(std::span<Run const> newRuns) {
     if (!newRuns.empty() && newRuns.back().start + newRuns.back().count > MaxBodies)
         throw std::out_of_range("Bugs GPU run exceeds body storage");
     EnsureRunCapacity(uint32_t(newRuns.size()));
+#if XX_DX_VERSION == 11
+    auto context = xx::DX11GetContext();
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    Check(context->Map(runs.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped), "map run buffer");
+#endif
     runCount = uint32_t(newRuns.size());
+#if XX_DX_VERSION == 11
+    if (runCount) std::memcpy(mapped.pData, newRuns.data(), runCount * sizeof(Run));
+    else std::memset(mapped.pData, 0, sizeof(Run));
+    context->Unmap(runs.Get(), 0);
+#else
     if (runCount) runs.Upload(newRuns.data(), UINT(newRuns.size_bytes()));
+#endif
 }
 
 void Solver::SetKinds(std::span<uint32_t const> newKinds) {
     if (newKinds.size() > MaxBodies) throw std::out_of_range("Bugs GPU kind upload exceeds storage");
     if (newKinds.empty()) return;
+#if XX_DX_VERSION == 11
+    auto context = xx::DX11GetContext();
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    Check(context->Map(kinds.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped), "map kind buffer");
+    std::memcpy(mapped.pData, newKinds.data(), newKinds.size() * sizeof(uint32_t));
+    context->Unmap(kinds.Get(), 0);
+#else
     kinds.Upload(newKinds.data(), UINT(newKinds.size_bytes()));
+#endif
 }
 
 void Solver::Step(XY mouse, float hitRadius) {
     ++tick;
     if (!runCount) return;
+#if XX_DX_VERSION == 11
+    auto context = xx::DX11GetContext();
+#endif
     xx::GameBase::instance->ShaderEnd();
+#if XX_DX_VERSION == 11
+    ID3D11ShaderResourceView* nullViews[2]{};
+    context->CSSetShaderResources(0, 2, nullViews);
+    ID3D11UnorderedAccessView* nullWrites[2]{};
+    context->CSSetUnorderedAccessViews(0, 2, nullWrites, nullptr);
+
+    uint32_t zeros[4]{};
+#endif
     if (hitRadius > 0) {
+#if XX_DX_VERSION == 11
+        context->ClearUnorderedAccessViewUint(hitsWrite.Get(), zeros);
+#else
         uint32_t zero{};
         hits.Upload(&zero, sizeof(zero));
+#endif
         hitPending = true;
     } else hitPending = false;
 
-    // Use the fewest rows allowed by D3D12, then divide the groups evenly across them.
+    // Use the fewest rows allowed by Direct3D, then divide the groups evenly across them.
     constexpr uint32_t threadsPerGroup = 64;  // matches numthreads above
+#if XX_DX_VERSION == 11
+    constexpr uint32_t maxGroups = D3D11_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION;
+#else
     constexpr uint32_t maxGroups = D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION;
+#endif
     auto groups = (runCount + threadsPerGroup - 1) / threadsPerGroup;
     auto groupsY = (groups + maxGroups - 1) / maxGroups;
     auto groupsX = (groups + groupsY - 1) / groupsY;
@@ -340,16 +480,46 @@ void Solver::Step(XY mouse, float hitRadius) {
     values.mouse[0] = mouse.x;
     values.mouse[1] = mouse.y;
     values.hitRadius = hitRadius;
+#if XX_DX_VERSION == 11
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    Check(context->Map(params.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped), "map step constants");
+    std::memcpy(mapped.pData, &values, sizeof(values));
+    context->Unmap(params.Get(), 0);
+
+    auto constantBuffer = params.Get();
+    context->CSSetConstantBuffers(0, 1, &constantBuffer);
+    auto views = runsView.Get();
+    context->CSSetShaderResources(0, 1, &views);
+    ID3D11UnorderedAccessView* writes[]{ stateWrite.Get(), hitsWrite.Get() };
+    context->CSSetUnorderedAccessViews(0, 2, writes, nullptr);
+    context->CSSetShader(solver.Get(), nullptr, 0);
+    context->Dispatch(groupsX, groupsY, 1);
+    context->CSSetUnorderedAccessViews(0, 2, nullWrites, nullptr);
+    context->CSSetShaderResources(0, 2, nullViews);
+    context->CSSetShader(nullptr, nullptr, 0);
+#else
     solver.Dispatch(groupsX, groupsY, {runs}, {state, hits}, &values, sizeof(values));
+#endif
 }
 
 std::vector<uint32_t> Solver::TakeHits() {
     if (!hitPending) return {};
     hitPending = false;
+#if XX_DX_VERSION == 11
+    auto context = xx::DX11GetContext();
+    context->CopyResource(hitStaging.Get(), hits.Get());
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    Check(context->Map(hitStaging.Get(), 0, D3D11_MAP_READ, 0, &mapped), "map hits");
+    auto source = static_cast<uint32_t const*>(mapped.pData);
+    auto count = std::min(source[0], MaxHits);
+    std::vector<uint32_t> result(source + 1, source + 1 + count);
+    context->Unmap(hitStaging.Get(), 0);
+#else
     std::vector<uint32_t> result(MaxHits + 1);
     hits.Read(result.data(), UINT(result.size() * sizeof(uint32_t)));
     result.resize(1 + std::min(result.front(), MaxHits));
     result.erase(result.begin());
+#endif
     return result;
 }
 
@@ -407,6 +577,12 @@ void Solver::Draw(uint32_t bodyCount, xx::Frame const& head, xx::Frame const& bo
     if (head.tex.pointer != body.tex.pointer || head.tex.pointer != tail.tex.pointer)
         throw std::invalid_argument("Bugs GPU frames must share the packed atlas");
 
+#if XX_DX_VERSION == 11
+    auto context = xx::DX11GetContext();
+    ID3D11ShaderResourceView* nullViews[3]{};
+    context->VSSetShaderResources(0, 3, nullViews);
+
+#endif
     DrawConstants constants{};
     constants.cxy[0] = 2.f / game->windowSize.x;
     constants.cxy[1] = 2.f / game->windowSize.y * game->flipY;
@@ -430,20 +606,29 @@ void Solver::Draw(uint32_t bodyCount, xx::Frame const& head, xx::Frame const& bo
     // The depth buffer has to be bound before the constants are pushed, because the
     // vertex shader only writes depth when this pass really started.
     DepthOrder order{ 1.f / float(bodyCount + 1), 0.f };
-    if (depthCull && xx::DX12DepthTestBegin(1.f)) order.on = 1.f;
-    if (opaqueDraw) xx::DX12SetBlend({ xx::GL_ONE, xx::GL_ZERO, xx::GL_FUNC_ADD });
+    if (depthCull && xx::DXDepthTestBegin(1.f)) order.on = 1.f;
+    if (opaqueDraw) xx::DXSetBlend({ xx::GL_ONE, xx::GL_ZERO, xx::GL_FUNC_ADD });
     drawing.Bind(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    xx::DX12BindTexture(0, *head.tex.pointer);
+    xx::DXBindTexture(0, *head.tex.pointer);
+#if XX_DX_VERSION == 11
+    ID3D11ShaderResourceView* views[]{ stateView.Get(), kindsView.Get() };
+    context->VSSetShaderResources(1, 2, views);
+#else
     drawing.SetBuffer(1, state);
     drawing.SetBuffer(2, kinds);
+#endif
     drawing.SetConstants(0, &constants, sizeof(constants));
     drawing.SetConstants(1, &order, sizeof(order));
     drawing.Draw(6, bodyCount);
-    if (order.on > 0.f) xx::DX12DepthTestEnd();
+    if (order.on > 0.f) xx::DXDepthTestEnd();
     ++game->drawCall;
     game->drawVerts += int32_t(6 * bodyCount);
 
-    if (opaqueDraw) xx::DX12SetBlend(game->blend);
+#if XX_DX_VERSION == 11
+    context->VSSetShaderResources(0, 3, nullViews);
+    context->PSSetShaderResources(0, 3, nullViews);
+#endif
+    if (opaqueDraw) xx::DXSetBlend(game->blend);
 }
 
 std::vector<Body> Solver::Readback(uint32_t count) {
@@ -457,8 +642,35 @@ std::vector<Body> Solver::ReadbackRange(uint32_t first, uint32_t count) {
     if (first > MaxBodies || count > MaxBodies - first)
         throw std::out_of_range("Bugs GPU readback exceeds body storage");
     auto bytes = count * uint32_t(sizeof(Body));
+#if XX_DX_VERSION == 11
+    auto device = xx::DX11GetDevice();
+    if (!readback || readbackBytes < bytes) {
+        readback.Reset();
+        D3D11_BUFFER_DESC description{};
+        description.ByteWidth = bytes;
+        description.Usage = D3D11_USAGE_STAGING;
+        description.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        description.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
+        description.StructureByteStride = sizeof(Body);
+        Check(device->CreateBuffer(&description, nullptr, &readback), "create body readback buffer");
+        readbackBytes = bytes;
+    }
+    auto context = xx::DX11GetContext();
+    D3D11_BOX box{};
+    box.left = first * uint32_t(sizeof(Body));
+    box.right = box.left + bytes;
+    box.top = 0; box.bottom = 1; box.front = 0; box.back = 1;
+    context->CopySubresourceRegion(readback.Get(), 0, 0, 0, 0, state.Get(), 0, &box);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    Check(context->Map(readback.Get(), 0, D3D11_MAP_READ, 0, &mapped), "map body readback");
+#endif
     std::vector<Body> result(count);
+#if XX_DX_VERSION == 11
+    std::memcpy(result.data(), mapped.pData, bytes);
+    context->Unmap(readback.Get(), 0);
+#else
     state.Read(result.data(), bytes, first * UINT(sizeof(Body)));
+#endif
     return result;
 }
 

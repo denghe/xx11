@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 
-from build_ui_window_benchmark import developer_environment, engine_command
+from build_ui_window_benchmark import backend_define, developer_environment, engine_command
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -48,7 +48,7 @@ def main():
     compile_args = [
         str(compiler), "/nologo", "/TP", "/std:c++latest", "/EHsc", "/MD", "/O2",
         "/DNDEBUG", "/bigobj", "/utf-8", "/fp:fast", "/Zc:preprocessor",
-        "/DUNICODE", "/D_UNICODE", "/DWIN32", "/D_WINDOWS",
+        "/DUNICODE", "/D_UNICODE", "/DWIN32", "/D_WINDOWS", backend_define(command),
         "/DENKITS_TASK_PRIORITIES_NUM=3", "/D_SECURE_SCL=0", "/D_HAS_ITERATOR_DEBUGGING=0",
         *["/I" + path for path in includes], "/c",
         str(ROOT / "tests/window/d3d11_upload_ring_benchmark.cpp"), "/Fo" + str(obj),

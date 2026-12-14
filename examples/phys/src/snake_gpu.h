@@ -58,8 +58,16 @@ namespace snake {
         std::vector<GpuHead> Readback();
 
     private:
+#if XX_DX_VERSION == 11
+        template<typename T> using ComPtr = Microsoft::WRL::ComPtr<T>;
+#endif
         struct Upload {
+#if XX_DX_VERSION == 11
+            ComPtr<ID3D11Buffer> buffer;
+            ComPtr<ID3D11ShaderResourceView> view;
+#else
             xx::DX12Buffer buffer;
+#endif
             UINT capacity{}, stride{};
             void Set(void const* data, size_t count, UINT elementStride);
         };
@@ -69,14 +77,31 @@ namespace snake {
         };
         void InitBounds();
         void EnsureState(uint32_t count, bool preserve);
-        void DrawBatch(DrawInfo const& info, xx::DX12Buffer const& inputs,
+        void DrawBatch(DrawInfo const& info, Upload const& inputs,
             xx::Frame& head, xx::Frame& body, xx::Frame& tail, xx::Frame& dot,
             xx::XY screenOrigin, float worldScale, bool attachments, bool outlines, uint32_t readyCount);
+#if XX_DX_VERSION == 11
+        ComPtr<ID3D11ComputeShader> solver;
+        ComPtr<ID3D11Buffer> state;
+        ComPtr<ID3D11ShaderResourceView> stateView;
+        ComPtr<ID3D11UnorderedAccessView> stateWrite;
+        ComPtr<ID3D11Buffer> dispatchConstants;
+        ComPtr<ID3D11ComputeShader> boundsShader;
+        ComPtr<ID3D11Buffer> boundsResult, boundsStaging;
+        ComPtr<ID3D11UnorderedAccessView> boundsWrite;
+        ComPtr<ID3D11Buffer> outlineEdges;
+        ComPtr<ID3D11ShaderResourceView> outlineView;
+#else
         xx::DX12Compute solver, boundsShader;
         xx::DX12Buffer state, boundsResult, outlineEdges, markerCorners;
+#endif
         uint32_t outlineEdgeCount{};
+#if XX_DX_VERSION == 11
+        ComPtr<ID3D11Buffer> markerCorners;
+        ComPtr<ID3D11ShaderResourceView> markerCornerView;
+#endif
         Upload descriptors, samples, validationDescriptors;
-        xx::DX12Pipeline drawing;
+        xx::DXPipeline drawing;
         uint32_t stateStride{}, activeCount{};
         DrawInfo preparedDraw;
         bool prepared{};

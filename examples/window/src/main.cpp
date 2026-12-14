@@ -16,9 +16,9 @@ static int32_t RunApp(int argc, char** argv) {
 	}
 	for (int i = 1; i < argc; ++i) {
 		auto arg = std::string_view(argv[i]);
-		if (arg == "--sdr") gg.outputConfig.mode = xx::DX12OutputMode::SDR;
-		else if (arg == "--hdr") gg.outputConfig.mode = xx::DX12OutputMode::HDR;
-		else if (arg == "--auto") gg.outputConfig.mode = xx::DX12OutputMode::Auto;
+		if (arg == "--sdr") gg.outputConfig.mode = xx::DXOutputMode::SDR;
+		else if (arg == "--hdr") gg.outputConfig.mode = xx::DXOutputMode::HDR;
+		else if (arg == "--auto") gg.outputConfig.mode = xx::DXOutputMode::Auto;
 		else if (arg == "--vsync") gg.outputConfig.vsync = true;
 		else if (arg == "--test") {
 			gg.startWithUIWindow = false;
@@ -138,7 +138,7 @@ static int32_t RunApp(int argc, char** argv) {
 			gg.CoutN("examples_window [--auto|--sdr|--hdr] [--vsync] [--test|--ui|--ui-window|--colorpicker|--frames|--gpu-frames|--model-viewer|--spreadsheet|--chat] [--seconds N]\n"
 				"Defaults: Auto, VSync off, paper white 203 nits, main menu.\n"
 				"--test opens the HDR scene with steady sample-only patches.\n"
-				"--ui opens UI controls; --colorpicker opens the ColorPicker test scene; --frames opens the CPU FBX demo; --gpu-frames opens the D3D12 FBX demo; --model-viewer opens the mage model stand.\n"
+				"--ui opens UI controls; --colorpicker opens the ColorPicker test scene; --frames opens the CPU FBX demo; --gpu-frames opens the GPU FBX demo; --model-viewer opens the mage model stand.\n"
 				"--ui-window opens overlapping windows with a TaskBar that docks to any edge, embedded test scenes and a modal option.\n"
 				"--spreadsheet opens an Excel-style dense spreadsheet.\n"
 				"--chat opens a chat demo with timestamped messages and automatic text wrapping.\n"
@@ -155,7 +155,7 @@ static int32_t RunApp(int argc, char** argv) {
 		}
 	}
 	gg.CoutN(std::format("Output request={} vsync={} white={:.0f} nits start={} seconds={:.2f}",
-		xx::DX12OutputModeName(gg.outputConfig.mode), gg.outputConfig.vsync ? "on" : "off",
+		xx::DXOutputModeName(gg.outputConfig.mode), gg.outputConfig.vsync ? "on" : "off",
 		gg.outputConfig.paperWhiteNits, gg.startWithUIWindow ? "Window" : gg.startWithChat ? "chat" : gg.startWithSpreadsheet ? "spreadsheet" : gg.startWithModelViewer ? "model viewer" : gg.startWithGpuFrames ? "GPU FBX frames" : gg.startWithFrames ? "FBX frames" : gg.startWithUI ? "UI" : gg.startWithColorPicker ? "colorpicker" : gg.startWithHDR ? "HDR" : "menu", gg.runSeconds));
 	return gg.Run();
 }

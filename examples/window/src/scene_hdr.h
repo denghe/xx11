@@ -13,7 +13,7 @@ struct SceneHDR : xx::SceneBase {
 	std::array<xx::Weak<xx::LabelButton>, 4> paperWhiteButtons;
 	static constexpr std::array<float, 4> paperWhitePresets{ 80.f, 160.f, 203.f, 300.f };
 	static constexpr float hdrPanelWidth{ 400.f };
-	xx::DX12OutputInfo lastOutputInfo;
+	xx::DXOutputInfo lastOutputInfo;
 	HDRPattern hdrTest;
 	bool hdrControlsReady{};
 	bool hdrPattern{ true };
@@ -25,5 +25,5 @@ struct SceneHDR : xx::SceneBase {
 	void OnResize(bool modeChanged_) override;
 
 	void UpdateHDRControls(bool force = false);
-	void SetOutputMode(xx::DX12OutputMode mode);
+	void SetOutputMode(xx::DXOutputMode mode);
 };

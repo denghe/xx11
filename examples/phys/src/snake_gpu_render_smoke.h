@@ -46,7 +46,7 @@ namespace snake {
             Game& game;
             ~Restore() {
                 game.ShaderEnd();
-                xx::DX12SetScissorEnabled(false);
+                xx::DXSetScissorEnabled(false);
                 xx::UnbindGLFrameBuffer();
             }
         } restore{game};
@@ -115,9 +115,9 @@ namespace snake {
                 game.ShaderEnd();
                 xx::BindGLFrameBufferTexture(framebuffer, target);
                 float clear[4]{};
-                xx::DX12ClearTarget(framebuffer.view, clear);
-                xx::DX12SetScissorEnabled(true);
-                xx::DX12SetScissorRect(31, 47, int(game.windowSize.x) - 62, int(game.windowSize.y) - 94);
+                xx::DXClearTarget(framebuffer.view, clear);
+                xx::DXSetScissorEnabled(true);
+                xx::DXSetScissorRect(31, 47, int(game.windowSize.x) - 62, int(game.windowSize.y) - 94);
                 if (gpu) solver.Draw(inputs, game.snakeHead, game.snakeBody, game.snakeTail,
                     game.tp_base.ui_dot, origin, worldScale, markers);
                 else cpu(markers);
@@ -183,9 +183,9 @@ namespace snake {
                 game.ShaderEnd();
                 xx::BindGLFrameBufferTexture(framebuffer, target);
                 float clear[4]{};
-                xx::DX12ClearTarget(framebuffer.view, clear);
-                xx::DX12SetScissorEnabled(true);
-                xx::DX12SetScissorRect(31, 47, int(game.windowSize.x) - 62, int(game.windowSize.y) - 94);
+                xx::DXClearTarget(framebuffer.view, clear);
+                xx::DXSetScissorEnabled(true);
+                xx::DXSetScissorRect(31, 47, int(game.windowSize.x) - 62, int(game.windowSize.y) - 94);
                 auto before = game.drawCall;
                 if (gpu) solver.Draw(inputs, game.snakeHead, game.snakeBody, game.snakeTail,
                     game.tp_base.ui_dot, origin, worldScale, true);
@@ -259,9 +259,9 @@ namespace snake {
                     game.ShaderEnd();
                     xx::BindGLFrameBufferTexture(framebuffer, target);
                     float clear[4]{};
-                    xx::DX12ClearTarget(framebuffer.view, clear);
-                    xx::DX12SetScissorEnabled(true);
-                    xx::DX12SetScissorRect(31, 47, int(game.windowSize.x) - 62, int(game.windowSize.y) - 94);
+                    xx::DXClearTarget(framebuffer.view, clear);
+                    xx::DXSetScissorEnabled(true);
+                    xx::DXSetScissorRect(31, 47, int(game.windowSize.x) - 62, int(game.windowSize.y) - 94);
                     auto before = game.drawCall;
                     if (gpu && prepared) solver.DrawPrepared(game.snakeHead, game.snakeBody, game.snakeTail,
                         game.tp_base.ui_dot, origin, worldScale, markers, true);

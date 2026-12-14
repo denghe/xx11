@@ -69,11 +69,11 @@ namespace xx {
     }
 
     void GameBase::GLViewport() {
-        DX12Viewport((int)windowSize.x, (int)windowSize.y);
+        DXViewport((int)windowSize.x, (int)windowSize.y);
     }
 
     void GameBase::GLClear(RGBA8 c) {
-        DX12Clear(c);
+        DXClear(c);
     }
 
 	void GameBase::SetDefaultGLClearColor(RGBA8 c) {
@@ -84,13 +84,13 @@ namespace xx {
         if (blend != args) {
             ShaderEnd();
             blend = args;
-            DX12SetBlend(args);
+            DXSetBlend(args);
         }
     }
 
     void GameBase::GLBlendFunc() {
         blend = blendDefault;
-        DX12SetBlend(blendDefault);
+        DXSetBlend(blendDefault);
     }
 
 
@@ -264,7 +264,7 @@ namespace xx {
 
 	GameBase::~GameBase() {
 		console.Reset();       // release console nodes before the engine members go away
-        DX12Shutdown();
+        DXShutdown();
         GamepadTerminate();
 		if (wnd) {
             delete wnd;
@@ -1031,17 +1031,19 @@ namespace xx {
 		if (client.width <= 0 || client.height <= 0) return __LINE__;
 		windowSize = { (float)client.width, (float)client.height };
 		ResizeCalc();
+#if XX_DX_VERSION == 12
 		outputConfig.clearColor = clearColor;
-		if (!DX12Init(wnd->NativeHandle(), client.width, client.height, outputConfig)) {
-				printf("DX12Init failed\n");
+#endif
+		if (!DXInit(wnd->NativeHandle(), client.width, client.height, outputConfig)) {
+			printf("%s initialization failed\n", DXName);
 			return __LINE__;
 		}
 		rendererReady = true;
 		auto shutdown = MakeScopeGuard([this] {
 			rendererReady = false;
-			DX12Shutdown();
+			DXShutdown();
 		});
-		DX12SetScissorEnabled(false);
+		DXSetScissorEnabled(false);
 		GLViewport();
 		GLBlendFunc();
 
@@ -1071,7 +1073,7 @@ namespace xx {
 		shaderHPBar.Init();
 		shaderTiled.Init();
 
-		DX12Present();
+		DXPresent();
 		GLInit();	// Call the user-provided function.
 		time = (float)PlatformTime();
 		delta = 0.001f;
@@ -1097,7 +1099,7 @@ namespace xx {
         minimized = false;
         windowSize = { (float)pendingWidth, (float)pendingHeight };
         ResizeCalc();
-        if (rendererReady) DX12Resize(pendingWidth, pendingHeight);
+        if (rendererReady) DXResize(pendingWidth, pendingHeight);
         GLViewport();
         OnResize(false);
         if (console) console->OnResize();
@@ -1114,7 +1116,7 @@ namespace xx {
         ++loopCount;
         if (inLoop || minimized || !rendererReady) return;
         inLoop = true;
-        DX12RefreshOutput();
+        DXRefreshOutput();
         GLClear(clearColor);
         GLBlendFunc();
 
@@ -1146,7 +1148,7 @@ namespace xx {
             drawFPS = {};
         }
 
-        DX12Present();
+        DXPresent();
         if (!fromEvent) Delay();
 
         auto newTime = (float)PlatformTime();

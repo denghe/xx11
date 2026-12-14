@@ -3,7 +3,7 @@
 
 #if defined(_WIN32)
 #include "xx_platform_win32.cpp"
-#include "xx_dx12.cpp"
+#include "xx_dx.cpp"
 #include "xx_gamepad.cpp"
 #endif
 

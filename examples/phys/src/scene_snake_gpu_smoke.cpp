@@ -366,7 +366,7 @@ void SceneSnake::RunGpuControlsSmoke() {
     struct RestoreTarget {
         ~RestoreTarget() {
             gg.ShaderEnd();
-            xx::DX12SetScissorEnabled(false);
+            xx::DXSetScissorEnabled(false);
             xx::UnbindGLFrameBuffer();
         }
     } restoreTarget;
@@ -377,7 +377,7 @@ void SceneSnake::RunGpuControlsSmoke() {
         require(markers->value == enabled && showAttachments == enabled, "attachment checkbox updates GPU marker pass");
         gg.ShaderEnd();
         xx::BindGLFrameBufferTexture(framebuffer, target);
-        xx::DX12Clear(0x00000000_rgba);
+        xx::DXClear(0x00000000_rgba);
         auto before = gg.drawCall;
         xx::Scissor{}.DirectDrawTo(XY{-304, -300} * gg.scale, XY{924, 584} * gg.scale, [this] { DrawStage(); });
         gg.ShaderEnd();

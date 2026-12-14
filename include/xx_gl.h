@@ -1,7 +1,7 @@
 #pragma once
 #include "xx_data.h"
 #include "xx_prims.h"
-#include "xx_dx12.h"
+#include "xx_dx.h"
 
 namespace xx {
 
@@ -30,8 +30,15 @@ namespace xx {
     inline constexpr uint32_t GL_RGBA = 0x1908;
 
     struct GLTexture {
+#if XX_DX_VERSION == 11
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
+        Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> srv;
+        Microsoft::WRL::ComPtr<ID3D11RenderTargetView> rtv;
+        Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler;
+#else
         DX12Texture texture;
         D3D12_SAMPLER_DESC sampler{};
+#endif
         XY size{};
 
         GLTexture() = default;
@@ -53,8 +60,18 @@ namespace xx {
         void TryGenerateMipmap();
     };
 
+#if XX_DX_VERSION == 12
     inline void DX12BindTexture(UINT slot, GLTexture const& texture) {
         DX12BindTexture(slot, texture.texture, texture.sampler);
+    }
+#endif
+
+    inline void DXBindTexture(UINT slot, GLTexture const& texture) {
+#if XX_DX_VERSION == 11
+        DX11BindShaderResource(slot, texture.srv.Get(), texture.sampler.Get());
+#else
+        DX12BindTexture(slot, texture);
+#endif
     }
 
     using TextureHandle = GLTexture*;
@@ -78,8 +95,20 @@ namespace xx {
     };
 
     struct GLFrameBuffer {
+#if XX_DX_VERSION == 11
+        Microsoft::WRL::ComPtr<ID3D11RenderTargetView> view;
+#else
         DX12Texture view;
+#endif
     };
+
+    inline void DXClearTarget(decltype(GLFrameBuffer::view) const& view, float const* color) {
+#if XX_DX_VERSION == 11
+        DX11GetContext()->ClearRenderTargetView(view.Get(), color);
+#else
+        DX12ClearTarget(view, color);
+#endif
+    }
 
     GLTexture LoadGLTexture(void* data, int width, int height, uint32_t colorFormat);
     GLTexture LoadGLTexture(void* buf, size_t len, bool pngAutoPremultiplyAlpha = false);

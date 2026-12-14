@@ -98,7 +98,7 @@ void Shader_Tiled::Commit() {
     if (!count) return;
     pipeline.UpdateInstances(data.get(), static_cast<UINT>(count));
     BindTexture(0, lastTexture);
-    DX12BindTexture(1, *lastTiledTexture);
+    DXBindTexture(1, *lastTiledTexture);
     pipeline.Draw(4, static_cast<UINT>(count));
     GameBase::instance->drawVerts += count * 6;
     ++GameBase::instance->drawCall;

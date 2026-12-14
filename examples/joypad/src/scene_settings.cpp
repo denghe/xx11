@@ -38,6 +38,9 @@ namespace {
 		auto view = xx::MakeShared<xx::GLTexture>();
 		view->texture = source->texture;
 		view->size = source->size;
+#if XX_DX_VERSION == 11
+		view->srv = source->srv;
+#endif
 		view->SetParm(xx::GL_LINEAR);
 		std::vector<xx::Frame> glyphs(gg.tp_base.font0_.begin(), gg.tp_base.font0_.end());
 		for (auto& glyph : glyphs) glyph.tex = view;

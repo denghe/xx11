@@ -91,19 +91,117 @@ float4 main(Input i) : SV_TARGET {
     return float4(saturate(color), 1.0);
 })";
 
+#if XX_DX_VERSION == 11
+using Microsoft::WRL::ComPtr;
+using VertexBuffer = ComPtr<ID3D11Buffer>;
+constexpr int MaxTextureDimension = D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION;
 
+void Check(HRESULT result, char const* operation) {
+    if (FAILED(result)) throw std::runtime_error(operation);
+}
+
+// FrameBuffer restores framework bookkeeping. This guard also preserves the
+// D3D states changed by the 3D pass, including bindings cleared by FrameBuffer.
+class StateRestore {
+    ID3D11DeviceContext* context;
+    ComPtr<ID3D11RenderTargetView> target;
+    ComPtr<ID3D11DepthStencilView> targetDepth;
+    int targetWidth{}, targetHeight{};
+    ComPtr<ID3D11BlendState> blend;
+    FLOAT blendFactor[4]{};
+    UINT sampleMask{}, stencilRef{};
+    ComPtr<ID3D11DepthStencilState> depth;
+    ComPtr<ID3D11RasterizerState> rasterizer;
+    D3D11_VIEWPORT viewports[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
+    UINT viewportCount{ D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE };
+    D3D11_RECT scissors[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
+    UINT scissorCount{ D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE };
+    ComPtr<ID3D11InputLayout> layout;
+    ComPtr<ID3D11VertexShader> vs;
+    ComPtr<ID3D11PixelShader> ps;
+    ID3D11Buffer* vertices[2]{};
+    UINT strides[2]{}, offsets[2]{};
+    ComPtr<ID3D11Buffer> indices;
+    DXGI_FORMAT indexFormat{};
+    UINT indexOffset{};
+    D3D11_PRIMITIVE_TOPOLOGY topology{};
+    ID3D11Buffer* vsConstants[2]{};
+    ID3D11Buffer* psConstants[2]{};
+    ID3D11ShaderResourceView* vsResources[D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT]{};
+    ID3D11ShaderResourceView* psResources[D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT]{};
+
+public:
+    explicit StateRestore(ID3D11DeviceContext* context_) : context(context_) {
+        context->OMGetRenderTargets(1, &target, &targetDepth);
+        xx::DXGetRenderTargetSize(targetWidth, targetHeight);
+        context->OMGetBlendState(&blend, blendFactor, &sampleMask);
+        context->OMGetDepthStencilState(&depth, &stencilRef);
+        context->RSGetState(&rasterizer);
+        context->RSGetViewports(&viewportCount, viewports);
+        context->RSGetScissorRects(&scissorCount, scissors);
+        context->IAGetInputLayout(&layout);
+        context->VSGetShader(&vs, nullptr, nullptr);
+        context->PSGetShader(&ps, nullptr, nullptr);
+        context->IAGetVertexBuffers(0, 2, vertices, strides, offsets);
+        context->IAGetIndexBuffer(&indices, &indexFormat, &indexOffset);
+        context->IAGetPrimitiveTopology(&topology);
+        context->VSGetConstantBuffers(0, 2, vsConstants);
+        context->PSGetConstantBuffers(0, 2, psConstants);
+        context->VSGetShaderResources(0, D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT, vsResources);
+        context->PSGetShaderResources(0, D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT, psResources);
+    }
+
+    ~StateRestore() {
+        if (target) xx::DX11BindRenderTarget(target.Get(), targetWidth, targetHeight);
+        auto originalTarget = target.Get();
+        context->OMSetRenderTargets(1, &originalTarget, targetDepth.Get());
+        context->OMSetBlendState(blend.Get(), blendFactor, sampleMask);
+        context->OMSetDepthStencilState(depth.Get(), stencilRef);
+        D3D11_RASTERIZER_DESC rasterDesc{};
+        if (rasterizer) rasterizer->GetDesc(&rasterDesc);
+        xx::DXSetScissorEnabled(rasterDesc.ScissorEnable != FALSE);
+        context->RSSetState(rasterizer.Get());
+        context->RSSetViewports(viewportCount, viewports);
+        context->RSSetScissorRects(scissorCount, scissors);
+        context->IASetInputLayout(layout.Get());
+        context->VSSetShader(vs.Get(), nullptr, 0);
+        context->PSSetShader(ps.Get(), nullptr, 0);
+        context->IASetVertexBuffers(0, 2, vertices, strides, offsets);
+        context->IASetIndexBuffer(indices.Get(), indexFormat, indexOffset);
+        context->IASetPrimitiveTopology(topology);
+        context->VSSetConstantBuffers(0, 2, vsConstants);
+        context->PSSetConstantBuffers(0, 2, psConstants);
+        context->VSSetShaderResources(0, D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT, vsResources);
+        context->PSSetShaderResources(0, D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT, psResources);
+        for (auto* buffer : vertices) if (buffer) buffer->Release();
+        for (auto* buffer : vsConstants) if (buffer) buffer->Release();
+        for (auto* buffer : psConstants) if (buffer) buffer->Release();
+        for (auto* resource : vsResources) if (resource) resource->Release();
+        for (auto* resource : psResources) if (resource) resource->Release();
+    }
+};
+#else
+using VertexBuffer = xx::DX12Buffer;
+constexpr int MaxTextureDimension = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
+#endif
 }
 
 struct VoxelRenderer::Impl {
     struct GpuChunkMesh {
         Chunk const* owner{};
         uint64_t revision{};
-        xx::DX12Buffer vertices;
+        VertexBuffer vertices;
         UINT vertexCount{};
     };
-    xx::DX12Pipeline pipeline;
+    xx::DXPipeline pipeline;
     xx::FrameBuffer framebuffer;
     xx::Frame frame;
+#if XX_DX_VERSION == 11
+    ComPtr<ID3D11Texture2D> depthTexture;
+    ComPtr<ID3D11DepthStencilView> depthView;
+    ComPtr<ID3D11DepthStencilState> depthState;
+    ComPtr<ID3D11RasterizerState> rasterizer;
+#endif
     bool initialized{};
     std::vector<GpuChunkMesh> gpuChunks;
     RenderStats stats;
@@ -117,8 +215,8 @@ struct VoxelRenderer::Impl {
 
     void Initialize() {
         if (initialized) return;
-        auto device = xx::DX12GetDevice();
-        if (!device) throw std::runtime_error("VoxelRenderer requires an initialized D3D12 device");
+        auto device = xx::DXGetDevice();
+        if (!device) throw std::runtime_error("VoxelRenderer requires an initialized Direct3D device");
         static_assert(sizeof(VoxelVertex) == 36);
         pipeline.Init(vertexShader, pixelShader, {
             { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(VoxelVertex, position), false, 0 },
@@ -126,6 +224,19 @@ struct VoxelRenderer::Impl {
             { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(VoxelVertex, bary), false, 0 },
             { "MATERIAL", 0, DXGI_FORMAT_R32_SINT, 0, offsetof(VoxelVertex, material), false, 0 }
         }, sizeof(VoxelVertex));
+#if XX_DX_VERSION == 11
+        D3D11_DEPTH_STENCIL_DESC depthDesc{};
+        depthDesc.DepthEnable = TRUE;
+        depthDesc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+        depthDesc.DepthFunc = D3D11_COMPARISON_LESS;
+        Check(device->CreateDepthStencilState(&depthDesc, &depthState), "Could not create voxel depth state");
+        D3D11_RASTERIZER_DESC rasterDesc{};
+        rasterDesc.FillMode = D3D11_FILL_SOLID;
+        rasterDesc.CullMode = D3D11_CULL_BACK;
+        rasterDesc.FrontCounterClockwise = TRUE;
+        rasterDesc.DepthClipEnable = TRUE;
+        Check(device->CreateRasterizerState(&rasterDesc, &rasterizer), "Could not create voxel rasterizer");
+#endif
         framebuffer.Init();
         initialized = true;
     }
@@ -135,6 +246,22 @@ struct VoxelRenderer::Impl {
         auto texture = xx::MakeShared<xx::GLTexture>();
         texture->Make({ static_cast<float>(width_), static_cast<float>(height_) }, false);
         texture->SetParm(xx::GL_LINEAR, xx::GL_CLAMP_TO_EDGE);
+#if XX_DX_VERSION == 11
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = width_; desc.Height = height_;
+        desc.MipLevels = 1; desc.ArraySize = 1;
+        desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+        ComPtr<ID3D11Texture2D> newDepth;
+        ComPtr<ID3D11DepthStencilView> newDepthView;
+        auto device = xx::DXGetDevice();
+        Check(device->CreateTexture2D(&desc, nullptr, &newDepth), "Could not create voxel depth texture");
+        Check(device->CreateDepthStencilView(newDepth.Get(), nullptr, &newDepthView), "Could not create voxel depth view");
+        depthTexture = std::move(newDepth);
+        depthView = std::move(newDepthView);
+#endif
         frame = std::move(texture);
         width = width_; height = height_;
     }
@@ -156,13 +283,23 @@ struct VoxelRenderer::Impl {
             auto const start = Clock::now();
             try {
                 if (result.vertices.size() > std::numeric_limits<UINT>::max() / sizeof(VoxelVertex))
-                    throw std::length_error("Voxel chunk vertex buffer exceeds D3D12 limits");
-                xx::DX12Buffer newBuffer;
+                    throw std::length_error("Voxel chunk vertex buffer exceeds Direct3D limits");
+                VertexBuffer newBuffer;
                 if (!result.vertices.empty()) {
                     auto const bytes = static_cast<UINT>(result.vertices.size() * sizeof(VoxelVertex));
+#if XX_DX_VERSION == 11
+                    D3D11_BUFFER_DESC desc{};
+                    desc.ByteWidth = bytes;
+                    desc.Usage = D3D11_USAGE_IMMUTABLE;
+                    desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+                    D3D11_SUBRESOURCE_DATA data{};
+                    data.pSysMem = result.vertices.data();
+                    Check(xx::DXGetDevice()->CreateBuffer(&desc, &data, &newBuffer), "Could not upload voxel chunk");
+#else
                     newBuffer.Init(bytes);
                     if (!newBuffer) throw std::runtime_error("Could not allocate voxel chunk");
                     newBuffer.Upload(result.vertices.data(), bytes);
+#endif
                 }
                 gpu.vertices = std::move(newBuffer);
                 gpu.vertexCount = static_cast<UINT>(result.vertices.size());
@@ -222,8 +359,7 @@ RenderStats const& VoxelRenderer::Stats() const { return impl->stats; }
 
 xx::Frame const& VoxelRenderer::Render(Map& map, Camera const& camera, int width, int height,
     bool wireframe, bool frustumCulling) {
-    if (width <= 0 || height <= 0 || width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION
-        || height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION) {
+    if (width <= 0 || height <= 0 || width > MaxTextureDimension || height > MaxTextureDimension) {
         throw std::invalid_argument("Invalid voxel render target dimensions");
     }
     auto const matrices = CalculateCameraMatrices(camera, static_cast<float>(width) / height);
@@ -234,22 +370,38 @@ xx::Frame const& VoxelRenderer::Render(Map& map, Camera const& camera, int width
     auto game = xx::GameBase::instance;
     if (!game) throw std::runtime_error("VoxelRenderer requires an active GameBase");
     game->ShaderEnd();
+#if XX_DX_VERSION == 11
+    auto context = xx::DX11GetContext();
+    StateRestore restore(context);
+#endif
     SceneConstants scene{};
     DirectX::XMStoreFloat4x4(&scene.viewProjection, matrices.viewProjection);
     scene.wireframe = wireframe ? 1.f : 0.f;
     impl->framebuffer.DrawTo(impl->frame.tex, 0x181F2B_rgb, [&] {
-        if (!xx::DX12DepthTestBegin()) throw std::runtime_error("Could not bind voxel depth target");
+#if XX_DX_VERSION == 11
+        auto target = impl->frame.tex->rtv.Get();
+        context->OMSetRenderTargets(1, &target, impl->depthView.Get());
+        context->ClearDepthStencilView(impl->depthView.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.f, 0);
+        context->OMSetDepthStencilState(impl->depthState.Get(), 0);
+        context->OMSetBlendState(nullptr, nullptr, 0xffffffff);
+        context->RSSetState(impl->rasterizer.Get());
+#else
+        if (!xx::DXDepthTestBegin()) throw std::runtime_error("Could not bind voxel depth target");
         auto restore = xx::MakeScopeGuard([game] {
             xx::DX12SetDepth(false, false);
-            xx::DX12DepthTestEnd();
+            xx::DXDepthTestEnd();
             xx::DX12SetRasterizer();
-            xx::DX12SetBlend(game->blend);
+            xx::DXSetBlend(game->blend);
         });
         xx::DX12SetDepth(true, true);
-        xx::DX12SetBlend({xx::GL_ONE, xx::GL_ZERO, xx::GL_FUNC_ADD});
+        xx::DXSetBlend({xx::GL_ONE, xx::GL_ZERO, xx::GL_FUNC_ADD});
         xx::DX12SetRasterizer(D3D12_CULL_MODE_BACK, true);
+#endif
         impl->pipeline.Bind();
         impl->pipeline.SetConstants(0, &scene, sizeof(scene));
+#if XX_DX_VERSION == 11
+        UINT stride = sizeof(VoxelVertex), offset{};
+#endif
         auto const& chunks = map.Chunks();
         for (auto i : map.ResidentChunkIndices()) {
             auto const& gpu = impl->gpuChunks[i];
@@ -264,7 +416,12 @@ xx::Frame const& VoxelRenderer::Render(Map& map, Camera const& camera, int width
             ChunkConstants constants{ { static_cast<float>(position.x * Chunk::Size), static_cast<float>(position.y * Chunk::Size),
                 static_cast<float>(position.z * Chunk::Size), 0.f } };
             impl->pipeline.SetConstants(1, &constants, sizeof(constants), true, false);
+#if XX_DX_VERSION == 11
+            auto vertices = gpu.vertices.Get();
+            context->IASetVertexBuffers(0, 1, &vertices, &stride, &offset);
+#else
             impl->pipeline.SetVertexBuffer(gpu.vertices, sizeof(VoxelVertex));
+#endif
             impl->pipeline.Draw(gpu.vertexCount);
             ++impl->stats.drawnChunkCount;
             impl->stats.drawnVertexCount += gpu.vertexCount;

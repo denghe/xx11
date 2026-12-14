@@ -114,11 +114,11 @@ void Game::Draw() {
 }
 
 void Game::Stat() {
-	auto info = xx::DX12GetOutputInfo();
+	auto info = xx::DXGetOutputInfo();
 	CoutN(std::format("t={:.1f}s fps={} drawCall={} drawVerts={} delayUpdates.len={} "
 		"request={} active={} vsync={} white={:.0f} nits status={}",
 		time, drawFPS, drawCall, drawVerts, delayUpdates.len,
-		xx::DX12OutputModeName(info.requested),
+		xx::DXOutputModeName(info.requested),
 		info.hdrActive ? "HDR scRGB" : "SDR", info.vsync ? "on" : "off", info.paperWhiteNits,
 		info.status));
 	xx::CoutFlush();

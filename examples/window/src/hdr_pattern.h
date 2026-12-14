@@ -1,5 +1,5 @@
 #pragma once
-#include <xx_dx12.h>
+#include <xx_dx.h>
 
 // Sample-only, steady linear-light patches. Coordinates are design units from p7.
 struct HDRPattern {
@@ -7,7 +7,7 @@ struct HDRPattern {
 	static constexpr float grayTop{ 104.f }, rgbTop{ 320.f }, whiteTop{ 536.f };
 	static constexpr float grayHeight{ 88.f }, rgbHeight{ 88.f }, whiteHeight{ 96.f };
 	static constexpr std::array<float, 8> grayLevels{ 0.f, 0.001f, 0.003f, 0.01f, 0.05f, 0.18f, 0.5f, 1.f };
-	xx::DX12Pipeline pipeline;
+	xx::DXPipeline pipeline;
 
 	static constexpr float PatchWidth(unsigned count) {
 		return (width - gap * (count - 1)) / count;
