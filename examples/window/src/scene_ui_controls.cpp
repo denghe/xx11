@@ -7,7 +7,7 @@ using namespace scene_ui;
 void SceneUI::InitCheckBox(xx::Node& page) {
 	auto make = [this](xx::Node& parent, xx::XY pos, xx::XY size, bool value, std::string_view text) {
 		auto control = parent.Make<xx::CheckBox>();
-		control->Init(20, pos, gg.a7, size, value, Compact(gg.uiDefaults.checkBox)).SetText(text);
+		control->Init(20, pos, gg.a7, size, value, text, Compact(gg.uiDefaults.checkBox));
 		control->onValueChanged = [this, name = std::string(text)](int32_t v) {
 			SetStatus(std::format("CheckBox / {}: {}", name, v ? "checked" : "unchecked"));
 		};

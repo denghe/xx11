@@ -159,7 +159,7 @@ void SceneUI::InitLink(xx::Node& page) {
 	auto make = [](xx::Node& parent, xx::XY pos, std::string_view caption,
 		std::function<void()> onClick, float fontSize = 22.f) {
 		auto link = parent.Make<xx::Link>();
-		link->Init(20, pos, gg.a7, fontSize).SetTextFTR(caption).onClicked = std::move(onClick);
+		link->Init(20, pos, gg.a7, fontSize, caption).onClicked = std::move(onClick);
 		return link;
 	};
 

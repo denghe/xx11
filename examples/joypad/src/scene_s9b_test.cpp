@@ -40,8 +40,7 @@ void SceneS9BTest::Init() {
 	auto checkDefaults = gg.uiDefaults.checkBox;
 	checkDefaults.paddings = { 12, 12, 12, 12 };
 	auto borderCheckBox = ui->Make<xx::CheckBox>();
-	borderCheckBox->BeginInit(2, { -180, 355 }, gg.a5, { 160, 44 }, borderEnabled)
-		.SetDefaults(checkDefaults).Commit().SetText("Border");
+	borderCheckBox->Init(2, { -180, 355 }, gg.a5, { 160, 44 }, borderEnabled, "Border", checkDefaults);
 	borderCheckBox->onValueChanged = [this](int32_t value) {
 		borderEnabled = value != 0;
 		UpdateS9B();

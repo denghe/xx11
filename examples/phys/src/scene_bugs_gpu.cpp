@@ -61,7 +61,7 @@ void SceneBugsGpu::Init() {
     // the height has to carry that padding on top of the wanted font size.
     auto checkPadding = gg.uiDefaults.checkBox.paddings.TopBottom();
     depthCheck = ui->Make<xx::CheckBox>();
-    depthCheck->Init(2, {-500, 40}, gg.a5, {200, 22 + checkPadding}, solver.depthCull).SetText("depth cull");
+    depthCheck->Init(2, {-500, 40}, gg.a5, {200, 22 + checkPadding}, solver.depthCull, "depth cull");
     depthCheck->onValueChanged = [this](int32_t value) { SetDepthCull(value != 0); };
     SetDepthCull(solver.depthCull);
 

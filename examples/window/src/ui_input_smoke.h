@@ -1775,8 +1775,33 @@ namespace ui_input_smoke {
                 && labelButton->indexAtUiGrid != -1 && labelButton->PosInArea(labelButton->worldMaxXY - 1),
                 "LabelButton Init measures its caption and registers the full button in one layout");
             auto icon = firstDefaults.dropDownList.icon;
-            auto checkbox = configRoot->Make<xx::CheckBox>();
-            checkbox->Init(1, 0, 0, { 200, 100 }, false).SetText("A");
+            auto checkbox = configRoot->Make<LayoutProbe<xx::CheckBox>>();
+            checkbox->Init(1, 0, 0, { 200, 100 }, false, U"A");
+            check(checkbox->layoutCalls == 1 && !checkbox->value && checkbox->RefText().chars.len == 1
+                && checkbox->RefText().worldSize == xx::XY{ 25, 90 } && checkbox->worldSize == xx::XY{ 200, 100 }
+                && checkbox->indexAtUiGrid != -1 && checkbox->PosInArea(checkbox->worldMaxXY - 1),
+                "CheckBox Init measures its caption and registers the fixed hit area in one layout");
+            {
+                auto local = configRoot->Make<xx::CheckBox>();
+                auto preset = firstDefaults.checkBox;
+                preset.icon1.uvRect.x = 8;
+                preset.onStateChanged = [](xx::CheckBox& box, xx::UIState) {
+                    auto& label = box.RefText();
+                    box.RefCheckMark().position.x = label.position.x + label.size.x + box.RefCheckMark().size.x;
+                };
+                int changes{};
+                local->onValueChanged = [&](int32_t) { ++changes; };
+                local->Init(1, 0, 0, { 200, 100 }, true, "AA", preset);
+                check(local->RefText().chars.len == 2 && local->RefCheckMark().worldMinXY.x == local->RefText().worldMaxXY.x
+                    && local->RefCheckMark().frame.uvRect.x == 8
+                    && local->value && changes == 0,
+                    "the first CheckBox state callback sees the measured caption without a value change");
+                local->SetText("A");
+                check(local->RefText().worldSize == xx::XY{ 25, 90 } && local->worldSize == xx::XY{ 200, 100 }
+                    && local->value && changes == 0,
+                    "changing CheckBox text preserves the fixed bounds and checked value");
+                local->SwapRemove();
+            }
             {
                 auto local = configRoot->Make<xx::CheckBox>();
                 local->BeginInit(4, 0, 0, { 120, 20 }, false);
@@ -2768,7 +2793,7 @@ namespace ui_input_smoke {
                 auto range = configRoot->Make<xx::Slider>();
                 box->enabled = false;
                 box->selected = range->selected = true;
-                box->Init(1, 0, 0, { 100, 20 }, false, defaults.checkBox);
+                box->Init(1, 0, 0, { 100, 20 }, false, "", defaults.checkBox);
                 range->Init(1, 0, 0, 20, 20, 100, 20, .5, defaults.slider);
                 check(childBrightnessIs(box.pointer, .5f) && childBrightnessIs(range.pointer, 3.5f),
                     "FillSettings default callbacks apply initial disabled and selected states to every part");
@@ -3397,9 +3422,12 @@ namespace ui_input_smoke {
             };
             auto linkRoot = xx::MakeShared<xx::Node>();
             linkRoot->InitRoot(1);
-            auto link = linkRoot->Make<xx::Link>();
-            link->Init(50, { -1200, -1000 }, 0, 20, linkDefaults).SetTextFTR("AA");
+            auto link = linkRoot->Make<LayoutProbe<xx::Link>>();
+            link->Init(50, { -1200, -1000 }, 0, 20, "AA", linkDefaults);
             auto& label = link->RefText();
+            check(link->layoutCalls == 1 && label.chars.len == 2 && link->worldSize == label.worldSize
+                && link->indexAtUiGrid != -1 && link->PosInArea(link->worldMaxXY - 1),
+                "Link Init measures its text and registers the full hit area in one layout");
             auto appearanceIs = [&](xx::RGBA8 color, float brightness) {
                 return label.color == color && label.colorplus == brightness;
             };
@@ -3411,7 +3439,7 @@ namespace ui_input_smoke {
                 "Link uses the explicit preset font ahead of the game default");
             {
                 auto fallback = linkRoot->Make<xx::Link>();
-                fallback->Init(50, { -1200, -1300 }, 0, 20, {}).SetTextFTR("AA");
+                fallback->Init(50, { -1200, -1300 }, 0, 20, U"AA", {});
                 auto resolved = game.uiDefaults.font;
                 game.uiDefaults.font = previousFont;
                 fallback->FillTransRecursive();
@@ -3505,7 +3533,7 @@ namespace ui_input_smoke {
                 auto otherParent = linkRoot->Make<xx::Node>();
                 otherParent->Init(0, 0, 0);
                 auto other = otherParent->Make<xx::Link>();
-                other->Init(50, { -1200, -1080 }, 0, 20, linkDefaults).SetTextFTR("AA");
+                other->Init(50, { -1200, -1080 }, 0, 20, "AA", linkDefaults);
                 game.HandleMouseMove(other->trans()(other->size * 0.5f));
                 game.BaseUpdate();
                 check(game.uiCursor.tex == handTexture && owns(other.pointer),
@@ -3558,7 +3586,7 @@ namespace ui_input_smoke {
                     clippedParent->Init(0, { -1200, -1240 }, 0, 1, { 80, 40 });
                     clippedParent->SetScissorRecursive(xx::WeakFromThis(clippedParent.pointer));
                     auto selfRemovingLink = clippedParent->Make<xx::Link>();
-                    selfRemovingLink->Init(70, 0, 0, 20, linkDefaults).SetTextFTR("AA");
+                    selfRemovingLink->Init(70, 0, 0, 20, "AA", linkDefaults);
                     auto weakLink = xx::WeakFromThis(selfRemovingLink.pointer);
                     bool aliveAfterRemoval{};
                     selfRemovingLink->onClicked = [&] {

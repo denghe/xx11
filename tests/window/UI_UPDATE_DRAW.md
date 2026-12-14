@@ -29,7 +29,7 @@ Console::Draw
 
 `ButtonBase` 处理焦点、点击和拖动交接。`Button`、`LabelButton`、`CheckBox` 等分别持有对应类型的 `onStateChanged` 函数指针。判断一个节点是否属于按钮家族时使用 `IsBaseOf<xx::ButtonBase>()`。需要自己组织显示节点时，使用 `Button::BeginInit()`，添加子节点并设置回调，最后调用 `Commit()`。完整示例见 `examples/window/src/scene_ui_buttons.cpp` 的 `PlainButton`。
 
-滑条和复选框等控件的 `Init(..., cfg)` 等价于 `BeginInit(...).SetDefaults(cfg).Commit()`。文字按钮在提交前还会写入初始文字。省略 `cfg` 时使用 `gg.uiDefaults` 中该控件的预设。已有控件可以通过 `SetDefaults(cfg).Commit()` 重新应用配置。
+滑条的 `Init(..., cfg)` 等价于 `BeginInit(...).SetDefaults(cfg).Commit()`。`LabelButton`、`Link` 和 `CheckBox` 在提交前还会写入初始文字。省略 `cfg` 时使用 `gg.uiDefaults` 中该控件的预设。已有控件可以通过 `SetDefaults(cfg).Commit()` 重新应用配置。
 
 1. `BeginInit(...)` 建好子节点和默认层级，初始状态回调为空。可选的 `SetDefaults(cfg)` 一次性复制样式、资源引用和 `onStateChanged` 函数指针。
 2. 通过 `RefXxx()` 配置子节点。需要自行控制亮度时，在 `SetDefaults()` 之后替换回调或将其设为 `nullptr`。自定义外观可参考 `examples/joypad/src/scene_settings.cpp` 中的 `slider` 和 `check`。
@@ -71,6 +71,15 @@ b->SetTextFTR("Apply");
 
 `SetPaddings({ top, right, bottom, left })` 同时设置文字起点和自动测量用的总边距。若初始化时省略字号，它还会按当前高度重新推导字号。调整后调用 `Commit()` 或 `SetTextFTR()`。若要手动居中，在设置边距后再修改 `RefText().position`。在状态回调中更换字体或改变字号时，只调用 `RefText().RebuildGlyphs()`，当前布局会使用新尺寸。
 
+### Link
+
+`Init()` 在字号后接收初始文字，最后可选传入 `LinkDefaults`。首次布局就按文字尺寸确定点击范围。初始文字为空时传 `""`，之后用 `SetTextFTR()` 改字并更新点击范围。
+
+```cpp
+auto link = parent.Make<xx::Link>();
+link->Init(20, pos, gg.a7, 22, "Show details");
+```
+
 ### 组合图标按钮
 
 展示页 04 的 `ButtonWithIcon` 在 `Button` 下依次添加 `Scale9` 和 `Image`。`Button::size` 决定命中范围，背景位置为 `-border`，尺寸为 `size + border * 2`。改变按钮大小时，由组合方同步设置子节点的尺寸，再调用 `FillTransRecursive()`。
@@ -93,11 +102,22 @@ b->SetTextFTR("Save item");
 
 `LabelButton` 的前两个子节点是文字和背景。`SetColorplus()` 更新这两项，回调再将相同亮度赋给追加的图标。替换贴图时设置 `image.frame` 后调用 `image.RebuildScale()`。若图标占用的宽度也改变，重新设置左边距，再提交布局。
 
-### Slider 和 CheckBox
+### Slider
 
 滑条随数值更新滑块的横坐标、填充宽度和数值文本。填充条左端由 `RefFill().position.x` 决定，右端随滑块移动。数值标签使用 `valueToString` 返回的 UTF-8 文本，未指定字体时省略数值。滑条在悬停或直接按下获得焦点时才注册每帧更新。拖出范围时保持捕获，松开后若仍在控件内则继续悬停。失焦且拖动结束后，`Update()` 返回 1 注销。
 
+### CheckBox
+
+`Init()` 在初始勾选值后接收文字，最后可选传入 `CheckBoxDefaults`。无文字时传 `""`。首次调用 `onStateChanged` 时已能读取 `RefText().size`。之后用 `SetText()` 改字，控件尺寸和勾选值保持不变。
+
+```cpp
+auto box = parent.Make<xx::CheckBox>();
+box->Init(20, pos, gg.a7, { 200, 48 }, true, "Enabled");
+```
+
 复选框用 `RefText()`、`RefCheckMark()` 和 `RefBackground()` 设置文字、勾选图和底图。布局根据 `value` 选择 `icon0` 或 `icon1`，将图片等比缩放到 `RefCheckMark().size` 内。点击时先切换图片，再调用 `onValueChanged`。直接修改 `value` 后可调用 `FillTransRecursive()` 刷新，不触发数值变化回调。
+
+## 布局同步
 
 布局使用独立的 `uiLayoutUpdates` 弱引用表，不受自动更新表注销或模态输入屏蔽影响：被模态窗口挡住的控件仍需保持布局有效。LogView 将离屏条目的自动更新、布局注册和输入一起挂起，条目重新进入可见窗口后恢复，避免布局阶段遍历全部历史内容。同步期间会检查注册槽是否仍有效，并阻止递归同步。
 

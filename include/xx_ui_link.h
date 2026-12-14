@@ -11,9 +11,13 @@ namespace xx {
 		void (*onStateChanged)(Link&, UIState){};
 		Weak<Node> hoverRoot;
 
-		// Make Label; interaction states affect the text only.
-		Link& Init(int64_t z_, XY position_, XY anchor_, float fontSize_ = 32,
-			LinkDefaults const& cfg = GameBase::instance->uiDefaults.link);
+		// Measure the initial text before the first layout and hit registration.
+		template<typename S>
+		Link& Init(int64_t z_, XY position_, XY anchor_, float fontSize_, S const& txt_,
+			LinkDefaults const& cfg = GameBase::instance->uiDefaults.link) {
+			return BeginInit(z_, position_, anchor_, fontSize_).SetDefaults(cfg).SetTextFTR(txt_);
+		}
+
 		Link& BeginInit(int64_t z_, XY position_, XY anchor_, float fontSize_ = 32);
 		Link& SetDefaults(LinkDefaults const& cfg);
 		Link& Commit();

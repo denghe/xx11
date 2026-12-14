@@ -4,11 +4,6 @@
 
 namespace xx {
 
-	CheckBox& CheckBox::Init(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_, CheckBoxDefaults const& cfg) {
-		return BeginInit(z_, position_, anchor_, fixedSize_, value_)
-			.SetDefaults(cfg).Commit();
-	}
-
 	CheckBox& CheckBox::BeginInit(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_) {
 		assert(children.Empty());
 		assert(typeId == cTypeId);

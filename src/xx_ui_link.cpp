@@ -3,10 +3,6 @@
 
 namespace xx {
 
-	Link& Link::Init(int64_t z_, XY position_, XY anchor_, float fontSize_, LinkDefaults const& cfg) {
-		return BeginInit(z_, position_, anchor_, fontSize_).SetDefaults(cfg).Commit();
-	}
-
 	Link& Link::BeginInit(int64_t z_, XY position_, XY anchor_, float fontSize_) {
 		assert(children.Empty());
 		assert(typeId == cTypeId);

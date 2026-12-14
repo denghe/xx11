@@ -15,9 +15,14 @@ namespace xx {
 		void (*onStateChanged)(CheckBox&, UIState){};
 		std::function<void(int32_t)> onValueChanged = [](bool v) { printf("CheckBox value = %d", v); };
 
-		// Copy the selected defaults and state callback once, then commit.
-		CheckBox& Init(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_,
-			CheckBoxDefaults const& cfg = GameBase::instance->uiDefaults.checkBox);
+		// Make the caption and its glyphs available to the first state callback.
+		template<typename S>
+		CheckBox& Init(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_, S const& txt_,
+			CheckBoxDefaults const& cfg = GameBase::instance->uiDefaults.checkBox) {
+			BeginInit(z_, position_, anchor_, fixedSize_, value_).SetDefaults(cfg);
+			RefText().AssignText(txt_);
+			return Commit();
+		}
 
 		// Configure the children directly. Layout only selects and fits the mark's frame.
 		CheckBox& BeginInit(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_);

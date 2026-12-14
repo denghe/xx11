@@ -160,7 +160,7 @@ void SceneSnakeCpu::Init() {
     label({20, -612}, "Local +X = 0 deg; rear = 180 deg", 13);
 
     auto markers = panel->Make<xx::CheckBox>();
-    markers->Init(102, {20, -637}, gg.a7, {244, 30}, showAttachments, boxCfg).SetText("Show attachments");
+    markers->Init(102, {20, -637}, gg.a7, {244, 30}, showAttachments, "Show attachments", boxCfg);
     markers->onValueChanged = [this](int32_t value) { showAttachments = value != 0; };
 
     button({20, -679}, {116, 32}, "Restart", [this] { tracks.Reset(); });

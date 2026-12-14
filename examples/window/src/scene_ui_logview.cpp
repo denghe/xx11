@@ -88,7 +88,7 @@ void SceneUI::InitLogView(xx::Node& page) {
 
 	auto hw = xx::WeakFromThis(history.pointer);
 	auto follow = historyCard->Make<xx::CheckBox>();
-	follow->Init(20, { 20, -178 }, gg.a7, { 146, 42 }, true, Compact(gg.uiDefaults.checkBox)).SetText("Follow")
+	follow->Init(20, { 20, -178 }, gg.a7, { 146, 42 }, true, "Follow", Compact(gg.uiDefaults.checkBox))
 		.onValueChanged = [hw](int32_t value) { hw->SetAutoScroll(value != 0); };
 	Action(*historyCard, { 184, -178 }, "Add", [this, hw, addLines, sequence = 20]() mutable {
 		addLines(*hw, 5, sequence);

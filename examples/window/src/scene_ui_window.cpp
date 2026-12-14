@@ -160,9 +160,8 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 		if (demo->counter) demo->counter->SetText("Button clicks: 0");
 	});
 	auto pause = body->Make<xx::CheckBox>();
-	pause->Init(z + 10, { 338, -118 }, gg.a7, { 232, 42 }, false, compactCheck).SetText("Pause scene");
+	pause->Init(z + 10, { 338, -118 }, gg.a7, { 232, 42 }, false, "Pause scene", compactCheck);
 	pause->onValueChanged = [demo](int32_t value) { demo->paused = value != 0; };
-	pause->FillTransRecursive();
 	auto toggleDefaults = compactCheck;
 	toggleDefaults.paddings = { 10, 10, 10, 10 };
 	float toggleX = 20;
@@ -170,8 +169,7 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 		constexpr std::array<std::string_view, 4> names{ "Min", "Max", "Close", "Frame icons" };
 		auto toggle = body->Make<xx::CheckBox>();
 		auto width = i == 3 ? 176.f : 122.f;
-		toggle->BeginInit(z + 10, { toggleX, -166 }, gg.a7, { width, 42 }, i < 3 || id % 2 == 0)
-			.SetDefaults(toggleDefaults).Commit().SetText(names[i]);
+		toggle->Init(z + 10, { toggleX, -166 }, gg.a7, { width, 42 }, i < 3 || id % 2 == 0, names[i], toggleDefaults);
 		toggle->onValueChanged = [demo, i](int32_t value) {
 			if (auto window = demo->window.Lock()) {
 				if (i == 3) SetWindowFrames(*window, value != 0);
@@ -181,7 +179,6 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 					i == 2 ? value != 0 : window->RefCloseButton().visible);
 			}
 		};
-		toggle->FillTransRecursive();
 		toggleX += width + 8;
 	}
 	text({ 20, -220 }, "Nested scene view / scroll or drag to explore", 16, accent);
