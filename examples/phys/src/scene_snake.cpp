@@ -131,8 +131,6 @@ void SceneSnake::Init() {
     inputCfg.paddings = {8, 12, 8, 12};
     auto buttonCfg = gg.uiDefaults.labelButton;
     buttonCfg.paddings = {8, 20, 8, 20};
-    auto boxCfg = gg.uiDefaults.checkBox;
-    boxCfg.paddings = {8, 20, 8, 20};
 
     auto slider = [&](float y, double value, std::function<std::string(double)> format,
                       std::function<void(double)> changed, bool live = true) {
@@ -198,9 +196,9 @@ void SceneSnake::Init() {
     angleStatus = label({20, -589}, "Applied: 150 - 210 deg", 15, accent);
     label({20, -612}, "Local +X = 0 deg; rear = 180 deg", 13);
 
-    auto markers = panel->Make<xx::CheckBox>();
-    markers->Init(102, {20, -637}, gg.a7, {244, 30}, showAttachments, "Show attachments", boxCfg);
-    markers->onValueChanged = [this](int32_t value) { showAttachments = value != 0; };
+    auto markers = panel->Make<PhysCheckBox>();
+    markers->InitRow(102, {20, -637}, gg.a7, {244, 30}, showAttachments, "Show attachments", buttonCfg);
+    markers->onValueChanged = [this](bool value) { showAttachments = value; };
 
     button({20, -679}, {116, 32}, "Restart", [this] {
         tracks.Reset();

@@ -6,9 +6,8 @@ using namespace scene_ui;
 
 void SceneUI::InitCheckBox(xx::Node& page) {
 	auto make = [this](xx::Node& parent, xx::XY pos, xx::XY size, bool value, std::string_view text) {
-		auto control = parent.Make<xx::CheckBox>();
-		control->Init(20, pos, gg.a7, size, value, text, Compact(gg.uiDefaults.checkBox));
-		control->onValueChanged = [this, name = std::string(text)](int32_t v) {
+		auto control = CheckBoxRow(parent, 20, pos, gg.a7, size, value, text, Compact(gg.uiDefaults.labelButton));
+		control->onValueChanged = [this, name = std::string(text)](bool v) {
 			SetStatus(std::format("CheckBox / {}: {}", name, v ? "checked" : "unchecked"));
 		};
 		return control;
@@ -40,12 +39,12 @@ void SceneUI::InitCheckBox(xx::Node& page) {
 	auto feedback = Text(*live, { 20, -174 }, "Option: checked / enabled", 17, colors[2]);
 	auto targetWeak = xx::WeakFromThis(target.pointer);
 	auto feedbackWeak = xx::WeakFromThis(feedback.pointer);
-	target->onValueChanged = [this, feedbackWeak](int32_t value) {
+	target->onValueChanged = [this, feedbackWeak](bool value) {
 		feedbackWeak->SetText(value ? "Option: checked / enabled" : "Option: unchecked / enabled");
 		SetStatus(std::format("CheckBox option: {}", value ? "checked" : "unchecked"));
 	};
-	gate->onValueChanged = [this, targetWeak, feedbackWeak](int32_t value) {
-		targetWeak->SetEnabledRecursive(value != 0);
+	gate->onValueChanged = [this, targetWeak, feedbackWeak](bool value) {
+		targetWeak->SetEnabledRecursive(value);
 		targetWeak->FillTransRecursive();
 		feedbackWeak->SetText(std::format("Option: {} / {}", targetWeak->value ? "checked" : "unchecked",
 			value ? "enabled" : "disabled"));

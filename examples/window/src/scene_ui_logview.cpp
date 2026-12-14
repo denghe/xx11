@@ -87,9 +87,8 @@ void SceneUI::InitLogView(xx::Node& page) {
 	});
 
 	auto hw = xx::WeakFromThis(history.pointer);
-	auto follow = historyCard->Make<xx::CheckBox>();
-	follow->Init(20, { 20, -178 }, gg.a7, { 146, 42 }, true, "Follow", Compact(gg.uiDefaults.checkBox))
-		.onValueChanged = [hw](int32_t value) { hw->SetAutoScroll(value != 0); };
+	auto follow = CheckBoxRow(*historyCard, 20, { 20, -178 }, gg.a7, { 146, 42 }, true, "Follow", Compact(gg.uiDefaults.labelButton));
+	follow->onValueChanged = [hw](bool value) { hw->SetAutoScroll(value); };
 	Action(*historyCard, { 184, -178 }, "Add", [this, hw, addLines, sequence = 20]() mutable {
 		addLines(*hw, 5, sequence);
 		SetStatus(hw->AtEnd() ? "LogView: following appended entries." : "LogView: history position preserved after append.");

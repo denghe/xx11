@@ -48,6 +48,29 @@ namespace scene_ui {
 		button->Init(20, pos, gg.a7, 18, text, Compact(gg.uiDefaults.labelButton)).onClicked = std::move(onClick);
 		return button;
 	}
+	inline auto CheckBoxRow(xx::Node& parent, int64_t z, xx::XY pos, xx::XY anchor, xx::XY size,
+		bool value, std::string_view text, xx::LabelButtonDefaults const& style) {
+		struct Row : xx::CheckBox {
+			void ApplyLayout() override {
+				xx::CheckBox::ApplyLayout();
+				if (children.len < 3) return;
+				At<xx::Label>(1).colorplus = At<xx::Scale9>(2).s9.colorplus = RefCheckMark().colorplus;
+			}
+		};
+		auto box = parent.Make<Row>();
+		box->BeginInit(z, pos, anchor, size, value).SetDefaults(gg.uiDefaults.checkBox);
+		auto h = size.y - style.paddings.TopBottom();
+		assert(h > 0);
+		auto& mark = box->RefCheckMark();
+		mark.z = z + 2;
+		mark.anchor = { 1, 0 };
+		mark.position = { size.x - style.paddings.right, style.paddings.bottom };
+		mark.size = h;
+		box->Make<xx::Label>()->Init(z + 1, style.paddings.LeftBottom(), 0, h, style.textColor, 1, style.font).SetText(text);
+		box->Make<xx::Scale9>()->Init(z, 0, 0, size, style.background);
+		box->Commit();
+		return box;
+	}
 	template<typename T>
 	void State(T& control, bool enabled, bool selected = false) {
 		control.selected = selected;

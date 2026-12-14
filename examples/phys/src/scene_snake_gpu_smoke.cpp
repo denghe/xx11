@@ -372,9 +372,9 @@ void SceneSnake::RunGpuControlsSmoke() {
     } restoreTarget;
     viewZoom = .05f;
     viewOffset = {};
-    for (int enabled : {0, 1}) {
-        markers->onValueChanged(enabled);
-        require(showAttachments == bool(enabled), "attachment callback updates GPU marker pass");
+    for (bool enabled : {false, true}) {
+        markers->SetValueEx(enabled);
+        require(markers->value == enabled && showAttachments == enabled, "attachment checkbox updates GPU marker pass");
         gg.ShaderEnd();
         xx::BindGLFrameBufferTexture(framebuffer, target);
         xx::DX11Clear(0x00000000_rgba);

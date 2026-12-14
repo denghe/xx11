@@ -30,6 +30,10 @@ namespace xx {
 		return *this;
 	}
 
+	void ButtonBase::Click() {
+		if (enabled && onClicked) onClicked();
+	}
+
 	bool ButtonBase::ExceededDragThreshold() const {
 		return (GameBase::instance->mousePos - mouseDownPos).Mag2() > 3.f * 3.f;
 	}
@@ -39,7 +43,7 @@ namespace xx {
 		if (btnId_ != GLFW_MOUSE_BUTTON_LEFT) return btnId_ == GLFW_MOUSE_BUTTON_RIGHT;
 		if (!scissor) {
 			LostFocus();
-			if (onClicked) onClicked();
+			Click();
 			return 1;
 		}
 
@@ -103,7 +107,7 @@ namespace xx {
 		auto clicked = focused && scissor && g.uiHandler.TryGetPointer() == this
 			&& g.IsUIInputAllowed(this) && MousePosInArea() && !ExceededDragThreshold();
 		LostFocus();
-		if (clicked && onClicked) onClicked();
+		if (clicked) Click();
 		return 1;
 	}
 

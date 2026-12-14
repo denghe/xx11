@@ -1848,14 +1848,13 @@ namespace ui_input_smoke {
                     cfg.paddings = { 20, 40, 20, 40 };
                 };
                 initText(result.labelButton);
-                initText(result.checkBox);
                 initText(result.dropDownList);
                 initText(result.dropDownListItem);
                 initText(result.slider);
                 result.dropDownListItem.textColor = result.dropDownListItem.markerColor = 0xFFFFFF_rgb;
                 result.dropDownListItem.selectedMarkerColor = 0x00FF00_rgb;
                 result.labelButton.background = result.dropDownList.background = makeAppearance(textureScale, 0xFF0000_rgb);
-                result.checkBox.background = result.slider.background = makeAppearance(textureScale, 0xFFFFFF_rgb);
+                result.slider.background = makeAppearance(textureScale, 0xFFFFFF_rgb);
                 result.dropDownList.popup = result.scrollView.background = makeAppearance(textureScale, backgroundColor);
                 result.scrollView.backgroundPaddings = { 4, 4, 4, 4 };
                 result.slider.bar = makeAppearance(textureScale, 0x0000FF_rgb);
@@ -1868,26 +1867,21 @@ namespace ui_input_smoke {
             auto firstDefaults = makeConfigDefaults(1, 0xFF0000_rgb);
             auto secondDefaults = makeConfigDefaults(2, 0x0000FF_rgb);
             firstDefaults.labelButton.font = makeFont(24);
-            firstDefaults.checkBox.font = makeFont(36);
             firstDefaults.dropDownList.font = makeFont(40);
             firstDefaults.dropDownListItem.font = makeFont(44);
             firstDefaults.slider.font = makeFont(48);
             firstDefaults.labelButton.paddings = { 2, 4, 6, 8 };
-            firstDefaults.checkBox.paddings = { 3, 5, 7, 9 };
             firstDefaults.dropDownList.paddings = { 4, 6, 8, 10 };
             firstDefaults.labelButton.background.color = 0xFFFF00_rgb;
-            firstDefaults.checkBox.background.color = 0x00FF00_rgb;
             firstDefaults.dropDownList.background.color = 0xFFFF00_rgb;
             firstDefaults.labelButton.onStateChanged = [](xx::LabelButton& b, xx::UIState state) {
                 b.RefBackground().s9.color = state == xx::UIState::Highlight ? 0x0000FF_rgb : 0xFFFF00_rgb;
             };
             firstDefaults.checkBox.onStateChanged = [](xx::CheckBox& b, xx::UIState state) {
                 bool highlight = state == xx::UIState::Highlight;
-                b.RefBackground().s9.color = highlight ? 0xFFFFFF_rgb : 0x00FF00_rgb;
                 b.icon0.uvRect = highlight ? xx::UVRect{ 32, 0, 16, 8 } : xx::UVRect{ 0, 0, 8, 8 };
                 b.icon1.uvRect = highlight ? xx::UVRect{ 48, 0, 16, 8 } : xx::UVRect{ 0, 0, 8, 8 };
                 b.RefCheckMark().size = highlight ? 86.f : 90.f;
-                b.RefText().position = highlight ? xx::XY{ 11, 9 } : xx::XY{ 9, 7 };
             };
             firstDefaults.dropDownList.onStateChanged = [](xx::DropDownList& b, xx::UIState state) {
                 b.RefBackground().s9.color = state == xx::UIState::Highlight ? 0x0000FF_rgb : 0xFFFF00_rgb;
@@ -1950,99 +1944,117 @@ namespace ui_input_smoke {
                 "LabelButton Init measures its caption and registers the full button in one layout");
             auto icon = firstDefaults.dropDownList.icon;
             auto checkbox = configRoot->Make<LayoutProbe<xx::CheckBox>>();
-            checkbox->Init(1, 0, 0, { 200, 100 }, false, U"A");
-            check(checkbox->layoutCalls == 1 && !checkbox->value && checkbox->RefText().chars.len == 1
-                && checkbox->RefText().worldSize == xx::XY{ 25, 90 } && checkbox->worldSize == xx::XY{ 200, 100 }
-                && checkbox->indexAtUiGrid != -1 && checkbox->PosInArea(checkbox->worldMaxXY - 1),
-                "CheckBox Init measures its caption and registers the fixed hit area in one layout");
+            checkbox->Init(1, 0, 0, { 200, 100 }, false);
+            check(checkbox->layoutCalls == 1 && !checkbox->value && checkbox->children.len == 1
+                && checkbox->children[0]->typeId == xx::Image::cTypeId && checkbox->children[0].pointer == &checkbox->RefCheckMark()
+                && checkbox->worldSize == xx::XY{ 200, 100 } && checkbox->indexAtUiGrid != -1
+                && checkbox->PosInArea(checkbox->worldMaxXY - 1),
+                "CheckBox Init creates one image and registers the fixed hit area in one layout");
             {
-                auto local = configRoot->Make<xx::CheckBox>();
+                auto local = configRoot->Make<LayoutProbe<xx::CheckBox>>();
                 auto preset = firstDefaults.checkBox;
-                preset.icon1.uvRect.x = 8;
-                preset.onStateChanged = [](xx::CheckBox& box, xx::UIState) {
-                    auto& label = box.RefText();
-                    box.RefCheckMark().position.x = label.position.x + label.size.x + box.RefCheckMark().size.x;
-                };
+                preset.icon1.uvRect = { 8, 0, 8, 16 };
+                preset.colorplus = .75f;
+                preset.onStateChanged = nullptr;
                 int changes{};
-                local->onValueChanged = [&](int32_t) { ++changes; };
-                local->Init(1, 0, 0, { 200, 100 }, true, "AA", preset);
-                check(local->RefText().chars.len == 2 && local->RefCheckMark().worldMinXY.x == local->RefText().worldMaxXY.x
-                    && local->RefCheckMark().frame.uvRect.x == 8
-                    && local->value && changes == 0,
-                    "the first CheckBox state callback sees the measured caption without a value change");
-                local->SetText("A");
-                check(local->RefText().worldSize == xx::XY{ 25, 90 } && local->worldSize == xx::XY{ 200, 100 }
-                    && local->value && changes == 0,
-                    "changing CheckBox text preserves the fixed bounds and checked value");
+                local->onValueChanged = [&](bool value) {
+                    ++changes;
+                    check(local->value == value && local->RefCheckMark().frame.uvRect.x == (value ? 8 : 0),
+                        "CheckBox notifies after updating the value and image");
+                };
+                local->Init(4, 0, 0, { 16, 12 }, true, preset);
+                auto& mark = local->RefCheckMark();
+                check(local->value && !changes && mark.position == xx::XY{} && mark.anchor == xx::XY{}
+                    && mark.size == local->size && mark.z == 5 && mark.colorplus == .75f
+                    && mark.frame.uvRect.x == 8 && mark.fixedScale == xx::XY{ .75f, .75f },
+                    "CheckBox starts checked with a full-area mark and no notification");
+                auto layouts = local->layoutCalls;
+                local->SetValue(false);
+                check(!local->value && !changes && local->layoutCalls == layouts && mark.frame.uvRect.x == 8,
+                    "SetValue changes only the stored value");
+                local->FillTransRecursive();
+                check(!changes && mark.frame.uvRect.x == 0 && mark.fixedScale == xx::XY{ 1.5f, 1.5f },
+                    "layout fits the pending unchecked image without notifying");
+                layouts = local->layoutCalls;
+                local->SetValueEx(true);
+                local->SetValueEx(true);
+                check(local->value && changes == 1 && local->layoutCalls == layouts && mark.fixedScale.x == .75f,
+                    "SetValueEx refits the image and notifies once without repeating a synchronized layout");
+                local->SetValue(false);
+                local->SetValueEx(false);
+                check(!local->value && changes == 1 && mark.frame.uvRect.x == 0 && mark.fixedScale.x == 1.5f,
+                    "same-value SetValueEx refreshes a pending image silently");
+                local->onValueChanged = nullptr;
+                local->SetValueEx(true);
+                check(local->value && mark.frame.uvRect.x == 8, "SetValueEx supports an empty callback");
                 local->SwapRemove();
             }
             {
-                auto local = configRoot->Make<xx::CheckBox>();
+                struct CheckProbe : LayoutProbe<xx::CheckBox> { int states{}; };
+                auto local = configRoot->Make<CheckProbe>();
                 local->BeginInit(4, 0, 0, { 120, 20 }, false);
-                local->icon0.uvRect = { 0, 0, 8, 8 };
-                local->icon1.uvRect = { 8, 0, 8, 16 };
                 auto& mark = local->RefCheckMark();
-                mark.position.x -= 2;
+                mark.position = { 118, 0 };
+                mark.anchor = { 1, 0 };
                 mark.size = { 16, 12 };
                 mark.color = 0x00FF00_rgb;
                 mark.z = 9;
-                auto& label = local->RefText();
-                label.bmf = makeFont(24);
-                label.fontSize = 12;
-                label.text = U"A";
-                label.z = 10;
-                auto& bg = local->RefBackground();
-                bg.Set(makeAppearance(1, 0x0000FF_rgb));
-                bg.visible = false;
-                label.colorplus = 0;
-                local->onStateChanged = [](xx::CheckBox& box, xx::UIState state) {
-                    box.RefBackground().visible = state == xx::UIState::Highlight;
-                    box.RefCheckMark().colorplus = state == xx::UIState::Disabled ? .5f : 1.f;
-                    ++box.RefText().colorplus;  // Count transitions independently from clicks.
+                auto label = local->Make<xx::Label>();
+                label->Init(10, { 3, 2 }, 0, 12, 0xFFFFFF_rgb, .6f, makeFont(24)).SetText("A");
+                auto preset = firstDefaults.checkBox;
+                preset.icon0.uvRect = { 4, 0, 8, 8 };
+                preset.icon1.uvRect = { 8, 0, 8, 16 };
+                preset.colorplus = .7f;
+                preset.onStateChanged = [](xx::CheckBox& box, xx::UIState state) {
+                    ++static_cast<CheckProbe&>(box).states;
+                    box.SetColorplus(state == xx::UIState::Disabled ? .5f : state == xx::UIState::Highlight ? 1.25f : .7f);
                 };
-                int changes{};
-                local->onValueChanged = [&](int32_t) { ++changes; };
-                check(local->indexAtUiGrid == -1 && label.chars.Empty() && label.colorplus == 0,
-                    "BeginInit exposes checkbox parts before layout and hit registration");
+                local->SetDefaults(preset);
+                preset = {};
+                check(local->indexAtUiGrid == -1 && !local->states && mark.colorplus == .7f,
+                    "SetDefaults copies brightness before layout and hit registration");
+                int changes{}, clicks{};
+                local->onValueChanged = [&](bool value) {
+                    check(value == local->value && mark.frame.uvRect.x == (value ? 8 : 4) && clicks == changes,
+                        "click updates the value and image before notifying");
+                    ++changes;
+                };
+                local->onClicked = [&] {
+                    check(changes == 1 && local->value && mark.fixedScale.x == .75f,
+                        "the extra click handler runs after the value callback");
+                    ++clicks;
+                };
                 local->Commit();
-                check(local->indexAtUiGrid != -1 && changes == 0 && !bg.visible && bg.z == 4 && label.colorplus == 1
-                    && label.chars.len == 1 && label.baseScale == .5f && mark.fixedScale == xx::XY{ 1.5f, 1.5f },
-                    "checkbox Commit applies its initial state exactly once without a value change");
+                local->Commit();
+                check(local->indexAtUiGrid != -1 && !changes && !clicks && local->states == 1
+                    && mark.frame.uvRect.x == 4 && mark.fixedScale.x == 1.5f,
+                    "Commit applies the copied initial state once without toggling");
+                local->selected = true;
                 local->SetFocus();
-                configRoot->FillTransRecursive();
-                local->onClicked();
-                check(local->value && changes == 1 && mark.frame.uvRect.x == 8
-                    && mark.fixedScale == xx::XY{ .75f, .75f } && bg.visible && label.colorplus == 2,
-                    "checking changes the frame and scale without repeating the state callback");
-                local->LostFocus();
+                local->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
+                check(local->value && changes == 1 && clicks == 1 && local->states == 2 && mark.colorplus == 1.25f,
+                    "selection keeps the checked image highlighted after the press releases focus");
                 local->Resize(1.5f);
                 local->SetEnabledRecursive(false);
                 local->FillTransRecursive();
-                local->onClicked();
-                check(local->value && changes == 1 && !bg.visible && bg.s9.color == 0x0000FF_rgb
-                    && label.colorplus == 4 && mark.colorplus == .5f && label.z == 10 && mark.z == 9 && mark.color == 0x00FF00_rgb
-                    && mark.position == xx::XY{ 118, 0 } && mark.worldSize == xx::XY{ 24, 18 },
-                    "checkbox preserves local styling through focus loss, resize and a disabled click");
+                local->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
+                check(local->value && changes == 1 && clicks == 1 && local->states == 3 && mark.colorplus == .5f
+                    && mark.frame.uvRect.x == 8 && mark.z == 9 && mark.color == 0x00FF00_rgb && mark.anchor == xx::XY{ 1, 0 }
+                    && mark.position == xx::XY{ 118, 0 } && mark.size == xx::XY{ 16, 12 } && mark.worldSize == xx::XY{ 24, 18 }
+                    && local->children.len == 2 && local->children[1].pointer == label.pointer && label->text == U"A"
+                    && label->position == xx::XY{ 3, 2 } && label->z == 10 && label->colorplus == .6f,
+                    "disable overrides selection, ignores clicks and preserves custom mark and caption styling");
                 local->SetEnabledRecursive(true);
-                local->onClicked();
-                check(!local->value && changes == 2 && mark.frame.uvRect.x == 0 && mark.fixedScale.x == 1.5f
-                    && label.colorplus == 5 && mark.colorplus == 1.f,
-                    "re-enabling and unchecking restore the normal state once and emit one value change");
-                local->SwapRemove();
-            }
-            {
-                auto local = configRoot->Make<xx::CheckBox>();
-                auto preset = firstDefaults.checkBox;
-                preset.onStateChanged = nullptr;
-                local->BeginInit(4, 0, 0, { 200, 100 }, true).SetDefaults(preset);
-                local->RefCheckMark().z = 22;
-                local->Commit();
-                preset.icon1.uvRect.x = 42;
                 local->FillTransRecursive();
-                check(!local->onStateChanged && local->RefCheckMark().z == 22 && local->RefCheckMark().frame.uvRect.x == 0
-                    && local->RefText().bmf == preset.font && local->RefText().position == xx::XY{ 9, 7 }
-                    && local->RefBackground().s9.color == 0x00FF00_rgb,
-                    "checkbox SetDefaults copies one preset and preserves subsequent local overrides");
+                local->onClicked = nullptr;
+                local->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
+                check(!local->value && changes == 2 && clicks == 1 && mark.frame.uvRect.x == 4 && mark.fixedScale.x == 1.5f
+                    && local->states == 4 && mark.colorplus == 1.25f,
+                    "clearing onClicked keeps toggling and restores selected brightness independently");
+                local->selected = false;
+                local->FillTransRecursive();
+                check(local->states == 5 && mark.colorplus == .7f && label->colorplus == .6f,
+                    "returning to normal updates only the mark once");
                 local->SwapRemove();
             }
             auto styledSlider = configRoot->Make<xx::Slider>();
@@ -2158,17 +2170,14 @@ namespace ui_input_smoke {
                 "typed controls inherit button input independently from the free-form button");
             check(!firstDefaults.font
                 && labelButton->RefText().bmf == firstDefaults.labelButton.font
-                && checkbox->RefText().bmf == firstDefaults.checkBox.font
                 && dropdown->RefSelectedText().bmf == firstDefaults.dropDownList.font
                 && styledSlider->RefCaption().bmf == firstDefaults.slider.font
                 && styledSlider->RefValueText().bmf == firstDefaults.slider.font,
                 "composed controls use their own fonts without requiring the global default font");
             check(labelButton->RefText().position == xx::XY{ 8, 6 }
-                && checkbox->RefText().position == xx::XY{ 9, 7 }
                 && dropdown->RefSelectedText().position == xx::XY{ 10, 8 }
                 && styledSlider->RefCaption().position == xx::XY{ 40, 20 }
                 && labelButton->RefBackground().s9.color == 0xFFFF00_rgb
-                && checkbox->RefBackground().s9.color == 0x00FF00_rgb
                 && dropdown->RefBackground().s9.color == 0xFFFF00_rgb
                 && styledSlider->RefBackground().s9.color == 0xFF0000_rgb,
                 "each control applies independent paddings and backgrounds");
@@ -2235,7 +2244,6 @@ namespace ui_input_smoke {
                 return matches;
             };
             check(highlightIs(labelButton.pointer, labelButton->RefBackground(), 0x0000FF_rgb)
-                && highlightIs(checkbox.pointer, checkbox->RefBackground(), 0xFFFFFF_rgb)
                 && highlightIs(dropdown.pointer, dropdown->RefBackground(), 0x0000FF_rgb)
                 && highlightIs(styledSlider.pointer, styledSlider->RefBackground(), 0xFFFF00_rgb),
                 "each control applies its own highlighted background through InteractionNode");
@@ -2400,18 +2408,17 @@ namespace ui_input_smoke {
             check(!checkbox->value && checkbox->RefCheckMark().frame.uvRect.x == 32
                 && checkbox->RefCheckMark().size == xx::XY{ 86, 86 }
                 && std::abs(checkbox->RefCheckMark().fixedScale.x - 86.f / 16.f) < 0.001f
-                && checkbox->RefText().position == xx::XY{ 11, 9 }
-                && checkbox->RefText().bmf == firstDefaults.checkBox.font && checkbox->RefCheckMark().z == 17,
-                "checkbox uses its copied callback for the unchecked frame and preserves local z and font");
-            checkbox->onValueChanged = [](int32_t) {};
-            checkbox->onClicked();
+                && checkbox->RefCheckMark().z == 17,
+                "checkbox uses its copied highlight callback and preserves local z");
+            checkbox->onValueChanged = nullptr;
+            checkbox->Click();
             check(checkbox->value && checkbox->RefCheckMark().frame.uvRect.x == 48,
                 "checkbox checked value selects the highlighted checked icon independently of hover");
             checkbox->focused = false;
             checkbox->FillTransRecursive();
             check(checkbox->value && checkbox->RefCheckMark().frame.uvRect.x == 0
                 && checkbox->RefCheckMark().frame.uvRect.w == 8
-                && checkbox->RefText().bmf == firstDefaults.checkBox.font && checkbox->RefCheckMark().z == 17,
+                && checkbox->RefCheckMark().fixedScale.x == 90.f / 8.f && checkbox->RefCheckMark().z == 17,
                 "leaving checkbox hover restores normal assets while preserving checked value");
 
             {
@@ -2499,7 +2506,8 @@ namespace ui_input_smoke {
             auto standaloneLabel = configRoot->Make<xx::Label>();
             standaloneLabel->Init(1, 0, 0, 20).SetText("AA");
             auto explicitLabel = configRoot->Make<xx::Label>();
-            explicitLabel->Init(1, 0, 0, 20, 0xFFFFFF_rgb, 1, firstDefaults.checkBox.font).SetText("AA");
+            auto explicitFont = makeFont(36);
+            explicitLabel->Init(1, 0, 0, 20, 0xFFFFFF_rgb, 1, explicitFont).SetText("AA");
             auto overrideTarget = configRoot->Make<xx::Node>();
             game.uiDefaults = secondDefaults;
             layout.InitBegin(overrideTarget, 1, 0, 0, 200)
@@ -2507,7 +2515,7 @@ namespace ui_input_smoke {
                 .Text(U"AA", 20).InitEnd();
             game.uiDefaults = firstDefaults;
             check(standaloneLabel->bmf == standaloneFont
-                && explicitLabel->bmf == firstDefaults.checkBox.font
+                && explicitLabel->bmf == explicitFont
                 && xx::Label::Calc(20, 200, U"AA").width == standaloneLabel->size.x
                 && layoutTarget->At<xx::Label>(0).bmf == layoutFont
                 && layoutTarget->At<xx::Label>(0).size.x != standaloneLabel->size.x
@@ -2792,12 +2800,14 @@ namespace ui_input_smoke {
                 && styledSlider->RefThumb().s9.color == 0xFFFF00_rgb,
                 "slider layout retains its initial geometry and drawing inputs");
             checkbox->FillTransRecursive();
-            check(checkbox->RefText().bmf == firstDefaults.checkBox.font && checkbox->onStateChanged
-                && checkbox->RefCheckMark().frame.uvRect.x == 0,
-                "changing the defaults after Init leaves the checkbox font, icon and callback intact");
+            check(checkbox->onStateChanged && checkbox->RefCheckMark().frame.uvRect.x == 0,
+                "changing defaults after Init leaves the checkbox icon and callback intact");
+            secondDefaults.checkBox.icon1.uvRect.x = 24;
+            secondDefaults.checkBox.colorplus = .65f;
             checkbox->SetDefaults(secondDefaults.checkBox).Commit();
-            check(checkbox->RefText().bmf == secondDefaults.checkBox.font && !checkbox->onStateChanged,
-                "explicit SetDefaults replaces the checkbox font and callback");
+            check(!checkbox->onStateChanged && checkbox->RefCheckMark().frame.uvRect.x == 24
+                && checkbox->RefCheckMark().colorplus == .65f && checkbox->RefCheckMark().z == 17,
+                "explicit SetDefaults replaces the checked icon, brightness and callback without resetting z");
             {
                 {
                     auto local = firstDefaults;
@@ -2988,7 +2998,7 @@ namespace ui_input_smoke {
                 auto range = configRoot->Make<xx::Slider>();
                 box->enabled = false;
                 box->selected = range->selected = true;
-                box->Init(1, 0, 0, { 100, 20 }, false, "", defaults.checkBox);
+                box->Init(1, 0, 0, { 100, 20 }, false, defaults.checkBox);
                 range->Init(1, 0, 0, 20, 20, 100, 20, .5, defaults.slider);
                 check(childBrightnessIs(box.pointer, .5f) && childBrightnessIs(range.pointer, 3.5f),
                     "FillSettings default callbacks apply initial disabled and selected states to every part");
@@ -3094,7 +3104,6 @@ namespace ui_input_smoke {
                     && !bg.s9.borderFrame && !bg.s9.borderCacheValid,
                     std::format("{} applies a copied callback once per effective state, including disable and restore", name));
             };
-            checkCopiedStates(checkbox.pointer, firstDefaults.checkBox, "CheckBox");
             checkCopiedStates(styledSlider.pointer, firstDefaults.slider, "Slider");
             styledSlider->SetEnabledRecursive(false);
             styledSlider->FillTransRecursive();

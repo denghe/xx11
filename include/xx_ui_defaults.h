@@ -99,10 +99,6 @@ namespace xx {
 	};
 
 	struct CheckBoxDefaults {
-		S9Cfg background{};
-		Paddings paddings{};
-		Shared<BMFont> font{};
-		RGBA8 textColor{ RGBA8_White };
 		Frame icon0{}, icon1{};
 		float colorplus{ 1.f };
 		void (*onStateChanged)(CheckBox&, UIState){};

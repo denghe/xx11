@@ -20,6 +20,8 @@ namespace xx {
 		std::function<void()> onClicked;
 
 		ButtonBase& Init(int64_t z_, XY position_, XY anchor_, XY size_);
+		// Derived controls implement their action before notifying onClicked.
+		virtual void Click();
 
 		int32_t OnMouseDown(int32_t btnId_) override;
 		int32_t OnMouseMove() override;

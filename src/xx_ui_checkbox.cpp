@@ -4,7 +4,11 @@
 
 namespace xx {
 
-	CheckBox& CheckBox::BeginInit(int64_t z_, XY position_, XY anchor_, XY fixedSize_, bool value_) {
+	CheckBox& CheckBox::Init(int64_t z_, XY position_, XY anchor_, XY size_, bool value_, CheckBoxDefaults const& cfg) {
+		return BeginInit(z_, position_, anchor_, size_, value_).SetDefaults(cfg).Commit();
+	}
+
+	CheckBox& CheckBox::BeginInit(int64_t z_, XY position_, XY anchor_, XY size_, bool value_) {
 		assert(children.Empty());
 		assert(typeId == cTypeId);
 		onStateChanged = nullptr;
@@ -13,70 +17,65 @@ namespace xx {
 		z = z_;
 		position = position_;
 		anchor = anchor_;
-		size = fixedSize_;
+		size = size_;
 		value = value_;
 
-		auto& label = *Make<Label>();
-		label.z = z + 1;
-		label.anchor = 0;
-		label.fontSize = size.y;
-		label.color = RGBA8_White;
 		auto& mark = *Make<Image>();
-		mark.z = z + 2;
-		mark.anchor = { 1, 0 };
-		mark.position = { size.x, 0 };
-		mark.size = size.y;
+		mark.z = z + 1;
+		mark.anchor = 0;
+		mark.size = size;
 		mark.color = RGBA8_White;
-		auto& bg = *Make<Scale9>();
-		bg.z = z;
-		bg.anchor = 0;
-		bg.size = size;
-
-		onClicked = [this] {
-			if (!enabled) return;
-			value = !value;
-			FillTransRecursive();
-			onValueChanged(value);
-		};
 		return *this;
 	}
 
 	CheckBox& CheckBox::SetDefaults(CheckBoxDefaults const& cfg) {
 		onStateChanged = cfg.onStateChanged;
 		lastState = UIState::Unknown;
-		auto h = size.y - cfg.paddings.TopBottom();
-		assert(h > 0);
-		auto& label = RefText();
-		label.position = cfg.paddings.LeftBottom();
-		label.color = cfg.textColor;
-		label.colorplus = cfg.colorplus;
-		label.bmf = cfg.font ? cfg.font : GameBase::instance->uiDefaults.font;
-		label.fontSize = h;
 		icon0 = cfg.icon0;
 		icon1 = cfg.icon1;
-		auto& mark = RefCheckMark();
-		mark.position = { size.x - cfg.paddings.right, cfg.paddings.bottom };
-		mark.size = h;
-		mark.colorplus = cfg.colorplus;
-		RefBackground().Set(cfg.background, cfg.colorplus);
-		return *this;
+		return SetColorplus(cfg.colorplus);
 	}
 
 	CheckBox& CheckBox::Commit() {
-		assert(children.len >= 3);
-		RefText().RebuildGlyphs();
+		assert(!children.Empty());
 		FillTransRecursive();
 		return *this;
 	}
 
 	CheckBox& CheckBox::SetColorplus(float v) {
-		RefText().colorplus = RefCheckMark().colorplus = RefBackground().s9.colorplus = v;
+		RefCheckMark().colorplus = v;
 		return *this;
 	}
 
+	CheckBox& CheckBox::SetValue(bool v) {
+		value = v;
+		return *this;
+	}
+
+	CheckBox& CheckBox::SetValueEx(bool v) {
+		auto changed = value != v;
+		SetValue(v);
+		// A value change alone only affects the image's frame and draw scale.
+		if (lastState != GetState()) FillTransRecursive();
+		else RefreshCheckMark();
+		if (changed && onValueChanged) onValueChanged(v);
+		return *this;
+	}
+
+	void CheckBox::Click() {
+		if (!enabled) return;
+		auto self = SharedFromThis(this);  // A value callback may detach the control.
+		SetValueEx(!value);
+		ButtonBase::Click();
+	}
+
 	void CheckBox::ApplyLayout() {
-		if (children.len < 3) return;
+		if (children.Empty()) return;
 		ApplyUIState(*this, lastState, GetState());
+		RefreshCheckMark();
+	}
+
+	void CheckBox::RefreshCheckMark() {
 		auto& mark = RefCheckMark();
 		mark.frame = value ? icon1 : icon0;
 		mark.RebuildScale();

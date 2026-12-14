@@ -148,14 +148,17 @@ void SceneSettings::BuildPanel() {
 		box->BeginInit(4, At(x + 6, y), gg.a4, { columnWidth - 12, 20 }, value);
 		box->icon0 = p.pics_settings_checkbox_off;
 		box->icon1 = p.pics_settings_checkbox_on;
-		box->RefCheckMark().position.x -= 2;
-		auto& bg = box->RefBackground();
-		bg.Set(p.pics_s9w, p._scale9_pics_s9w, .25f, colors::checkboxHighlight);
+		auto& mark = box->RefCheckMark();
+		mark.z = box->z + 2;
+		mark.anchor = { 1, 0 };
+		mark.position = { box->size.x - 2, 0 };
+		mark.size = box->size.y;
+		box->Make<xx::Scale9>()->Init(box->z, 0, 0, box->size,
+			p.pics_s9w, p._scale9_pics_s9w, .25f, colors::checkboxHighlight);
 		box->onStateChanged = [](xx::CheckBox& b, xx::UIState state) {
-			b.RefBackground().visible = state == xx::UIState::Highlight;
+			b.At<xx::Scale9>(1).visible = state == xx::UIState::Highlight;
 			b.RefCheckMark().colorplus = state == xx::UIState::Disabled ? .5f : 1.f;
 		};
-		box->onValueChanged = [](int32_t) {};
 		box->Commit();
 		return box;
 	};
@@ -269,7 +272,7 @@ void SceneSettings::BuildPanel() {
 	choice(196, U"帧率上限", { U"30", U"60", U"120", U"144", U"不限" }, 2);
 	fps = ui->Make<PanelLabel>();
 	fps->Init(textLayer, {}, gg.a7, 11, colors::textPrimary, 1, font).SetText("120 FPS");
-	check(right, 221, U"显示帧率", true)->onValueChanged = [this](int32_t v) { fps->visible = v != 0; };
+	check(right, 221, U"显示帧率", true)->onValueChanged = [this](bool v) { fps->visible = v; };
 	choice(246, U"图形接口", { U"自动", U"DirectX 11", U"Vulkan" }, 0);
 	check(right, 271, U"失去焦点自动暂停", true);
 

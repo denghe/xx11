@@ -39,12 +39,25 @@ void SceneS9BTest::Init() {
 	ui->Make<xx::Label>()->Init(1, { -610, 330 }, { 0, .5f }, 16)
 		.SetText("common_bg + common_bg_border");
 	ui->Make<xx::Label>()->Init(1, { -610, 300 }, { 0, .5f }, 16).SetText("Esc: back to menu");
-	auto checkDefaults = gg.uiDefaults.checkBox;
-	checkDefaults.paddings = { 12, 12, 12, 12 };
-	auto borderCheckBox = ui->Make<xx::CheckBox>();
-	borderCheckBox->Init(2, { -180, 355 }, gg.a5, { 160, 44 }, borderEnabled, "Border", checkDefaults);
-	borderCheckBox->onValueChanged = [this](int32_t value) {
-		borderEnabled = value != 0;
+	struct BorderCheckBox : xx::CheckBox {
+		void ApplyLayout() override {
+			xx::CheckBox::ApplyLayout();
+			At<xx::Label>(1).colorplus = At<xx::Scale9>(2).s9.colorplus = RefCheckMark().colorplus;
+		}
+	};
+	auto borderCheckBox = ui->Make<BorderCheckBox>();
+	borderCheckBox->BeginInit(2, { -180, 355 }, gg.a5, { 160, 44 }, borderEnabled).SetDefaults(gg.uiDefaults.checkBox);
+	auto const& style = gg.uiDefaults.labelButton;
+	auto& mark = borderCheckBox->RefCheckMark();
+	mark.z = 4;
+	mark.anchor = { 1, 0 };
+	mark.position = { borderCheckBox->size.x - 12, 12 };
+	mark.size = 20;
+	borderCheckBox->Make<xx::Label>()->Init(3, { 12, 12 }, 0, 20, style.textColor, mark.colorplus, style.font).SetText("Border");
+	borderCheckBox->Make<xx::Scale9>()->Init(2, 0, 0, borderCheckBox->size, style.background, mark.colorplus);
+	borderCheckBox->Commit();
+	borderCheckBox->onValueChanged = [this](bool value) {
+		borderEnabled = value;
 		UpdateS9B();
 	};
 	auto sliderDefaults = gg.uiDefaults.slider;

@@ -1,4 +1,5 @@
 #pragma once
+#include "scene_ui_helpers.h"
 
 namespace logview_smoke {
 
@@ -208,8 +209,15 @@ namespace logview_smoke {
             auto view = makeView({ 180, 100 });
             view->SetAutoScroll(false);
             auto row = entry(30);
-            auto button = row->Make<xx::Button>();
-            button->Init(50001, {}, {}, { 100, 30 });
+            auto style = defaults.labelButton;
+            style.background = cfg.background;
+            style.paddings = { 5, 5, 5, 5 };
+            defaults.checkBox.onStateChanged = [](xx::CheckBox& box, xx::UIState state) {
+                box.SetColorplus(state == xx::UIState::Highlight ? 2.f : 1.f);
+            };
+            auto button = scene_ui::CheckBoxRow(*row, 50001, {}, {}, { 100, 30 }, false, "AAAAA", style);
+            auto& caption = button->At<xx::Label>(1);
+            defaults.checkBox.onStateChanged = nullptr;
             int clicks{};
             button->onClicked = [&] { ++clicks; };
             auto pulse = row->Make<Pulse>();
@@ -234,12 +242,17 @@ namespace logview_smoke {
             view->ScrollToTop();
             game.HandleMouseMove(button->trans()({ 50, 15 }));
             game.BaseUpdate();
+            check(!button->RefCheckMark().PosInArea(game.mousePos) && caption.PosInArea(game.mousePos)
+                && button->RefCheckMark().colorplus == 2.f && caption.colorplus == 2.f
+                && button->At<xx::Scale9>(2).s9.colorplus == 2.f,
+                "hovering the caption highlights the entire checkbox row with its original style");
             game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+            check(!button->value && !clicks, "the clipped checkbox waits for release");
             game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
             game.BaseUpdate();
             check(button->indexAtUiGrid != -1 && registered(pulse.pointer)
-                && pulse->updates > pulseCount && clicks == 1,
-                "LogView returning to a row resumes updates and permits its button to click");
+                && pulse->updates > pulseCount && clicks == 1 && button->value,
+                "LogView returning to a row resumes updates and permits clicking the checkbox caption");
             view->SetInertiaEnabled(false);
             auto beforeDrag = view->GetScrollOffset();
             game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
@@ -252,8 +265,8 @@ namespace logview_smoke {
                     beforeDrag, view->GetScrollOffset()));
             game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
             view->Update();
-            check(!game.uiHandler && !button->pressedInScissor && clicks == 1,
-                "releasing the LogView drag does not activate the button");
+            check(!game.uiHandler && !button->pressedInScissor && clicks == 1 && button->value,
+                "releasing the LogView drag does not toggle the checkbox");
             view->ScrollToTop();
             root->enabled = false;
             view->Update();

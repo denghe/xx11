@@ -142,7 +142,6 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 		return label;
 	};
 	auto compactButton = Compact(gg.uiDefaults.labelButton);
-	auto compactCheck = Compact(gg.uiDefaults.checkBox);
 	auto button = [&](XY pos, std::string_view value, std::function<void()> callback) {
 		auto b = body->Make<xx::LabelButton>();
 		b->Init(z + 10, pos, gg.a7, 18, value, compactButton).onClicked = std::move(callback);
@@ -159,24 +158,22 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 		demo->clicks = 0;
 		if (demo->counter) demo->counter->SetText("Button clicks: 0");
 	});
-	auto pause = body->Make<xx::CheckBox>();
-	pause->Init(z + 10, { 338, -118 }, gg.a7, { 232, 42 }, false, "Pause scene", compactCheck);
-	pause->onValueChanged = [demo](int32_t value) { demo->paused = value != 0; };
-	auto toggleDefaults = compactCheck;
+	auto pause = CheckBoxRow(*body, z + 10, { 338, -118 }, gg.a7, { 232, 42 }, false, "Pause scene", compactButton);
+	pause->onValueChanged = [demo](bool value) { demo->paused = value; };
+	auto toggleDefaults = compactButton;
 	toggleDefaults.paddings = { 10, 10, 10, 10 };
 	float toggleX = 20;
 	for (int32_t i = 0; i < 4; ++i) {
 		constexpr std::array<std::string_view, 4> names{ "Min", "Max", "Close", "Frame icons" };
-		auto toggle = body->Make<xx::CheckBox>();
 		auto width = i == 3 ? 176.f : 122.f;
-		toggle->Init(z + 10, { toggleX, -166 }, gg.a7, { width, 42 }, i < 3 || id % 2 == 0, names[i], toggleDefaults);
-		toggle->onValueChanged = [demo, i](int32_t value) {
+		auto toggle = CheckBoxRow(*body, z + 10, { toggleX, -166 }, gg.a7, { width, 42 }, i < 3 || id % 2 == 0, names[i], toggleDefaults);
+		toggle->onValueChanged = [demo, i](bool value) {
 			if (auto window = demo->window.Lock()) {
-				if (i == 3) SetWindowFrames(*window, value != 0);
+				if (i == 3) SetWindowFrames(*window, value);
 				else window->SetChromeButtonsVisible(
-					i == 0 ? value != 0 : window->RefMinimizeButton().visible,
-					i == 1 ? value != 0 : window->RefMaximizeButton().visible,
-					i == 2 ? value != 0 : window->RefCloseButton().visible);
+					i == 0 ? value : window->RefMinimizeButton().visible,
+					i == 1 ? value : window->RefMaximizeButton().visible,
+					i == 2 ? value : window->RefCloseButton().visible);
 			}
 		};
 		toggleX += width + 8;

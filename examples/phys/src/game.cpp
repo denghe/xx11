@@ -9,6 +9,27 @@
 
 Game gg;
 
+void PhysCheckBox::InitRow(int64_t layer, XY pos, XY pivot, XY dimensions, bool checked,
+	std::string_view text, xx::LabelButtonDefaults const& style) {
+	BeginInit(layer, pos, pivot, dimensions, checked).SetDefaults(gg.uiDefaults.checkBox);
+	auto h = size.y - style.paddings.TopBottom();
+	assert(h > 0);
+	auto& mark = RefCheckMark();
+	mark.z = z + 2;
+	mark.anchor = { 1, 0 };
+	mark.position = { size.x - style.paddings.right, style.paddings.bottom };
+	mark.size = h;
+	Make<xx::Label>()->Init(z + 1, style.paddings.LeftBottom(), 0, h,
+		style.textColor, mark.colorplus, style.font).SetText(text);
+	Make<xx::Scale9>()->Init(z, 0, 0, size, style.background, mark.colorplus);
+	Commit();
+}
+
+void PhysCheckBox::ApplyLayout() {
+	xx::CheckBox::ApplyLayout();
+	At<xx::Label>(1).colorplus = At<xx::Scale9>(2).s9.colorplus = RefCheckMark().colorplus;
+}
+
 void Game::Init() {
 	title = "examples_phys";
 	windowSize = designSize = { 1280, 800 };

@@ -2,6 +2,12 @@
 #include "pch.h"
 #include <tp_base.h>
 
+struct PhysCheckBox : xx::CheckBox {
+	void InitRow(int64_t z, XY pos, XY anchor, XY size, bool value, std::string_view text,
+		xx::LabelButtonDefaults const& style);
+	void ApplyLayout() override;
+};
+
 struct Game : xx::GameBaseEx {
 	bool escapeDown{};
 	bool startWithSnake{};

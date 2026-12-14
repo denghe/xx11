@@ -495,11 +495,11 @@ namespace snake_ui_smoke {
         game.mousePos = savedMouse;
         game.CoutN(std::format("Snake pan smoke: {} checks passed", checks - panChecks));
 
-        attachments->onValueChanged(0);
-        check(!scene.showAttachments, "attachment visibility callback turns markers off");
+        attachments->SetValueEx(false);
+        check(!attachments->value && !scene.showAttachments, "attachment checkbox turns markers off");
         draw();
-        attachments->onValueChanged(1);
-        check(scene.showAttachments, "attachment visibility callback turns markers on");
+        attachments->Click();
+        check(attachments->value && scene.showAttachments, "clicking the attachment checkbox turns markers on");
         draw();
         scene.ui->Resize({.5f, .5f});
         check(std::abs(speed.worldScale.x - .5f) < 1e-6f && std::abs(speed.worldScale.y - .5f) < 1e-6f,

@@ -108,14 +108,27 @@ b->SetTextFTR("Save item");
 
 ### CheckBox
 
-`Init()` 在初始勾选值后接收文字，最后可选传入 `CheckBoxDefaults`。无文字时传 `""`。首次调用 `onStateChanged` 时已能读取 `RefText().size`。之后用 `SetText()` 改字，控件尺寸和勾选值保持不变。
+`CheckBox` 内置一个 `Image`，通过 `RefCheckMark()` 访问第 0 个子节点。`Init()` 在初始勾选值后可选传入 `CheckBoxDefaults`，其中只有 `icon0`、`icon1`、`colorplus` 和 `onStateChanged`。`SetColorplus()` 只影响图标。
 
 ```cpp
 auto box = parent.Make<xx::CheckBox>();
-box->Init(20, pos, gg.a7, { 200, 48 }, true, "Enabled");
+box->Init(20, pos, gg.a7, { 32, 32 }, true);
+box->onValueChanged = [](bool checked) { /* 保存设置 */ };
 ```
 
-复选框用 `RefText()`、`RefCheckMark()` 和 `RefBackground()` 设置文字、勾选图和底图。布局根据 `value` 选择 `icon0` 或 `icon1`，将图片等比缩放到 `RefCheckMark().size` 内。点击时先切换图片，再调用 `onValueChanged`。直接修改 `value` 后可调用 `FillTransRecursive()` 刷新，不触发数值变化回调。
+默认图标区域与控件同大。需要整行可点击时，用 `BeginInit()` 指定命中区域，在 `Commit()` 前调整图标并按需添加文字、背景。旧代码中传给 `Init()` 的文字及 `RefText()`、`RefBackground()`、`SetText()` 的用法迁移到自行创建的子节点上。
+
+```cpp
+auto row = parent.Make<xx::CheckBox>();
+row->BeginInit(20, pos, gg.a7, { 200, 48 }, true).SetDefaults(gg.uiDefaults.checkBox);
+auto& mark = row->RefCheckMark();
+mark.position = { 8, 8 };
+mark.size = { 32, 32 };
+row->Make<xx::Label>()->Init(21, { 48, 24 }, gg.a4, 20).SetText("Enabled");
+row->Commit();
+```
+
+`SetValue(v)` 只写入值，随后调用 `FillTransRecursive()` 可静默刷新。`SetValueEx(v)` 立即按 `value` 选择图标并等比缩放到 `mark.size` 内，值发生变化时才调用 `onValueChanged(bool)`。`Click()` 在启用时切换勾选值，并在数值通知后调用可选的 `onClicked`。模拟点击请用 `Click()`。替换或清空 `onClicked` 不影响切换行为。
 
 ## 布局同步
 

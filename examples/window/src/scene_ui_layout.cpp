@@ -36,11 +36,11 @@ void SceneUI::InitScrollView(xx::Node& page) {
 	auto vw = xx::WeakFromThis(vertical.pointer);
 	auto bw = xx::WeakFromThis(both.pointer);
 	for (int32_t axis = 0; axis < 2; ++axis) {
-		auto check = barsCard->Make<xx::CheckBox>();
-		check->Init(20, { 20.f + axis * 218.f, -78 }, gg.a7, { 202, 42 }, true,
-			axis ? "Vertical" : "Horizontal", Compact(gg.uiDefaults.checkBox)).onValueChanged = [this, bw, axis](int32_t value) {
-			if (axis) bw->SetVerticalScrollBarEnabled(value != 0);
-			else bw->SetHorizontalScrollBarEnabled(value != 0);
+		auto check = CheckBoxRow(*barsCard, 20, { 20.f + axis * 218.f, -78 }, gg.a7, { 202, 42 }, true,
+			axis ? "Vertical" : "Horizontal", Compact(gg.uiDefaults.labelButton));
+		check->onValueChanged = [this, bw, axis](bool value) {
+			if (axis) bw->SetVerticalScrollBarEnabled(value);
+			else bw->SetHorizontalScrollBarEnabled(value);
 			SetStatus(std::format("ScrollView: {} bar {}.", axis ? "vertical" : "horizontal", value ? "shown" : "hidden"));
 		};
 	}
@@ -64,11 +64,10 @@ void SceneUI::InitScrollView(xx::Node& page) {
 		bw->SetHorizontalScrollBarAlpha(float(value)).SetVerticalScrollBarAlpha(float(value));
 		SetStatus(std::format("ScrollView: scrollbar opacity = {:.0f}%.", value * 100));
 	};
-	auto inertia = motionCard->Make<xx::CheckBox>();
-	inertia->Init(20, { 20, -78 }, gg.a7, { 190, 42 }, true, "Inertia", Compact(gg.uiDefaults.checkBox))
-		.onValueChanged = [this, vw, bw](int32_t value) {
-		vw->SetInertiaEnabled(value != 0);
-		bw->SetInertiaEnabled(value != 0);
+	auto inertia = CheckBoxRow(*motionCard, 20, { 20, -78 }, gg.a7, { 190, 42 }, true, "Inertia", Compact(gg.uiDefaults.labelButton));
+	inertia->onValueChanged = [this, vw, bw](bool value) {
+		vw->SetInertiaEnabled(value);
+		bw->SetInertiaEnabled(value);
 		SetStatus(std::format("ScrollView: release inertia {}.", value ? "enabled" : "disabled"));
 	};
 	Action(*motionCard, { 234, -78 }, "12 / 24 rows", [this, vw, bw, rows = 12]() mutable {
