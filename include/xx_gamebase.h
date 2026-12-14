@@ -266,6 +266,8 @@ namespace xx {
         void PushUIModal(Weak<Node> node_);
         void RemoveUIModal(Node const* node_);
         bool IsUIInputAllowed(Node const* node_) const;
+        // Topmost parent for overlays in this input scope. Null if the owner cannot receive input.
+        Node* GetUIInputRoot(Node* owner) const;
         bool IsUIHoverAllowed(Node const* node_) const;
         // Suspend reuse across layout and virtual callbacks, including nested calls.
         struct UIHoverCacheSuspension {

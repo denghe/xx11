@@ -6,7 +6,7 @@
 namespace {
 	constexpr std::array<char const*, SceneUI::pageCount> names{
 		"Button", "LabelButton", "Link", "Button+Image", "LabelButton+Image", "CheckBox",
-		"DropDownList", "DropDownList2", "Slider", "TextInput", "Label", "Image", "Scale9", "ScrollView", "LogView", "Layouter", "Background"
+		"DropDownList", "Slider", "TextInput", "Label", "Image", "Scale9", "ScrollView", "LogView", "Layouter", "Background"
 	};
 	constexpr std::array<char const*, SceneUI::pageCount> descriptions{
 		"Basic buttons: dimensions, selection, disabled input and overlapping layers.",
@@ -15,8 +15,7 @@ namespace {
 		"Add an Image and a Scale9 background to a Button. The border sits outside the hit area.",
 		"Place an Image in the left padding of a LabelButton. The text can still set the width.",
 		"Checkboxes: checked, unchecked, selected, disabled and linked values.",
-		"Dropdown lists: sizes, initial selections, popup items and programmatic changes.",
-		"Scrollable dropdowns: automatic popup direction, height limits and selection.",
+		"Try short and long lists, change the selection and adjust the popup height.",
 		"Sliders: live and release callbacks, value formats, boundaries and disabled input.",
 		"Text fields: Unicode, selection, clipboard shortcuts, length limits and submission.",
 		"Labels: font sizes, fonts, colors, Unicode and dynamic text.",
@@ -86,7 +85,7 @@ void SceneUI::Init() {
 	using Builder = void (SceneUI::*)(xx::Node&);
 	constexpr std::array<Builder, pageCount> builders{
 		&SceneUI::InitButton, &SceneUI::InitLabelButton, &SceneUI::InitLink, &SceneUI::InitButtonWithIcon, &SceneUI::InitLabelButtonWithIcon,
-		&SceneUI::InitCheckBox, &SceneUI::InitDropDownList, &SceneUI::InitDropDownList2, &SceneUI::InitSlider, &SceneUI::InitTextInput, &SceneUI::InitLabel,
+		&SceneUI::InitCheckBox, &SceneUI::InitDropDownList, &SceneUI::InitSlider, &SceneUI::InitTextInput, &SceneUI::InitLabel,
 		&SceneUI::InitImage, &SceneUI::InitScale9, &SceneUI::InitScrollView, &SceneUI::InitLogView, &SceneUI::InitLayouter, &SceneUI::InitBackground
 	};
 	for (int32_t i = 0; i < pageCount; ++i) {

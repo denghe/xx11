@@ -712,10 +712,50 @@ namespace window_smoke {
             modal->Minimize();
             check(!modal->IsMinimized(), "a modal Window keeps its title and fullscreen content available");
 
+            auto makeDropdown = [](xx::Window& window) {
+                auto list = window.MakeContent<xx::DropDownList>();
+                list->InitBegin(window.RefContent().z + 2, { 40, 8 }, 0, { 160, 36 });
+                list->items.Add(U"A", U"B");
+                list->InitEnd();
+                return list;
+            };
+            auto blocked = makeDropdown(*upper);
+            blocked->PopList();
+            check(!blocked->IsOpen(), "a background Window cannot open a dropdown over a modal");
+
+            // Leave room below the content clip for both popup rows.
+            modal->chrome.contentPaddings.bottom = game.windowSize.y * .5f;
+            modal->RefreshLayout();
+            auto list = makeDropdown(*modal);
+            int changes{}, dismissals{};
+            list->onSelectedIndexChanged = [&](int32_t) { ++changes; };
+            list->onPopClosed = [&] { ++dismissals; };
+            click(center(*list));
+            check(list->IsOpen() && game.IsUIInputAllowed(&list->RefPopupDismissArea())
+                && !modal->RefContent().PosInArea(center(*list->ItemsAt(1))),
+                "a modal dropdown opens beyond the content clip within the active input scope");
+            if (list->IsOpen()) click(center(*list->ItemsAt(1)));
+            check(!list->IsOpen() && list->selectedIndex == 1 && changes == 1 && dismissals == 1,
+                "clicking a row outside the modal content clip commits once");
+
+            click(center(*list));
+            if (list->IsOpen()) click(center(modal->RefCloseButton()));
+            check(!list->IsOpen() && modal->IsModal() && changes == 1 && dismissals == 2,
+                "an outside click dismisses the dropdown without activating the Window close button");
+            click(center(*list));
+            auto esc = root->FindTopESCHandler();
+            if (list->IsOpen() && esc == &list->RefPopupDismissArea()) esc->HandleESC();
+            check(!list->IsOpen() && root->FindTopESCHandler() == modal.pointer && changes == 1 && dismissals == 3,
+                "Escape dismisses the dropdown and returns Escape handling to the modal Window");
+
+            click(center(*list));
             auto nested = root->Make<xx::Window>();
             nested->Init(800, 0, 0, { 320, 240 }, "Nested modal");
             nested->Maximize();
             nested->SetModal();
+            game.UpdateUILayout();
+            check(!list->IsOpen() && dismissals == 4 && root->FindTopESCHandler() == nested.pointer,
+                "a new modal closes the previous Window's dropdown before input dispatch");
             check(!game.IsUIInputAllowed(modal.pointer) && game.IsUIInputAllowed(nested.pointer)
                 && minimumZ(minimumZ, *nested) > maximumZ(maximumZ, *modal),
                 "an already maximized Window becomes the foremost modal above an existing modal");

@@ -407,31 +407,36 @@ namespace xx {
 
 
 	namespace {
-		bool IsAttachedUIBranch(Node const* node) {
-			if (!node) return false;
-			for (;;) {
-				if (!node->IsShown() || !node->enabled) return false;
+		// An active modal has already been checked all the way to the UI root.
+		template<typename T>
+		T* FindUIInputRoot(T* node, Node const* modal = nullptr) {
+			while (node) {
+				if (node == modal) return node;
+				if (!node->IsShown() || !node->enabled) return nullptr;
 				auto parent = node->parent.TryGetPointer();
-				if (!parent) return !node->parent.h && node->isUIRoot;
+				if (!parent) return !modal && !node->parent.h && node->isUIRoot ? node : nullptr;
 				auto index = node->indexAtParentChildren;
-				if (index < 0 || index >= parent->children.len || parent->children[index].pointer != node) return false;
+				if (index < 0 || index >= parent->children.len || parent->children[index].pointer != node) return nullptr;
 				node = parent;
 			}
+			return nullptr;
 		}
 
 		Node const* ActiveUIModal(GameBase const& game) {
 			for (auto i = game.uiModalStack.len - 1; i >= 0; --i) {
 				auto node = game.uiModalStack[i].TryGetPointer();
-				if (IsAttachedUIBranch(node)) return node;
+				if (FindUIInputRoot(node)) return node;
 			}
 			return {};
 		}
 	}
 
 	bool GameBase::IsUIInputAllowed(Node const* node_) const {
-		if (!IsAttachedUIBranch(node_)) return false;
-		auto modal = ActiveUIModal(*this);
-		return !modal || modal->Owns(node_);
+		return FindUIInputRoot(node_, ActiveUIModal(*this)) != nullptr;
+	}
+
+	Node* GameBase::GetUIInputRoot(Node* owner) const {
+		return FindUIInputRoot(owner, ActiveUIModal(*this));
 	}
 
 	GameBase::UIHoverCacheSuspension::UIHoverCacheSuspension(GameBase& game_)

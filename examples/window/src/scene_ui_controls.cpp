@@ -53,45 +53,63 @@ void SceneUI::InitCheckBox(xx::Node& page) {
 }
 
 void SceneUI::InitDropDownList(xx::Node& page) {
-	auto make = [this](xx::Node& parent, xx::XY pos, xx::XY size,
-		std::initializer_list<char32_t const*> items, int32_t index, std::string_view name) {
+	auto make = [this](xx::Node& parent, xx::XY pos, xx::XY size, std::string_view name) {
 		auto control = parent.Make<xx::DropDownList>();
 		control->InitBegin(40, pos, gg.a7, size, CompactListDefaults());
-		for (auto text : items) control->items.Emplace(text);
-		control->InitEnd(index);
 		control->onSelectedIndexChanged = [this, name = std::string(name)](int32_t selectedIndex) {
-			SetStatus(std::format("DropDownList / {}: selected item {}", name, selectedIndex + 1));
+			SetStatus(std::format("DropDownList / {} selected item {}", name, selectedIndex + 1));
 		};
-		control->onAfterPop = [this] {
-			SetStatus("DropDownList open: choose an item; outside click or Esc closes the list");
+		control->onAfterPop = [this, weak = xx::WeakFromThis(control.pointer)] {
+			SetStatus(std::format("Popup opens {} at {:.0f}px high. Click outside or press Esc to close.",
+				weak->popupAbove ? "up" : "down", weak->RefPopupScrollView().size.y));
 		};
 		control->onPopClosed = [this] { SetStatus("DropDownList popup closed"); };
 		return control;
 	};
-	auto normal = Card(page, 0, "Default selection", "Three choices; hover an open row to highlight it.");
-	make(*normal, { 20, -90 }, { 280, 48 }, { U"Red", U"Green", U"Blue" }, 0, "color");
-	Text(*normal, { 20, -178 }, "280 x 48 / starts on Red", 16);
+	auto numbered = [&](xx::Node& parent, xx::XY pos, int32_t count, int32_t index, std::string_view name) {
+		auto control = make(parent, pos, { 360, 48 }, name);
+		for (int32_t i = 0; i < count; ++i) {
+			control->items.Emplace(xx::StringU8ToU32(std::format("Item {:02}", i + 1)));
+		}
+		control->InitEnd(index);
+		return control;
+	};
 
-	auto wide = Card(page, 1, "Wide / preselected", "A wider field with a persistent selected state.");
-	auto quality = make(*wide, { 20, -90 }, { 420, 56 }, { U"Low", U"Medium", U"High" }, 1, "quality");
-	State(*quality, true, true);
-	Text(*wide, { 20, -184 }, "420 x 56 / starts on Medium", 16);
-
-	auto disabled = Card(page, 2, "Disabled state", "Toggle availability while keeping the selection.");
-	auto locked = make(*disabled, { 20, -84 }, { 320, 48 }, { U"Automatic", U"Manual" }, 1, "mode");
-	State(*locked, false);
-	Action(*disabled, { 20, -166 }, "Enable / disable", [this, weak = xx::WeakFromThis(locked.pointer)] {
-		weak->SetEnabledRecursive(!weak->enabled);
-		weak->FillTransRecursive();
-		SetStatus(weak->enabled ? "DropDownList enabled" : "DropDownList disabled; selection preserved");
-	});
-
-	auto compact = Card(page, 3, "Compact / programmatic", "Two choices; change the value with a button.");
-	auto direction = make(*compact, { 20, -84 }, { 250, 42 }, { U"Horizontal", U"Vertical" }, 0, "direction");
-	Action(*compact, { 20, -166 }, "Next item", [this, weak = xx::WeakFromThis(direction.pointer)] {
+	auto shortList = Card(page, 0, "Short list", "Choose a color or cycle through all three.");
+	auto color = make(*shortList, { 20, -84 }, { 280, 48 }, "color");
+	color->items.Add(U"Red", U"Green", U"Blue");
+	color->InitEnd();
+	Action(*shortList, { 20, -166 }, "Next item", [this, weak = xx::WeakFromThis(color.pointer)] {
 		auto index = (weak->selectedIndex + 1) % weak->items.len;
 		weak->SetSelectedIndex(index);
 		SetStatus(std::format("DropDownList::SetSelectedIndex({})", index));
+	});
+
+	auto longList = Card(page, 1, "Long list / opens down", "Scroll 32 choices with the wheel, drag, or bar.");
+	auto selected = numbered(*longList, { 20, -90 }, 32, 18, "long list");
+	State(*selected, true, true);
+	Text(*longList, { 20, -174 }, "The menu uses up to half the window height.", 16);
+	Text(*longList, { 20, -202 }, "Drag to scroll without selecting a row.", 16);
+
+	auto capped = Card(page, 2, "Height limit / opens up", "Switch between two and three visible rows.");
+	auto limited = numbered(*capped, { 20, -166 }, 16, 0, "height limit");
+	limited->maxPopupHeight = 144;
+	Action(*capped, { 20, -90 }, "Limit 96 / 144 px", [this, weak = xx::WeakFromThis(limited.pointer)] {
+		weak->CloseList();
+		weak->maxPopupHeight = weak->maxPopupHeight == 144 ? 96.f : 144.f;
+		SetStatus(std::format("Popup height limited to {:.0f}px.", weak->maxPopupHeight));
+	});
+
+	auto disabled = Card(page, 3, "Disabled state", "Toggle availability while keeping the selection.");
+	auto locked = make(*disabled, { 20, -84 }, { 320, 48 }, "mode");
+	locked->items.Add(U"Automatic", U"Manual");
+	locked->InitEnd(1);
+	State(*locked, false);
+	Action(*disabled, { 20, -166 }, "Enable / disable", [this, weak = xx::WeakFromThis(locked.pointer)] {
+		weak->CloseList();
+		weak->SetEnabledRecursive(!weak->enabled);
+		weak->FillTransRecursive();
+		SetStatus(weak->enabled ? "DropDownList enabled" : "DropDownList disabled. Selection preserved.");
 	});
 }
 

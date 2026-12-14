@@ -15,8 +15,6 @@ namespace xx {
 	struct TextInput;
 	struct DropDownList;
 	struct DropDownListItem;
-	struct DropDownList2;
-	struct DropDownList2Item;
 	struct ScrollView;
 	struct ScrollBarBase;
 	struct LogView;
@@ -112,7 +110,6 @@ namespace xx {
 		Frame icon{};
 		float colorplus{ 1.f };
 		void (*onStateChanged)(DropDownList&, UIState){};
-		void (*onStateChanged2)(DropDownList2&, UIState){};
 	};
 
 	struct DropDownListItemDefaults {
@@ -123,7 +120,6 @@ namespace xx {
 		RGBA8 markerColor{}, selectedMarkerColor{};
 		float colorplus{ 1.f };
 		void (*onStateChanged)(DropDownListItem&, UIState){};
-		void (*onStateChanged2)(DropDownList2Item&, UIState){};
 		// Hover overlay strength [-1, 1]. Positive blends toward white, negative toward black, zero disables it.
 		float hoverBackgroundBrightness{ .24f };
 	};
@@ -230,8 +226,6 @@ namespace xx {
 			init(textInput);
 			init(scrollView);
 
-			dropDownList.onStateChanged2 = applyBrightness;
-			dropDownListItem.onStateChanged2 = applyBrightness;
 			scrollView.onBarStateChanged = applyBrightness;
 			scrollView.onLogStateChanged = applyBrightness;
 

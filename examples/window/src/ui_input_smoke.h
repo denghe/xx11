@@ -2,7 +2,7 @@
 #include "game.h"
 #include "scene_ui.h"
 #include "textinput_smoke.h"
-#include "dropdownlist2_smoke.h"
+#include "dropdownlist_smoke.h"
 #include "logview_smoke.h"
 #include "window_smoke.h"
 #include "taskbar_smoke.h"
@@ -313,7 +313,6 @@ namespace ui_input_smoke {
         checkLayout.operator()<xx::Link>("Link");
         checkLayout.operator()<xx::CheckBox>("CheckBox");
         checkLayout.operator()<xx::DropDownList>("DropDownList");
-        checkLayout.operator()<xx::DropDownList2>("DropDownList2");
         checkLayout.operator()<xx::Slider>("Slider");
         checkLayout.operator()<DerivedLabelButton>("derived LabelButton");
         checkLayout.operator()<xx::Button>("Button");
@@ -2824,6 +2823,10 @@ namespace ui_input_smoke {
             check(!checkbox->onStateChanged && checkbox->RefCheckMark().frame.uvRect.x == 24
                 && checkbox->RefCheckMark().colorplus == .65f && checkbox->RefCheckMark().z == 17,
                 "explicit SetDefaults replaces the checked icon, brightness and callback without resetting z");
+            // The headless test skips window creation. Popup placement needs screen bounds.
+            auto savedMin = game.worldMinXY, savedMax = game.worldMaxXY;
+            game.worldMinXY = -game.windowSize * .5f;
+            game.worldMaxXY = game.windowSize * .5f;
             {
                 {
                     auto local = firstDefaults;
@@ -2978,6 +2981,32 @@ namespace ui_input_smoke {
                 check(action(textCard, U"Change content") && sample->worldSize == originalSize
                     && action(textCard, U"Enable / disable") && childBrightnessIs(sample, 3.5f),
                     "restoring the original content and enabling the button restores its width and highlight");
+
+                auto lists = gallery.ui->Make<xx::Node>();
+                auto savedScroll = game.uiDefaults.scrollView;
+                game.uiDefaults.scrollView.scrollBarWidth = 16;
+                game.uiDefaults.scrollView.scrollBarVerticalAlpha = 1;
+                gallery.InitDropDownList(lists->Init());
+                game.uiDefaults.scrollView = savedScroll;
+                auto listAt = [&](int slot) { return lists->At<xx::Node>(slot).FindFirstType<xx::DropDownList>(); };
+                auto color = listAt(0), longList = listAt(1), limited = listAt(2), locked = listAt(3);
+                check(action(*lists->children[0], U"Next item") && color->RefSelectedText().text == U"Green",
+                    "the gallery cycles the short dropdown selection");
+                longList->Click();
+                check(longList->IsOpen() && !longList->popupAbove && longList->selectedIndex == 18
+                    && longList->RefPopupScrollView().scrollBars[1]->visible,
+                    "the gallery opens the preselected long list downward with a scrollbar");
+                check(gallery.HandleESC() && !longList->IsOpen(), "Escape dismisses the gallery dropdown");
+                auto changedLimit = action(*lists->children[2], U"Limit 96 / 144 px");
+                limited->Click();
+                check(changedLimit && limited->IsOpen() && limited->popupAbove && limited->RefPopupScrollView().size.y == 96,
+                    "the gallery height button limits the upward popup to two rows");
+                limited->CloseList();
+                locked->Click();
+                check(!locked->IsOpen() && action(*lists->children[3], U"Enable / disable")
+                    && locked->enabled && locked->selectedIndex == 1,
+                    "the gallery enables a disabled dropdown without changing its selection");
+
                 gallery.OpenModal(false);
                 check(gallery.HandleESC() && gallery.modal && !game.IsUIInputAllowed(plain),
                     "gallery blocked ESC keeps the modal open and excludes underlying controls");
@@ -3173,31 +3202,10 @@ namespace ui_input_smoke {
                 dropdown->SetEnabledRecursive(false);
                 dropdown->FillTransRecursive();
                 dropdown->PopList();
-                check(dropdown->RefPopupBackground().s9.color == 0x0000FF_rgb
-                    && closeBrightness(dropdown->RefPopupBackground().s9.colorplus, 0.3f),
-                    "a popup created while disabled starts with the dark appearance and brightness");
-                dropdown->RefPopupDismissArea().RequestDismiss();
+                check(!dropdown->IsOpen() && childBrightnessIs(dropdown.pointer, .3f),
+                    "a disabled dropdown retains its disabled appearance and refuses to open");
                 dropdown->SetEnabledRecursive(true);
                 dropdown->FillTransRecursive();
-                {
-                    dropdown->items.Emplace(U"B");
-                    dropdown->FillTransRecursive();
-                    dropdown->onSelectedIndexChanged = {};
-                    int closes{};
-                    dropdown->onPopClosed = [&] { ++closes; dropdown->PopList(); };
-                    dropdown->PopList();
-                    auto oldMask = xx::WeakFromThis(&dropdown->RefPopupDismissArea()).Lock();
-                    dropdown->ItemsAt(1)->OnMouseDown(GLFW_MOUSE_BUTTON_RIGHT);
-                    check(!closes && dropdown->selectedIndex == 0 && dropdown->IsOpen(),
-                        "DropDownList right click leaves the popup and selection unchanged");
-                    if (dropdown->IsOpen()) dropdown->ItemsAt(1)->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
-                    check(closes == 1 && dropdown->selectedIndex == 1 && dropdown->IsOpen()
-                        && &dropdown->RefPopupDismissArea() != oldMask.pointer,
-                        "DropDownList left click commits and onPopClosed reopens the popup");
-                    oldMask->RequestDismiss();
-                    check(closes == 1 && dropdown->IsOpen(), "a stale Background cannot close the reopened list");
-                    dropdown->onPopClosed = {};
-                }
                 xx::Weak<xx::DropDownList> weakDropdown = dropdown;
                 dropdown->onPopClosed = [&] {
                     dropdown->SwapRemove();
@@ -3207,6 +3215,8 @@ namespace ui_input_smoke {
                 dropdown->RefPopupDismissArea().RequestDismiss();
                 check(!weakDropdown, "DropDownList onPopClosed can remove and destroy its owner");
             }
+            game.worldMinXY = savedMin;
+            game.worldMaxXY = savedMax;
 
             labelButton->RefText().SetEnabledRecursive(false);
             labelButton->RefBackground().SetEnabledRecursive(false);
@@ -3971,7 +3981,7 @@ namespace ui_input_smoke {
             game.uiAutoUpdates.Clear();
             game.mousePos = previousMousePos;
         }
-        dropdownlist2_smoke::Run(game, check);
+        dropdownlist_smoke::Run(game, check);
         logview_smoke::Run(game, check);
         textinput_smoke::Run(game, check);
         window_smoke::Run(game, check);
