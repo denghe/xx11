@@ -27,6 +27,10 @@ namespace ui_input_smoke {
         static constexpr uint32_t cTypeId{ 0x00111111 };
     };
 
+    struct DerivedCheckBox : LayoutProbe<xx::CheckBox> {
+        static constexpr uint32_t cTypeId{ 0x00141111 };
+    };
+
     struct FontButton : LayoutProbe<xx::LabelButton> {
         xx::Shared<xx::BMFont> normalFont, alternateFont;
         xx::Paddings normalPadding, alternatePadding;
@@ -1951,7 +1955,7 @@ namespace ui_input_smoke {
                 && checkbox->PosInArea(checkbox->worldMaxXY - 1),
                 "CheckBox Init creates one image and registers the fixed hit area in one layout");
             {
-                auto local = configRoot->Make<LayoutProbe<xx::CheckBox>>();
+                auto local = configRoot->Make<DerivedCheckBox>();
                 auto preset = firstDefaults.checkBox;
                 preset.icon1.uvRect = { 8, 0, 8, 16 };
                 preset.colorplus = .75f;
@@ -1963,6 +1967,8 @@ namespace ui_input_smoke {
                         "CheckBox notifies after updating the value and image");
                 };
                 local->Init(4, 0, 0, { 16, 12 }, true, preset);
+                check(local->typeId == DerivedCheckBox::cTypeId && local->IsBaseOf<xx::CheckBox>(),
+                    "CheckBox Init preserves the derived type ID");
                 auto& mark = local->RefCheckMark();
                 check(local->value && !changes && mark.position == xx::XY{} && mark.anchor == xx::XY{}
                     && mark.size == local->size && mark.z == 5 && mark.colorplus == .75f

@@ -10,7 +10,7 @@ namespace xx {
 
 	CheckBox& CheckBox::BeginInit(int64_t z_, XY position_, XY anchor_, XY size_, bool value_) {
 		assert(children.Empty());
-		assert(typeId == cTypeId);
+		assert(IsBaseOf<CheckBox>());
 		onStateChanged = nullptr;
 		lastState = UIState::Unknown;
 		focused = false;

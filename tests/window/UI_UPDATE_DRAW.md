@@ -29,7 +29,7 @@ Console::Draw
 
 `ButtonBase` 处理焦点、点击和拖动交接。`Button`、`LabelButton`、`CheckBox` 等分别持有对应类型的 `onStateChanged` 函数指针。判断一个节点是否属于按钮家族时使用 `IsBaseOf<xx::ButtonBase>()`。需要自己组织显示节点时，使用 `Button::BeginInit()`，添加子节点并设置回调，最后调用 `Commit()`。完整示例见 `examples/window/src/scene_ui_buttons.cpp` 的 `PlainButton`。
 
-滑条的 `Init(..., cfg)` 等价于 `BeginInit(...).SetDefaults(cfg).Commit()`。`LabelButton`、`Link` 和 `CheckBox` 在提交前还会写入初始文字。省略 `cfg` 时使用 `gg.uiDefaults` 中该控件的预设。已有控件可以通过 `SetDefaults(cfg).Commit()` 重新应用配置。
+`Slider` 和 `CheckBox` 的 `Init(..., cfg)` 等价于 `BeginInit(...).SetDefaults(cfg).Commit()`。`LabelButton` 和 `Link` 在提交前还会写入初始文字。省略 `cfg` 时使用 `gg.uiDefaults` 中该控件的预设。已有控件可以通过 `SetDefaults(cfg).Commit()` 重新应用配置。
 
 1. `BeginInit(...)` 建好子节点和默认层级，初始状态回调为空。可选的 `SetDefaults(cfg)` 一次性复制样式、资源引用和 `onStateChanged` 函数指针。
 2. 通过 `RefXxx()` 配置子节点。需要自行控制亮度时，在 `SetDefaults()` 之后替换回调或将其设为 `nullptr`。自定义外观可参考 `examples/joypad/src/scene_settings.cpp` 中的 `slider` 和 `check`。
