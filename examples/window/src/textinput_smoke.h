@@ -94,6 +94,142 @@ namespace textinput_smoke {
             check(captured && !scheduled() && !picker->focused && changes == 1
                 && picker->RefHexText().z == 123 && picker->RefHexText().bmf == font && picker->RefHexText().fontSize == 17,
                 "ColorPicker direct press tracks a drag outside and unregisters on release");
+
+            auto at = [&](float x, float y) { return picker->worldMinXY + xx::XY{ x, y } * picker->worldScale; };
+            auto press = [&](xx::XY p) {
+                game.HandleMouseMove(p);
+                game.HandleMouseButtonPressed(GLFW_MOUSE_BUTTON_LEFT);
+            };
+            auto release = [&] { game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT); };
+            picker->SetColor(xx::RGBA8_Red).FillTransRecursive();
+            changes = 0;
+            press(at(12, 20));
+            game.HandleMouseMove(at(120, 20));
+            release();
+            game.HandleMouseMove(outside);
+            game.UpdateUI();
+            check(picker->color == xx::RGBA8{ 255, 0, 0, 128 } && changes == 1 && !scheduled()
+                && picker->RefHexText().text == U"#FF000080",
+                "ColorPicker samples a fast drag at release before another move or UI update");
+
+            int formats{};
+            picker->colorToString = [&](xx::RGBA8 c) { ++formats; return xx::ColorPicker::ToHex(c, false); };
+            picker->callbackWhenDragging = true;
+            press(at(120, 46));
+            game.UpdateUI();
+            auto initialFormats = formats;
+            game.UpdateUI();
+            game.UpdateUI();
+            release();
+            game.UpdateUI();
+            check(picker->color == xx::RGBA8{ 0, 255, 255, 128 } && changes == 2 && formats == initialFormats
+                && picker->RefHexText().text == U"#00FFFF",
+                "ColorPicker skips stationary drag work and avoids a duplicate live callback on release");
+            press(at(120, 46));
+            game.UpdateUI();
+            game.HandleMouseMove(at(84, 46));
+            release();
+            check(picker->color == xx::RGBA8{ 0, 255, 0, 128 } && changes == 3,
+                "ColorPicker live mode reports an unsampled final movement once");
+            game.HandleMouseMove(outside);
+            game.UpdateUI();
+
+            picker->colorToString = {};
+            picker->SetColorEx(picker->color).SetHSVEx(1. / 3, 1, 1);
+            check(changes == 3 && picker->RefHexText().text == U"#00FF0080",
+                "ColorPicker same-value setters refresh the formatter without notifications");
+            picker->SetColor(xx::RGBA8_Black);
+            auto retained = picker->hue == 1. / 3 && picker->saturation == 1;
+            picker->SetColor(xx::RGBA8_Gray);
+            check(retained && picker->hue == 1. / 3 && picker->saturation == 0 && changes == 3,
+                "ColorPicker silent black and gray setters preserve hue and black retains saturation");
+
+            auto& label = picker->RefHexText();
+            auto minSize = picker->GetMinSize();
+            picker->size = minSize - xx::XY{ 1, 0 };
+            picker->FillTransRecursive();
+            auto tooNarrow = !label.visible && !picker->OnMouseMove();
+            picker->size = minSize - xx::XY{ 0, 1 };
+            picker->FillTransRecursive();
+            auto tooShort = !label.visible && !picker->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT);
+            picker->size = minSize;
+            picker->FillTransRecursive();
+            check(minSize == xx::XY{ 117, 98 } && tooNarrow && tooShort && label.visible,
+                "ColorPicker minimum size follows the label font and hides invalid layouts from drawing and input");
+            picker->size = { 240, 160 };
+            picker->previewWidth = 0;
+            picker->FillTransRecursive();
+            check(!label.visible && picker->GetMinSize() == xx::XY{ 25, 77 },
+                "ColorPicker without a preview uses the full width and hides its hex label");
+            picker->previewWidth = 84;
+            picker->SetVisibleRecursive(false);
+            picker->SetColorEx({ 1, 2, 3, 64 });
+            check(!label.visible, "ColorPicker refresh keeps a hidden hex label hidden");
+            picker->SetVisibleRecursive(true);
+            picker->FillTransRecursive();
+
+            auto edit = [&] {
+                press(at(186, 70));
+                release();
+                game.UpdateUI();
+            };
+            auto type = [&](std::u32string_view text) { for (auto c : text) game.HandleChar(c); };
+            auto submit = [&] { game.HandleKey(GLFW_KEY_ENTER, GLFW_PRESS, 0); };
+            changes = 0;
+            edit();
+            auto input = game.GetUIKeyboardHandler().As<xx::TextInput>();
+            check(input && input->GetText() == "#01020340" && !label.visible,
+                "ColorPicker opens an editable, selectable straight RGBA hex value");
+            type(U"#FF00Q0");
+            submit();
+            check(input && input.pointer == game.GetUIKeyboardHandler().pointer && !changes
+                && picker->GetColorText() == "#01020340", "ColorPicker rejects invalid hex without discarding the edit");
+            type(U"#AbcdEF20");
+            submit();
+            check(!game.GetUIKeyboardHandler() && picker->children.len == 1 && label.visible
+                && label.text == U"#ABCDEF20" && picker->color == xx::RGBA8{ 171, 205, 239, 32 } && changes == 1,
+                "ColorPicker applies mixed-case RGBA hex with Enter and restores the label");
+            edit();
+            type(U"102030");
+            submit();
+            check(picker->GetColorText() == "#10203020" && changes == 2,
+                "ColorPicker accepts unprefixed RGB and keeps the previous alpha");
+            edit();
+            type(U"FFFFFF");
+            game.HandleKey(GLFW_KEY_ESCAPE, GLFW_PRESS, 0);
+            check(!game.GetUIKeyboardHandler() && label.visible && picker->GetColorText() == "#10203020" && changes == 2,
+                "ColorPicker cancels uncommitted hex on Escape");
+            edit();
+            type(U"010203");
+            press(outside);
+            release();
+            game.UpdateUI();
+            check(!game.GetUIKeyboardHandler() && picker->children.len == 1 && label.visible
+                && picker->GetColorText() == "#10203020" && changes == 2,
+                "ColorPicker discards pending hex on outside click without retaining a hidden editor");
+            edit();
+            picker->alphaEnabled = false;
+            picker->showHexText = false;
+            picker->FillTransRecursive();
+            check(!game.GetUIKeyboardHandler() && !label.visible && picker->children.len == 1
+                && picker->GetColorText() == "#102030" && picker->alphaValue == 1 && picker->color.a == 255,
+                "ColorPicker closes the editor and normalizes alpha when layout options change");
+            game.HandleMouseMove(outside);
+            game.UpdateUI();
+            picker->SwapRemove();
+        }
+        {
+            auto picker = root->Make<xx::ColorPicker>();
+            xx::ColorPickerDefaults cfg;
+            cfg.font = font;
+            picker->Init(50, 0, 0, { 240, 160 }, { 1, 2, 3, 64 }, false, cfg);
+            auto opaque = [&] { return picker->color.a == 255 && picker->alphaValue == 1; };
+            auto initialized = opaque() && picker->GetColorText() == "#010203";
+            picker->SetColorEx({ 4, 5, 6, 0 });
+            auto rgb = opaque() && picker->GetColorText() == "#040506";
+            picker->SetHSVEx(.5, 1, 1, .5);
+            check(initialized && rgb && opaque() && picker->color == 0x00FFFF_rgb && !picker->onChanged,
+                "ColorPicker without alpha stays opaque on Init, SetColorEx and SetHSVEx without a listener");
             picker->SwapRemove();
         }
         auto field = make(*root, { 0, 0 });

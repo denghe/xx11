@@ -153,6 +153,16 @@ namespace ui_input_smoke {
                 "Background handles an outside left click in the newly exposed window area");
             mask->HandleESC();
             check(requests == 2, "Background requests dismissal once on ESC");
+            using Reason = xx::Background::DismissReason;
+            std::vector<Reason> reasons;
+            mask->onDismiss = [&](Reason reason) { reasons.push_back(reason); };
+            click(GLFW_MOUSE_BUTTON_RIGHT);
+            click(GLFW_MOUSE_BUTTON_LEFT);
+            mask->HandleESC();
+            mask->RequestDismiss();
+            check(requests == 2 && reasons == std::vector{ Reason::OutsideClick, Reason::Escape, Reason::Programmatic },
+                "Background distinguishes outside click, Escape and programmatic dismissal without duplicate callbacks");
+            mask->onDismiss = {};
             mask->onOutsideClicked = {};
             click(GLFW_MOUSE_BUTTON_LEFT);
             mask->HandleESC();
@@ -3534,7 +3544,8 @@ namespace ui_input_smoke {
                         "TextInput with a default empty border retains the original S9 background and opacity across refreshes");
 
                     auto previousPickerFrames = game.uiColorPickerFrames;
-                    game.uiColorPickerFrames = { drawingFrame, drawingFrame, drawingFrame, drawingFrame };
+                    game.uiColorPickerFrames = { drawingFrame, drawingFrame, drawingFrame, drawingFrame,
+                        xx::Frame{ texture, 37, 13, 65, 64 } };
                     auto& pickerCfg = drawingDefaults.colorPicker;
                     pickerCfg.background = appearance;
                     pickerCfg.font = font;
@@ -3598,6 +3609,41 @@ namespace ui_input_smoke {
                     check(backgroundMatchesS9(drawingInput.pointer, appearance, .7f, 9)
                         && backgroundMatchesS9(drawingPicker.pointer, appearance, 1.f, 23),
                         "applying borderless defaults removes embedded TextInput and ColorPicker borders and cached border quads");
+
+                    drawingPicker->paddings = { 12, 12, 12, 12 };
+                    drawingPicker->alphaEnabled = true;
+                    drawingPicker->previewWidth = 76;
+                    drawingPicker->alpha = .5f;
+                    drawingPicker->checkerColor0 = WithAlpha(0x70B4FA_rgb, 160);
+                    drawingPicker->checkerColor1 = WithAlpha(0x8C6032_rgb, 100);
+                    drawingPicker->FillTrans();
+                    captureNode(drawingPicker.pointer);
+                    auto checkerPair = [&](int i, xx::XY pos, xx::XY cell, uint16_t cols, uint16_t rows, int first) {
+                        xx::RGBA8 colors[]{ drawingPicker->checkerColor0, drawingPicker->checkerColor1 };
+                        for (int j = 0; j < 2; ++j) {
+                            xx::Shader_QuadData expected;
+                            expected.Fill({ uint16_t(37 + j), 13, cols, rows },
+                                drawingPicker->worldMinXY + pos * drawingPicker->worldScale, 0,
+                                cell * drawingPicker->worldScale, 0, 1.f, xx::Premultiply(colors[first ^ j], .5f));
+                            if (!sameQuad(quad.data[i + j], expected)) return false;
+                        }
+                        return true;
+                    };
+                    // Nine background quads and four ramps precede the 216x18 bar and 76x84 preview.
+                    check(quad.count == 39 && quad.lastTexture == texture.pointer
+                        && checkerPair(13, { 12, 12 }, { 8, 8 }, 27, 2, 1)
+                        && checkerPair(15, { 12, 28 }, { 8, 2 }, 27, 1, 0)
+                        && checkerPair(18, { 152, 64 }, { 8, 8 }, 9, 10, 1)
+                        && checkerPair(20, { 224, 64 }, { 4, 8 }, 1, 10, 0)
+                        && checkerPair(22, { 152, 144 }, { 8, 4 }, 9, 1, 0)
+                        && checkerPair(24, { 224, 144 }, { 4, 4 }, 1, 1, 1),
+                        "ColorPicker batches atlas checker masks and keeps alternating translucent colors at cropped edges");
+                    game.uiColorPickerFrames.checker.Clear();
+                    captureNode(drawingPicker.pointer);
+                    check(quad.count == 9 + 4 + 27 * 3 + 1 + 10 * 11 + 1 + 12
+                        && quad.data[13].color == xx::Premultiply(drawingPicker->checkerColor0, .5f)
+                        && quad.data[14].color == xx::Premultiply(drawingPicker->checkerColor1, .5f),
+                        "ColorPicker falls back to individual cells after the atlas mask is cleared");
                     game.uiColorPickerFrames = std::move(previousPickerFrames);
                 }
 

@@ -5,7 +5,6 @@
 struct ColorSample : xx::Node {
 	static constexpr uint32_t cTypeId{ xx::Node::cTypeId };
 
-	xx::Frame frame;
 	xx::RGBA8 color = 0xFFFFFF_rgb;
 	xx::RGBA8 checkerColor0 = 0xFFFFFF_rgb, checkerColor1 = 0xCCCCCC_rgb;
 	float checkerSize{ 10.f };

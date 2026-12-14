@@ -144,10 +144,13 @@ void SceneUI::OpenModal(bool dismissOutside, bool dim) {
 	panelCenter = gg.tp_base._scale9_ui_panel;
 	panel->Init(4002, 0, gg.a5, { 620, 310 },
 		gg.tp_base.ui_panel, panelCenter, { 3, 3 }, 0xFFFFFF_rgb);
-	layer->Make<xx::Background>()->Init(4001, panel).onOutsideClicked = [this, dismissOutside] {
+	using Reason = xx::Background::DismissReason;
+	layer->Make<xx::Background>()->Init(4001, panel).onDismiss = [this, dismissOutside](Reason reason) {
 		if (dismissOutside) {
 			CloseModal();
-			SetStatus("Background: dismissed by outside click / Esc.");
+			if (reason == Reason::Escape) SetStatus("Background: dismissed by Esc.");
+			else if (reason == Reason::OutsideClick) SetStatus("Background: dismissed by outside click.");
+			else SetStatus("Background: dialog closed.");
 		}
 		else SetStatus("Background: outside input blocked. Use Close dialog to dismiss.");
 	};

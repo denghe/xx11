@@ -23,7 +23,10 @@ namespace xx {
 	}
 
 	struct ColorPickerFrames {
-		Frame white, rampH, rampV, hue;
+		Frame white, rampH, rampV, hue, checker;
+
+		// Position is in world space. Size and checker cells are in local units.
+		void DrawChecker(XY pos, XY size, XY scale, float cell, RGBA8 color0, RGBA8 color1, float alpha) const;
 	};
 
 	// Generate resources after renderer initialization, before packing UI frames.

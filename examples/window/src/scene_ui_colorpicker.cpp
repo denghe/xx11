@@ -21,23 +21,11 @@ namespace {
 }
 
 void ColorSample::Draw() {
-	if (!frame.tex) return;
-	auto& q = gg.Quad();
-	auto cell = std::max(2.f, checkerSize);
-	auto cols = (int32_t)std::ceil(size.x / cell), rows = (int32_t)std::ceil(size.y / cell);
-	auto draw = [&](XY localPos, XY localSize, xx::RGBA8 c) {
-		q.Draw(*frame.tex, frame.uvRect, worldMinXY + localPos * worldScale, 0
-			, localSize * worldScale / frame.Size(), 0, 1.f, c);
-	};
-	for (int32_t row = 0; row < rows; ++row) {
-		for (int32_t col = 0; col < cols; ++col) {
-			auto cellSize = XY{ std::min(cell, size.x - col * cell), std::min(cell, size.y - row * cell) };
-			if (cellSize.x <= 0 || cellSize.y <= 0) continue;
-			draw({ col * cell, row * cell }, cellSize, ((row + col) & 1) ? checkerColor1 : checkerColor0);
-		}
-	}
-	// The picker stores straight RGBA. Premultiply once for the checkerboard preview.
-	draw({}, size, xx::Premultiply(color, alpha));
+	auto& frames = gg.uiColorPickerFrames;
+	frames.DrawChecker(worldMinXY, size, worldScale, checkerSize, checkerColor0, checkerColor1, alpha);
+	auto& white = frames.white;
+	gg.Quad().Draw(white.tex, white.uvRect, worldMinXY, 0, size * worldScale / white.Size(), 0, 1.f,
+		xx::Premultiply(color, alpha));
 }
 
 void SceneColorPicker::Init() {
@@ -47,7 +35,7 @@ void SceneColorPicker::Init() {
 		xx::ImageRadians::Zero, canvasColor);
 	ui->Make<xx::Label>()->Init(1, { 0, 376 }, gg.a8, 30).SetText("ColorPicker");
 	ui->Make<xx::Label>()->Init(1, { 0, 340 }, gg.a8, 16, muted)
-		.SetText("Saturation / value square, hue bar, optional alpha bar, preview and hex text.   Esc: back to menu");
+		.SetText("Click a hex value to edit or copy. Enter applies, Esc cancels. Press Esc outside the editor to return.");
 	auto statusLabel = ui->Make<xx::Label>();
 	statusLabel->Init(1, { -620, -350 }, gg.a7, 17, 0xFFFFFF_rgb);
 	statusLabel->SetText("Ready: drag inside a picker, or use the buttons.");
@@ -70,14 +58,11 @@ void SceneColorPicker::Init() {
 		, xx::RGBA8 color, bool alphaEnabled) {
 		auto& state = panels[index];
 		auto picker = panel.Make<xx::ColorPicker>();
-		// Set before Init: the hex label caches the text produced during Init.
-		picker->colorToString = [alphaEnabled](xx::RGBA8 c) { return xx::ColorPicker::ToHex(c, alphaEnabled); };
 		picker->Init(20, { 20, cPickerTop }, gg.a7, { cContentW, pickerHeight }, color, alphaEnabled);
 		state.picker = picker;
 		state.hex = Text(panel, { 20, cPickerTop - pickerHeight - 26 }, "", 17, colors[2]);
 		state.hsv = Text(panel, { 20, cPickerTop - pickerHeight - 56 }, "", 16);
 		auto sample = panel.Make<ColorSample>();
-		sample->frame = gg.tp_base.ui_dot;
 		sample->Init(5, { 20, cPickerTop - pickerHeight - 90 }, gg.a7, 1, { cContentW, 60 });
 		state.sample = sample;
 		picker->onChanged = [this, index](xx::RGBA8 c) {
@@ -117,7 +102,7 @@ void SceneColorPicker::Init() {
 		{ "Copy from panel 1", [this] {
 			auto a = panels[0].picker.TryGetPointer();
 			if (auto b = panels[1].picker.TryGetPointer(); a && b) {
-				b->SetColorEx(WithAlpha(a->color, 255));
+				b->SetColorEx(a->GetColor());
 			}
 		} },
 	});

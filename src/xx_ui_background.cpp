@@ -27,15 +27,16 @@ namespace xx {
 		if (scissor || worldMinXY != g.worldMinXY || worldMaxXY != g.worldMaxXY) FillTrans();
 	}
 
-	void Background::RequestDismiss() {
+	void Background::RequestDismiss(DismissReason reason) {
 		// The callback may detach this node or replace the callback itself.
 		auto keepAlive = WeakFromThis(this).Lock();
-		if (auto callback = onOutsideClicked) callback();
+		if (auto callback = onDismiss) callback(reason);
+		else if (auto fallback = onOutsideClicked) fallback();
 	}
 
 	int32_t Background::OnMouseDown(int32_t btnId_) {
 		if (btnId_ == GLFW_MOUSE_BUTTON_LEFT && (!content || !content->PosInArea(GameBase::instance->mousePos))) {
-			RequestDismiss();
+			RequestDismiss(DismissReason::OutsideClick);
 		}
 		return 1;	// swallow
 	}
@@ -45,7 +46,7 @@ namespace xx {
 	}
 
 	void Background::HandleESC() {
-		RequestDismiss();
+		RequestDismiss(DismissReason::Escape);
 	}
 
 }

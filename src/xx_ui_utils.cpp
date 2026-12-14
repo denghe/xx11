@@ -41,7 +41,58 @@ namespace xx {
 		}
 		rtv.hue = MakeShared<GLTexture>(LoadGLTexture(hue.data(), cRampSize, 1, GL_RGBA));
 		rtv.hue.tex->SetParm(GL_LINEAR, GL_LINEAR, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE);
+
+		// One texel per cell. Shifting the source rect by one column selects the
+		// complementary mask so each checker color can have its own opacity.
+		constexpr int32_t side = 64;
+		RGBA8 checker[side][side + 1];
+		for (int32_t y = 0; y < side; ++y) {
+			for (int32_t x = 0; x <= side; ++x) {
+				checker[y][x] = ((x + y) & 1) ? RGBA8_Zero : RGBA8_White;
+			}
+		}
+		rtv.checker = MakeShared<GLTexture>(LoadGLTexture(checker, side + 1, side, GL_RGBA));
 		return rtv;
+	}
+
+	void ColorPickerFrames::DrawChecker(XY pos, XY size, XY scale, float cell, RGBA8 color0, RGBA8 color1, float alpha) const {
+		cell = std::max(2.f, cell);
+		auto whole = (size / cell).As<int32_t>();
+		// Nearest texture sampling and rasterized cell edges round differently at
+		// half pixels. Only group cells on axes with an integral pixel stride.
+		auto stride = scale * cell;
+		auto maxCols = checker && stride.x == std::round(stride.x) ? checker.uvRect.w - 1 : 1;
+		auto maxRows = checker && stride.y == std::round(stride.y) ? int(checker.uvRect.h) : 1;
+		auto tiled = checker && checker.uvRect.w >= 2 && checker.uvRect.h && (maxCols > 1 || maxRows > 1);
+		if (!tiled) maxCols = maxRows = 1;
+		RGBA8 colors[]{ Premultiply(color0, alpha), Premultiply(color1, alpha) };
+		auto& q = GameBase::instance->Quad();
+		// Draw complete cells together. Stretch a single texel over a partial edge.
+		for (int32_t row = 0; row * cell < size.y;) {
+			auto rows = std::clamp(whole.y - row, 1, maxRows);
+			for (int32_t col = 0; col * cell < size.x;) {
+				auto cols = std::clamp(whole.x - col, 1, maxCols);
+				auto offset = XY{ col, row } * cell;
+				auto extent = XY{ std::min(cols * cell, size.x - offset.x), std::min(rows * cell, size.y - offset.y) };
+				auto origin = pos + offset * scale;
+				if (!tiled) {
+					q.Draw(white.tex, white.uvRect, origin, 0, extent * scale / white.Size(), 0, 1.f, colors[(row + col) & 1]);
+				} else {
+					auto uv = checker.uvRect;
+					uv.w = (uint16_t)cols;
+					uv.h = (uint16_t)rows;
+					auto step = extent * scale / XY{ cols, rows };
+					// Texture rows start at the top, local rows at the bottom.
+					auto first = (row + col + rows - 1) & 1;
+					auto pair = q.Alloc(checker.tex, 2);
+					pair[0].Fill(uv, origin, 0, step, 0, 1.f, colors[first]);
+					++uv.x;
+					pair[1].Fill(uv, origin, 0, step, 0, 1.f, colors[1 - first]);
+				}
+				col += cols;
+			}
+			row += rows;
+		}
 	}
 
 }

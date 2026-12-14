@@ -70,13 +70,8 @@ namespace xx {
 		focused = false;
 		dragging = Parts::None;
 
-		double h{}, s{}, v{};
-		ToHSV(color_, h, s, v);
-		hue = s > 0 ? h : 0;
-		saturation = s;
-		value = v;
-		alphaValue = color_.a / 255.0;
-		color = colorBak = color_;
+		hue = saturation = 0;
+		SetColor(color_);
 
 		auto& label = *Make<Label>();
 		label.z = z + 1;
@@ -123,9 +118,16 @@ namespace xx {
 	void ColorPicker::ApplyLayout() {
 		if (children.Empty()) return;
 		ApplyUIState(*this, lastState, GetState());
+		// alphaEnabled can also be changed directly between layout passes.
+		if (!alphaEnabled) {
+			alphaValue = 1;
+			color.a = colorBak.a = 255;
+		}
+		Layout();
 	}
 
 	ColorPicker& ColorPicker::SetColor(RGBA8 color_) {
+		if (!alphaEnabled) color_.a = 255;
 		double h{}, s{}, v{};
 		ToHSV(color_, h, s, v);
 		if (s > 0) hue = h;               // gray keeps the current hue
@@ -137,9 +139,10 @@ namespace xx {
 	}
 
 	ColorPicker& ColorPicker::SetColorEx(RGBA8 color_) {
+		auto previous = color;
 		SetColor(color_);
 		FillTransRecursive();
-		onChanged(color);
+		NotifyChanged(previous);
 		return *this;
 	}
 
@@ -154,14 +157,21 @@ namespace xx {
 	}
 
 	ColorPicker& ColorPicker::SetHSVEx(double h_, double s_, double v_, double a_) {
+		auto previous = color;
 		SetHSV(h_, s_, v_, a_);
 		FillTransRecursive();
-		onChanged(color);
+		NotifyChanged(previous);
 		return *this;
 	}
 
 	void ColorPicker::SyncColor() {
-		color = FromHSV(hue, saturation, value, alphaEnabled ? alphaValue : 1);
+		if (!alphaEnabled) alphaValue = 1;
+		color = FromHSV(hue, saturation, value, alphaValue);
+	}
+
+	void ColorPicker::NotifyChanged(RGBA8 previous) {
+		colorBak = color;
+		if (previous != color && onChanged) onChanged(color);
 	}
 
 	ColorPicker::Parts ColorPicker::HitTest(XY localPos_) const {
@@ -169,6 +179,24 @@ namespace xx {
 		if (PosInRect(huePos, hueSize, localPos_)) return Parts::Hue;
 		if (alphaEnabled && PosInRect(alphaPos, alphaSize, localPos_)) return Parts::Alpha;
 		return Parts::None;
+	}
+
+	float ColorPicker::HexHeight() const {
+		if (!showHexText || previewWidth <= 0) return 0;
+		return children.Empty() ? fontSize : static_cast<Label const&>(*children[0]).fontSize;
+	}
+
+	bool ColorPicker::CanShowHex() const {
+		return visible && layoutValid && HexHeight() > 0 && static_cast<Label const&>(*children[0]).bmf;
+	}
+
+	XY ColorPicker::GetMinSize() const {
+		auto textHeight = HexHeight();
+		return paddings.Total() + XY{
+			1.f + (previewWidth > 0 ? previewWidth + gap : 0.f),
+			1.f + (barHeight + gap) * (alphaEnabled ? 2.f : 1.f)
+				+ (textHeight > 0 ? textHeight + gap * .5f : 0.f)
+		};
 	}
 
 	void ColorPicker::Layout() {
@@ -186,14 +214,26 @@ namespace xx {
 		alphaSize = hueSize;
 		alphaPos = contentPos;
 
-		auto textHeight = showHexText && !children.Empty() ? RefHexText().fontSize : 0.f;
-		auto textGap = showHexText ? gap * 0.5f : 0.f;
+		auto textHeight = HexHeight();
+		auto textGap = textHeight > 0 ? gap * 0.5f : 0.f;
 		previewSize = { previewW, std::max(0.f, svSize.y - textHeight - textGap) };
 		previewPos = { svPos.x + svSize.x + gap, svPos.y + textHeight + textGap };
 		textPos = { previewPos.x + previewW * 0.5f, svPos.y };
 
-		layoutValid = svSize.x > 0 && svSize.y > 0 && hueSize.x > 0 && hueSize.y > 0
-			&& (previewW <= 0.f || previewSize.y > 0);
+		auto min = GetMinSize();
+		layoutValid = size.x >= min.x && size.y >= min.y && barHeight > 0;
+		auto& label = RefHexText();
+		label.position = textPos;
+		auto show = CanShowHex();
+		if (auto input = editor.Lock()) {
+			if (!show || !enabled) input->LostFocus();
+			else {
+				input->position = textPos;
+				input->size = { previewW, textHeight };
+			}
+		}
+		label.visible = show && !editor;
+		UpdateHexText();
 	}
 
 	void ColorPicker::TransUpdate() {
@@ -203,24 +243,73 @@ namespace xx {
 		background.worldScale = worldScale;
 		background.alpha = alpha;
 		background.TransUpdate();
+	}
 
-		Layout();
-		if (children.len < 1) return;
+	bool ColorPicker::UpdateHexText() {
 		auto& label = RefHexText();
-		label.visible = showHexText;
-		label.position = textPos;
-		if (showHexText && label.bmf) {
-			auto txt = colorToString(color);
-			if (txt != labelText) {
-				labelText = std::move(txt);
-				label.SetText(labelText);
-				return;
+		if (!label.visible || !label.bmf) return false;
+		auto txt = GetColorText();
+		if (txt == labelText) return false;
+		labelText = std::move(txt);
+		label.AssignText(labelText);
+		label.RebuildGlyphs();
+		return true;
+	}
+
+	// Keep the lightweight Label until editing starts. TextInput provides selection,
+	// clipboard shortcuts and keyboard focus without changing RefHexText().
+	struct ColorPicker::HexEditor final : TextInput {
+		void OnKeyboardFocusLost() override {
+			TextInput::OnKeyboardFocusLost();
+			if (auto picker = parent.Lock().As<ColorPicker>()) {
+				picker->editor.Reset();
+				SwapRemove();
+				auto& label = picker->RefHexText();
+				label.visible = picker->CanShowHex();
+				if (picker->UpdateHexText()) label.FillTrans();
 			}
 		}
-		label.FillTrans();
+
+		void Submit(std::string_view text) {
+			auto picker = parent.Lock().As<ColorPicker>();
+			if (!picker) return;
+			if (text.starts_with('#')) text.remove_prefix(1);
+			uint32_t rgba{};
+			auto end = text.data() + text.size();
+			auto result = std::from_chars(text.data(), end, rgba, 16);
+			if ((text.size() != 6 && text.size() != 8) || result.ec != std::errc{} || result.ptr != end) {
+				color = { 255, 100, 100, 255 };
+				SelectAll();
+				return;
+			}
+			if (text.size() == 6) rgba = (rgba << 8) | picker->color.a;
+			LostFocus();
+			picker->SetColorEx({ (uint8_t)(rgba >> 24), (uint8_t)(rgba >> 16), (uint8_t)(rgba >> 8), (uint8_t)rgba });
+		}
+	};
+
+	void ColorPicker::EditHex() {
+		auto& label = RefHexText();
+		auto input = Make<HexEditor>();
+		TextInputDefaults cfg;
+		cfg.font = label.bmf;
+		cfg.textColor = label.color;
+		input->alpha = label.alpha;
+		input->Init(label.z, textPos, { .5f, 0 }, { previewWidth, HexHeight() }, label.fontSize, cfg);
+		input->SetText(ToHex(color, alphaEnabled)).SelectAll();
+		input->onChanged = [p = input.pointer, normal = label.color](auto const&) { p->color = normal; };
+		input->onSubmit = [p = input.pointer](auto const& text) { p->Submit(text); };
+		input->SetFocus();
+		if (!input->focused) {
+			if (input->parent) input->SwapRemove();
+			return;
+		}
+		editor = input;
+		label.visible = false;
 	}
 
 	void ColorPicker::MousePos2Value() {
+		if (!layoutValid) return;
 		auto p = ToLocalPos(GameBase::instance->mousePos);
 		auto ratioX = [&](XY pos_, XY size_) {
 			return size_.x > 0 ? Clamp01((p.x - pos_.x) / size_.x) : 0;
@@ -229,30 +318,38 @@ namespace xx {
 			return size_.y > 0 ? Clamp01((p.y - pos_.y) / size_.y) : 0;
 		};
 		switch (dragging) {
-		case Parts::SV:
-			saturation = ratioX(svPos, svSize);
-			value = ratioY(svPos, svSize);
+		case Parts::SV: {
+			auto s = ratioX(svPos, svSize), v = ratioY(svPos, svSize);
+			if (saturation == s && value == v) return;
+			saturation = s;
+			value = v;
 			break;
-		case Parts::Hue:
-			hue = ratioX(huePos, hueSize);
+		}
+		case Parts::Hue: {
+			auto h = ratioX(huePos, hueSize);
+			if (hue == h) return;
+			hue = h;
 			break;
-		case Parts::Alpha:
-			alphaValue = ratioX(alphaPos, alphaSize);
+		}
+		case Parts::Alpha: {
+			auto a = ratioX(alphaPos, alphaSize);
+			if (!alphaEnabled || alphaValue == a) return;
+			alphaValue = a;
 			break;
+		}
 		default:
 			return;
 		}
+		// Draw reads HSV directly. Only changed text needs new glyphs and bounds.
+		auto previous = color;
 		SyncColor();
-		FillTransRecursive();
+		if (previous != color && UpdateHexText()) RefHexText().FillTrans();
 	}
 
 	void ColorPicker::DragEnd() {
 		if (dragging == Parts::None) return;
 		dragging = Parts::None;
-		if (colorBak != color) {
-			colorBak = color;
-			onChanged(color);
-		}
+		NotifyChanged(colorBak);
 	}
 
 	void ColorPicker::SetFocus() {
@@ -275,7 +372,12 @@ namespace xx {
 			interaction->LostFocus();
 			if (g.uiHandler) return 1;
 		}
-		auto part = HitTest(ToLocalPos(g.mousePos));
+		auto pos = ToLocalPos(g.mousePos);
+		auto part = HitTest(pos);
+		if (RefHexText().visible && PosInRect({ previewPos.x, textPos.y }, { previewWidth, HexHeight() }, pos)) {
+			EditHex();
+			return 1;
+		}
 		if (part == Parts::None) return 1;    // inside the control, but not on a region
 		if (!focused) SetFocus();
 		else SetToUIHandler(true);
@@ -285,8 +387,16 @@ namespace xx {
 		return 1;
 	}
 
+	int32_t ColorPicker::OnMouseUp(int32_t btnId_) {
+		if (btnId_ != GLFW_MOUSE_BUTTON_LEFT || dragging == Parts::None) return 0;
+		// Move and release may both arrive before the next Update.
+		MousePos2Value();
+		DragEnd();
+		return 1;
+	}
+
 	int32_t ColorPicker::OnMouseMove() {
-		if (!enabled || !visible) return 0;
+		if (!enabled || !visible || !layoutValid) return 0;
 		auto& g = *GameBase::instance;
 		auto handler = g.uiHandler.TryGetPointer();
 		if (handler != this) {
@@ -308,14 +418,7 @@ namespace xx {
 
 	int32_t ColorPicker::Update() {
 		auto& g = *GameBase::instance;
-		bool active = true;
-		for (Node* node = this; node; node = node->parent.TryGetPointer()) {
-			if (!node->enabled || !node->IsShown()) {
-				active = false;
-				break;
-			}
-		}
-		if (!active || g.uiHandler.TryGetPointer() != this) {
+		if (!layoutValid || !g.IsUIInputAllowed(this) || g.uiHandler.TryGetPointer() != this) {
 			SetToUIHandler(false);
 			LostFocus();
 			DragEnd();
@@ -325,10 +428,7 @@ namespace xx {
 		if (dragging != Parts::None && g.mouse[GLFW_MOUSE_BUTTON_LEFT]) {
 			if (!focused) SetFocus();
 			MousePos2Value();
-			if (callbackWhenDragging && colorBak != color) {
-				colorBak = color;
-				onChanged(color);
-			}
+			if (callbackWhenDragging) NotifyChanged(colorBak);
 			return 0;
 		}
 
@@ -366,18 +466,8 @@ namespace xx {
 			solid(localPos_ + XY{ 0, thickness_ }, { thickness_, localSize_.y - thickness_ * 2 }, c_);
 			solid(localPos_ + XY{ localSize_.x - thickness_, thickness_ }, { thickness_, localSize_.y - thickness_ * 2 }, c_);
 		};
-		auto checker = [&](XY localPos_, XY localSize_) {
-			auto cell = std::max(2.f, checkerSize);
-			auto cols = (int32_t)std::ceil(localSize_.x / cell);
-			auto rows = (int32_t)std::ceil(localSize_.y / cell);
-			for (int32_t row = 0; row < rows; ++row) {
-				for (int32_t col = 0; col < cols; ++col) {
-					auto size_ = XY{ std::min(cell, localSize_.x - col * cell), std::min(cell, localSize_.y - row * cell) };
-					if (size_.x <= 0 || size_.y <= 0) continue;
-					solid(localPos_ + XY{ col * cell, row * cell }, size_
-						, ((row + col) & 1) ? checkerColor1 : checkerColor0);
-				}
-			}
+		auto checker = [&](XY pos, XY area) {
+			t.DrawChecker(worldMinXY + pos * ws, area, ws, checkerSize, checkerColor0, checkerColor1, alpha);
 		};
 
 		// Saturation increases left to right: white, then a hue ramp, then black vertically.
@@ -396,7 +486,7 @@ namespace xx {
 
 		if (previewSize.x > 0 && previewSize.y > 0) {
 			checker(previewPos, previewSize);
-			solid(previewPos, previewSize, { color.r, color.g, color.b, alphaEnabled ? color.a : (uint8_t)255 });
+			solid(previewPos, previewSize, color);
 		}
 
 		frame(svPos, svSize, borderThickness, borderColor);

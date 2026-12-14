@@ -2,6 +2,7 @@
 #include "xx_ui_label.h"
 #include "xx_ui_button.h"
 #include "xx_ui_scale9.h"
+#include "xx_ui_textinput.h"
 #include "xx_shader_quad.h"
 
 namespace xx {
@@ -16,12 +17,12 @@ namespace xx {
 		// Layout, in local units. Change before Init, or call FillTransRecursive afterwards.
 		float barHeight{ 18.f };         // height of the hue and alpha bars
 		float gap{ 8.f };                // space between the regions
-		float previewWidth{ 84.f };      // right column width; 0 hides the preview
+		float previewWidth{ 84.f };      // 0 hides the whole column, including the hex label
 		float checkerSize{ 8.f };        // preview / alpha bar checker cell size
 		float borderThickness{ 1.f };    // 0 disables the region borders
 		float markerSize{ 12.f };        // saturation / value marker size
 		float fontSize{ 16.f };          // initial size. Edit RefHexText().fontSize and Commit after BeginInit.
-		bool alphaEnabled{ true };
+		bool alphaEnabled{ true };       // false forces opaque colors, including on layout changes
 		bool showHexText{ true };
 		bool callbackWhenDragging{};     // true: onChanged also fires while dragging
 		Paddings paddings{ 12, 12, 12, 12 };
@@ -30,17 +31,15 @@ namespace xx {
 		RGBA8 checkerColor0{ RGBA8_White }, checkerColor1{ 204, 204, 204, 255 };
 		void (*onStateChanged)(ColorPicker&, UIState){};
 
-		// Current color and its HSV components, all in 0 ~ 1. alphaValue is the color
-		// alpha; Node::alpha stays the control's opacity.
-		// Read them directly; change them through SetColor / SetHSV.
+		// Straight RGBA8 and normalized HSV / alpha. Node::alpha is the control opacity.
+		// Read these fields directly and change them through SetColor / SetHSV.
 		RGBA8 color{ RGBA8_White };
 		double hue{}, saturation{}, value{}, alphaValue{ 1 };
 
-		std::function<void(RGBA8)> onChanged = [](RGBA8 c) {
-			printf("ColorPicker changed. color = %d, %d, %d, %d\n", c.r, c.g, c.b, c.a);
-		};
-		// Assign before Init, or call FillTransRecursive afterwards: the hex label caches its text.
-		std::function<std::string(RGBA8)> colorToString = [](RGBA8 c) { return ToHex(c, false); };
+		std::function<void(RGBA8)> onChanged;
+		// Empty uses #RRGGBB or #RRGGBBAA according to alphaEnabled.
+		// Assign before Init or call FillTransRecursive after changing the formatter.
+		std::function<std::string(RGBA8)> colorToString;
 
 		static RGBA8 FromHSV(double h_, double s_, double v_, double a_ = 1);
 		static void ToHSV(RGBA8 c_, double& h_, double& s_, double& v_);
@@ -55,7 +54,7 @@ namespace xx {
 		ColorPicker& Commit();
 		ColorPicker& SetColorplus(float v);
 
-		// Silent setters only update the fields; the Ex forms also refresh and notify.
+		// Silent setters only update fields. Ex refreshes and notifies on an RGBA8 change.
 		ColorPicker& SetColor(RGBA8 color_);
 		ColorPicker& SetColorEx(RGBA8 color_);
 		// A negative alpha keeps the current one.
@@ -63,14 +62,19 @@ namespace xx {
 		ColorPicker& SetHSVEx(double h_, double s_, double v_, double a_ = -1);
 
 		RGBA8 GetColor() const { return color; }
-		std::string GetColorText() const { return colorToString(color); }
+		std::string GetColorText() const { return colorToString ? colorToString(color) : ToHex(color, alphaEnabled); }
+		// Minimum size with one local unit of usable space per region.
+		XY GetMinSize() const;
 
+		// Click to edit or copy hex. Enter applies RGB (keeps alpha) or RGBA.
+		// Escape or focus loss cancels the edit.
 		Label& RefHexText() { return At<Label>(0); }
 		Scale9& RefBackground() { return background; }
 
 		void SetFocus() override;
 		bool CanYieldFocus() const override { return dragging == Parts::None && InteractionNode::CanYieldFocus(); }
-		virtual int32_t OnMouseDown(int32_t btnId_) override;
+		int32_t OnMouseDown(int32_t btnId_) override;
+		int32_t OnMouseUp(int32_t btnId_) override;
 		int32_t OnMouseMove() override;
 		int32_t Update() override;
 		void ApplyLayout() override;
@@ -79,6 +83,8 @@ namespace xx {
 
 	private:
 		enum class Parts : int32_t { None, SV, Hue, Alpha };
+		struct HexEditor;
+		Weak<TextInput> editor;
 
 		Parts dragging{ Parts::None };
 		RGBA8 colorBak{ RGBA8_White };
@@ -91,8 +97,13 @@ namespace xx {
 		bool layoutValid{};
 
 		Parts HitTest(XY localPos_) const;
+		float HexHeight() const;
+		bool CanShowHex() const;
 		void Layout();
+		bool UpdateHexText();
+		void EditHex();
 		void SyncColor();
+		void NotifyChanged(RGBA8 previous);
 		void MousePos2Value();
 		void DragEnd();
 	};
