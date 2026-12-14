@@ -316,11 +316,11 @@ namespace ui_input_smoke {
                 appearance->frame.uvRect = { 0, 0, 16, 16 };
                 appearance->textureScale = { 3, 3 };
                 appearance->center = { 2, 2, 2, 2 };
-                appearance->color = xx::RGBA8_White;
+                appearance->color = 0xFFFFFF_rgb;
             }
             cfg.onStateChanged = [](xx::Slider& s, xx::UIState state) {
-                s.RefBackground().s9.color = state == xx::UIState::Disabled ? xx::RGBA8_Blue
-                    : state == xx::UIState::Highlight ? xx::RGBA8_Green : xx::RGBA8_Red;
+                s.RefBackground().s9.color = state == xx::UIState::Disabled ? 0x0000FF_rgb
+                    : state == xx::UIState::Highlight ? 0x00FF00_rgb : 0xFF0000_rgb;
             };
             auto hoverRoot = xx::MakeShared<xx::Node>();
             hoverRoot->InitRoot(1);
@@ -329,8 +329,8 @@ namespace ui_input_smoke {
             hoveredSlider->Init(20, { 600, 100 }, 0, 80, 20, 160, 20, 0.25, cfg);
             int changes{};
             hoveredSlider->onChanged = [&](double) { ++changes; };
-            auto normal = [&] { return hoveredSlider->RefBackground().s9.color == xx::RGBA8_Red; };
-            auto highlighted = [&] { return hoveredSlider->RefBackground().s9.color == xx::RGBA8_Green; };
+            auto normal = [&] { return hoveredSlider->RefBackground().s9.color == 0xFF0000_rgb; };
+            auto highlighted = [&] { return hoveredSlider->RefBackground().s9.color == 0x00FF00_rgb; };
             auto scheduled = [&] {
                 int count{};
                 for (auto& slot : game.uiAutoUpdates) if (slot.TryGetPointer() == hoveredSlider.pointer) ++count;
@@ -397,7 +397,7 @@ namespace ui_input_smoke {
             game.UpdateUI();
             game.HandleMouseMove({ 650, 140 });
             check(scheduled() == 0 && !hoveredSlider->focused && !owns(hoveredSlider)
-                && hoveredSlider->RefBackground().s9.color == xx::RGBA8_Blue,
+                && hoveredSlider->RefBackground().s9.color == 0x0000FF_rgb,
                 "disabled slider releases hover and stays disabled after focus loss");
             hoveredSlider->SetEnabledRecursive(true);
             hoveredSlider->FillTransRecursive();
@@ -409,7 +409,7 @@ namespace ui_input_smoke {
             hoveredSlider->FillTransRecursive();
             game.UpdateUI();
             check(captured && scheduled() == 0 && !hoveredSlider->blockMoving && !owns(hoveredSlider)
-                && hoveredSlider->RefBackground().s9.color == xx::RGBA8_Blue,
+                && hoveredSlider->RefBackground().s9.color == 0x0000FF_rgb,
                 "disabling a captured slider ends the drag and preserves its disabled appearance");
             game.HandleMouseButtonReleased(GLFW_MOUSE_BUTTON_LEFT);
             hoveredSlider->SetEnabledRecursive(true);
@@ -538,7 +538,7 @@ namespace ui_input_smoke {
                 appearance->frame.uvRect = { 0, 0, 16, 16 };
                 appearance->textureScale = { 3, 3 };
                 appearance->center = { 2, 2, 2, 2 };
-                appearance->color = xx::RGBA8_White;
+                appearance->color = 0xFFFFFF_rgb;
             }
             testScrollbar.scrollBarColorplus = 0.35f;
             testScrollbar.onBarStateChanged = [](xx::ScrollBarBase& bar, xx::UIState state) {
@@ -589,7 +589,7 @@ namespace ui_input_smoke {
                 && view->barDefaults.scrollBarHorizontalAlpha == 1.f && view->barDefaults.scrollBarVerticalAlpha == 1.f,
                 "scrollbar dimensions and opacity begin unset with defaults captured by the view");
             game.uiDefaults.scrollView.scrollBarWidth = 7.f;
-            game.uiDefaults.scrollView.scrollBarTrack.color = xx::RGBA8_Blue;
+            game.uiDefaults.scrollView.scrollBarTrack.color = 0x0000FF_rgb;
             check(&view->SetHorizontalScrollBarAlpha(0.4f) == view.pointer
                 && &view->SetVerticalScrollBarAlpha(0.7f) == view.pointer
                 && !view->scrollBars[0] && !view->scrollBars[1],
@@ -606,7 +606,7 @@ namespace ui_input_smoke {
                 && horizontal->children.len == 2 && vertical->children.len == 2
                 && almostEqual(horizontal->size.y, 12.f) && almostEqual(vertical->size.x, 12.f),
                 "both scrollbars use the initial thickness and contain a track and a separate thumb");
-            check(vertical->RefTrack().s9.color == xx::RGBA8_White && horizontal->RefTrack().s9.color == xx::RGBA8_White,
+            check(vertical->RefTrack().s9.color == 0xFFFFFF_rgb && horizontal->RefTrack().s9.color == 0xFFFFFF_rgb,
                 "creating a scrollbar later still uses the view's initial colors");
             game.uiDefaults.scrollView = testScrollbar;
             check(horizontal->position.x + horizontal->size.x <= vertical->position.x + 0.05f
@@ -688,23 +688,23 @@ namespace ui_input_smoke {
                 leaveBars();
                 for (auto* appearance : { &bordered.background, &bordered.scrollBarTrack, &bordered.scrollBarThumb }) {
                     appearance->borderFrame.uvRect = { 41, 43, 48, 48 };
-                    appearance->borderColor = { 80, 120, 160, 100 };
+                    appearance->borderColor = WithAlpha(0x5078A0_rgb, 100);
                 }
                 bordered.onBarStateChanged = [](xx::ScrollBarBase& bar, xx::UIState state) {
                     bar.RefThumb().s9.borderColor = state == xx::UIState::Highlight
-                        ? xx::RGBA8_Green : xx::RGBA8{ 80, 120, 160, 100 };
+                        ? 0x00FF00_rgb : WithAlpha(0x5078A0_rgb, 100);
                 };
                 view->SetDefaults(bordered);
                 auto borderApplied = view->RefBackground().s9.borderFrame.uvRect.x == 41
-                    && view->RefBackground().s9.borderColor == xx::RGBA8{ 80, 120, 160, 100 };
+                    && view->RefBackground().s9.borderColor == WithAlpha(0x5078A0_rgb, 100);
                 for (auto* bar : { horizontal.pointer, vertical.pointer }) {
                     borderApplied = borderApplied && bar->RefTrack().s9.borderFrame.uvRect.x == 41
                         && bar->RefThumb().s9.borderFrame.uvRect.x == 41
-                        && bar->RefTrack().s9.borderColor == xx::RGBA8{ 80, 120, 160, 100 };
+                        && bar->RefTrack().s9.borderColor == WithAlpha(0x5078A0_rgb, 100);
                 }
                 moveOnBar(*horizontal, horizontal->size * 0.5f);
-                borderApplied = borderApplied && horizontal->RefThumb().s9.borderColor == xx::RGBA8_Green
-                    && vertical->RefThumb().s9.borderColor == xx::RGBA8{ 80, 120, 160, 100 };
+                borderApplied = borderApplied && horizontal->RefThumb().s9.borderColor == 0x00FF00_rgb
+                    && vertical->RefThumb().s9.borderColor == WithAlpha(0x5078A0_rgb, 100);
                 view->SetDefaults(testScrollbar);
                 leaveBars();
                 view->FillTransRecursive();
@@ -721,9 +721,9 @@ namespace ui_input_smoke {
                 leaveBars();
                 auto& background = view->RefBackground();
                 auto originalTrack = horizontal->RefTrack().s9.color;
-                testScrollbar.scrollBarTrack.color = xx::RGBA8_Red;
+                testScrollbar.scrollBarTrack.color = 0xFF0000_rgb;
                 testScrollbar.scrollBarHeight = 14.f;
-                testScrollbar.background.color = xx::RGBA8_Green;
+                testScrollbar.background.color = 0x00FF00_rgb;
                 view->Draw();
                 tick();
                 check(!view->scrollBarsDirty && almostEqual(horizontal->size.y, 12.f)
@@ -744,33 +744,33 @@ namespace ui_input_smoke {
                 view->Draw();
                 auto explicitRefreshApplied = !view->scrollBarsDirty
                     && almostEqual(horizontal->size.y, 14.f)
-                    && horizontal->RefTrack().s9.color == xx::RGBA8_Red
-                    && background.s9.color == xx::RGBA8_Green;
-                testScrollbar.background.color = xx::RGBA8_Blue;
+                    && horizontal->RefTrack().s9.color == 0xFF0000_rgb
+                    && background.s9.color == 0x00FF00_rgb;
+                testScrollbar.background.color = 0x0000FF_rgb;
                 view->scrollBarsDirty = true;
                 view->Draw();
-                check(view->scrollBarsDirty && background.s9.color == xx::RGBA8_Green,
+                check(view->scrollBarsDirty && background.s9.color == 0x00FF00_rgb,
                     "Draw leaves pending scrollbar layout and background state unchanged");
                 game.UpdateUILayout();
                 check(explicitRefreshApplied && !view->scrollBarsDirty
                     && almostEqual(horizontal->size.y, 14.f)
-                    && horizontal->RefTrack().s9.color == xx::RGBA8_Red
-                    && background.s9.color == xx::RGBA8_Green,
+                    && horizontal->RefTrack().s9.color == 0xFF0000_rgb
+                    && background.s9.color == 0x00FF00_rgb,
                     "SetDefaults refreshes background and bars while scrollbar layout alone preserves the background");
 
-                testScrollbar.background.color = xx::RGBA8_Yellow;
+                testScrollbar.background.color = 0xFFFF00_rgb;
                 view->SetHorizontalScrollBarAlpha(0.75f);
-                auto backgroundUnchanged = !view->scrollBarsDirty && background.s9.color == xx::RGBA8_Green;
+                auto backgroundUnchanged = !view->scrollBarsDirty && background.s9.color == 0x00FF00_rgb;
                 auto oldPosition = view->children[0]->position;
                 auto moved = view->UpdateContentPosition({ oldPosition.x == 0.f ? -1.f : 0.f, oldPosition.y });
                 backgroundUnchanged = backgroundUnchanged && moved
-                    && !view->scrollBarsDirty && background.s9.color == xx::RGBA8_Green;
+                    && !view->scrollBarsDirty && background.s9.color == 0x00FF00_rgb;
                 view->UpdateContentPosition(oldPosition);
                 view->SetHorizontalScrollBarAlpha(1.f);
                 view->SetDefaults(testScrollbar);
                 view->Draw();
                 check(backgroundUnchanged && !view->scrollBarsDirty
-                    && background.s9.color == xx::RGBA8_Yellow,
+                    && background.s9.color == 0xFFFF00_rgb,
                     "scrollbar setters and content movement preserve the background until SetDefaults");
                 scrollbarRoot->Resize(scrollbarRoot->scale);
                 game.UpdateUILayout();
@@ -808,8 +808,8 @@ namespace ui_input_smoke {
                 defaults.scrollBarHeight = 16.f;
                 defaults.scrollBarHorizontalAlpha = 0.55f;
                 defaults.scrollBarVerticalAlpha = 0.65f;
-                defaults.scrollBarTrack.color = { 40, 80, 120, 192 };
-                defaults.scrollBarThumb.color = { 160, 200, 240, 160 };
+                defaults.scrollBarTrack.color = WithAlpha(0x285078_rgb, 192);
+                defaults.scrollBarThumb.color = WithAlpha(0xA0C8F0_rgb, 160);
                 defaults.scrollBarColorplus = 0.2f;
                 defaults.onBarStateChanged = [](xx::ScrollBarBase& bar, xx::UIState state) {
                     using enum xx::UIState;
@@ -846,8 +846,8 @@ namespace ui_input_smoke {
                 defaults.onBarStateChanged = [](xx::ScrollBarBase& bar, xx::UIState state) {
                     using enum xx::UIState;
                     bar.SetColorplus(state == Highlight ? 2.f : state == Disabled ? .8f : 1.f);
-                    bar.RefTrack().s9.color = state == Disabled ? xx::RGBA8_Blue : xx::RGBA8{ 40, 80, 120, 192 };
-                    bar.RefThumb().s9.color = state == Disabled ? xx::RGBA8_Red : xx::RGBA8{ 160, 200, 240, 160 };
+                    bar.RefTrack().s9.color = state == Disabled ? 0x0000FF_rgb : WithAlpha(0x285078_rgb, 192);
+                    bar.RefThumb().s9.color = state == Disabled ? 0xFF0000_rgb : WithAlpha(0xA0C8F0_rgb, 160);
                 };
                 view->SetDefaults(defaults);
                 leaveBars();
@@ -858,8 +858,8 @@ namespace ui_input_smoke {
                 view->FillTransRecursive();
                 tick();
                 stateBrightness = stateBrightness && brightnessIs(*horizontal, 0.6f)
-                    && horizontal->RefTrack().s9.color == xx::RGBA8_Blue
-                    && horizontal->RefThumb().s9.color == xx::RGBA8_Red;
+                    && horizontal->RefTrack().s9.color == 0x0000FF_rgb
+                    && horizontal->RefThumb().s9.color == 0xFF0000_rgb;
                 view->SetEnabledRecursive(true);
                 view->FillTransRecursive();
                 tick();
@@ -873,8 +873,8 @@ namespace ui_input_smoke {
                     bars.scrollBarHeight = state == Highlight ? 20.f : state == Disabled ? 12.f : 16.f;
                     bars.scrollBarHorizontalAlpha = state == Highlight ? .85f : state == Disabled ? .3f : .55f;
                     bars.scrollBarVerticalAlpha = state == Highlight ? .95f : state == Disabled ? .4f : .65f;
-                    view.RefBackground().s9.color = state == Highlight ? xx::RGBA8_Green
-                        : state == Disabled ? xx::RGBA8_Blue : xx::RGBA8_White;
+                    view.RefBackground().s9.color = state == Highlight ? 0x00FF00_rgb
+                        : state == Disabled ? 0x0000FF_rgb : 0xFFFFFF_rgb;
                 };
                 view->SetDefaults(defaults);
                 view->scrollBarWidth = view->scrollBarHeight = -1.f;
@@ -884,7 +884,7 @@ namespace ui_input_smoke {
                 tick();
                 auto disabledAppearanceApplied = almostEqual(horizontal->size.y, 12.f)
                     && almostEqual(vertical->size.x, 18.f) && alphaIs(*horizontal, 0.3f)
-                    && alphaIs(*vertical, 0.4f) && view->RefBackground().s9.color == xx::RGBA8_Blue;
+                    && alphaIs(*vertical, 0.4f) && view->RefBackground().s9.color == 0x0000FF_rgb;
                 view->SetEnabledRecursive(true);
                 tick();
                 auto normalAppearanceRestored = almostEqual(horizontal->size.y, 16.f)
@@ -894,7 +894,7 @@ namespace ui_input_smoke {
                 tick();
                 auto highlightAppearanceApplied = almostEqual(horizontal->size.y, 20.f)
                     && almostEqual(vertical->size.x, 28.f) && alphaIs(*horizontal, 0.85f)
-                    && alphaIs(*vertical, 0.95f) && view->RefBackground().s9.color == xx::RGBA8_Green;
+                    && alphaIs(*vertical, 0.95f) && view->RefBackground().s9.color == 0x00FF00_rgb;
                 leaveBars();
                 check(disabledAppearanceApplied && normalAppearanceRestored && highlightAppearanceApplied
                     && almostEqual(horizontal->size.y, 16.f) && almostEqual(vertical->size.x, 22.f),
@@ -909,12 +909,12 @@ namespace ui_input_smoke {
                 defaults.scrollBarHeight = 18.f;
                 defaults.scrollBarHorizontalAlpha = 0.45f;
                 defaults.scrollBarVerticalAlpha = 0.75f;
-                defaults.scrollBarThumb.color = xx::RGBA8_Yellow;
+                defaults.scrollBarThumb.color = 0xFFFF00_rgb;
                 view->SetDefaults(defaults);
                 tick();
                 check(almostEqual(vertical->size.x, 30.f) && almostEqual(horizontal->size.y, 18.f)
                     && alphaIs(*horizontal, 0.25f) && alphaIs(*vertical, 0.75f)
-                    && vertical->RefThumb().s9.color == xx::RGBA8_Yellow,
+                    && vertical->RefThumb().s9.color == 0xFFFF00_rgb,
                     "overriding one axis dimension and opacity preserves defaults on the other axis");
 
                 auto replacement = testScrollbar;
@@ -922,7 +922,7 @@ namespace ui_input_smoke {
                 replacement.scrollBarHeight = 19.f;
                 replacement.scrollBarHorizontalAlpha = 0.8f;
                 replacement.scrollBarVerticalAlpha = 0.3f;
-                replacement.scrollBarTrack.color = xx::RGBA8_Green;
+                replacement.scrollBarTrack.color = 0x00FF00_rgb;
                 game.uiDefaults.scrollView = replacement;
                 view->scrollBarsDirty = true;
                 tick();
@@ -935,7 +935,7 @@ namespace ui_input_smoke {
                 tick();
                 check(almostEqual(vertical->size.x, 30.f) && almostEqual(horizontal->size.y, 19.f)
                     && alphaIs(*horizontal, 0.25f) && alphaIs(*vertical, 0.3f)
-                    && horizontal->RefTrack().s9.color == xx::RGBA8_Green
+                    && horizontal->RefTrack().s9.color == 0x00FF00_rgb
                     && view->barDefaults.scrollBarWidth == replacement.scrollBarWidth,
                     "updating the view defaults refreshes scrollbar properties and retains explicit overrides");
                 clearOverrides();
@@ -951,24 +951,24 @@ namespace ui_input_smoke {
                 customScrollbar.scrollBarHeight = 20.f;
                 customScrollbar.scrollBarHorizontalAlpha = 0.6f;
                 customScrollbar.scrollBarVerticalAlpha = 0.4f;
-                customScrollbar.scrollBarTrack.color = xx::RGBA8_Red;
-                customScrollbar.scrollBarThumb.color = xx::RGBA8_Blue;
+                customScrollbar.scrollBarTrack.color = 0xFF0000_rgb;
+                customScrollbar.scrollBarThumb.color = 0x0000FF_rgb;
                 customScrollbar.scrollBarTrack.textureScale = { 2.f, 4.f };
                 view->SetDefaults(customScrollbar);
                 tick();
                 check(view->barDefaults.scrollBarWidth == customScrollbar.scrollBarWidth
                     && almostEqual(vertical->size.x, 26.f) && almostEqual(horizontal->size.y, 20.f)
                     && alphaIs(*horizontal, 0.6f) && alphaIs(*vertical, 0.4f)
-                    && horizontal->RefTrack().s9.color == xx::RGBA8_Red
-                    && vertical->RefThumb().s9.color == xx::RGBA8_Blue
+                    && horizontal->RefTrack().s9.color == 0xFF0000_rgb
+                    && vertical->RefThumb().s9.color == 0x0000FF_rgb
                     && horizontal->RefTrack().s9.texScale == xx::XY{ 2.f, 4.f },
                     "a view can set independent scrollbar dimensions opacity colors and nine-slice settings");
                 defaults.scrollBarWidth = 31.f;
-                defaults.scrollBarTrack.color = xx::RGBA8_Green;
+                defaults.scrollBarTrack.color = 0x00FF00_rgb;
                 view->scrollBarsDirty = true;
                 tick();
                 check(almostEqual(vertical->size.x, 26.f)
-                    && horizontal->RefTrack().s9.color == xx::RGBA8_Red,
+                    && horizontal->RefTrack().s9.color == 0xFF0000_rgb,
                     "the applied configuration is unaffected by changes to other defaults");
                 view->SetVerticalScrollBarEnabled(true, 34.f).SetHorizontalScrollBarAlpha(0.2f);
                 check(almostEqual(vertical->size.x, 34.f) && almostEqual(horizontal->size.y, 20.f)
@@ -980,7 +980,7 @@ namespace ui_input_smoke {
                     && almostEqual(vertical->size.x, 34.f) && almostEqual(horizontal->size.y, 18.f)
                     && alphaIs(*horizontal, 0.2f) && alphaIs(*vertical, 0.75f),
                     "restoring the original view defaults preserves explicit per-axis overrides");
-                check(defaults.scrollBarTrack.color == xx::RGBA8_Green && defaults.scrollBarThumb.color == xx::RGBA8_Yellow
+                check(defaults.scrollBarTrack.color == 0x00FF00_rgb && defaults.scrollBarThumb.color == 0xFFFF00_rgb
                     && game.uiDefaults.slider.bar.color == sliderTrackColor
                     && game.uiDefaults.slider.block.color == sliderThumbColor,
                     "per-view scrollbar styling does not mutate the source defaults or Slider appearance");
@@ -1026,7 +1026,7 @@ namespace ui_input_smoke {
                     track.frame.uvRect.x = highlight ? 17 : 3;
                     thumb.frame.uvRect.x = highlight ? 19 : 5;
                     track.texScale = highlight ? xx::XY{ 2, 4 } : xx::XY{ 3, 3 };
-                    thumb.color = highlight ? xx::RGBA8_Red : xx::RGBA8_White;
+                    thumb.color = highlight ? 0xFF0000_rgb : 0xFFFFFF_rgb;
                 };
                 view->SetDefaults(defaults);
                 leaveBars();
@@ -1035,14 +1035,14 @@ namespace ui_input_smoke {
                     && horizontal->RefTrack().s9.frame.uvRect.x == 17
                     && horizontal->RefThumb().s9.frame.uvRect.x == 19
                     && horizontal->RefTrack().s9.texScale == xx::XY{ 2, 4 }
-                    && horizontal->RefThumb().s9.color == xx::RGBA8_Red
+                    && horizontal->RefThumb().s9.color == 0xFF0000_rgb
                     && vertical->RefTrack().s9.frame.uvRect.x == 3,
                     "scrollbar hover switches complete track and thumb appearance independently for each axis");
                 pressThumb(*horizontal);
                 moveOnBar(*horizontal, { horizontal->size.x + 100, -100 });
                 check(owns(horizontal) && horizontal->dragging && horizontal->focused
                     && horizontal->RefTrack().s9.frame.uvRect.x == 17
-                    && horizontal->RefThumb().s9.color == xx::RGBA8_Red,
+                    && horizontal->RefThumb().s9.color == 0xFF0000_rgb,
                     "scrollbar capture keeps highlighted track and thumb after dragging outside");
                 releaseDrag();
                 check(!horizontal->focused
@@ -1353,7 +1353,7 @@ namespace ui_input_smoke {
                 appearance->frame.uvRect = { 0, 0, 16, 16 };
                 appearance->textureScale = { 3, 3 };
                 appearance->center = { 2, 2, 2, 2 };
-                appearance->color = xx::RGBA8_White;
+                appearance->color = 0xFFFFFF_rgb;
             }
             inertiaScrollbar.scrollBarColorplus = 0.35f;
             inertiaScrollbar.onBarStateChanged = [](xx::ScrollBarBase& bar, xx::UIState state) {
@@ -1678,21 +1678,21 @@ namespace ui_input_smoke {
                 initText(result.dropDownList);
                 initText(result.dropDownListItem);
                 initText(result.slider);
-                result.dropDownListItem.textColor = result.dropDownListItem.markerColor = xx::RGBA8_White;
-                result.dropDownListItem.selectedMarkerColor = xx::RGBA8_Green;
-                result.labelButton.background = result.dropDownList.background = makeAppearance(textureScale, xx::RGBA8_Red);
-                result.checkBox.background = result.slider.background = makeAppearance(textureScale, xx::RGBA8_White);
+                result.dropDownListItem.textColor = result.dropDownListItem.markerColor = 0xFFFFFF_rgb;
+                result.dropDownListItem.selectedMarkerColor = 0x00FF00_rgb;
+                result.labelButton.background = result.dropDownList.background = makeAppearance(textureScale, 0xFF0000_rgb);
+                result.checkBox.background = result.slider.background = makeAppearance(textureScale, 0xFFFFFF_rgb);
                 result.dropDownList.popup = result.scrollView.background = makeAppearance(textureScale, backgroundColor);
                 result.scrollView.backgroundPaddings = { 4, 4, 4, 4 };
-                result.slider.bar = makeAppearance(textureScale, xx::RGBA8_Blue);
-                result.slider.block = makeAppearance(textureScale, xx::RGBA8_Yellow);
+                result.slider.bar = makeAppearance(textureScale, 0x0000FF_rgb);
+                result.slider.block = makeAppearance(textureScale, 0xFFFF00_rgb);
                 xx::Frame icon;
                 icon.uvRect = { 0, 0, 8, 8 };
                 result.checkBox.icon0 = result.checkBox.icon1 = result.dropDownList.icon = result.dropDownListItem.icon = icon;
                 return result;
             };
-            auto firstDefaults = makeConfigDefaults(1, xx::RGBA8_Red);
-            auto secondDefaults = makeConfigDefaults(2, xx::RGBA8_Blue);
+            auto firstDefaults = makeConfigDefaults(1, 0xFF0000_rgb);
+            auto secondDefaults = makeConfigDefaults(2, 0x0000FF_rgb);
             firstDefaults.labelButton.font = makeFont(24);
             firstDefaults.checkBox.font = makeFont(36);
             firstDefaults.dropDownList.font = makeFont(40);
@@ -1701,42 +1701,42 @@ namespace ui_input_smoke {
             firstDefaults.labelButton.paddings = { 2, 4, 6, 8 };
             firstDefaults.checkBox.paddings = { 3, 5, 7, 9 };
             firstDefaults.dropDownList.paddings = { 4, 6, 8, 10 };
-            firstDefaults.labelButton.background.color = xx::RGBA8_Yellow;
-            firstDefaults.checkBox.background.color = xx::RGBA8_Green;
-            firstDefaults.dropDownList.background.color = xx::RGBA8_Yellow;
+            firstDefaults.labelButton.background.color = 0xFFFF00_rgb;
+            firstDefaults.checkBox.background.color = 0x00FF00_rgb;
+            firstDefaults.dropDownList.background.color = 0xFFFF00_rgb;
             firstDefaults.labelButton.onStateChanged = [](xx::LabelButton& b, xx::UIState state) {
-                b.RefBackground().s9.color = state == xx::UIState::Highlight ? xx::RGBA8_Blue : xx::RGBA8_Yellow;
+                b.RefBackground().s9.color = state == xx::UIState::Highlight ? 0x0000FF_rgb : 0xFFFF00_rgb;
             };
             firstDefaults.checkBox.onStateChanged = [](xx::CheckBox& b, xx::UIState state) {
                 bool highlight = state == xx::UIState::Highlight;
-                b.RefBackground().s9.color = highlight ? xx::RGBA8_White : xx::RGBA8_Green;
+                b.RefBackground().s9.color = highlight ? 0xFFFFFF_rgb : 0x00FF00_rgb;
                 b.icon0.uvRect = highlight ? xx::UVRect{ 32, 0, 16, 8 } : xx::UVRect{ 0, 0, 8, 8 };
                 b.icon1.uvRect = highlight ? xx::UVRect{ 48, 0, 16, 8 } : xx::UVRect{ 0, 0, 8, 8 };
                 b.RefCheckMark().size = highlight ? 86.f : 90.f;
                 b.RefText().position = highlight ? xx::XY{ 11, 9 } : xx::XY{ 9, 7 };
             };
             firstDefaults.dropDownList.onStateChanged = [](xx::DropDownList& b, xx::UIState state) {
-                b.RefBackground().s9.color = state == xx::UIState::Highlight ? xx::RGBA8_Blue : xx::RGBA8_Yellow;
+                b.RefBackground().s9.color = state == xx::UIState::Highlight ? 0x0000FF_rgb : 0xFFFF00_rgb;
             };
             firstDefaults.slider.onStateChanged = [](xx::Slider& s, xx::UIState state) {
                 bool highlight = state == xx::UIState::Highlight;
-                s.RefBackground().s9.color = highlight ? xx::RGBA8_Yellow : xx::RGBA8_Red;
-                s.RefFill().s9.color = highlight ? xx::RGBA8_Green : xx::RGBA8_Blue;
-                s.RefThumb().s9.color = highlight ? xx::RGBA8_Red : xx::RGBA8_Yellow;
+                s.RefBackground().s9.color = highlight ? 0xFFFF00_rgb : 0xFF0000_rgb;
+                s.RefFill().s9.color = highlight ? 0x00FF00_rgb : 0x0000FF_rgb;
+                s.RefThumb().s9.color = highlight ? 0xFF0000_rgb : 0xFFFF00_rgb;
                 s.RefCaption().position = highlight ? xx::XY{ 8, 6 } : xx::XY{ 40, 20 };
             };
-            secondDefaults.slider.bar.color = xx::RGBA8_Green;
-            secondDefaults.slider.block.color = xx::RGBA8_Blue;
+            secondDefaults.slider.bar.color = 0x00FF00_rgb;
+            secondDefaults.slider.block.color = 0x0000FF_rgb;
             game.uiDefaults = firstDefaults;
             auto configRoot = xx::MakeShared<xx::Node>();
             configRoot->InitRoot(1);
 
             {
-                auto presetDefaults = makeConfigDefaults(3, xx::RGBA8_Blue);
+                auto presetDefaults = makeConfigDefaults(3, 0x0000FF_rgb);
                 presetDefaults.font = makeFont(18);
-                presetDefaults.slider.bar.color = xx::RGBA8_Green;
-                presetDefaults.dropDownList.background.color = xx::RGBA8_Green;
-                auto presetAppearance = makeAppearance(3, xx::RGBA8_Blue);
+                presetDefaults.slider.bar.color = 0x00FF00_rgb;
+                presetDefaults.dropDownList.background.color = 0x00FF00_rgb;
+                auto presetAppearance = makeAppearance(3, 0x0000FF_rgb);
                 auto presetLabel = configRoot->Make<xx::Label>();
                 auto presetScale9 = configRoot->Make<xx::Scale9>();
                 auto presetButton = configRoot->Make<xx::Button>();
@@ -1747,7 +1747,7 @@ namespace ui_input_smoke {
                     presetButton->Clear();
                     presetSlider->Clear();
                     presetDropdown->Clear();
-                    presetLabel->Init(1, 0, 0, 20, xx::RGBA8_White, 1, presetDefaults.font).SetText("A");
+                    presetLabel->Init(1, 0, 0, 20, 0xFFFFFF_rgb, 1, presetDefaults.font).SetText("A");
                     presetScale9->Init(1, 0, 0, { 100, 80 }, presetAppearance.frame, presetAppearance.center,
                         presetAppearance.textureScale, presetAppearance.color);
                     presetButton->Init(1, 0, 0, { 100, 80 });
@@ -1756,11 +1756,11 @@ namespace ui_input_smoke {
                     presetDropdown->InitEnd();
                     check(game.uiDefaults.slider.font == firstDefaults.slider.font
                         && presetLabel->bmf == presetDefaults.font
-                        && presetScale9->s9.color == xx::RGBA8_Blue && presetScale9->s9.texScale == xx::XY{ 3, 3 }
+                        && presetScale9->s9.color == 0x0000FF_rgb && presetScale9->s9.texScale == xx::XY{ 3, 3 }
                         && presetButton->children.Empty()
-                        && presetSlider->RefFill().s9.color == xx::RGBA8_Green
+                        && presetSlider->RefFill().s9.color == 0x00FF00_rgb
                         && presetSlider->RefCaption().bmf == presetDefaults.slider.font
-                        && presetDropdown->RefBackground().s9.color == xx::RGBA8_Green
+                        && presetDropdown->RefBackground().s9.color == 0x00FF00_rgb
                         && presetDropdown->RefSelectedText().bmf == presetDefaults.dropDownList.font,
                         pass == 0 ? "Init preserves explicit presets and applies the supplied drawing inputs"
                             : "repeated Init preserves explicitly supplied appearance");
@@ -1810,7 +1810,7 @@ namespace ui_input_smoke {
                 auto& mark = local->RefCheckMark();
                 mark.position.x -= 2;
                 mark.size = { 16, 12 };
-                mark.color = xx::RGBA8_Green;
+                mark.color = 0x00FF00_rgb;
                 mark.z = 9;
                 auto& label = local->RefText();
                 label.bmf = makeFont(24);
@@ -1818,7 +1818,7 @@ namespace ui_input_smoke {
                 label.text = U"A";
                 label.z = 10;
                 auto& bg = local->RefBackground();
-                bg.Set(makeAppearance(1, xx::RGBA8_Blue));
+                bg.Set(makeAppearance(1, 0x0000FF_rgb));
                 bg.visible = false;
                 label.colorplus = 0;
                 local->onStateChanged = [](xx::CheckBox& box, xx::UIState state) {
@@ -1845,8 +1845,8 @@ namespace ui_input_smoke {
                 local->SetEnabledRecursive(false);
                 local->FillTransRecursive();
                 local->onClicked();
-                check(local->value && changes == 1 && !bg.visible && bg.s9.color == xx::RGBA8_Blue
-                    && label.colorplus == 4 && mark.colorplus == .5f && label.z == 10 && mark.z == 9 && mark.color == xx::RGBA8_Green
+                check(local->value && changes == 1 && !bg.visible && bg.s9.color == 0x0000FF_rgb
+                    && label.colorplus == 4 && mark.colorplus == .5f && label.z == 10 && mark.z == 9 && mark.color == 0x00FF00_rgb
                     && mark.position == xx::XY{ 118, 0 } && mark.worldSize == xx::XY{ 24, 18 },
                     "checkbox preserves local styling through focus loss, resize and a disabled click");
                 local->SetEnabledRecursive(true);
@@ -1867,7 +1867,7 @@ namespace ui_input_smoke {
                 local->FillTransRecursive();
                 check(!local->onStateChanged && local->RefCheckMark().z == 22 && local->RefCheckMark().frame.uvRect.x == 0
                     && local->RefText().bmf == preset.font && local->RefText().position == xx::XY{ 9, 7 }
-                    && local->RefBackground().s9.color == xx::RGBA8_Green,
+                    && local->RefBackground().s9.color == 0x00FF00_rgb,
                     "checkbox SetDefaults copies one preset and preserves subsequent local overrides");
                 local->SwapRemove();
             }
@@ -1882,7 +1882,7 @@ namespace ui_input_smoke {
                 auto& fill = local->RefFill();
                 auto& thumb = local->RefThumb();
                 auto& label = local->RefValueText();
-                track.Set(makeAppearance(1, xx::RGBA8_Blue));
+                track.Set(makeAppearance(1, 0x0000FF_rgb));
                 track.size = { 100, 8 };
                 fill.position.x -= 2;
                 fill.size.y = 4;
@@ -1890,7 +1890,7 @@ namespace ui_input_smoke {
                 label.z = 10;
                 label.bmf = makeFont(24);
                 label.fontSize = 12;
-                label.color = xx::RGBA8_Green;
+                label.color = 0x00FF00_rgb;
                 int formats{}, changes{};
                 local->valueToString = [&](double v) {
                     ++formats;
@@ -1908,7 +1908,7 @@ namespace ui_input_smoke {
                     "Commit lays out independent slider layers and UTF-8 text without firing a change");
                 local->SetFocus();
                 configRoot->FillTransRecursive();
-                check(formats == 1 && fill.s9.colorplus == 1.25f && label.color == xx::RGBA8_Green,
+                check(formats == 1 && fill.s9.colorplus == 1.25f && label.color == 0x00FF00_rgb,
                     "slider focus and parent layout preserve local styling and skip unchanged formatting");
                 local->SetValueEx(0);
                 check(changes == 1 && label.text == U"0%" && fill.size.x == 2 && thumb.position.x == 5,
@@ -1918,7 +1918,7 @@ namespace ui_input_smoke {
                 local->Resize(1.5f);
                 check(changes == 2 && formats == 3 && label.text == U"100%" && label.z == 10
                     && fill.size == xx::XY{ 94, 4 } && fill.s9.colorplus == 1.f && thumb.position.x == 97
-                    && thumb.worldSize == xx::XY{ 18, 18 } && track.s9.color == xx::RGBA8_Blue
+                    && thumb.worldSize == xx::XY{ 18, 18 } && track.s9.color == 0x0000FF_rgb
                     && track.worldSize == xx::XY{ 150, 12 } && styledSlider->RefFill().size.x == 5,
                     "custom slider geometry survives release, endpoint changes and scaling independently of shared defaults");
                 local->SwapRemove();
@@ -1926,7 +1926,7 @@ namespace ui_input_smoke {
             {
                 auto bare = configRoot->Make<xx::Slider>();
                 bare->BeginInit(4, 0, 0, 20, 0, 100, 0, 0);
-                auto appearance = makeAppearance(1, xx::RGBA8_White);
+                auto appearance = makeAppearance(1, 0xFFFFFF_rgb);
                 appearance.frame.tex = xx::MakeShared<xx::GLTexture>();
                 auto& fill = bare->RefFill();
                 fill.Set(appearance);
@@ -1950,7 +1950,7 @@ namespace ui_input_smoke {
                 defaults.slider.bar.textureScale = 4;
                 local->focused = true;
                 local->FillTransRecursive();
-                check(local->RefFill().size.x == 5 && local->RefFill().s9.color == xx::RGBA8_Green
+                check(local->RefFill().size.x == 5 && local->RefFill().s9.color == 0x00FF00_rgb
                     && local->RefThumb().z == 31 && local->RefCaption().chars.len == 1,
                     "SetDefaults copies the slider preset and callback while preserving subsequent local overrides");
                 local->SwapRemove();
@@ -1993,10 +1993,10 @@ namespace ui_input_smoke {
                 && checkbox->RefText().position == xx::XY{ 9, 7 }
                 && dropdown->RefSelectedText().position == xx::XY{ 10, 8 }
                 && styledSlider->RefCaption().position == xx::XY{ 40, 20 }
-                && labelButton->RefBackground().s9.color == xx::RGBA8_Yellow
-                && checkbox->RefBackground().s9.color == xx::RGBA8_Green
-                && dropdown->RefBackground().s9.color == xx::RGBA8_Yellow
-                && styledSlider->RefBackground().s9.color == xx::RGBA8_Red,
+                && labelButton->RefBackground().s9.color == 0xFFFF00_rgb
+                && checkbox->RefBackground().s9.color == 0x00FF00_rgb
+                && dropdown->RefBackground().s9.color == 0xFFFF00_rgb
+                && styledSlider->RefBackground().s9.color == 0xFF0000_rgb,
                 "each control applies independent paddings and backgrounds");
             auto fixedLabelButton = configRoot->Make<FontButton>();
             fixedLabelButton->Init(1, 0, 0, { 200, 80 }, U"A");
@@ -2060,10 +2060,10 @@ namespace ui_input_smoke {
                 control->FillTransRecursive();
                 return matches;
             };
-            check(highlightIs(labelButton.pointer, labelButton->RefBackground(), xx::RGBA8_Blue)
-                && highlightIs(checkbox.pointer, checkbox->RefBackground(), xx::RGBA8_White)
-                && highlightIs(dropdown.pointer, dropdown->RefBackground(), xx::RGBA8_Blue)
-                && highlightIs(styledSlider.pointer, styledSlider->RefBackground(), xx::RGBA8_Yellow),
+            check(highlightIs(labelButton.pointer, labelButton->RefBackground(), 0x0000FF_rgb)
+                && highlightIs(checkbox.pointer, checkbox->RefBackground(), 0xFFFFFF_rgb)
+                && highlightIs(dropdown.pointer, dropdown->RefBackground(), 0x0000FF_rgb)
+                && highlightIs(styledSlider.pointer, styledSlider->RefBackground(), 0xFFFF00_rgb),
                 "each control applies its own highlighted background through InteractionNode");
 
             {
@@ -2104,7 +2104,7 @@ namespace ui_input_smoke {
                 auto dark = normal;
                 dark.font = stateFont;
                 dark.paddings = { 7, 11, 13, 17 };
-                dark.background.color = xx::RGBA8_Red;
+                dark.background.color = 0xFF0000_rgb;
                 dark.colorplus = 0.25f;
                 auto stateRoot = configRoot->Make<xx::Node>();
                 stateRoot->Init(1, { 300, -300 }, 0, { 2, 3 });
@@ -2117,7 +2117,7 @@ namespace ui_input_smoke {
                     bool disabled = state == xx::UIState::Disabled;
                     static_cast<FontButton&>(b).ChangeFont(disabled);
                     b.SetColorplus(disabled ? .25f : .9f);
-                    b.RefBackground().s9.color = disabled ? xx::RGBA8_Red : xx::RGBA8_Yellow;
+                    b.RefBackground().s9.color = disabled ? 0xFF0000_rgb : 0xFFFF00_rgb;
                 };
                 control->Init(1, { 30, 40 }, 0.5f, 20, "AA", normal);
                 auto& label = control->RefText();
@@ -2251,7 +2251,7 @@ namespace ui_input_smoke {
                 probe->highlight.font = stateFont;
                 probe->highlight.paddings = { 5, 7, 9, 11 };
                 probe->highlight.icon.uvRect = { 64, 0, 16, 8 };
-                probe->highlight.background.color = xx::RGBA8_Blue;
+                probe->highlight.background.color = 0x0000FF_rgb;
                 probe->onStateChanged = [](xx::DropDownList& list, xx::UIState state) {
                     auto& self = static_cast<StyledDropdown&>(list);
                     self.SetAppearance(state == xx::UIState::Highlight ? self.highlight : self.normal);
@@ -2259,7 +2259,7 @@ namespace ui_input_smoke {
                 probe->InitEnd();
                 probe->focused = true;
                 probe->FillTransRecursive();
-                check(probe->RefBackground().s9.color == xx::RGBA8_Blue
+                check(probe->RefBackground().s9.color == 0x0000FF_rgb
                     && probe->RefArrow().frame.uvRect.x == 64
                     && probe->RefArrow().position == xx::XY{ 193, 9 }
                     && probe->RefSelectedText().bmf == stateFont
@@ -2281,33 +2281,33 @@ namespace ui_input_smoke {
             styledSlider->focused = true;
             styledSlider->FillTransRecursive();
             check(styledSlider->RefFill().size.x == 5
-                && styledSlider->RefFill().s9.color == xx::RGBA8_Green
-                && styledSlider->RefThumb().s9.color == xx::RGBA8_Red
+                && styledSlider->RefFill().s9.color == 0x00FF00_rgb
+                && styledSlider->RefThumb().s9.color == 0xFF0000_rgb
                 && styledSlider->RefCaption().bmf == firstDefaults.slider.font
                 && styledSlider->RefCaption().position == xx::XY{ 8, 6 },
                 "slider uses its copied callback and retains the initial font and minimum fill width");
             styledSlider->SetValue(.5).FillTransRecursive();
             check(styledSlider->RefFill().size.x == 50 && styledSlider->RefThumb().position.x == 70
-                && styledSlider->RefThumb().s9.color == xx::RGBA8_Red && styledSlider->RefThumb().z == 19
+                && styledSlider->RefThumb().s9.color == 0xFF0000_rgb && styledSlider->RefThumb().z == 19
                 && styledSlider->RefThumb().size == xx::XY{ 10, 10 },
                 "slider value updates preserve highlight and custom thumb geometry");
             styledSlider->focused = false;
             styledSlider->SetValue(0).FillTransRecursive();
             check(styledSlider->RefFill().size.x == 5
-                && styledSlider->RefFill().s9.color == xx::RGBA8_Blue
-                && styledSlider->RefThumb().s9.color == xx::RGBA8_Yellow
+                && styledSlider->RefFill().s9.color == 0x0000FF_rgb
+                && styledSlider->RefThumb().s9.color == 0xFFFF00_rgb
                 && styledSlider->RefCaption().position == xx::XY{ 40, 20 },
                 "slider mouse leave restores its normal bar block geometry and paddings");
 
             game.uiDefaults = secondDefaults;
             styledSlider->FillTransRecursive();
-            check(styledSlider->RefFill().size.x == 5 && styledSlider->RefFill().s9.color == xx::RGBA8_Blue
+            check(styledSlider->RefFill().size.x == 5 && styledSlider->RefFill().s9.color == 0x0000FF_rgb
                 && styledSlider->RefCaption().bmf == firstDefaults.slider.font && styledSlider->onStateChanged,
                 "changing the defaults after Init leaves the slider's drawing inputs and callback intact");
             styledSlider->SetDefaults(secondDefaults.slider).Commit();
             check(!styledSlider->onStateChanged && styledSlider->RefFill().size.x == 9
-                && styledSlider->RefFill().s9.color == xx::RGBA8_Green
-                && styledSlider->RefThumb().s9.color == xx::RGBA8_Blue
+                && styledSlider->RefFill().s9.color == 0x00FF00_rgb
+                && styledSlider->RefThumb().s9.color == 0x0000FF_rgb
                 && styledSlider->RefCaption().bmf == secondDefaults.slider.font
                 && styledSlider->RefBackground().s9.color == secondDefaults.slider.background.color,
                 "explicit SetDefaults replaces slider geometry, font and callback");
@@ -2325,11 +2325,11 @@ namespace ui_input_smoke {
             auto standaloneLabel = configRoot->Make<xx::Label>();
             standaloneLabel->Init(1, 0, 0, 20).SetText("AA");
             auto explicitLabel = configRoot->Make<xx::Label>();
-            explicitLabel->Init(1, 0, 0, 20, xx::RGBA8_White, 1, firstDefaults.checkBox.font).SetText("AA");
+            explicitLabel->Init(1, 0, 0, 20, 0xFFFFFF_rgb, 1, firstDefaults.checkBox.font).SetText("AA");
             auto overrideTarget = configRoot->Make<xx::Node>();
             game.uiDefaults = secondDefaults;
             layout.InitBegin(overrideTarget, 1, 0, 0, 200)
-                .Text(U"AA", 20, 0, xx::RGBA8_White, 1, xx::VAligns::Center, 0, standaloneFont).EndLine()
+                .Text(U"AA", 20, 0, 0xFFFFFF_rgb, 1, xx::VAligns::Center, 0, standaloneFont).EndLine()
                 .Text(U"AA", 20).InitEnd();
             game.uiDefaults = firstDefaults;
             check(standaloneLabel->bmf == standaloneFont
@@ -2346,26 +2346,26 @@ namespace ui_input_smoke {
             game.uiDefaults.font.Reset();
 
             auto defaultScale9 = configRoot->Make<xx::Scale9>();
-            auto scale9Appearance = makeAppearance(1, xx::RGBA8_Red);
+            auto scale9Appearance = makeAppearance(1, 0xFF0000_rgb);
             defaultScale9->Init(1, 0, 0, { 100, 80 }, scale9Appearance.frame, scale9Appearance.center,
                 scale9Appearance.textureScale, scale9Appearance.color);
             auto explicitScale9 = configRoot->Make<xx::Scale9>();
             auto explicitFrame = icon;
-            explicitScale9->Init(1, 0, 0, { 100, 80 }, explicitFrame, { 1, 1, 4, 4 }, { 4, 5 }, xx::RGBA8_Blue);
+            explicitScale9->Init(1, 0, 0, { 100, 80 }, explicitFrame, { 1, 1, 4, 4 }, { 4, 5 }, 0x0000FF_rgb);
             explicitFrame.uvRect.w = 32;
-            scale9Appearance.color = xx::RGBA8_Yellow;
+            scale9Appearance.color = 0xFFFF00_rgb;
             defaultScale9->FillTransRecursive();
-            check(defaultScale9->s9.color == xx::RGBA8_Red
+            check(defaultScale9->s9.color == 0xFF0000_rgb
                 && defaultScale9->s9.center.x == 2 && defaultScale9->s9.center.y == 2
                 && defaultScale9->s9.center.w == 2 && defaultScale9->s9.center.h == 2
                 && explicitScale9->s9.frame.uvRect.w == 8
                 && explicitScale9->s9.texScale == xx::XY{ 4, 5 }
-                && explicitScale9->s9.color == xx::RGBA8_Blue,
+                && explicitScale9->s9.color == 0x0000FF_rgb,
                 "Scale9 copies explicitly supplied drawing parameters as local snapshots");
             defaultScale9->Set(scale9Appearance.frame, scale9Appearance.center,
                 scale9Appearance.textureScale, scale9Appearance.color);
             defaultScale9->FillTrans();
-            check(defaultScale9->s9.color == xx::RGBA8_Yellow,
+            check(defaultScale9->s9.color == 0xFFFF00_rgb,
                 "Scale9 explicitly applies the changed local appearance through Set");
 
             auto styledScrollView = configRoot->Make<xx::ScrollView>();
@@ -2377,15 +2377,15 @@ namespace ui_input_smoke {
                 && viewBackground->inParentArea == false
                 && viewBackground->position == xx::XY{ -4, 84 }
                 && viewBackground->size == xx::XY{ 108, 88 }
-                && viewBackground->s9.color == xx::RGBA8_Red,
+                && viewBackground->s9.color == 0xFF0000_rgb,
                 "ScrollView draws its independently configured background outside the content clip");
             styledScrollView->SetDefaults(secondDefaults.scrollView);
-            check(viewBackground->s9.color == xx::RGBA8_Blue
+            check(viewBackground->s9.color == 0x0000FF_rgb
                 && viewBackground->size == xx::XY{ 108, 88 },
                 "ScrollView background follows explicitly applied defaults");
 
             {
-                auto backgroundConfig = makeConfigDefaults(1, xx::RGBA8_Red).scrollView;
+                auto backgroundConfig = makeConfigDefaults(1, 0xFF0000_rgb).scrollView;
                 backgroundConfig.colorplus = 0.72f;
                 backgroundConfig.onStateChanged = [](xx::ScrollView& view, xx::UIState state) {
                     view.SetColorplus(state == xx::UIState::Disabled ? 0.19f : 0.72f);
@@ -2419,16 +2419,16 @@ namespace ui_input_smoke {
                 auto backgroundView = backgroundRoot->Make<xx::ScrollView>();
                 backgroundView->Init(3, { 20, 30 }, { 0, 1 }, 1, { 100, 80 }, { 160, 120 }, backgroundConfig);
                 auto background = &backgroundView->RefBackground();
-                auto initializedBackground = background->s9.color == xx::RGBA8_Red;
-                backgroundConfig.background.color = xx::RGBA8_Green;
+                auto initializedBackground = background->s9.color == 0xFF0000_rgb;
+                backgroundConfig.background.color = 0x00FF00_rgb;
                 for (int i = 0; i < 3; ++i) backgroundView->Draw();
-                check(initializedBackground && background->s9.color == xx::RGBA8_Red,
+                check(initializedBackground && background->s9.color == 0xFF0000_rgb,
                     "ScrollView Draw preserves the background cache until an explicit refresh");
                 backgroundView->FillTrans();
-                check(background->s9.color == xx::RGBA8_Red, "layout does not reread the source ScrollView defaults");
+                check(background->s9.color == 0xFF0000_rgb, "layout does not reread the source ScrollView defaults");
                 backgroundView->SetDefaults(backgroundConfig);
                 backgroundView->Draw();
-                check(background->s9.color == xx::RGBA8_Green,
+                check(background->s9.color == 0x00FF00_rgb,
                     "ScrollView SetDefaults explicitly applies new background colors");
 
                 backgroundRoot->SetAlphaRecursive(0.5f);
@@ -2464,8 +2464,8 @@ namespace ui_input_smoke {
                         state == Disabled ? 0.3f : state == Highlight ? 0.6f : 0.8f;
                     auto padding = state == Disabled ? 8.f : state == Highlight ? 6.f : 4.f;
                     view.backgroundPaddings = { padding, padding, padding, padding };
-                    view.RefBackground().s9.color = state == Disabled ? xx::RGBA8_Yellow
-                        : state == Highlight ? xx::RGBA8_Blue : xx::RGBA8_Green;
+                    view.RefBackground().s9.color = state == Disabled ? 0xFFFF00_rgb
+                        : state == Highlight ? 0x0000FF_rgb : 0x00FF00_rgb;
                     view.SetColorplus(state == Disabled ? 0.19f : state == Highlight ? 1.2f : 0.72f);
                 };
                 backgroundConfig.scrollBarColorplus = 1.f;
@@ -2497,11 +2497,11 @@ namespace ui_input_smoke {
                         && verticalBar->RefThumb().s9.colorplus == barBrightness;
                 };
                 refreshViewState();
-                auto completeViewStates = viewStateIs(xx::RGBA8_Green, { 108, 88 }, 0.72f, 8.f, 0.8f, 0.4f);
+                auto completeViewStates = viewStateIs(0x00FF00_rgb, { 108, 88 }, 0.72f, 8.f, 0.8f, 0.4f);
                 backgroundView->selected = true;
                 refreshViewState();
                 completeViewStates = completeViewStates
-                    && viewStateIs(xx::RGBA8_Blue, { 112, 92 }, 1.2f, 10.f, 0.6f, 0.4f);
+                    && viewStateIs(0x0000FF_rgb, { 112, 92 }, 1.2f, 10.f, 0.6f, 0.4f);
                 auto horizontalBar = backgroundView->scrollBars[0].TryGetPointer();
                 auto verticalBar = backgroundView->scrollBars[1].TryGetPointer();
                 game.mousePos = horizontalBar->trans()(horizontalBar->size * 0.5f);
@@ -2514,7 +2514,7 @@ namespace ui_input_smoke {
                 check(independentBarHover && !horizontalBar->focused && verticalBar->focused
                     && horizontalBar->RefTrack().s9.colorplus == 0.4f
                     && verticalBar->RefTrack().s9.colorplus == 0.7f
-                    && background->s9.color == xx::RGBA8_Blue
+                    && background->s9.color == 0x0000FF_rgb
                     && horizontalBar->size.y == 10.f && verticalBar->size.x == 10.f,
                     "selected ScrollView keeps each scrollbar hover appearance independent of the view state");
                 game.mousePos = backgroundView->trans()({ -20, -20 });
@@ -2522,23 +2522,23 @@ namespace ui_input_smoke {
                 backgroundView->SetEnabledRecursive(false);
                 refreshViewState();
                 completeViewStates = completeViewStates
-                    && viewStateIs(xx::RGBA8_Yellow, { 116, 96 }, 0.19f, 12.f, 0.3f, 0.2f);
+                    && viewStateIs(0xFFFF00_rgb, { 116, 96 }, 0.19f, 12.f, 0.3f, 0.2f);
                 backgroundView->SetEnabledRecursive(true);
                 backgroundView->focused = true;
                 backgroundView->selected = false;
                 refreshViewState();
                 completeViewStates = completeViewStates
-                    && viewStateIs(xx::RGBA8_Blue, { 112, 92 }, 1.2f, 10.f, 0.6f, 0.4f);
+                    && viewStateIs(0x0000FF_rgb, { 112, 92 }, 1.2f, 10.f, 0.6f, 0.4f);
                 backgroundView->focused = false;
                 refreshViewState();
                 check(completeViewStates
-                    && viewStateIs(xx::RGBA8_Green, { 108, 88 }, 0.72f, 8.f, 0.8f, 0.4f),
+                    && viewStateIs(0x00FF00_rgb, { 108, 88 }, 0.72f, 8.f, 0.8f, 0.4f),
                     "ScrollView states select background scrollbar geometry and opacity while idle bars stay normal and disabled takes precedence");
                 backgroundView->SetHorizontalScrollBarEnabled(false).SetVerticalScrollBarEnabled(false);
 
-                auto replacementBackground = makeConfigDefaults(2, xx::RGBA8_Blue).scrollView;
+                auto replacementBackground = makeConfigDefaults(2, 0x0000FF_rgb).scrollView;
                 backgroundView->SetDefaults(replacementBackground);
-                auto immediateUpdates = background->s9.color == xx::RGBA8_Blue;
+                auto immediateUpdates = background->s9.color == 0x0000FF_rgb;
                 backgroundView->Resize({ -10, 40 }, { 2, 3 });
                 immediateUpdates = immediateUpdates && background->s9.pos == xx::XY{ -18, -212 };
                 backgroundRoot->Resize({ 100, -50 }, { 2, 2 });
@@ -2554,7 +2554,7 @@ namespace ui_input_smoke {
                 check(backgroundView->children.len == 2
                     && background != previousBackground.pointer
                     && background->s9.pos == xx::XY{ 64, -474 }
-                    && background->s9.color == xx::RGBA8_Blue,
+                    && background->s9.color == 0x0000FF_rgb,
                     "ScrollView reinitialization immediately prepares its replacement background");
             }
             auto baseButton = configRoot->Make<xx::Button>();
@@ -2565,42 +2565,42 @@ namespace ui_input_smoke {
             baseButton->SetEnabledRecursive(false);
             check(baseButton->children.Empty(), "Button state changes create no drawing children");
             game.uiDefaults = secondDefaults;
-            secondDefaults.dropDownList.popup.color = xx::RGBA8_Yellow;
+            secondDefaults.dropDownList.popup.color = 0xFFFF00_rgb;
             secondDefaults.dropDownList.popup.textureScale = 3;
             secondDefaults.dropDownListItem.font = makeFont(24);
             secondDefaults.dropDownListItem.paddings = { 1, 2, 3, 4 };
-            secondDefaults.dropDownListItem.textColor = xx::RGBA8_Blue;
-            secondDefaults.dropDownListItem.selectedMarkerColor = xx::RGBA8_Yellow;
-            check(defaultScale9->s9.color == xx::RGBA8_Yellow
-                && styledSlider->RefFill().s9.color == xx::RGBA8_Blue,
+            secondDefaults.dropDownListItem.textColor = 0x0000FF_rgb;
+            secondDefaults.dropDownListItem.selectedMarkerColor = 0xFFFF00_rgb;
+            check(defaultScale9->s9.color == 0xFFFF00_rgb
+                && styledSlider->RefFill().s9.color == 0x0000FF_rgb,
                 "replacing the defaults preserves existing Scale9 and Slider drawing inputs");
             defaultScale9->FillTransRecursive();
             explicitScale9->FillTransRecursive();
-            check(defaultScale9->s9.color == xx::RGBA8_Yellow
+            check(defaultScale9->s9.color == 0xFFFF00_rgb
                 && defaultScale9->s9.texScale == xx::XY{ 1, 1 }
-                && explicitScale9->s9.color == xx::RGBA8_Blue
+                && explicitScale9->s9.color == 0x0000FF_rgb
                 && explicitScale9->s9.texScale == xx::XY{ 4, 5 },
                 "Scale9 retains its local appearance after the default is replaced");
             defaultScale9->SetEnabledRecursive(false);
             defaultScale9->FillTransRecursive();
-            check(defaultScale9->s9.color == xx::RGBA8_Yellow
+            check(defaultScale9->s9.color == 0xFFFF00_rgb
                 && defaultScale9->s9.texScale == xx::XY{ 1, 1 },
                 "disabling drawing nodes leaves local inputs unchanged");
-            auto secondAppearance = makeAppearance(7, xx::RGBA8_White);
+            auto secondAppearance = makeAppearance(7, 0xFFFFFF_rgb);
             defaultScale9->Set(secondAppearance.frame, secondAppearance.center,
                 secondAppearance.textureScale, secondAppearance.color);
             defaultScale9->FillTrans();
-            check(defaultScale9->s9.color == xx::RGBA8_White
+            check(defaultScale9->s9.color == 0xFFFFFF_rgb
                 && defaultScale9->s9.texScale == xx::XY{ 7, 7 }
-                && explicitScale9->s9.color == xx::RGBA8_Blue
+                && explicitScale9->s9.color == 0x0000FF_rgb
                 && explicitScale9->s9.texScale == xx::XY{ 4, 5 },
                 "Scale9 explicitly applies a new local appearance independently of its applied defaults");
-            explicitScale9->Set(explicitFrame, { 1, 1, 4, 4 }, { 2, 4 }, xx::RGBA8_Green);
+            explicitScale9->Set(explicitFrame, { 1, 1, 4, 4 }, { 2, 4 }, 0x00FF00_rgb);
             explicitScale9->FillTrans();
             check(explicitScale9->s9.frame.uvRect.w == 32
-                && explicitScale9->s9.color == xx::RGBA8_Green
-                && secondAppearance.color == xx::RGBA8_White && secondAppearance.textureScale == xx::XY{ 7, 7 }
-                && defaultScale9->s9.color == xx::RGBA8_White && defaultScale9->s9.texScale == xx::XY{ 7, 7 },
+                && explicitScale9->s9.color == 0x00FF00_rgb
+                && secondAppearance.color == 0xFFFFFF_rgb && secondAppearance.textureScale == xx::XY{ 7, 7 }
+                && defaultScale9->s9.color == 0xFFFFFF_rgb && defaultScale9->s9.texScale == xx::XY{ 7, 7 },
                 "explicit Set updates one node without changing another node or its source appearance");
             delayed->SetTextFTR("A");
             check(delayed->RefText().bmf == firstDefaults.labelButton.font,
@@ -2614,8 +2614,8 @@ namespace ui_input_smoke {
                 "LabelButton text updates retain the copied configuration's font paddings and auto size");
             styledSlider->FillTransRecursive();
             check(styledSlider->RefFill().size.x == 5
-                && styledSlider->RefFill().s9.color == xx::RGBA8_Blue
-                && styledSlider->RefThumb().s9.color == xx::RGBA8_Yellow,
+                && styledSlider->RefFill().s9.color == 0x0000FF_rgb
+                && styledSlider->RefThumb().s9.color == 0xFFFF00_rgb,
                 "slider layout retains its initial geometry and drawing inputs");
             checkbox->FillTransRecursive();
             check(checkbox->RefText().bmf == firstDefaults.checkBox.font && checkbox->onStateChanged
@@ -2628,7 +2628,7 @@ namespace ui_input_smoke {
                 {
                     auto local = firstDefaults;
                     local.dropDownList.popup.borderFrame.uvRect = { 73, 0, 48, 48 };
-                    local.dropDownList.popup.borderColor = xx::RGBA8_Red;
+                    local.dropDownList.popup.borderColor = 0xFF0000_rgb;
                     dropdown->SetDefaults(local).FillTransRecursive();
                 }
                 dropdown->PopList();
@@ -2636,7 +2636,7 @@ namespace ui_input_smoke {
                 check(dropdown->RefPopupBackground().s9.color == firstDefaults.dropDownList.popup.color
                     && dropdown->RefPopupBackground().s9.texScale.x == 1
                     && dropdown->RefPopupBackground().s9.borderFrame.uvRect.x == 73
-                    && dropdown->RefPopupBackground().s9.borderColor == xx::RGBA8_Red
+                    && dropdown->RefPopupBackground().s9.borderColor == 0xFF0000_rgb
                     && capturedItem->RefText().bmf == firstDefaults.dropDownListItem.font,
                     "delayed dropdown popup and items retain local defaults after they leave scope");
                 dropdown->RefPopupDismissArea().onOutsideClicked();
@@ -2649,38 +2649,38 @@ namespace ui_input_smoke {
                         cfg.font = row.owner->RefSelectedText().bmf;
                         cfg.paddings = { 5, 7, 9, 11 };
                         cfg.icon.uvRect = { 70, 0, 16, 8 };
-                        cfg.textColor = cfg.selectedMarkerColor = xx::RGBA8_Red;
+                        cfg.textColor = cfg.selectedMarkerColor = 0xFF0000_rgb;
                     }
                     row.SetAppearance(cfg);
                 };
                 dropdown->SetDefaults(local).FillTransRecursive();
                 dropdown->PopList();
-                check(dropdown->RefPopupBackground().s9.color == xx::RGBA8_Yellow
+                check(dropdown->RefPopupBackground().s9.color == 0xFFFF00_rgb
                     && dropdown->RefPopupBackground().s9.texScale.x == 3
                     && dropdown->RefPopupBackground().s9.borderFrame.uvRect.data == 0,
                     "dropdown popup uses explicitly reassigned inputs independently from Scale9 defaults");
                 auto item = dropdown->ItemsAt(0);
                 check(item->RefText().bmf == secondDefaults.dropDownListItem.font
                     && item->RefSelectionMarker().position == xx::XY{ 4, 3 }
-                    && item->RefSelectionMarker().color == xx::RGBA8_Yellow
-                    && item->RefText().color == xx::RGBA8_Blue,
+                    && item->RefSelectionMarker().color == 0xFFFF00_rgb
+                    && item->RefText().color == 0x0000FF_rgb,
                     "dropdown items use their own font, paddings and marker colors");
                 item->SetHighLight(true);
-                check(item->RefText().color == xx::RGBA8_Red
+                check(item->RefText().color == 0xFF0000_rgb
                     && item->RefText().bmf == stateFont
                     && item->RefText().chars[0].uvRect.x == 23
                     && item->RefSelectionMarker().position == xx::XY{ 11, 9 }
                     && item->RefSelectionMarker().frame.uvRect.x == 70
-                    && item->RefSelectionMarker().color == xx::RGBA8_Red
+                    && item->RefSelectionMarker().color == 0xFF0000_rgb
                     && std::abs(item->RefSelectionMarker().fixedScale.x - 86.f / 16.f) < 0.001f,
                     "dropdown item hover applies its complete font glyph icon layout and selected marker style");
                 item->SetHighLight(false);
-                check(item->RefText().color == xx::RGBA8_Blue
+                check(item->RefText().color == 0x0000FF_rgb
                     && item->RefText().bmf == secondDefaults.dropDownListItem.font
                     && item->RefText().chars[0].uvRect.x == 0
                     && item->RefSelectionMarker().position == xx::XY{ 4, 3 }
                     && item->RefSelectionMarker().frame.uvRect.x == 0
-                    && item->RefSelectionMarker().color == xx::RGBA8_Yellow,
+                    && item->RefSelectionMarker().color == 0xFFFF00_rgb,
                     "dropdown item mouse leave restores all normal style fields without losing selection");
                 dropdown->RefPopupDismissArea().onOutsideClicked();
             }
@@ -2786,8 +2786,8 @@ namespace ui_input_smoke {
             }
             {
                 xx::UIDefaults defaults;
-                auto background = makeAppearance(1, xx::RGBA8_White);
-                defaults.FillSettings<1.f, 3.5f, .5f>(makeFont(), xx::RGBA8_White, background, { 2, 4, 2, 4 },
+                auto background = makeAppearance(1, 0xFFFFFF_rgb);
+                defaults.FillSettings<1.f, 3.5f, .5f>(makeFont(), 0xFFFFFF_rgb, background, { 2, 4, 2, 4 },
                     background, background, background, icon, icon, icon, icon);
                 auto box = configRoot->Make<xx::CheckBox>();
                 auto range = configRoot->Make<xx::Slider>();
@@ -2797,7 +2797,7 @@ namespace ui_input_smoke {
                 range->Init(1, 0, 0, 20, 20, 100, 20, .5, defaults.slider);
                 check(childBrightnessIs(box.pointer, .5f) && childBrightnessIs(range.pointer, 3.5f),
                     "FillSettings default callbacks apply initial disabled and selected states to every part");
-                defaults.FillSettings<1.f, 2.f, .5f>(makeFont(), xx::RGBA8_White, background, { 2, 4, 2, 4 },
+                defaults.FillSettings<1.f, 2.f, .5f>(makeFont(), 0xFFFFFF_rgb, background, { 2, 4, 2, 4 },
                     background, background, background, icon, icon, icon, icon);
                 box->enabled = true;
                 box->FillTransRecursive();
@@ -2821,7 +2821,7 @@ namespace ui_input_smoke {
                     auto& bg = c.RefBackground().s9;
                     bg.frame.uvRect.x = disabled ? 61 : 0;
                     bg.borderFrame.uvRect = { uint16_t(disabled ? 73 : highlighted ? 72 : 71), 0, 48, 48 };
-                    bg.borderColor = disabled ? xx::RGBA8_Blue : highlighted ? xx::RGBA8_Green : xx::RGBA8_Red;
+                    bg.borderColor = disabled ? 0x0000FF_rgb : highlighted ? 0x00FF00_rgb : 0xFF0000_rgb;
                 };
                 if constexpr (requires { control->SetDefaults(cfg); }) control->SetDefaults(cfg);
                 else {
@@ -2835,25 +2835,25 @@ namespace ui_input_smoke {
                 control->selected = control->focused = false;
                 control->SetEnabledRecursive(true);
                 control->FillTransRecursive();
-                auto passes = childBrightnessIs(control, .8f) && borderIs(71, xx::RGBA8_Red);
+                auto passes = childBrightnessIs(control, .8f) && borderIs(71, 0xFF0000_rgb);
                 control->selected = control->focused = true;
                 control->FillTransRecursive();
-                passes = passes && childBrightnessIs(control, 1.25f) && borderIs(72, xx::RGBA8_Green);
+                passes = passes && childBrightnessIs(control, 1.25f) && borderIs(72, 0x00FF00_rgb);
                 control->SetEnabledRecursive(false);
                 control->FillTransRecursive();
                 passes = passes && childBrightnessIs(control, .3f)
-                    && background.s9.frame.uvRect.x == 61 && borderIs(73, xx::RGBA8_Blue);
+                    && background.s9.frame.uvRect.x == 61 && borderIs(73, 0x0000FF_rgb);
                 control->SetEnabledRecursive(true);
                 control->FillTransRecursive();
-                passes = passes && childBrightnessIs(control, 1.25f) && borderIs(72, xx::RGBA8_Green);
+                passes = passes && childBrightnessIs(control, 1.25f) && borderIs(72, 0x00FF00_rgb);
                 control->selected = control->focused = false;
                 control->FillTransRecursive();
-                passes = passes && childBrightnessIs(control, .8f) && borderIs(71, xx::RGBA8_Red);
+                passes = passes && childBrightnessIs(control, .8f) && borderIs(71, 0xFF0000_rgb);
                 background.s9.borderFrame.Clear();
-                background.s9.borderColor = xx::RGBA8_White;
+                background.s9.borderColor = 0xFFFFFF_rgb;
                 control->FillTransRecursive();
                 check(passes && !background.s9.borderFrame && !background.s9.borderCacheValid
-                    && background.s9.borderColor == xx::RGBA8_White,
+                    && background.s9.borderColor == 0xFFFFFF_rgb,
                     std::format("{} applies each state brightness and border and clears removed borders", name));
             };
             checkControlStates(labelButton.pointer, firstDefaults.labelButton, labelButton->RefBackground(), "LabelButton");
@@ -2915,13 +2915,13 @@ namespace ui_input_smoke {
                 local.dropDownList.font = stateFont;
                 local.dropDownList.onStateChanged = [](xx::DropDownList& list, xx::UIState state) {
                     list.SetColorplus(state == xx::UIState::Disabled ? .3f : state == xx::UIState::Highlight ? 1.25f : .8f);
-                    list.SetPopupColor(state == xx::UIState::Disabled ? xx::RGBA8_Blue : xx::RGBA8_White);
+                    list.SetPopupColor(state == xx::UIState::Disabled ? 0x0000FF_rgb : 0xFFFFFF_rgb);
                 };
                 local.dropDownListItem.onStateChanged = [](xx::DropDownListItem& row, xx::UIState state) {
                     auto cfg = row.owner->itemDefaults;
                     if (state == xx::UIState::Disabled) {
                         cfg.font = row.owner->RefSelectedText().bmf;
-                        cfg.textColor = xx::RGBA8_Red;
+                        cfg.textColor = 0xFF0000_rgb;
                     }
                     cfg.colorplus = state == xx::UIState::Disabled ? .2f : state == xx::UIState::Highlight ? 1.4f : .7f;
                     row.SetAppearance(cfg);
@@ -2939,21 +2939,21 @@ namespace ui_input_smoke {
                 dropdown->FillTransRecursive();
                 popupBrightness = popupBrightness && childBrightnessIs(stateItem, 0.2f)
                     && stateItem->RefText().bmf == stateFont
-                    && stateItem->RefText().color == xx::RGBA8_Red
-                    && dropdown->RefPopupBackground().s9.color == xx::RGBA8_Blue
+                    && stateItem->RefText().color == 0xFF0000_rgb
+                    && dropdown->RefPopupBackground().s9.color == 0x0000FF_rgb
                     && closeBrightness(dropdown->RefPopupBackground().s9.colorplus, 0.3f);
                 dropdown->SetEnabledRecursive(true);
                 dropdown->FillTransRecursive();
                 check(popupBrightness && childBrightnessIs(stateItem, 1.4f)
                     && stateItem->RefText().bmf == local.dropDownListItem.font
-                    && dropdown->RefPopupBackground().s9.color == xx::RGBA8_White
+                    && dropdown->RefPopupBackground().s9.color == 0xFFFFFF_rgb
                     && closeBrightness(dropdown->RefPopupBackground().s9.colorplus, 1.25f),
                     "open dropdown popup and highlighted item switch to dark and restore after re-enabling");
                 dropdown->RefPopupDismissArea().onOutsideClicked();
                 dropdown->SetEnabledRecursive(false);
                 dropdown->FillTransRecursive();
                 dropdown->PopList();
-                check(dropdown->RefPopupBackground().s9.color == xx::RGBA8_Blue
+                check(dropdown->RefPopupBackground().s9.color == 0x0000FF_rgb
                     && closeBrightness(dropdown->RefPopupBackground().s9.colorplus, 0.3f),
                     "a popup created while disabled starts with the dark appearance and brightness");
                 dropdown->RefPopupDismissArea().onOutsideClicked();
@@ -3004,18 +3004,18 @@ namespace ui_input_smoke {
                 "FillTransRecursive applies enabled changes before collecting drawing nodes");
 
             {
-                auto drawingDefaults = makeConfigDefaults(1, xx::RGBA8_White);
+                auto drawingDefaults = makeConfigDefaults(1, 0xFFFFFF_rgb);
                 auto texture = xx::MakeShared<xx::GLTexture>();
-                auto drawingAppearance = makeAppearance(1, xx::RGBA8_White);
+                auto drawingAppearance = makeAppearance(1, 0xFFFFFF_rgb);
                 drawingAppearance.frame.tex = texture;
                 auto font = makeFont();
                 font->charArray['A'].texId = texture.pointer;
                 drawingDefaults.font = font;
                 auto drawingLabel = configRoot->Make<xx::Label>();
-                drawingLabel->Init(1, 0, 0, 20, xx::RGBA8_White, 0.6f, font).SetText("A");
+                drawingLabel->Init(1, 0, 0, 20, 0xFFFFFF_rgb, 0.6f, font).SetText("A");
                 auto drawingImage = configRoot->Make<xx::Image>();
                 xx::Frame drawingFrame{ texture, 0, 0, 16, 16 };
-                drawingImage->Init(1, 0, 0, drawingFrame, 0, true, xx::ImageRadians::Zero, xx::RGBA8_White, 0.8f);
+                drawingImage->Init(1, 0, 0, drawingFrame, 0, true, xx::ImageRadians::Zero, 0xFFFFFF_rgb, 0.8f);
                 auto drawingScale9 = configRoot->Make<xx::Scale9>();
                 drawingScale9->Init(1, 0, 0, { 100, 80 }, drawingAppearance.frame, drawingAppearance.center,
                     drawingAppearance.textureScale, drawingAppearance.color, 1.2f);
@@ -3066,7 +3066,7 @@ namespace ui_input_smoke {
                 cacheRoot->Init(1, { 5, 6 }, 0, { 2, 3 });
                 auto cachedPanel = cacheRoot->Make<xx::Scale9>();
                 cachedPanel->Init(1, { 7, 8 }, 0, { 120, 130 }, drawingAppearance.frame,
-                    drawingAppearance.center, 1, xx::RGBA8_White);
+                    drawingAppearance.center, 1, 0xFFFFFF_rgb);
                 auto submittedPanelIs = [&](xx::XY expectedPos, xx::XY expectedSize,
                     xx::XY expectedBorderScale, xx::RGBA8 expectedColor, float expectedColorplus = 1.f) {
                     if (!drawBrightnessIs(cachedPanel.pointer, expectedColorplus)) return false;
@@ -3081,16 +3081,16 @@ namespace ui_input_smoke {
                     }
                     return true;
                 };
-                cachedPanel->s9.color = xx::RGBA8_Blue;
+                cachedPanel->s9.color = 0x0000FF_rgb;
                 cachedPanel->alpha = 0.5f;
                 cachedPanel->s9.texScale = { 4, 5 };
-                auto explicitCacheRefresh = submittedPanelIs({ 19, 30 }, { 240, 390 }, { 2, 3 }, xx::RGBA8_White)
-                    && cachedPanel->s9.color == xx::RGBA8_Blue
+                auto explicitCacheRefresh = submittedPanelIs({ 19, 30 }, { 240, 390 }, { 2, 3 }, 0xFFFFFF_rgb)
+                    && cachedPanel->s9.color == 0x0000FF_rgb
                     && cachedPanel->s9.texScale == xx::XY{ 4, 5 };
                 cachedPanel->FillTrans();
                 explicitCacheRefresh = explicitCacheRefresh
-                    && submittedPanelIs({ 19, 30 }, { 240, 390 }, { 8, 15 }, { 0, 0, 255, 127 })
-                    && cachedPanel->s9.color == xx::RGBA8_Blue
+                    && submittedPanelIs({ 19, 30 }, { 240, 390 }, { 8, 15 }, WithAlpha(0x0000FF_rgb, 127))
+                    && cachedPanel->s9.color == 0x0000FF_rgb
                     && cachedPanel->s9.texScale == xx::XY{ 4, 5 }
                     && cachedPanel->s9.pos == xx::XY{ 19, 30 }
                     && cachedPanel->s9.size == xx::XY{ 120, 130 }
@@ -3099,21 +3099,21 @@ namespace ui_input_smoke {
                 cacheRoot->scale = { 3, 4 };
                 cacheRoot->FillTransRecursive();
                 check(explicitCacheRefresh
-                    && submittedPanelIs({ 31, 52 }, { 360, 520 }, { 12, 20 }, { 0, 0, 255, 127 })
+                    && submittedPanelIs({ 31, 52 }, { 360, 520 }, { 12, 20 }, WithAlpha(0x0000FF_rgb, 127))
                     && cachedPanel->s9.pos == xx::XY{ 31, 52 }
                     && cachedPanel->s9.size == xx::XY{ 120, 130 }
                     && cachedPanel->s9.scale == xx::XY{ 3, 4 }
                     && cachedPanel->s9.texScale == xx::XY{ 4, 5 }
-                    && cachedPanel->s9.color == xx::RGBA8_Blue,
+                    && cachedPanel->s9.color == 0x0000FF_rgb,
                     "Scale9 caches change through FillTrans and inherit parent changes through FillTransRecursive");
 
                 auto stableDrawingInputs = true;
                 for (int pass = 0; pass < 3; ++pass) {
                     cachedPanel->FillTrans();
                     stableDrawingInputs = stableDrawingInputs
-                        && cachedPanel->s9.color == xx::RGBA8_Blue
+                        && cachedPanel->s9.color == 0x0000FF_rgb
                         && cachedPanel->s9.texScale == xx::XY{ 4, 5 }
-                        && submittedPanelIs({ 31, 52 }, { 360, 520 }, { 12, 20 }, { 0, 0, 255, 127 });
+                        && submittedPanelIs({ 31, 52 }, { 360, 520 }, { 12, 20 }, WithAlpha(0x0000FF_rgb, 127));
                 }
                 check(stableDrawingInputs,
                     "repeated Scale9 refreshes preserve local appearance and apply scale and alpha exactly once");
@@ -3121,38 +3121,38 @@ namespace ui_input_smoke {
                 auto changedFrame = drawingAppearance.frame;
                 changedFrame.uvRect.x = 13;
                 changedFrame.uvRect.y = 17;
-                cachedPanel->Set(changedFrame, { 1, 2, 6, 5 }, { 2, 3 }, { 10, 20, 30, 160 }, 0.65f);
+                cachedPanel->Set(changedFrame, { 1, 2, 6, 5 }, { 2, 3 }, WithAlpha(0x0A141E_rgb, 160), 0.65f);
                 auto changedAppearanceCopied = cachedPanel->s9.frame.uvRect.x == 13
                     && cachedPanel->s9.frame.uvRect.y == 17
                     && cachedPanel->s9.center.x == 1 && cachedPanel->s9.center.y == 2
                     && cachedPanel->s9.center.w == 6 && cachedPanel->s9.center.h == 5
-                    && cachedPanel->s9.color == xx::RGBA8{ 10, 20, 30, 160 }
+                    && cachedPanel->s9.color == WithAlpha(0x0A141E_rgb, 160)
                     && cachedPanel->s9.texScale == xx::XY{ 2, 3 }
                     && closeBrightness(cachedPanel->s9.colorplus, 0.65f);
                 check(changedAppearanceCopied
-                    && submittedPanelIs({ 31, 52 }, { 360, 520 }, { 12, 20 }, { 0, 0, 255, 127 })
+                    && submittedPanelIs({ 31, 52 }, { 360, 520 }, { 12, 20 }, WithAlpha(0x0000FF_rgb, 127))
                     && quad.data[4].texRect.x == 2 && quad.data[4].texRect.y == 2
                     && quad.data[4].texRect.w == 2 && quad.data[4].texRect.h == 2,
                     "Set changes local inputs while preserving submitted drawing data until FillTrans");
                 cachedPanel->FillTrans();
                 auto changedAppearanceApplied = changedAppearanceCopied
-                    && submittedPanelIs({ 31, 52 }, { 360, 520 }, { 6, 12 }, { 10, 20, 30, 80 }, 0.65f)
+                    && submittedPanelIs({ 31, 52 }, { 360, 520 }, { 6, 12 }, WithAlpha(0x0A141E_rgb, 80), 0.65f)
                     && quad.data[4].texRect.x == 14 && quad.data[4].texRect.y == 19
                     && quad.data[4].texRect.w == 6 && quad.data[4].texRect.h == 5;
                 for (int pass = 0; pass < 3; ++pass) {
                     cachedPanel->FillTrans();
                     changedAppearanceApplied = changedAppearanceApplied
-                        && cachedPanel->s9.color == xx::RGBA8{ 10, 20, 30, 160 }
+                        && cachedPanel->s9.color == WithAlpha(0x0A141E_rgb, 160)
                         && cachedPanel->s9.texScale == xx::XY{ 2, 3 }
-                        && submittedPanelIs({ 31, 52 }, { 360, 520 }, { 6, 12 }, { 10, 20, 30, 80 }, 0.65f);
+                        && submittedPanelIs({ 31, 52 }, { 360, 520 }, { 6, 12 }, WithAlpha(0x0A141E_rgb, 80), 0.65f);
                 }
                 cachedPanel->alpha = 1.f;
                 cachedPanel->FillTrans();
                 check(changedAppearanceApplied
-                    && submittedPanelIs({ 31, 52 }, { 360, 520 }, { 6, 12 }, { 10, 20, 30, 160 }, 0.65f),
+                    && submittedPanelIs({ 31, 52 }, { 360, 520 }, { 6, 12 }, WithAlpha(0x0A141E_rgb, 160), 0.65f),
                     "FillTrans applies Set inputs and preserves source alpha across refreshes and opacity restoration");
 
-                cachedPanel->Set(changedFrame, { 1, 2, 6, 5 }, { 2, 3 }, { 10, 20, 30, 160 });
+                cachedPanel->Set(changedFrame, { 1, 2, 6, 5 }, { 2, 3 }, WithAlpha(0x0A141E_rgb, 160));
                 auto defaultBrightnessCopied = cachedPanel->s9.colorplus == 1.f
                     && drawBrightnessIs(cachedPanel.pointer, 0.65f);
                 cachedPanel->FillTrans();
@@ -3222,7 +3222,7 @@ namespace ui_input_smoke {
                     };
 
                     auto appearance = drawingAppearance;
-                    appearance.color = { 11, 22, 33, 160 };
+                    appearance.color = WithAlpha(0x0B1621_rgb, 160);
                     auto borderedPanel = cacheRoot->Make<xx::Scale9>();
                     borderedPanel->Init(1, { 10, 20 }, 0, { 100, 80 }, appearance.frame,
                         appearance.center, appearance.textureScale, appearance.color, .7f);
@@ -3233,7 +3233,7 @@ namespace ui_input_smoke {
                         "Scale9 defaults to an empty border and submits the original S9 geometry colors and quad count");
 
                     xx::Frame borderFrame{ texture, 32, 40, 48, 48 };
-                    constexpr xx::RGBA8 borderColor{ 210, 120, 80, 100 };
+                    constexpr xx::RGBA8 borderColor = WithAlpha(0xD27850_rgb, 100);
                     borderedPanel->s9.borderFrame = borderFrame;
                     borderedPanel->s9.borderColor = borderColor;
                     auto layerAlphaIs = [&](float opacity) {
@@ -3307,7 +3307,7 @@ namespace ui_input_smoke {
                     drawingPicker->previewWidth = 0;
                     drawingPicker->showHexText = false;
                     drawingPicker->borderThickness = 0;
-                    drawingPicker->Init(1, { 10, 20 }, 0, { 240, 160 }, xx::RGBA8_White, false, pickerCfg);
+                    drawingPicker->Init(1, { 10, 20 }, 0, { 240, 160 }, 0xFFFFFF_rgb, false, pickerCfg);
                     auto pickerUnchanged = true;
                     for (float opacity : { .5f, 0.f, 1.f }) {
                         drawingPicker->alpha = opacity;
@@ -3330,7 +3330,7 @@ namespace ui_input_smoke {
                             }
                             auto highlight = state == xx::UIState::Highlight;
                             s9.borderFrame = xx::Frame(s9.frame.tex, highlight ? 40 : 32, 40, 48, 48);
-                            s9.borderColor = highlight ? xx::RGBA8{ 50, 150, 200, 120 } : xx::RGBA8{ 210, 120, 80, 100 };
+                            s9.borderColor = highlight ? WithAlpha(0x3296C8_rgb, 120) : WithAlpha(0xD27850_rgb, 100);
                         };
                         control->SetDefaults(cfg).Commit();
                         cfg.onStateChanged = nullptr;
@@ -3342,7 +3342,7 @@ namespace ui_input_smoke {
                             auto expected = state == 2 ? appearance : borderAppearance;
                             if (state == 1) {
                                 expected.borderFrame.uvRect.x += 8;
-                                expected.borderColor = { 50, 150, 200, 120 };
+                                expected.borderColor = WithAlpha(0x3296C8_rgb, 120);
                             }
                             for (float opacity : { .5f, 0.f, 1.f }) {
                                 control->alpha = opacity;
@@ -3408,15 +3408,15 @@ namespace ui_input_smoke {
             linkDefaults.onStateChanged = [](xx::Link& control, xx::UIState state) {
                 auto& text = control.RefText();
                 if (state == xx::UIState::Highlight) {
-                    text.color = xx::RGBA8_Yellow;
+                    text.color = 0xFFFF00_rgb;
                     text.colorplus = 1.25f;
                 }
                 else if (state == xx::UIState::Disabled) {
-                    text.color = { 80, 80, 80, 255 };
+                    text.color = 0x505050_rgb;
                     text.colorplus = .25f;
                 }
                 else {
-                    text.color = xx::RGBA8_Blue;
+                    text.color = 0x0000FF_rgb;
                     text.colorplus = .75f;
                 }
             };
@@ -3433,7 +3433,7 @@ namespace ui_input_smoke {
             };
             check(link->children.len == 1 && link->children[0]->typeId == xx::Label::cTypeId
                 && link->IsBaseOf<xx::ButtonBase>() && !link->IsBaseOf<xx::Button>() && link->size == xx::XY{ 20, 20 }
-                && label.position == xx::XY{} && label.anchor == xx::XY{} && appearanceIs(xx::RGBA8_Blue, .75f),
+                && label.position == xx::XY{} && label.anchor == xx::XY{} && appearanceIs(0x0000FF_rgb, .75f),
                 "Link creates only a Label and its clickable bounds match the text");
             check(label.bmf == linkDefaults.font && label.bmf != game.uiDefaults.font,
                 "Link uses the explicit preset font ahead of the game default");
@@ -3453,28 +3453,28 @@ namespace ui_input_smoke {
                 "Link SetTextFTR expands both layout and clickable bounds for longer text");
             link->selected = true;
             link->FillTransRecursive();
-            check(appearanceIs(xx::RGBA8_Yellow, 1.25f), "selected Link highlights its text color and brightness");
+            check(appearanceIs(0xFFFF00_rgb, 1.25f), "selected Link highlights its text color and brightness");
             link->selected = false;
             link->FillTransRecursive();
             game.uiHandler.Reset();
             for (auto& button : game.mouse) button.Release();
             game.mousePos = link->trans()(link->size * 0.5f);
             check(link->OnMouseMove() == 1 && link->focused && owns(link.pointer)
-                && appearanceIs(xx::RGBA8_Yellow, 1.25f),
+                && appearanceIs(0xFFFF00_rgb, 1.25f),
                 "hover focuses Link and applies the highlighted text appearance");
             int clicks{};
             link->onClicked = [&] { ++clicks; };
             link->selected = true;
             link->enabled = false;
             link->FillTransRecursive();
-            check(appearanceIs({ 80, 80, 80, 255 }, .25f) && link->OnMouseMove() == 0
+            check(appearanceIs(0x505050_rgb, .25f) && link->OnMouseMove() == 0
                 && link->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT) == 0 && clicks == 0,
                 "disabled Link uses dark text despite selection and focus and rejects interaction");
             link->enabled = true;
             link->selected = false;
             link->FillTransRecursive();
             check(link->OnMouseDown(GLFW_MOUSE_BUTTON_LEFT) == 1 && clicks == 1
-                && !link->focused && !game.uiHandler && appearanceIs(xx::RGBA8_Blue, .75f),
+                && !link->focused && !game.uiHandler && appearanceIs(0x0000FF_rgb, .75f),
                 "enabled Link invokes its click callback and restores normal text after losing focus");
             {
                 auto previousCursor = game.uiCursor;
@@ -3629,7 +3629,7 @@ namespace ui_input_smoke {
                 bool highlight = state == xx::UIState::Highlight;
                 control.underlineThickness = highlight ? 1.5f : 0.f;
                 control.underlineOffset = 2.5f;
-                control.RefText().color = highlight ? xx::RGBA8{ 20, 100, 240, 160 } : xx::RGBA8_Blue;
+                control.RefText().color = highlight ? WithAlpha(0x1464F0_rgb, 160) : 0x0000FF_rgb;
                 control.SetColorplus(highlight ? 1.25f : .75f);
             };
             link->SetDefaults(underlined).Commit();
@@ -3650,7 +3650,7 @@ namespace ui_input_smoke {
             check(underline.size() == 1 && underline[0].texRect.data == game.uiTextInputRect.uvRect.data
                 && underline[0].pos == label.worldMinXY + xx::XY{ 0, -16.5f }
                 && underline[0].anchor == xx::XY{} && underline[0].scale == xx::XY{ 33, 0.5625f }
-                && underline[0].color == xx::RGBA8{ 20, 100, 240, 80 }
+                && underline[0].color == WithAlpha(0x1464F0_rgb, 80)
                 && underline[0].colorplus == 1.25f && link->size == xx::XY{ 33, 10 },
                 "highlight underline follows the lowest glyph, offset, thickness, text scale and alpha exactly once");
             link->enabled = false;

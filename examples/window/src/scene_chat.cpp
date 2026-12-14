@@ -2,10 +2,10 @@
 #include "game.h"
 #include "scene_chat.h"
 #include "scene_menu.h"
+#include "scene_ui_helpers.h"
 #include <ctime>
 
 namespace {
-	constexpr xx::RGBA8 accent{ 130, 220, 255, 255 }, muted{ 166, 181, 200, 255 };
 	constexpr std::u32string_view longSample = U"这是一条用于查看自动换行的长消息。输入框保持单行编辑，发送后，聊天记录会按照显示区域的宽度排版。"
 		U"中文、English 和数字 1234567890 可以混合输入；即使是一整串没有空格的字符，也会继续换行显示。"
 		U"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789。"
@@ -16,9 +16,9 @@ void SceneChat::Init() {
 	// Keep the layout width stable: LogView measures each entry when it is appended.
 	ui.Emplace()->InitRoot(gg.scale);
 	ui->Make<xx::Image>()->Init(-10, { -640, 400 }, gg.a7, gg.tp_base.ui_dot, { 1280, 800 }, false,
-		xx::ImageRadians::Zero, { 15, 22, 33, 255 });
-	ui->Make<xx::Label>()->Init(10, { -560, 360 }, gg.a7, 32, accent).SetText("Chat");
-	ui->Make<xx::Label>()->Init(10, { -560, 308 }, gg.a7, 20, muted)
+		xx::ImageRadians::Zero, scene_ui::canvasColor);
+	ui->Make<xx::Label>()->Init(10, { -560, 360 }, gg.a7, 32, scene_ui::accent).SetText("Chat");
+	ui->Make<xx::Label>()->Init(10, { -560, 308 }, gg.a7, 20, scene_ui::muted)
 		.SetText("Type a message, then press Enter or Send. Long messages wrap automatically.");
 
 	auto button = [&](xx::XY position, xx::XY size, std::string_view text, std::function<void()> clicked) {
@@ -42,7 +42,7 @@ void SceneChat::Init() {
 	logCfg.background.frame = gg.tp_base.ui_dot;
 	logCfg.background.center = { 0, 0, 1, 1 };
 	logCfg.background.textureScale = 1;
-	logCfg.background.color = { 26, 35, 49, 255 };
+	logCfg.background.color = scene_ui::panelColor;
 	// Background padding extends outside the viewport. Keep its right edge flush with the bar.
 	logCfg.backgroundPaddings = { 12, 0, 12, 12 };
 	logCfg.onLogStateChanged = nullptr;
@@ -58,7 +58,7 @@ void SceneChat::Init() {
 	input->SetPlaceholder(U"输入消息 / Type a message...");
 	input->onSubmit = [this](std::string const&) { Send(); };
 	button({ 448, -276 }, { 112, 64 }, "Send", [this] { Send(); });
-	ui->Make<xx::Label>()->Init(10, { -560, -364 }, gg.a7, 18, muted)
+	ui->Make<xx::Label>()->Init(10, { -560, -364 }, gg.a7, 18, scene_ui::muted)
 		.SetText("Enter: send   |   Long sample: fill the draft   |   Wheel / drag: history   |   Esc: release focus / menu");
 
 	Append("System", U"欢迎使用聊天示例。在下方输入文字，按 Enter 或点击 Send 发送。每条消息都会显示本地时间，长文本会自动换行。"
@@ -77,7 +77,7 @@ void SceneChat::Append(std::string_view author, std::u32string_view text) {
 	auto heading = std::format("[{:02}:{:02}:{:02}]  {}", local.tm_hour, local.tm_min, local.tm_sec, author);
 	messages->Append([&](xx::Layouter& layout) {
 		layout.width -= 12.f; // Keep text clear of the scrollbar, including wrapped lines.
-		layout.Text(heading, 18, 28, accent).EndLine()
+		layout.Text(heading, 18, 28, scene_ui::accent).EndLine()
 			.Text(text, 24, 34).EndLine().LineSpace(16);
 	});
 	messages->ScrollToEnd();

@@ -58,10 +58,10 @@ void SceneUI::Init() {
 	using namespace scene_ui;
 	ui.Emplace()->InitRoot(GalleryScale());
 	ui->Make<xx::Image>()->Init(-10, { -640, 400 }, gg.a7, gg.tp_base.ui_dot, { 1280, 800 }, false,
-		xx::ImageRadians::Zero, { 15, 22, 33, 255 });
+		xx::ImageRadians::Zero, canvasColor);
 	ui->Make<xx::Image>()->Init(-5, { -624, 384 }, gg.a7, gg.tp_base.ui_dot, { 248, 768 }, false,
-		xx::ImageRadians::Zero, { 21, 30, 43, 255 });
-	pageTitle = Text(*ui, { -344, 358 }, "", 30, xx::RGBA8_White);
+		xx::ImageRadians::Zero, 0x151E2B_rgb);
+	pageTitle = Text(*ui, { -344, 358 }, "", 30, 0xFFFFFF_rgb);
 	pageDescription = Text(*ui, { -344, 308 }, "", 16);
 	pageNumber = Text(*ui, { 608, 354 }, "", 18, accent);
 	pageNumber->anchor = gg.a9;
@@ -80,7 +80,7 @@ void SceneUI::Init() {
 	Action(*ui, { -550, -294 }, ">", [this] { SetPage((activePage + 1) % pageCount); });
 	Action(*ui, { -496, -294 }, "Back", [] { gg.SwitchScene<SceneMenu>(); });
 	Text(*ui, { -344, -288 }, "LAST EVENT", 16, accent);
-	status = Text(*ui, { -344, -318 }, "Ready", 17, xx::RGBA8_White);
+	status = Text(*ui, { -344, -318 }, "Ready", 17, 0xFFFFFF_rgb);
 	Text(*ui, { -344, -367 }, "Hover / click / drag to explore.  Esc: close popup, then return to menu.", 16);
 
 	using Builder = void (SceneUI::*)(xx::Node&);
@@ -138,12 +138,12 @@ void SceneUI::OpenModal(bool dismissOutside, bool dim) {
 	modal = layer;
 	modalShade = layer->Make<xx::Image>();
 	modalShade->Init(4000, 0, gg.a5, gg.tp_base.ui_dot, gg.windowSize / scene_ui::GalleryScale(), false,
-		xx::ImageRadians::Zero, { 0, 0, 0, uint8_t(dim ? 180 : 0) });
+		xx::ImageRadians::Zero, dim ? 0x000000B4_rgba : 0x00000000_rgba);
 	auto panel = layer->Make<xx::Scale9>();
 	xx::UVRect panelCenter;
 	panelCenter = gg.tp_base._scale9_ui_panel;
 	panel->Init(4002, 0, gg.a5, { 620, 310 },
-		gg.tp_base.ui_panel, panelCenter, { 3, 3 }, xx::RGBA8_White);
+		gg.tp_base.ui_panel, panelCenter, { 3, 3 }, 0xFFFFFF_rgb);
 	layer->Make<xx::Background>()->Init(4001, panel).onOutsideClicked = [this, dismissOutside] {
 		if (dismissOutside) {
 			CloseModal();

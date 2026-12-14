@@ -2,15 +2,13 @@
 #include "game.h"
 
 namespace scene_ui {
-	inline constexpr xx::RGBA8 accent{ 130, 220, 255, 255 };
-	inline constexpr xx::RGBA8 muted{ 166, 181, 200, 255 };
+	inline constexpr auto accent = 0x82DCFF_rgb;
+	inline constexpr auto muted = 0xA6B5C8_rgb;
+	inline constexpr auto canvasColor = 0x0F1621_rgb;
+	inline constexpr auto panelColor = 0x1A2331_rgb;
 	// Bitmap glyphs must keep their original pixels when the window is resized.
 	inline float GalleryScale() { return std::max(1.f, gg.scale); }
-	inline constexpr std::array<xx::RGBA8, 3> colors{
-		xx::RGBA8{ 130, 220, 255, 255 },
-		xx::RGBA8{ 255, 190, 130, 255 },
-		xx::RGBA8{ 170, 240, 184, 255 }
-	};
+	inline constexpr std::array colors{ accent, 0xFFBE82_rgb, 0xAAF0B8_rgb };
 	inline xx::Shared<xx::Label> Text(xx::Node& parent, xx::XY pos, std::string_view text,
 		float size = 17, xx::RGBA8 color = muted) {
 		auto label = parent.Make<xx::Label>();
@@ -24,7 +22,7 @@ namespace scene_ui {
 		auto card = page.Make<xx::Node>();
 		card->Init(0, { slot % 2 ? 148.f : -344.f, slot / 2 ? -20.f : 246.f });
 		card->Make<xx::Image>()->Init(1, 0, gg.a7, gg.tp_base.ui_dot, { 460, 238 }, false,
-			xx::ImageRadians::Zero, { 26, 35, 49, 255 });
+			xx::ImageRadians::Zero, panelColor);
 		card->Make<xx::Image>()->Init(2, 0, gg.a7, gg.tp_base.ui_dot, { 3, 42 }, false,
 			xx::ImageRadians::Zero, accent);
 		Text(*card, { 20, -18 }, title, 21, accent);

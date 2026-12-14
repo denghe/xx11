@@ -377,7 +377,7 @@ void SceneSnake::RunGpuControlsSmoke() {
         require(showAttachments == bool(enabled), "attachment callback updates GPU marker pass");
         gg.ShaderEnd();
         xx::BindGLFrameBufferTexture(framebuffer, target);
-        xx::DX11Clear({0, 0, 0, 0});
+        xx::DX11Clear(0x00000000_rgba);
         auto before = gg.drawCall;
         xx::Scissor{}.DirectDrawTo(XY{-304, -300} * gg.scale, XY{924, 584} * gg.scale, [this] { DrawStage(); });
         gg.ShaderEnd();

@@ -17,16 +17,16 @@ namespace {
 	};
 
 	constexpr S9Sample samples[]{
-		{ { -500, 140 }, { 140, 72 }, { 1, 1 }, { 1, 1 }, { 0.5f, 0.5f }, 0, 1, xx::RGBA8_White, "Base size" },
-		{ { -250, 140 }, { 250, 72 }, { 1, 1 }, { 1, 1 }, { 0.5f, 0.5f }, 0, 1, xx::RGBA8_Red, "Wide stretch" },
-		{ {    0, 140 }, { 100, 150 }, { 1, 1 }, { 1, 1 }, { 0.5f, 0.5f }, 0, 1, xx::RGBA8_Green, "Tall stretch" },
-		{ {  250, 140 }, { 3, 3 }, { 12, 12 }, { 1, 1 }, { 0.5f, 0.5f }, 0, 1, xx::RGBA8_Yellow, "Tiny target x12" },
-		{ {  500, 140 }, { 200, 90 }, { 0.5f, 0.5f }, { 1, 1 }, { 0.5f, 0.5f }, 0, 1, xx::RGBA8_Blue, "Overall scale 0.5" },
-		{ { -500,-165 }, { 180, 90 }, { 1, 1 }, { 1, 1 }, { 0.15f, 0.8f }, 0, 1, xx::RGBA8_White, "Anchor (0.15, 0.8)" },
-		{ { -250,-165 }, { 180, 90 }, { 1.2f, 0.8f }, { 1, 1 }, { 0.5f, 0.5f }, 0, 1, { 180, 255, 100, 255 }, "Nonuniform scale" },
-		{ {    0,-165 }, { 180, 90 }, { 1, 1 }, { 1, 1 }, { 0.5f, 0.5f }, 0.5235988f, 0.65f, { 255, 170, 220, 255 }, "Rotate 30 / colorplus 0.65" },
-		{ {  250,-165 }, { 180, 90 }, { 1, 1 }, { 3, 2 }, { 0.5f, 0.5f }, 0, 1, { 255, 220, 160, 255 }, "Tex scale x3 / y2" },
-		{ {  500,-165 }, { 60, 30 }, { 3, 3 }, { 1, 1 }, { 0.5f, 0.5f }, 0, 1, { 180, 220, 255, 255 }, "Scale 3 / size x3" }
+		{ { -500, 140 }, { 140, 72 }, { 1, 1 }, { 1, 1 }, { 0.5f, 0.5f }, 0, 1, 0xFFFFFF_rgb, "Base size" },
+		{ { -250, 140 }, { 250, 72 }, { 1, 1 }, { 1, 1 }, { 0.5f, 0.5f }, 0, 1, 0xFF0000_rgb, "Wide stretch" },
+		{ {    0, 140 }, { 100, 150 }, { 1, 1 }, { 1, 1 }, { 0.5f, 0.5f }, 0, 1, 0x00FF00_rgb, "Tall stretch" },
+		{ {  250, 140 }, { 3, 3 }, { 12, 12 }, { 1, 1 }, { 0.5f, 0.5f }, 0, 1, 0xFFFF00_rgb, "Tiny target x12" },
+		{ {  500, 140 }, { 200, 90 }, { 0.5f, 0.5f }, { 1, 1 }, { 0.5f, 0.5f }, 0, 1, 0x0000FF_rgb, "Overall scale 0.5" },
+		{ { -500,-165 }, { 180, 90 }, { 1, 1 }, { 1, 1 }, { 0.15f, 0.8f }, 0, 1, 0xFFFFFF_rgb, "Anchor (0.15, 0.8)" },
+		{ { -250,-165 }, { 180, 90 }, { 1.2f, 0.8f }, { 1, 1 }, { 0.5f, 0.5f }, 0, 1, 0xB4FF64_rgb, "Nonuniform scale" },
+		{ {    0,-165 }, { 180, 90 }, { 1, 1 }, { 1, 1 }, { 0.5f, 0.5f }, 0.5235988f, 0.65f, 0xFFAADC_rgb, "Rotate 30 / colorplus 0.65" },
+		{ {  250,-165 }, { 180, 90 }, { 1, 1 }, { 3, 2 }, { 0.5f, 0.5f }, 0, 1, 0xFFDCA0_rgb, "Tex scale x3 / y2" },
+		{ {  500,-165 }, { 60, 30 }, { 3, 3 }, { 1, 1 }, { 0.5f, 0.5f }, 0, 1, 0xB4DCFF_rgb, "Scale 3 / size x3" }
 	};
 	static_assert(std::size(samples) == 10);
 }
@@ -69,8 +69,8 @@ void SceneS9::Draw() {
 	float markerRadius = 8.f * gg.scale;
 	float centerRadius = 3.f * gg.scale;
 	for (auto const& s : sprites) {
-		line.DrawRect(s.pos - markerRadius, markerRadius * 2.f, xx::RGBA8_Black);
-		line.DrawRect(s.pos - centerRadius, centerRadius * 2.f, xx::RGBA8_White);
+		line.DrawRect(s.pos - markerRadius, markerRadius * 2.f, 0x000000_rgb);
+		line.DrawRect(s.pos - centerRadius, centerRadius * 2.f, 0xFFFFFF_rgb);
 	}
 	gg.DrawNode(ui);
 }

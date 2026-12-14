@@ -10,7 +10,12 @@
 
 namespace {
 
+using namespace xx::literals;
 using Pixel = std::array<std::uint8_t, 4>;
+
+Pixel ToPixel(xx::RGBA8 color) {
+    return { color.r, color.g, color.b, color.a };
+}
 
 void Require(bool condition, std::string_view message) {
     if (!condition) throw std::runtime_error(std::string(message));
@@ -419,23 +424,23 @@ void CheckOverlay(xx::GameBase& game, meshing::VoxelRenderer& renderer, meshing:
     framebuffer.Init();
     auto target = xx::MakeShared<xx::GLTexture>();
     target->Make({ 128, 96 });
-    std::array<std::uint8_t, 4> white{ 255, 255, 255, 255 };
+    auto white = ToPixel(0xFFFFFF_rgb);
     auto whiteTexture = xx::LoadGLTexture(white.data(), 1, 1, xx::GL_RGBA);
     xx::Data readback;
-    framebuffer.DrawTo(target, xx::RGBA8{ 7, 11, 13, 255 }, [&] {
+    framebuffer.DrawTo(target, 0x070B0D_rgb, [&] {
         game.Quad().Draw(&whiteTexture, { 0, 0, 1, 1 }, { -30, 0 }, .5f,
-            { 20, 20 }, 0, 1, { 230, 20, 30, 255 });
+            { 20, 20 }, 0, 1, 0xE6141E_rgb);
         // This must flush the pending first quad and restore its render target,
         // viewport, blend, depth and rasterizer state for the following quad.
         renderer.Render(map, camera, 400, 260, false);
         game.Quad().Draw(&whiteTexture, { 0, 0, 1, 1 }, { 30, 0 }, .5f,
-            { 20, 20 }, 0, 1, { 20, 230, 40, 255 });
+            { 20, 20 }, 0, 1, 0x14E628_rgb);
     }, &readback);
     Require(readback.len == 128u * 96u * 4u, "Overlay GPU readback is incomplete");
     Image image{ 128, 96, { readback.buf, readback.buf + readback.len } };
-    Require(image.At(34, 48) == Pixel{ 230, 20, 30, 255 }, "Pending 2D drawing was lost before voxel rendering");
-    Require(image.At(94, 48) == Pixel{ 20, 230, 40, 255 }, "2D drawing failed after voxel rendering");
-    Require(image.At(2, 2) == Pixel{ 7, 11, 13, 255 }, "Voxel rendering overwrote the caller's render target");
+    Require(image.At(34, 48) == ToPixel(0xE6141E_rgb), "Pending 2D drawing was lost before voxel rendering");
+    Require(image.At(94, 48) == ToPixel(0x14E628_rgb), "2D drawing failed after voxel rendering");
+    Require(image.At(2, 2) == ToPixel(0x070B0D_rgb), "Voxel rendering overwrote the caller's render target");
     image.Save(outputDir / "overlay.ppm");
 }
 

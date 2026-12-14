@@ -502,7 +502,7 @@ namespace window_smoke {
             root->InitRoot(1);
             auto texture = xx::MakeShared<xx::GLTexture>();
             auto cfg = defaults.window;
-            cfg.background = { xx::Frame(texture, 20, 40, 80, 96), 1, { 16, 52, 8, 8 }, { 80, 120, 160, 200 } };
+            cfg.background = { xx::Frame(texture, 20, 40, 80, 96), 1, { 16, 52, 8, 8 }, WithAlpha(0x5078A0_rgb, 200) };
             cfg.background.borderFrame = xx::Frame(texture, 10, 30, 100, 116);
             cfg.colorplus = .75f;
             cfg.titleHeight = 52;
@@ -560,7 +560,7 @@ namespace window_smoke {
             window->RefreshLayout();
             bool alphaStable = backgroundNode.s9.color.a == 200;
             for (auto const& quad : backgroundNode.s9.cachedQuads)
-                alphaStable &= quad.color == xx::RGBA8{ 80, 120, 160, 100 } && close(quad.colorplus, .5f);
+                alphaStable &= quad.color == WithAlpha(0x5078A0_rgb, 100) && close(quad.colorplus, .5f);
             check(alphaStable && same(backgroundNode.worldMinXY, window->worldMinXY)
                 && same(backgroundNode.worldMaxXY, window->worldMaxXY),
                 "Window background follows parent scaling and preserves tint, brightness and alpha across repeated refreshes");
@@ -885,7 +885,7 @@ namespace window_smoke {
             auto texture = xx::MakeShared<xx::GLTexture>();
             auto cfg = defaults.window;
             cfg.background = { xx::Frame(texture, 100, 100, 80, 96), 1, { 16, 52, 8, 8 } };
-            cfg.textColor = { 40, 80, 120, 160 };
+            cfg.textColor = WithAlpha(0x285078_rgb, 160);
             cfg.minimizeFrame = xx::Frame(texture, 10, 20, 16, 10);
             cfg.maximizeFrame = xx::Frame(texture, 30, 20, 15, 15);
             cfg.restoreFrame = xx::Frame(texture, 50, 20, 12, 12);
@@ -964,11 +964,11 @@ namespace window_smoke {
                 return same(item.pos + (xx::XY{ .5f, .5f } - item.anchor) * dimensions, center(button));
             };
             check(uses(icon, window->chrome.minimizeFrame) && same(icon[0].scale, minimize.worldScale)
-                && centered(icon[0], minimize) && icon[0].color == xx::RGBA8{ 127, 127, 127, 127 },
+                && centered(icon[0], minimize) && icon[0].color == 0xFFFFFF7F_rgba,
                 "small chrome Frames remain at their natural size, center under parent scaling and preserve image colors and alpha");
             minimize.enabled = false;
             icon = capture(minimize);
-            check(uses(icon, window->chrome.minimizeFrame) && icon[0].color == xx::RGBA8{ 38, 38, 38, 38 },
+            check(uses(icon, window->chrome.minimizeFrame) && icon[0].color == 0xFFFFFF26_rgba,
                 "disabled chrome Frames keep the existing dimmed alpha");
             window->chrome.closeFrame = xx::Frame(texture, 70, 20, 72, 24);
             icon = capture(closeButton);

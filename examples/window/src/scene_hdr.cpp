@@ -46,7 +46,7 @@ void SceneHDR::Init() {
 	xx::UVRect panelCenter;
 	panelCenter = gg.tp_base._scale9_ui_panel;
 	background->Init(100, 0, gg.a7, { hdrPanelWidth, 700 },
-		gg.tp_base.ui_panel, panelCenter, { 3, 3 }, xx::RGBA8_White);
+		gg.tp_base.ui_panel, panelCenter, { 3, 3 }, 0xFFFFFF_rgb);
 	hdrPanel->Make<xx::Label>()->Init(101, { 16, -16 }, gg.a7, 26).SetText("HDR / output");
 
 	auto makeButton = [&](XY position, XY fixedSize, char const* text) -> xx::Weak<xx::LabelButton> {

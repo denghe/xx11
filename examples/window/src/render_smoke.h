@@ -147,7 +147,7 @@ float4 main(float4 position : SV_POSITION) : SV_TARGET {
             xx::DX11Resize(width, height);
         }
         xx::DX11BindBackBuffer();
-        xx::DX11Clear({ 24, 32, 64, 255 });
+        xx::DX11Clear(0x182040_rgb);
         pipeline.Bind();
         pipeline.Draw(3);
         if (hdrPattern) {

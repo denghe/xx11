@@ -4,7 +4,7 @@
 #include "scene_menu.h"
 
 namespace {
-    constexpr xx::RGBA8 accent{179, 233, 140, 255}, muted{151, 171, 187, 255};
+    constexpr auto accent = 0xB3E98C_rgb, muted = 0x97ABBB_rgb;
 }
 
 namespace bugs {
@@ -95,7 +95,7 @@ void SceneBugs::Init() {
     ui->Make<xx::Label>()->Init(1, {0, 365}, gg.a5, 16, muted)
         .SetText("zoom: mouse wheel / Z / X   resize hit area: A / D   move map: mouse right button   hit bug: mouse left button");
     countLabel = ui->Make<xx::Label>();
-    countLabel->Init(1, {0, -370}, gg.a5, 16, xx::RGBA8_Green).SetText("total item count = 0");
+    countLabel->Init(1, {0, -370}, gg.a5, 16, 0x00FF00_rgb).SetText("total item count = 0");
 
     // Same headless budget as the compute scene, so both can be compared directly.
     for (int i = 0; i < gg.bugsChains; ++i) CreateBug(bugs::Cfg::mapSize_2, rnd.Next<int32_t>(10, 200));
@@ -215,7 +215,7 @@ void SceneBugs::Draw() {
     }
 
     // draw mouse hit area
-    gg.Line().DrawCircle(gg.mousePos, mouseHitRange * scale, {}, 100, xx::RGBA8_White);
+    gg.Line().DrawCircle(gg.mousePos, mouseHitRange * scale, {}, 100, 0xFFFFFF_rgb);
 
     auto count = int32_t(bugs.size());
     if (count != lastCount) {

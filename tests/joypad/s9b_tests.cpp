@@ -249,9 +249,17 @@ void OptionalAndInvalidInputs() {
 }
 
 void CachedColors() {
+	using namespace xx::literals;
+	constexpr auto bodyColor = 0xFFF8EA_rgb;
+	constexpr auto borderColor = 0xFFC3552A_rgba;
+	static_assert(bodyColor == xx::RGBA8{ 255, 248, 234, 255 });
+	static_assert(borderColor == xx::RGBA8{ 42, 32, 14, 42 });
+	static_assert(0xFFF8EAFF_rgba == bodyColor);
+	static_assert(0xFFF8EA00_rgba == xx::RGBA8_Zero);
+	static_assert(0xFF804180_rgba == xx::RGBA8{ 128, 64, 32, 128 });
+
 	auto s = MakeSprite();
 	s.Update();
-	constexpr xx::RGBA8 bodyColor{ 1, 2, 3, 4 }, borderColor{ 5, 6, 7, 8 };
 	Check(&s.SetColor(bodyColor) == &s, "SetColor must support S9B chaining");
 	Check(&s.SetBorderColor(borderColor) == &s, "SetBorderColor must support chaining");
 	Check(&s.SetColorplus(.25f) == &s, "SetColorplus must support S9B chaining");

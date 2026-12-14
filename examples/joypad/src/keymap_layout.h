@@ -2,13 +2,21 @@
 
 #include "pch.h"
 
+namespace keymapColors {
+    using namespace xx::literals;
+    inline constexpr auto textPrimary = 0xEBF2F6_rgb;
+    inline constexpr auto textSecondary = 0xAEC0CC_rgb;
+    inline constexpr auto accent = 0x71DEC4_rgb;
+    inline constexpr auto panel = 0x192735_rgb;
+}
+
 struct KeymapEntry {
     std::string id;
     std::u32string text;
     XY textPos{};
     XY anchor{ 0.5f };
     float fontSize{ 22 };
-    xx::RGBA8 color{ 235, 242, 246, 255 };
+    xx::RGBA8 color = keymapColors::textPrimary;
     bool hasLine{};
     // Controller attachment, one bend, and text attachment: two segments.
     std::array<XY, 3> points{};
@@ -25,7 +33,8 @@ struct KeymapEntry {
 struct KeymapLayout {
     std::vector<KeymapEntry> entries;
     float lineWidth{ 5.f };
-    xx::RGBA8 lineColor{ 113, 222, 196, 255 };
+    // Keep straight RGBA for the picker and layout file. Premultiply only when drawing.
+    xx::RGBA8 lineColor = keymapColors::accent;
 };
 
 KeymapLayout MakeDefaultKeymapLayout();

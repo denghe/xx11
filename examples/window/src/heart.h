@@ -4,7 +4,7 @@
 struct Heart {
 	static constexpr int32_t cAnimCount{ 2 };
 	static constexpr std::array<xx::RGBA8, 4> cColors {
-		xx::RGBA8_White, xx::RGBA8_Red, xx::RGBA8_Yellow, xx::RGBA8_Blue
+		0xFFFFFF_rgb, 0xFF0000_rgb, 0xFFFF00_rgb, 0x0000FF_rgb
 	};
 
 	xx::Frame frame;

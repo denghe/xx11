@@ -15,12 +15,12 @@ namespace {
 
 	// The engine blends with (ONE, ONE_MINUS_SRC_ALPHA), so a tint is expected to be
 	// premultiplied. The disc texture is premultiplied white, hence rgb * a here.
-	constexpr xx::RGBA8 colorPath{ 27, 37, 51, 110 };
-	constexpr xx::RGBA8 colorSocket{ 60, 121, 207, 220 };
-	constexpr xx::RGBA8 colorPlug{ 226, 85, 85, 240 };
-	constexpr xx::RGBA8 colorAccent{ 120, 210, 255, 255 };
-	constexpr xx::RGBA8 colorMuted{ 152, 170, 192, 255 };
-	constexpr xx::RGBA8 colorWhite{ 255, 255, 255, 255 };
+	constexpr auto colorPath = 0x3F56776E_rgba;
+	constexpr auto colorSocket = 0x468DF0DC_rgba;
+	constexpr auto colorPlug = 0xF15B5BF0_rgba;
+	constexpr auto colorAccent = 0x78D2FF_rgb;
+	constexpr auto colorMuted = 0x98AAC0_rgb;
+	constexpr auto colorWhite = 0xFFFFFF_rgb;
 
 	constexpr float kDeg2Rad{ std::numbers::pi_v<float> / 180.f };
 	constexpr float kRad2Deg{ 180.f / std::numbers::pi_v<float> };
@@ -59,7 +59,7 @@ void SceneSnake::Init() {
 	ui.Emplace()->InitRoot(gg.scale);
 	// side panel (the play area just keeps the clear color, so the snake stays on top of nothing)
 	ui->Make<xx::Image>()->Init(0, { -640, 400 }, gg.a7, gg.tp_base.ui_dot, { 360, 800 }, false,
-		xx::ImageRadians::Zero, { 22, 30, 43, 235 });
+		xx::ImageRadians::Zero, 0x18212FEB_rgba);
 	ui->Make<xx::Image>()->Init(1, { -640, 400 }, gg.a7, gg.tp_base.ui_dot, { 4, 800 }, false,
 		xx::ImageRadians::Zero, colorAccent);
 

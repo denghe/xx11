@@ -9,8 +9,8 @@ namespace snake {
 
     inline constexpr xx::RGBA8 TrackColor(size_t index) {
         constexpr std::array<xx::RGBA8, 8> colors{{
-            {114, 207, 181, 255}, {242, 139, 151, 255}, {130, 178, 244, 255}, {234, 195, 116, 255},
-            {185, 155, 236, 255}, {113, 199, 217, 255}, {224, 158, 112, 255}, {185, 212, 127, 255}
+            0x72CFB5_rgb, 0xF28B97_rgb, 0x82B2F4_rgb, 0xEAC374_rgb,
+            0xB99BEC_rgb, 0x71C7D9_rgb, 0xE09E70_rgb, 0xB9D47F_rgb
         }};
         auto color = colors[index % colors.size()];
         color.r = uint8_t(color.r * .65f);

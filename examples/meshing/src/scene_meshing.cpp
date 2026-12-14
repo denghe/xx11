@@ -3,6 +3,14 @@
 #include "scene_meshing.h"
 
 namespace {
+    namespace colors {
+        using namespace xx::literals;
+        constexpr auto textPrimary = 0xFFFFFF_rgb;
+        constexpr auto textSecondary = 0xB5C7D7_rgb;
+        constexpr auto accent = 0xFFCF75_rgb;
+        constexpr auto panel = 0x0A1017EB_rgba;
+    }
+
     int HeightAt(int x, int z) {
         return 8 + static_cast<int>((std::sin(z / 18.f) + 1.f) * 11.f)
                  + static_cast<int>((std::sin(x / 14.f) + 1.f) * 11.f);
@@ -30,19 +38,19 @@ void SceneMeshing::Init() {
     wireframe = gg.startWireframe;
     ResetCamera();
     ui.Emplace()->InitRoot(gg.scale);
-    auto label = [&](float fontSize, xx::RGBA8 color = xx::RGBA8_White) {
+    auto label = [&](float fontSize, xx::RGBA8 color = colors::textPrimary) {
         auto p = ui->Make<xx::Label>();
         p->Init(1, {}, gg.a7, fontSize, color);
         return p;
     };
     title = label(28.f);
     title->SetText("VOXEL TERRAIN");
-    subtitle = label(17.f, {181, 199, 215, 255});
+    subtitle = label(17.f, colors::textSecondary);
     subtitle->SetText(std::format("{} x {} x {}  /  {}-cube chunks  /  enkiTS meshing",
         WorldWidth, WorldHeight, WorldWidth, meshing::Chunk::Size));
     counts = label(17.f);
-    workStats = label(17.f, {255, 207, 117, 255});
-    timings = label(16.f, {181, 199, 215, 255});
+    workStats = label(17.f, colors::accent);
+    timings = label(16.f, colors::textSecondary);
     autoEditButton = ui->Make<xx::LabelButton>();
     autoEditButton->Init(3, {}, gg.a7, 18.f, "Auto edit: OFF [F]");
     autoEditButton->onClicked = [this] { ToggleAutoEdit(); };
@@ -192,7 +200,7 @@ void SceneMeshing::Draw() {
 
     auto panel = [&](XY position, XY size) {
         gg.Quad().Draw(gg.uiTextInputRect, gg.uiTextInputRect.uvRect, position,
-            gg.a7, size / gg.uiTextInputRect.Size(), 0.f, 1.f, {9, 14, 21, 235});
+            gg.a7, size / gg.uiTextInputRect.Size(), 0.f, 1.f, colors::panel);
     };
     panel({-gg.windowSize.x * 0.5f + 12.f * gg.scale, gg.windowSize.y * 0.5f - 12.f * gg.scale}, {930.f * gg.scale, 150.f * gg.scale});
     panel({-gg.windowSize.x * 0.5f + 12.f * gg.scale, -gg.windowSize.y * 0.5f + 95.f * gg.scale}, {790.f * gg.scale, 83.f * gg.scale});

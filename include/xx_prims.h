@@ -290,6 +290,25 @@ namespace xx {
     constexpr static RGBA8 RGBA8_Black{ 0,0,0,255 };
     constexpr static RGBA8 RGBA8_Yellow{ 255,255,0,255 };
 
+    // Convert straight RGBA to the premultiplied tint used by the default blend state.
+    constexpr RGBA8 Premultiply(RGBA8 c_, float alphaMul_) {
+        auto a = uint8_t(c_.a * alphaMul_);
+        return { uint8_t(c_.r * a / 255), uint8_t(c_.g * a / 255), uint8_t(c_.b * a / 255), a };
+    }
+
+    inline namespace literals {
+        consteval RGBA8 operator""_rgb(unsigned long long v) {
+            if (v > 0xFFFFFF) throw "_rgb expects 0xRRGGBB";
+            return { uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v), 255 };
+        }
+
+        // Supply straight 0xRRGGBBAA. The result is already premultiplied.
+        consteval RGBA8 operator""_rgba(unsigned long long v) {
+            if (v > 0xFFFFFFFF) throw "_rgba expects 0xRRGGBBAA";
+            return Premultiply({ uint8_t(v >> 24), uint8_t(v >> 16), uint8_t(v >> 8), uint8_t(v) }, 1.f);
+        }
+    }
+
     template<typename T>
     struct StringFuncs<T, std::enable_if_t<std::is_same_v<RGBA8, std::remove_cvref_t<T>>>> {
         static inline void Append(std::string& s, T const& in) {

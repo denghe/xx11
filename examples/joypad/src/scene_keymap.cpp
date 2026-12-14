@@ -6,7 +6,15 @@
 #include <source_location>
 
 namespace {
-    constexpr xx::RGBA8 muted{ 170, 191, 204, 255 };
+    namespace colors {
+        using namespace xx::literals;
+        constexpr auto hintText = 0xAABFCC_rgb;
+        constexpr auto dialogOverlay = 0x000000AA_rgba;
+        constexpr auto dialogBorder = 0x4D988D_rgb;
+        constexpr auto pickerBackground = 0x1F3041_rgb;
+        constexpr auto selectedNode = 0xF8CC6D_rgb;
+        constexpr auto textHover = 0x314C5A_rgb;
+    }
 
     void Rect(XY center, XY size, xx::RGBA8 color) {
         auto& dot = gg.tp_base.ui_dot;
@@ -18,9 +26,9 @@ namespace {
         int32_t OnMouseDown(int32_t) override { return visible && enabled; }
         int32_t OnMouseMove() override { return visible && enabled; }
         void Draw() override {
-            Rect({}, size, { 0, 0, 0, 170 });
-            Rect({}, { 584, 434 }, { 77, 152, 141, 255 });
-            Rect({}, { 580, 430 }, { 25, 39, 53, 255 });
+            Rect({}, size, colors::dialogOverlay);
+            Rect({}, { 584, 434 }, colors::dialogBorder);
+            Rect({}, { 580, 430 }, keymapColors::panel);
         }
     };
 
@@ -73,7 +81,7 @@ void SceneKeymap::InitCanvas(bool editor_) {
         button({ 330, 374 }, U"保存", [this] { Save(); });
         button({ 430, 374 }, U"返回 keymap", [this] { pendingReturn = true; });
         status = toolbar->Make<xx::Label>();
-        status->Init(20, { -614, -373 }, { 0, .5f }, 22, muted);
+        status->Init(20, { -614, -373 }, { 0, .5f }, 22, colors::hintText);
         BuildLineStyleControls(buttonCfg);
     }
     else {
@@ -116,11 +124,11 @@ void SceneKeymap::BuildLineStyleControls(xx::LabelButtonDefaults const& buttonCf
     blocker->InitDerived<KeymapColorDialogBlocker>(100, {}, { .5f, .5f }, 1, gg.windowSize / gg.scale);
     colorDialogBlocker = blocker;
     colorDialog->Make<xx::Label>()->Init(110, { -258, 176 }, { 0, .5f }, 26).SetText(U"线条颜色");
-    colorDialog->Make<xx::Label>()->Init(110, { -258, -177 }, { 0, .5f }, 18, muted)
+    colorDialog->Make<xx::Label>()->Init(110, { -258, -177 }, { 0, .5f }, 18, colors::hintText)
         .SetText(U"拖动色板取色，确定后自动保存");
     lineColorPicker = colorDialog->Make<xx::ColorPicker>();
     auto pickerCfg = gg.uiDefaults.colorPicker;
-    pickerCfg.background.color = { 31, 48, 65, 255 };
+    pickerCfg.background.color = colors::pickerBackground;
     lineColorPicker->fontSize = 18;
     lineColorPicker->callbackWhenDragging = true;
     lineColorPicker->colorToString = [](xx::RGBA8 color) { return xx::ColorPicker::ToHex(color, true); };
@@ -387,9 +395,9 @@ void SceneKeymap::Draw() {
         auto const& entry = GetKeymapLayout().entries[selectedEntry];
         if (entry.HasVisibleLine()) {
             for (auto p : entry.points) {
-                Rect(p, { 14, 14 }, { 248, 204, 109, 255 });
+                Rect(p, { 14, 14 }, colors::selectedNode);
                 //logDrawCall();
-                Rect(p, { 6, 6 }, { 25, 39, 53, 255 });
+                Rect(p, { 6, 6 }, keymapColors::panel);
                 //logDrawCall();
             }
         }
@@ -397,7 +405,7 @@ void SceneKeymap::Draw() {
     if (editor && !textMode && hoverEntry >= 0) {
         auto& entry = GetKeymapLayout().entries[hoverEntry];
         auto size = GetKeymapTextSize(entry) + XY{ 8, 6 };
-        Rect(TextMin(entry) + GetKeymapTextSize(entry) * .5f, size, { 49, 76, 90, 255 });
+        Rect(TextMin(entry) + GetKeymapTextSize(entry) * .5f, size, colors::textHover);
         //logDrawCall();
     }
     gg.DrawNode(ui);

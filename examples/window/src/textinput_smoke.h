@@ -34,11 +34,11 @@ namespace textinput_smoke {
             };
             auto probe = root->Make<xx::TextInput>();
             probe->BeginInit(50, 0, 0, { 240, 48 }, 24).SetDefaults(cfg);
-            probe->color = xx::RGBA8_Green;
+            probe->color = 0x00FF00_rgb;
             probe->Commit();
             cfg = {};
             probe->FillTrans();
-            check(stateChanges == 1 && probe->color == xx::RGBA8_Green && probe->paddings.left == 8,
+            check(stateChanges == 1 && probe->color == 0x00FF00_rgb && probe->paddings.left == 8,
                 "TextInput copies defaults once and preserves local overrides during layout");
             probe->SetFocus();
             probe->selected = true;

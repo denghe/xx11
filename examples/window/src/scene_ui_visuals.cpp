@@ -7,9 +7,9 @@ using namespace scene_ui;
 void SceneUI::InitLabel(xx::Node& page) {
 	auto nativeSize = float(gg.font0->fontSize);
 	auto sizes = Card(page, 0, "Type scale", "Native bitmap size and two larger text sizes.");
-	Text(*sizes, { 20, -86 }, std::format("Native / {:.0f} px / 1:1", nativeSize), nativeSize, xx::RGBA8_White);
-	Text(*sizes, { 20, -126 }, "Body / 24 px", 24, xx::RGBA8_White);
-	Text(*sizes, { 20, -176 }, "Display / 32 px", 32, xx::RGBA8_White);
+	Text(*sizes, { 20, -86 }, std::format("Native / {:.0f} px / 1:1", nativeSize), nativeSize, 0xFFFFFF_rgb);
+	Text(*sizes, { 20, -126 }, "Body / 24 px", 24, 0xFFFFFF_rgb);
+	Text(*sizes, { 20, -176 }, "Display / 32 px", 32, 0xFFFFFF_rgb);
 
 	auto fonts = Card(page, 1, "Fonts / text encoding", "Each font at native size; UTF-8 and UTF-32.");
 	fonts->Make<xx::Label>()->Init(10, { 20, -86 }, gg.a7, nativeSize)
@@ -20,9 +20,9 @@ void SceneUI::InitLabel(xx::Node& page) {
 		.SetText(std::u32string_view{ U"UTF-32 / \u4e2d\u6587" });
 
 	auto states = Card(page, 2, "Color / disabled state", "Color and enabled state belong to each label.");
-	Text(*states, { 20, -86 }, "Normal text", 24, xx::RGBA8_White);
+	Text(*states, { 20, -86 }, "Normal text", 24, 0xFFFFFF_rgb);
 	Text(*states, { 20, -130 }, "Accent text", 24, accent);
-	auto disabled = Text(*states, { 20, -174 }, "Disabled text", 24, xx::RGBA8_White);
+	auto disabled = Text(*states, { 20, -174 }, "Disabled text", 24, 0xFFFFFF_rgb);
 	disabled->SetEnabledRecursive(false);
 
 	auto dynamic = Card(page, 3, "Live text", "Change the text, font and color, or clear it.");
@@ -88,7 +88,7 @@ void SceneUI::InitImage(xx::Node& page) {
 		auto x = 24.f + i * 108.f;
 		auto image = states->Make<xx::Image>();
 		image->Init(10, { x, -100 }, gg.a7, gg.tp_base.ui_heart, { 64, 64 }, true,
-			xx::ImageRadians::Zero, i == 1 ? colors[1] : xx::RGBA8_White);
+			xx::ImageRadians::Zero, i == 1 ? colors[1] : 0xFFFFFF_rgb);
 		if (i == 2) image->SetAlphaRecursive(0.4f);
 		if (i == 3) image->SetEnabledRecursive(false);
 		Text(*states, { x - 4, -194 }, stateNames[i], 16);
@@ -119,7 +119,7 @@ void SceneUI::InitScale9(xx::Node& page) {
 		auto x = 20.f + i * 150.f;
 		auto panel = states->Make<xx::Scale9>();
 		panel->Init(10, { x, -88 }, gg.a7, { 120, 94 }, frame, center, { 3, 3 },
-			i == 0 ? colors[0] : xx::RGBA8_White);
+			i == 0 ? colors[0] : 0xFFFFFF_rgb);
 		if (i == 1) {
 			panel->SetAlphaRecursive(0.45f);
 			panel->FillTrans();
@@ -134,7 +134,7 @@ void SceneUI::InitScale9(xx::Node& page) {
 	appearance.frame = gg.tp_base.ui_panel;
 	appearance.center = gg.tp_base._scale9_ui_panel;
 	appearance.textureScale = { 3, 3 };
-	appearance.color = xx::RGBA8_White;
+	appearance.color = 0xFFFFFF_rgb;
 	panel->Init(10, { 20, -86 }, gg.a7, { 420, 66 },
 		appearance.frame, appearance.center, appearance.textureScale, appearance.color);
 	auto weak = xx::WeakFromThis(panel.pointer);

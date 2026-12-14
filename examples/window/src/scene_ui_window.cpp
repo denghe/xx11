@@ -57,11 +57,11 @@ void SceneUIWindow::Init() {
 	using namespace scene_ui;
 	ui.Emplace()->InitRoot(gg.scale);
 	ui->Make<xx::Image>()->Init(-10, { -640, 400 }, gg.a7, gg.tp_base.ui_dot, { 1280, 800 }, false,
-		xx::ImageRadians::Zero, { 15, 22, 33, 255 });
+		xx::ImageRadians::Zero, canvasColor);
 	auto bar = ui->Make<xx::TaskBar>();
 	bar->Init(10000);
 	taskBar = bar;
-	Text(*ui, { -570, 342 }, "Window / TaskBar", 30, xx::RGBA8_White);
+	Text(*ui, { -570, 342 }, "Window / TaskBar", 30, 0xFFFFFF_rgb);
 	Text(*ui, { -200, 334 }, "Taskbar edge:", 17);
 	float x = -40;
 	for (size_t i = 0; i < dockEdges.size(); ++i) {
@@ -150,7 +150,7 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 	};
 	text({ 20, -18 }, std::format("Scene {} / independent state", id), 24, colors[(id - 1) % colors.size()]);
 	text({ 20, -54 }, modal ? "Modal input stays inside this window until it closes." : "Try overlapping windows, then click the exposed controls.");
-	demo->counter = text({ 20, -84 }, "Button clicks: 0", 18, xx::RGBA8_White);
+	demo->counter = text({ 20, -84 }, "Button clicks: 0", 18, 0xFFFFFF_rgb);
 	button({ 20, -118 }, "Count +1", [demo] {
 		++demo->clicks;
 		if (demo->counter) demo->counter->SetText(std::format("Button clicks: {}", demo->clicks));
@@ -192,7 +192,7 @@ void SceneUIWindow::AddWindow(bool modal, bool docked) {
 	demo->stage = stage;
 	auto arena = stage->Make<xx::Image>();
 	arena->Init(z + 5, 0, gg.a7, gg.tp_base.ui_dot, { 688, 256 }, false,
-		xx::ImageRadians::Zero, { 20, 31, 46, 255 });
+		xx::ImageRadians::Zero, 0x141F2E_rgb);
 	demo->arena = arena;
 	auto marker = stage->Make<xx::Image>();
 	marker->Init(z + 6, { 40, -40 }, gg.a5, gg.tp_base.ui_dot, { 28, 28 }, false,

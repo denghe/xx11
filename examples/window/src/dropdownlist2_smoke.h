@@ -31,20 +31,20 @@ namespace dropdownlist2_smoke {
         background.frame.uvRect = { 0, 0, 16, 16 };
         background.textureScale = 1;
         background.center = { 2, 2, 2, 2 };
-        background.color = xx::RGBA8_White;
+        background.color = 0xFFFFFF_rgb;
         defaults.dropDownList.font = defaults.dropDownListItem.font = font;
         defaults.dropDownList.paddings = defaults.dropDownListItem.paddings = { 4, 6, 4, 6 };
         defaults.dropDownList.icon = defaults.dropDownListItem.icon = icon;
         defaults.dropDownList.background = defaults.dropDownList.popup = background;
-        defaults.dropDownListItem.textColor = xx::RGBA8_White;
-        defaults.dropDownListItem.markerColor = xx::RGBA8_White;
-        defaults.dropDownListItem.selectedMarkerColor = xx::RGBA8_Green;
+        defaults.dropDownListItem.textColor = 0xFFFFFF_rgb;
+        defaults.dropDownListItem.markerColor = 0xFFFFFF_rgb;
+        defaults.dropDownListItem.selectedMarkerColor = 0x00FF00_rgb;
         defaults.scrollView.background = background;
         defaults.scrollView.scrollBarTrack = defaults.scrollView.scrollBarThumb = background;
         defaults.scrollView.scrollBarWidth = 8;
         defaults.scrollView.scrollBarVerticalAlpha = 1;
         defaults.dropDownList.onStateChanged2 = [](xx::DropDownList2& list, xx::UIState state) {
-            list.SetPopupColor(state == xx::UIState::Highlight ? xx::RGBA8_Blue : xx::RGBA8_White);
+            list.SetPopupColor(state == xx::UIState::Highlight ? 0x0000FF_rgb : 0xFFFFFF_rgb);
             list.SetColorplus(state == xx::UIState::Highlight ? 2.f : 1.f);
         };
         defaults.dropDownListItem.onStateChanged2 = [](xx::DropDownList2Item& item, xx::UIState state) {
@@ -134,13 +134,13 @@ namespace dropdownlist2_smoke {
                 "DropDownList2 renders its selected field text with an opaque label");
             auto original = defaults;
             defaults.dropDownListItem = {};
-            defaults.dropDownList.popup.color = xx::RGBA8_Yellow;
+            defaults.dropDownList.popup.color = 0xFFFF00_rgb;
             defaults.scrollView.scrollBarWidth = 20;
             control->PopList();
             auto& view = control->RefPopupScrollView();
             auto first = control->ItemsAt(0);
-            check(first->RefText().bmf == font && first->RefSelectionMarker().color == xx::RGBA8_Green
-                && view.RefBackground().s9.color == xx::RGBA8_White && view.barDefaults.scrollBarWidth == 8,
+            check(first->RefText().bmf == font && first->RefSelectionMarker().color == 0x00FF00_rgb
+                && view.RefBackground().s9.color == 0xFFFFFF_rgb && view.barDefaults.scrollBarWidth == 8,
                 "DropDownList2 keeps the initial row, popup and scrollbar inputs until the popup opens");
             defaults = original;
             first->SetHighLight(true);
@@ -158,22 +158,22 @@ namespace dropdownlist2_smoke {
             check(selected->worldMinXY.y >= view.worldMinXY.y - 0.001f
                 && selected->worldMaxXY.y <= view.worldMaxXY.y + 0.001f
                 && control->RefSelectedText().text == control->items[19]
-                && selected->RefSelectionMarker().color == xx::RGBA8_Green
-                && first->RefSelectionMarker().color == xx::RGBA8_White && first->RefText().colorplus == 1.f,
+                && selected->RefSelectionMarker().color == 0x00FF00_rgb
+                && first->RefSelectionMarker().color == 0xFFFFFF_rgb && first->RefText().colorplus == 1.f,
                 "DropDownList2 programmatic selection scrolls the selected row into view");
             control->selected = true;
             control->FillTransRecursive();
-            check(view.selected && control->RefPopupBackground().s9.color == xx::RGBA8_Blue
+            check(view.selected && control->RefPopupBackground().s9.color == 0x0000FF_rgb
                 && control->RefPopupBackground().s9.colorplus == 2.f && control->RefArrow().colorplus == 2.f,
                 "DropDownList2 selected owner applies its highlighted popup background to the ScrollView");
             control->CloseList();
             control->PopList();
-            check(control->RefPopupBackground().s9.color == xx::RGBA8_Blue
+            check(control->RefPopupBackground().s9.color == 0x0000FF_rgb
                 && control->RefPopupBackground().s9.colorplus == 2.f,
                 "DropDownList2 keeps the field presentation when the popup reopens in the same state");
             control->selected = false;
             control->FillTransRecursive();
-            check(control->RefPopupBackground().s9.color == xx::RGBA8_White
+            check(control->RefPopupBackground().s9.color == 0xFFFFFF_rgb
                 && control->RefPopupBackground().s9.colorplus == 1.f,
                 "DropDownList2 restores its popup appearance when owner selection is cleared");
             control->CloseList();

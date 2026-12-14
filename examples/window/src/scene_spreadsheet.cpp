@@ -4,11 +4,17 @@
 #include "scene_menu.h"
 
 namespace {
-	constexpr xx::RGBA8 ink{ 39, 49, 57, 255 }, muted{ 105, 116, 123, 255 };
-	constexpr xx::RGBA8 green{ 16, 124, 65, 255 }, paleGreen{ 222, 240, 229, 255 };
-	constexpr xx::RGBA8 white{ 255, 255, 255, 255 }, line{ 218, 224, 228, 255 };
-	constexpr xx::RGBA8 chrome{ 246, 248, 249, 255 }, selected{ 231, 242, 235, 255 };
-	constexpr xx::RGBA8 negative{ 186, 67, 56, 255 };
+	constexpr auto ink = 0x273139_rgb;
+	constexpr auto muted = 0x69747B_rgb;
+	constexpr auto green = 0x107C41_rgb;
+	constexpr auto paleGreen = 0xDEF0E5_rgb;
+	constexpr auto white = 0xFFFFFF_rgb;
+	constexpr auto line = 0xDAE0E4_rgb;
+	constexpr auto chrome = 0xF6F8F9_rgb;
+	constexpr auto selected = 0xE7F2EB_rgb;
+	constexpr auto negative = 0xBA4338_rgb;
+	constexpr auto alternateRow = 0xFAFCFB_rgb;
+	constexpr auto scrollThumb = 0xAEBAB4_rgb;
 	bool Shift() { return gg.keyboard[GLFW_KEY_LEFT_SHIFT] || gg.keyboard[GLFW_KEY_RIGHT_SHIFT]; }
 }
 
@@ -26,7 +32,7 @@ void SceneSpreadsheet::Init() {
 	cfg.paddings = { 6, 8, 6, 8 };
 	cfg.textColor = ink;
 	cfg.caretColor = green;
-	cfg.selectionColor = { 110, 177, 137, 100 };
+	cfg.selectionColor = WithAlpha(0x6EB189_rgb, 100);
 	cfg.onStateChanged = nullptr;
 	editor->Init(20, {}, gg.a7, { 500, 30 }, 16, cfg);
 	editor->SetMaxLength(1024);
@@ -426,7 +432,7 @@ void SceneSpreadsheet::Draw() {
 		for (int r = cachedRow; r < std::min(rows, cachedRow + cachedRows); ++r) {
 			float y = bodyTop + r * cellHeight - scroll.y;
 			if (!r) Rect(rowHeader, y, viewport.x, cellHeight, paleGreen);
-			else if (!(r % 2)) Rect(rowHeader, y, viewport.x, cellHeight, { 250, 252, 251, 255 });
+			else if (!(r % 2)) Rect(rowHeader, y, viewport.x, cellHeight, alternateRow);
 		}
 		Rect(selectionX, selectionY, (c1 - c0 + 1) * cellWidth, (r1 - r0 + 1) * cellHeight, selected);
 		Rect(rowHeader + activeColumn * cellWidth - scroll.x, bodyTop + activeRow * cellHeight - scroll.y, cellWidth, cellHeight, white);
@@ -468,8 +474,8 @@ void SceneSpreadsheet::Draw() {
 	Rect(rowHeader, bodyBottom, viewport.x, barSize, chrome);
 	Rect(rowHeader + viewport.x, bodyTop, barSize, viewport.y + barSize, chrome);
 	auto horizontal = Thumb(false), vertical = Thumb(true);
-	Rect(rowHeader + horizontal.x + 2, bodyBottom + 3, std::max(1.f, horizontal.y - 4), 8, { 174, 186, 180, 255 });
-	Rect(rowHeader + viewport.x + 3, bodyTop + vertical.x + 2, 8, std::max(1.f, vertical.y - 4), { 174, 186, 180, 255 });
+	Rect(rowHeader + horizontal.x + 2, bodyBottom + 3, std::max(1.f, horizontal.y - 4), 8, scrollThumb);
+	Rect(rowHeader + viewport.x + 3, bodyTop + vertical.x + 2, 8, std::max(1.f, vertical.y - 4), scrollThumb);
 	Rect(0, bodyBottom + barSize, width, 30, chrome);
 	Rect(42, bodyBottom + barSize, 106, 28, white);
 	Rect(42, bodyBottom + barSize + 27, 106, 3, green);

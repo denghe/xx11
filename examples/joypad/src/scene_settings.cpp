@@ -7,8 +7,19 @@
 
 namespace {
 	using Text = std::u32string_view;
-	constexpr xx::RGBA8 cream{ 255, 248, 234, 255 }, lavender{ 221, 213, 238, 255 };
-	constexpr xx::RGBA8 ink{ 14, 36, 49, 255 }, gold{ 255, 201, 115, 255 };
+	namespace colors {
+		using namespace xx::literals;
+		constexpr auto textPrimary = 0xFFF8EA_rgb;
+		constexpr auto textSecondary = 0xDDD5EE_rgb;
+		constexpr auto textOutline = 0x0E2431_rgb;
+		constexpr auto accent = 0xFFC973_rgb;
+		constexpr auto inactiveDot = 0x4A3F7A_rgb;
+		constexpr auto divider = 0x6A5E9E_rgb;
+		constexpr auto checkboxHighlight = 0x372D5D_rgb;
+		constexpr auto focusOverlay = 0xFFC3552A_rgba;
+		constexpr auto dialogOverlay = 0x0000009B_rgba;
+	}
+
 	constexpr float left = 27, right = 333, columnWidth = 288;
 	constexpr int textLayer = 10;
 
@@ -49,10 +60,10 @@ namespace {
 			auto stroke = scale.y * (heading ? .55f : .4f);
 			if (heading) {
 				for (auto d : { XY{-1, 0}, XY{0, 1}, XY{2, 0}, XY{0, -2}, XY{1, -2} }) {
-					draw(d * stroke, ink);
+					draw(d * stroke, colors::textOutline);
 				}
 			}
-			else draw({ 0, -worldScale.y }, ink);
+			else draw({ 0, -worldScale.y }, colors::textOutline);
 			draw({ stroke, 0 }, color);
 			draw({ 0, -stroke }, color);
 			draw({}, color);
@@ -60,7 +71,7 @@ namespace {
 	};
 
 	void Label(xx::Node& root, xx::Shared<xx::BMFont> const& font, XY pos, Text text,
-		float size = 11, XY anchor = gg.a4, xx::RGBA8 color = lavender) {
+		float size = 11, XY anchor = gg.a4, xx::RGBA8 color = colors::textSecondary) {
 		root.Make<PanelLabel>()->Init(textLayer, pos, anchor, size, color, 1, font).SetText(text);
 	}
 
@@ -68,7 +79,7 @@ namespace {
 		void Draw() override {
 			if (!focused) return;
 			gg.Quad().DrawFrame(gg.tp_base.ui_dot, (worldMinXY + worldMaxXY) * .5f, worldSize,
-				0, 1, { 42, 32, 14, 42 });
+				0, 1, colors::focusOverlay);
 		}
 	};
 
@@ -87,7 +98,7 @@ namespace {
 		root.Make<xx::Scale9>()->Init(3, pos, gg.a7, { width, 37 }, ButtonFace(face));
 		auto button = root.Make<Action>();
 		button->Init(6, pos, gg.a7, { width, 34 }).onClicked = std::move(click);
-		Label(root, font, pos + XY{ width / 2, -15 }, text, 16, gg.a5, cream);
+		Label(root, font, pos + XY{ width / 2, -15 }, text, 16, gg.a5, colors::textPrimary);
 	}
 
 	struct Choice : xx::Node {
@@ -99,7 +110,7 @@ namespace {
 			current = (index + count) % count;
 			At<xx::Label>(0).SetText(options[current]);
 			for (int i = 0; i < count; ++i) {
-				At<xx::Image>(i + 1).color = i == current ? gold : xx::RGBA8{ 74, 63, 122, 255 };
+				At<xx::Image>(i + 1).color = i == current ? colors::accent : colors::inactiveDot;
 			}
 		}
 	};
@@ -121,15 +132,15 @@ void SceneSettings::BuildPanel() {
 	auto const& p = gg.tp_skin1;
 	ui->Make<xx::Scale9>()->Init(1, At(0, 0), gg.a7, { 648, 484 },
 		p.pics_settings_panel, p._scale9_pics_settings_panel);
-	Label(*ui, font, At(29, 28), U"设置", 23, gg.a4, cream);
+	Label(*ui, font, At(29, 28), U"设置", 23, gg.a4, colors::textPrimary);
 	for (auto y : { 49, 51 }) {
 		ui->Make<xx::Image>()->Init(3, At(18, y), gg.a7, gg.tp_base.ui_dot,
-			{ 612, 1 }, false, {}, { 106, 94, 158, 255 });
+			{ 612, 1 }, false, {}, colors::divider);
 	}
 	auto group = [&](float x, float y, float height, Text text) {
 		ui->Make<xx::Scale9>()->Init(2, At(x, y), gg.a7, { columnWidth, height },
 			p.pics_settings_group, p._scale9_pics_settings_group);
-		Label(*ui, font, At(x + 11, y + 15), text, 16, gg.a4, cream);
+		Label(*ui, font, At(x + 11, y + 15), text, 16, gg.a4, colors::textPrimary);
 	};
 	auto check = [&](float x, float y, Text text, bool value) {
 		Label(*ui, font, At(x + 11, y), text);
@@ -139,7 +150,7 @@ void SceneSettings::BuildPanel() {
 		box->icon1 = p.pics_settings_checkbox_on;
 		box->RefCheckMark().position.x -= 2;
 		auto& bg = box->RefBackground();
-		bg.Set(p.pics_s9w, p._scale9_pics_s9w, .25f, { 55, 45, 93, 255 });
+		bg.Set(p.pics_s9w, p._scale9_pics_s9w, .25f, colors::checkboxHighlight);
 		box->onStateChanged = [](xx::CheckBox& b, xx::UIState state) {
 			b.RefBackground().visible = state == xx::UIState::Highlight;
 			b.RefCheckMark().colorplus = state == xx::UIState::Disabled ? .5f : 1.f;
@@ -172,7 +183,7 @@ void SceneSettings::BuildPanel() {
 			auto highlight = state == xx::UIState::Highlight;
 			auto disabled = state == xx::UIState::Disabled;
 			slider.SetColorplus(disabled ? .5f : 1.f);
-			slider.RefValueText().color = highlight ? gold : cream;
+			slider.RefValueText().color = highlight ? colors::accent : colors::textPrimary;
 			if (!disabled) slider.RefValueText().colorplus = 1.15f;
 			if (highlight) slider.RefFill().s9.colorplus = 1.25f;
 		};
@@ -209,7 +220,7 @@ void SceneSettings::BuildPanel() {
 		auto c = ui->Make<Choice>();
 		c->Init(4, At(right + 231, y));
 		c->options = std::move(options);
-		c->Make<PanelLabel>()->Init(textLayer, { 0, 2 }, gg.a5, 11.5f, cream, 1, font);
+		c->Make<PanelLabel>()->Init(textLayer, { 0, 2 }, gg.a5, 11.5f, colors::textPrimary, 1, font);
 		int count = int(c->options.size());
 		for (int i = 0; i < count; ++i) {
 			c->Make<xx::Image>()->Init(8, { 4 * i - 2 * (count - 1), -7 }, gg.a5, gg.tp_base.ui_dot, 2);
@@ -227,7 +238,7 @@ void SceneSettings::BuildPanel() {
 		Label(*ui, font, At(left + 11, y), text);
 		auto button = ui->Make<Action>();
 		button->Init(5, At(left + 6, y), gg.a4, { columnWidth - 12, 20 }).onClicked = std::move(click);
-		Label(*ui, font, At(left + 265, y), U"查看", 11, gg.a6, cream);
+		Label(*ui, font, At(left + 265, y), U"查看", 11, gg.a6, colors::textPrimary);
 		arrow(*ui, At(left + 273, y), 1);
 	};
 
@@ -257,7 +268,7 @@ void SceneSettings::BuildPanel() {
 	check(right, 171, U"垂直同步", true);
 	choice(196, U"帧率上限", { U"30", U"60", U"120", U"144", U"不限" }, 2);
 	fps = ui->Make<PanelLabel>();
-	fps->Init(textLayer, {}, gg.a7, 11, cream, 1, font).SetText("120 FPS");
+	fps->Init(textLayer, {}, gg.a7, 11, colors::textPrimary, 1, font).SetText("120 FPS");
 	check(right, 221, U"显示帧率", true)->onValueChanged = [this](int32_t v) { fps->visible = v != 0; };
 	choice(246, U"图形接口", { U"自动", U"DirectX 11", U"Vulkan" }, 0);
 	check(right, 271, U"失去焦点自动暂停", true);
@@ -283,8 +294,8 @@ void SceneSettings::ShowDialog(Text title, Text message) {
 	auto const& p = gg.tp_skin1;
 	dialog->Make<xx::Scale9>()->Init(1, {}, gg.a5, { 360, 152 },
 		p.pics_settings_panel, p._scale9_pics_settings_panel);
-	Label(*dialog, font, { 0, 43 }, title, 18, gg.a5, cream);
-	Label(*dialog, font, { 0, 6 }, message, 12, gg.a5, cream);
+	Label(*dialog, font, { 0, 43 }, title, 18, gg.a5, colors::textPrimary);
+	Label(*dialog, font, { 0, 6 }, message, 12, gg.a5, colors::textPrimary);
 	Footer(*dialog, font, 275, 262, 98, U"返回", Face::Back, [this] { CloseDialog(); });
 	gg.PushUIModal(dialog);
 }
@@ -305,7 +316,7 @@ void SceneSettings::Draw() {
 	gg.Quad().DrawFrame(background, {}, std::max(scale.x, scale.y));
 	gg.DrawNode(ui);
 	if (dialog) {
-		gg.Quad().DrawFrame(gg.tp_base.ui_dot, {}, gg.windowSize, 0, 1, { 0, 0, 0, 155 });
+		gg.Quad().DrawFrame(gg.tp_base.ui_dot, {}, gg.windowSize, 0, 1, colors::dialogOverlay);
 		gg.DrawNode(dialog);
 	}
 }

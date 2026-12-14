@@ -6,13 +6,8 @@
 #include <sstream>
 
 namespace {
-    constexpr xx::RGBA8 ink{ 235, 242, 246, 255 };
-    constexpr xx::RGBA8 muted{ 174, 192, 204, 255 };
-    constexpr xx::RGBA8 accent{ 113, 222, 196, 255 };
-    constexpr xx::RGBA8 panel{ 25, 39, 53, 255 };
-
     void AddLine(std::vector<KeymapEntry>& out, std::string id, char32_t const* text,
-        XY pos, XY anchor, std::array<XY, 2> route, xx::RGBA8 color = ink) {
+        XY pos, XY anchor, std::array<XY, 2> route, xx::RGBA8 color = keymapColors::textPrimary) {
         out.push_back({ std::move(id), text, pos, anchor, 22, color, true,
             { route[0], route[1], pos } });
     }
@@ -122,11 +117,11 @@ KeymapLayout MakeDefaultKeymapLayout() {
     AddLine(out, "dpad_up", U"DPAD UP", { -372.26474f, -65.8113251f }, { 0, .5f },
         { XY{ -77.2452774f, -65 }, XY{ -193.96225f, -67.9622574f } });
     AddLine(out, "dpad_left", U"DPAD LEFT", { -393.925232f, -165.698395f }, { 0, .5f },
-        { XY{ -103.000008f, -90.8490601f }, XY{ -205.6604f, -125.207512f } }, muted);
+        { XY{ -103.000008f, -90.8490601f }, XY{ -205.6604f, -125.207512f } }, keymapColors::textSecondary);
     AddLine(out, "dpad_right", U"DPAD RIGHT", { -111.661186f, -231.094589f }, { 0, .5f },
-        { XY{ -52.1320763f, -90.8490601f }, XY{ -54.622654f, -150.981155f } }, muted);
+        { XY{ -52.1320763f, -90.8490601f }, XY{ -54.622654f, -150.981155f } }, keymapColors::textSecondary);
     AddLine(out, "dpad_down", U"DPAD DOWN", { -296.036133f, -232.754807f }, { 0, .5f },
-        { XY{ -76.8679276f, -112.924522f }, XY{ -154.433945f, -168.98114f } }, muted);
+        { XY{ -76.8679276f, -112.924522f }, XY{ -154.433945f, -168.98114f } }, keymapColors::textSecondary);
     for (auto& entry : out) AttachKeymapConnector(entry);
     return layout;
 }
@@ -297,7 +292,7 @@ bool SaveKeymapLayout() {
 void DrawKeymapDecorations(bool showNodes) {
     auto& dot = gg.tp_base.ui_dot;
     gg.Quad().DrawFrame(dot, {},
-        { 1240.f * gg.scale, 690.f * gg.scale }, 0, 1, panel);
+        { 1240.f * gg.scale, 690.f * gg.scale }, 0, 1, keymapColors::panel);
     gg.Quad().DrawFrame(gg.tp_joykb.pics_xbox, XY{ 0, -10 } * gg.scale, { .22f * gg.scale });
     DrawKeymapControllerHighlights();
     auto const& layout = GetKeymapLayout();
@@ -315,9 +310,9 @@ void DrawKeymapDecorations(bool showNodes) {
         if (showNodes) {
             for (auto const& p : entry.points) {
                 gg.Quad().DrawFrame(dot, p * gg.scale,
-                    { 12.f * gg.scale, 12.f * gg.scale }, 0, 1, accent);
+                    { 12.f * gg.scale, 12.f * gg.scale }, 0, 1, keymapColors::accent);
                 gg.Quad().DrawFrame(dot, p * gg.scale,
-                    { 5.f * gg.scale, 5.f * gg.scale }, 0, 1, panel);
+                    { 5.f * gg.scale, 5.f * gg.scale }, 0, 1, keymapColors::panel);
             }
         }
     }

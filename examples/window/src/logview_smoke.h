@@ -58,7 +58,7 @@ namespace logview_smoke {
             part->frame.uvRect = { 0, 0, 16, 16 };
             part->center = { 2, 2, 2, 2 };
             part->textureScale = 1;
-            part->color = xx::RGBA8_White;
+            part->color = 0xFFFFFF_rgb;
         }
         auto root = xx::MakeShared<xx::Node>();
         root->InitRoot(1);
@@ -445,7 +445,7 @@ namespace logview_smoke {
                 using enum xx::UIState;
                 auto& background = view.RefBackground().s9;
                 view.barWidth = state == Disabled ? 8.f : state == Highlight ? 24.f : 12.f;
-                background.color = state == Disabled ? xx::RGBA8_Blue : state == Highlight ? xx::RGBA8_Green : xx::RGBA8_White;
+                background.color = state == Disabled ? 0x0000FF_rgb : state == Highlight ? 0x00FF00_rgb : 0xFFFFFF_rgb;
                 background.colorplus = state == Disabled ? 0.25f : state == Highlight ? 1.4f : 1.f;
             };
             cfg.onBarStateChanged = [](xx::ScrollBarBase& bar, xx::UIState state) {
@@ -463,7 +463,7 @@ namespace logview_smoke {
             game.HandleMouseMove(view->trans()({ 40, 50 }));
             view->Update();
             auto highlightApplied = view->hovered && closeTo(view->RefContent().size.x, 156)
-                && closeTo(bar.size.x, 24) && view->RefBackground().s9.color == xx::RGBA8_Green
+                && closeTo(bar.size.x, 24) && view->RefBackground().s9.color == 0x00FF00_rgb
                 && closeTo(view->RefBackground().s9.colorplus, 1.4);
 
             game.HandleMouseMove(view->trans()({ 300, 300 }));
@@ -471,7 +471,7 @@ namespace logview_smoke {
             view->SetEnabledRecursive(false);
             view->Update();
             auto disabledApplied = !view->enabled && closeTo(view->RefContent().size.x, 172)
-                && closeTo(bar.size.x, 8) && view->RefBackground().s9.color == xx::RGBA8_Blue
+                && closeTo(bar.size.x, 8) && view->RefBackground().s9.color == 0x0000FF_rgb
                 && closeTo(view->RefBackground().s9.colorplus, 0.25)
                 && closeTo(bar.RefTrack().s9.colorplus, 0.3);
             view->SetEnabledRecursive(true);

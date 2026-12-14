@@ -62,7 +62,7 @@ namespace snake {
                 XY{std::hypot(delta.x, delta.y), 1} / dot.Size(), std::atan2(delta.y, delta.x), 1, color);
         };
         auto forward = [](float angle) { return XY{std::cos(angle), std::sin(angle)}; };
-        constexpr xx::RGBA8 blue{96,165,255,255}, red{255,114,127,255};
+        constexpr auto blue = 0x60A5FF_rgb, red = 0xFF727F_rgb;
         auto cpu = [&](bool markers, bool outlines = false) {
             if (outlines) {
                 auto& dot = game.tp_base.ui_dot;

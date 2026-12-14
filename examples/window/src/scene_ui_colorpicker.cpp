@@ -36,21 +36,20 @@ void ColorSample::Draw() {
 			draw({ col * cell, row * cell }, cellSize, ((row + col) & 1) ? checkerColor1 : checkerColor0);
 		}
 	}
-	// Premultiplied, so the blend state composites it over the checkerboard.
-	auto a = (uint8_t)(color.a * alpha);
-	draw({}, size, { (uint8_t)(color.r * a / 255), (uint8_t)(color.g * a / 255), (uint8_t)(color.b * a / 255), a });
+	// The picker stores straight RGBA. Premultiply once for the checkerboard preview.
+	draw({}, size, xx::Premultiply(color, alpha));
 }
 
 void SceneColorPicker::Init() {
 	using namespace scene_ui;
 	ui.Emplace()->InitRoot(GalleryScale());
 	ui->Make<xx::Image>()->Init(-10, { -640, 400 }, gg.a7, gg.tp_base.ui_dot, { 1280, 800 }, false,
-		xx::ImageRadians::Zero, { 15, 22, 33, 255 });
+		xx::ImageRadians::Zero, canvasColor);
 	ui->Make<xx::Label>()->Init(1, { 0, 376 }, gg.a8, 30).SetText("ColorPicker");
 	ui->Make<xx::Label>()->Init(1, { 0, 340 }, gg.a8, 16, muted)
 		.SetText("Saturation / value square, hue bar, optional alpha bar, preview and hex text.   Esc: back to menu");
 	auto statusLabel = ui->Make<xx::Label>();
-	statusLabel->Init(1, { -620, -350 }, gg.a7, 17, xx::RGBA8_White);
+	statusLabel->Init(1, { -620, -350 }, gg.a7, 17, 0xFFFFFF_rgb);
 	statusLabel->SetText("Ready: drag inside a picker, or use the buttons.");
 	status = statusLabel;
 
@@ -58,7 +57,7 @@ void SceneColorPicker::Init() {
 		auto panel = ui->Make<xx::Node>();
 		panel->Init(0, { cPanelLefts[index], cPanelTop });
 		panel->Make<xx::Image>()->Init(1, 0, gg.a7, gg.tp_base.ui_dot, { cPanelW, cPanelH }, false,
-			xx::ImageRadians::Zero, { 26, 35, 49, 255 });
+			xx::ImageRadians::Zero, panelColor);
 		panel->Make<xx::Image>()->Init(2, 0, gg.a7, gg.tp_base.ui_dot, { 3, 42 }, false,
 			xx::ImageRadians::Zero, accent);
 		Text(*panel, { 20, -18 }, title, 21, accent);
@@ -101,33 +100,33 @@ void SceneColorPicker::Init() {
 
 	// Panel 1: live callback, alpha bar enabled.
 	auto panelA = makePanel(0, "Live callback / alpha", "onChanged fires while dragging.");
-	auto pickerA = makePicker(*panelA, 0, 300, xx::RGBA8{ 255, 128, 64, 200 }, true);
+	auto pickerA = makePicker(*panelA, 0, 300, WithAlpha(0xFF8040_rgb, 200), true);
 	pickerA->callbackWhenDragging = true;
 	Text(*panelA, { 20, -556 }, "Drag the square, the hue bar or the alpha bar.", 16);
 
 	// Panel 2: release callback, no alpha bar.
 	auto panelB = makePanel(1, "Release callback / no alpha", "onChanged fires when the drag ends.");
-	auto pickerB = makePicker(*panelB, 1, 240, xx::RGBA8{ 64, 160, 255, 255 }, false);
+	auto pickerB = makePicker(*panelB, 1, 240, 0x40A0FF_rgb, false);
 	buttonRow(*panelB, -486, {
-		{ "Red", [this] { if (auto p = panels[1].picker.TryGetPointer()) p->SetColorEx(xx::RGBA8_Red); } },
-		{ "Green", [this] { if (auto p = panels[1].picker.TryGetPointer()) p->SetColorEx(xx::RGBA8_Green); } },
-		{ "Blue", [this] { if (auto p = panels[1].picker.TryGetPointer()) p->SetColorEx(xx::RGBA8_Blue); } },
-		{ "Black", [this] { if (auto p = panels[1].picker.TryGetPointer()) p->SetColorEx(xx::RGBA8_Black); } },
+		{ "Red", [this] { if (auto p = panels[1].picker.TryGetPointer()) p->SetColorEx(0xFF0000_rgb); } },
+		{ "Green", [this] { if (auto p = panels[1].picker.TryGetPointer()) p->SetColorEx(0x00FF00_rgb); } },
+		{ "Blue", [this] { if (auto p = panels[1].picker.TryGetPointer()) p->SetColorEx(0x0000FF_rgb); } },
+		{ "Black", [this] { if (auto p = panels[1].picker.TryGetPointer()) p->SetColorEx(0x000000_rgb); } },
 	});
 	buttonRow(*panelB, -540, {
 		{ "Copy from panel 1", [this] {
 			auto a = panels[0].picker.TryGetPointer();
 			if (auto b = panels[1].picker.TryGetPointer(); a && b) {
-				b->SetColorEx({ a->color.r, a->color.g, a->color.b, 255 });
+				b->SetColorEx(WithAlpha(a->color, 255));
 			}
 		} },
 	});
 
 	// Panel 3: disabled look and programmatic changes.
 	auto panelC = makePanel(2, "Disabled / programmatic", "Starts disabled; buttons still work.");
-	auto pickerC = makePicker(*panelC, 2, 240, xx::RGBA8{ 170, 240, 184, 255 }, true);
+	auto pickerC = makePicker(*panelC, 2, 240, colors[2], true);
 	buttonRow(*panelC, -486, {
-		{ "White", [this] { if (auto p = panels[2].picker.TryGetPointer()) p->SetColorEx(xx::RGBA8_White); } },
+		{ "White", [this] { if (auto p = panels[2].picker.TryGetPointer()) p->SetColorEx(0xFFFFFF_rgb); } },
 		{ "HSV 0.5/1/1", [this] { if (auto p = panels[2].picker.TryGetPointer()) p->SetHSVEx(0.5, 1, 1); } },
 		{ "Alpha 50%", [this] {
 			if (auto p = panels[2].picker.TryGetPointer()) p->SetHSVEx(p->hue, p->saturation, p->value, 0.5);

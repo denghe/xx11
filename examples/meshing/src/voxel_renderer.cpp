@@ -13,6 +13,8 @@
 #include <stdexcept>
 
 namespace meshing {
+using namespace xx::literals;
+
 namespace {
 
 using Microsoft::WRL::ComPtr;
@@ -352,7 +354,7 @@ xx::Frame const& VoxelRenderer::Render(Map& map, Camera const& camera, int width
     SceneConstants scene{};
     DirectX::XMStoreFloat4x4(&scene.viewProjection, matrices.viewProjection);
     scene.wireframe = wireframe ? 1.f : 0.f;
-    impl->framebuffer.DrawTo(impl->frame.tex, xx::RGBA8{ 24, 31, 43, 255 }, [&] {
+    impl->framebuffer.DrawTo(impl->frame.tex, 0x181F2B_rgb, [&] {
         auto target = impl->frame.tex->rtv.Get();
         context->OMSetRenderTargets(1, &target, impl->depthView.Get());
         context->ClearDepthStencilView(impl->depthView.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.f, 0);

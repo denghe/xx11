@@ -6,13 +6,13 @@
 #include <numbers>
 
 namespace {
-    constexpr xx::RGBA8 accent{179, 233, 140, 255}, muted{151, 171, 187, 255};
-    constexpr xx::RGBA8 blue{96, 165, 255, 255}, red{255, 114, 127, 255};
+    constexpr auto accent = 0xB3E98C_rgb, muted = 0x97ABBB_rgb;
+    constexpr auto blue = 0x60A5FF_rgb, red = 0xFF727F_rgb;
     constexpr XY stageCenter{152, -8};
     constexpr XY stageMin{-304, -300}, stageMax{620, 284};
     constexpr std::array<xx::RGBA8, 8> trackColors{{
-        {114, 207, 181, 255}, {242, 139, 151, 255}, {130, 178, 244, 255}, {234, 195, 116, 255},
-        {185, 155, 236, 255}, {113, 199, 217, 255}, {224, 158, 112, 255}, {185, 212, 127, 255}
+        0x72CFB5_rgb, 0xF28B97_rgb, 0x82B2F4_rgb, 0xEAC374_rgb,
+        0xB99BEC_rgb, 0x71C7D9_rgb, 0xE09E70_rgb, 0xB9D47F_rgb
     }};
 
     void Line(XY from, XY to, xx::RGBA8 color) {
@@ -72,7 +72,7 @@ void SceneSnakeCpu::Init() {
     panel = ui->Make<xx::Node>();
     panel->Init(100, {-620, 380});
     panel->Make<xx::Image>()->Init(100, {}, gg.a7, gg.tp_base.ui_dot, {284, 760},
-        false, xx::ImageRadians::Zero, {25, 38, 49, 255});
+        false, xx::ImageRadians::Zero, 0x192631_rgb);
     auto label = [&](XY position, std::string_view text, float size = 18.f,
                      xx::RGBA8 color = muted) {
         auto result = panel->Make<xx::Label>();
@@ -81,15 +81,15 @@ void SceneSnakeCpu::Init() {
     };
     label({20, -15}, "SNAKE TRACKS", 27, accent);
     label({20, -54}, "Dense loops / one snake per track", 14);
-    label({20, -90}, "Movement speed", 19, xx::RGBA8_White);
-    label({20, -174}, "Snake scale", 19, xx::RGBA8_White);
-    label({20, -258}, "Body segments  /  0 - 100", 19, xx::RGBA8_White);
+    label({20, -90}, "Movement speed", 19, 0xFFFFFF_rgb);
+    label({20, -174}, "Snake scale", 19, 0xFFFFFF_rgb);
+    label({20, -258}, "Body segments  /  0 - 100", 19, 0xFFFFFF_rgb);
 
     auto sliderCfg = gg.uiDefaults.slider;
     sliderCfg.paddings = {8, 0, 8, 0};
-    sliderCfg.background.color = {25, 38, 49, 255};
+    sliderCfg.background.color = 0x192631_rgb;
     sliderCfg.bar.color = accent;
-    sliderCfg.textColor = xx::RGBA8_White;
+    sliderCfg.textColor = 0xFFFFFF_rgb;
     sliderCfg.onStateChanged = nullptr;
     auto inputCfg = gg.uiDefaults.textInput;
     inputCfg.paddings = {8, 12, 8, 12};
@@ -126,7 +126,7 @@ void SceneSnakeCpu::Init() {
     label({20, -325}, "Release to apply body count", 13);
 
     label({20, -350}, std::format("Tracks  /  {} - {}",
-        snake::TrackSet::MinTracks, snake::TrackSet::MaxTracks), 19, xx::RGBA8_White);
+        snake::TrackSet::MinTracks, snake::TrackSet::MaxTracks), 19, 0xFFFFFF_rgb);
     slider(-379, snake::TrackSet::SliderValue(int(tracks.motions.size())),
         [](double v) { return std::format("{}", snake::TrackSet::SliderCount(v)); },
         [this](double v) { SetTrackCount(snake::TrackSet::SliderCount(v)); }, false);
@@ -138,7 +138,7 @@ void SceneSnakeCpu::Init() {
         control->onClicked = std::move(clicked);
     };
 
-    label({20, -445}, "Joint angle / degrees", 19, xx::RGBA8_White);
+    label({20, -445}, "Joint angle / degrees", 19, 0xFFFFFF_rgb);
     label({20, -475}, "Minimum", 15);
     label({148, -475}, "Maximum", 15);
     auto input = [&](XY position, std::string_view text) {
@@ -346,10 +346,10 @@ void SceneSnakeCpu::DrawStage() {
     constexpr XY gridOrigin{-440, -284};
     for (double x = std::ceil((viewMin.x - gridOrigin.x) / 64.) * 64 + gridOrigin.x;
          x <= viewMax.x; x += 64)
-        Line(ToScreen({x, viewMin.y}), ToScreen({x, viewMax.y}), {28, 42, 54, 255});
+        Line(ToScreen({x, viewMin.y}), ToScreen({x, viewMax.y}), 0x1C2A36_rgb);
     for (double y = std::ceil((viewMin.y - gridOrigin.y) / 64.) * 64 + gridOrigin.y;
          y <= viewMax.y; y += 64)
-        Line(ToScreen({viewMin.x, y}), ToScreen({viewMax.x, y}), {28, 42, 54, 255});
+        Line(ToScreen({viewMin.x, y}), ToScreen({viewMax.x, y}), 0x1C2A36_rgb);
     auto const& outline = snake::Track::DrawPath().points;
     auto& dot = gg.tp_base.ui_dot;
     auto trackScale = viewZoom * gg.scale;
