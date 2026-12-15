@@ -2,6 +2,10 @@
 
 本文件适用于整个仓库。后续会话执行项目任务时应遵守以下要求。
 
+## Comments and notes
+
+Write all new or updated comments and developer notes in English only. Do not include Chinese text in them. This applies throughout the repository, including source code, scripts, build files, configuration files, and documentation.
+
 ## EXE / GUI 测试必须静默执行
 
 用户要求：测试不能弹出可见窗口或影响用户正在进行的操作。
