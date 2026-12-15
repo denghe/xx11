@@ -54,6 +54,7 @@ SET(OP_DISABLE_HTTP ON CACHE BOOL "OP_DISABLE_HTTP" FORCE)
 add_subdirectory(opusfile opusfile)
 
 option(XX_UNITY_BUILD "Compile the engine as a single translation unit (src/xx.cpp)" ON)
+option(XX_DEV_FAST "Skip /GL and /LTCG for faster development links" ON)
 
 file(GLOB xx_support CONFIGURE_DEPENDS
 	include/*.h
@@ -127,17 +128,19 @@ if(MSVC)
 	target_compile_definitions(xx PUBLIC UNICODE _UNICODE)
 	target_compile_options(xx PUBLIC /utf-8)
 
-	target_link_options(xx PRIVATE
-		$<$<CONFIG:MinSizeRel>:/LTCG>
-		$<$<CONFIG:Release>:/LTCG>
-		$<$<CONFIG:RelWithDebInfo>:/LTCG>
-	)
+	if(NOT XX_DEV_FAST)
+		target_link_options(xx PRIVATE
+			$<$<CONFIG:MinSizeRel>:/LTCG>
+			$<$<CONFIG:Release>:/LTCG>
+			$<$<CONFIG:RelWithDebInfo>:/LTCG>
+		)
 
-	target_compile_options(xx PRIVATE
-		"$<$<CONFIG:MinSizeRel>:/GL>"
-		"$<$<CONFIG:Release>:/GL>"
-		"$<$<CONFIG:RelWithDebInfo>:/GL>"
-	)
+		target_compile_options(xx PRIVATE
+			"$<$<CONFIG:MinSizeRel>:/GL>"
+			"$<$<CONFIG:Release>:/GL>"
+			"$<$<CONFIG:RelWithDebInfo>:/GL>"
+		)
+	endif()
 
 	target_link_options(xx PRIVATE
 		$<$<CONFIG:Debug>:/NODEFAULTLIB:libcmtd.lib>

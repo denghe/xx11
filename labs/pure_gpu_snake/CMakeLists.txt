@@ -3,6 +3,8 @@ cmake_minimum_required(VERSION 4.0)
 get_filename_component(lab_name "${CMAKE_CURRENT_SOURCE_DIR}" NAME)
 project(labs_${lab_name} LANGUAGES CXX)
 
+option(SNAKE_PCH "Precompile stable Windows and SDK headers for faster edits" ON)
+
 if(WIN32)
 	# Ninja builds in CLion may have no Visual Studio SDK version or DXC on PATH.
 	# Search the installed Windows SDKs from newest to oldest in that case.
@@ -27,7 +29,8 @@ endif()
 
 enable_language(RC)
 add_executable(${PROJECT_NAME} WIN32
-	src/main.cpp src/gpu.cpp src/gpu.h src/smoke.cpp src/capture.cpp src/capture.h shaders/game.h
+	src/main.cpp src/gpu.cpp src/gpu.h src/smoke.cpp src/capture.cpp src/capture.h
+	src/pch.h shaders/game.h
 	resources/snake.rc resources/resource.h resources/snake.ico)
 target_include_directories(${PROJECT_NAME} PRIVATE resources)
 set_property(SOURCE resources/snake.rc PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/snake.ico")
@@ -46,6 +49,10 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 
 if(MSVC)
 	target_compile_options(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/utf-8;/Zc:preprocessor;/W4>")
+	if(SNAKE_PCH)
+		target_precompile_headers(${PROJECT_NAME} PRIVATE
+			$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/pch.h>)
+	endif()
 endif()
 
 # DXC writes each DXIL program as a byte array (-Fh) with a C++ name (-Vn).

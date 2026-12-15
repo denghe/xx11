@@ -233,6 +233,10 @@ Release 与 Debug 均构建通过、0 警告；stb 实现已迁到 xx\_stbimage.
 | `examples_window.exe`    | 3.71 MB        | 3.71 MB                  |
 | `--ui-input-smoke`       | 462 / 0        | 462 / 0                  |
 
+> 2026-12-15 复测：项目当前有 7 个 exe，LTCG 链接成本明显上升。split clean 单 example
+> 为 22.6 s，反而慢于 unity 的 21.4 s；增量只快约 0.5 s。最新数据和优化建议见
+> `docs/build-performance.md`，本节旧数字仅保留为历史对照。
+
 两条结论要在动手前认清：
 
 1. **速度几乎没变**。单文件增量由 LTCG 链接主导（约 10 s），编译只占 2–3 s，

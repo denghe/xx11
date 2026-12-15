@@ -31,6 +31,27 @@ when configuring. [CMakeLists.txt](CMakeLists.txt) compiles HLSL 2021 to
 `cs_6_0`, `vs_6_0` and `ps_6_0`. DXC writes byte arrays into generated
 headers. The executable contains the shaders, font and artwork.
 
+### Incremental build performance
+
+On MSVC the build precompiles the stable Windows, D3D and WinRT headers in
+`src/pch.h`. Project headers are deliberately excluded, so editing `gpu.h`,
+`capture.h` or the shaders does not rebuild the PCH.
+
+Measured with Ninja Release on an i7-14700K; wall time includes about 1.8 s of
+`vcvars64.bat` and Ninja startup:
+
+| Edit | Before PCH | After PCH |
+| --- | ---: | ---: |
+| Any `.cpp` | 3.4–7.1 s | 2.3–2.9 s |
+| Any project `.h` | 4.1–7.1 s | 2.7–2.9 s |
+| Any `.hlsl` / `.hlsli` | 3.5–4.3 s | 2.7–2.9 s |
+| Clean build | 7.5 s | 8.5 s |
+
+The clean build pays for the PCH once; the common edit loop is about 1–4 s
+faster. For a clean-only or CI build, configure with `-DSNAKE_PCH=OFF`. For a
+persistent command line, load `vcvars64.bat` once instead of reloading it for
+every `ninja` invocation.
+
 | Input | Effect |
 | --- | --- |
 | Space | Start, pause, resume or retry |

@@ -15,10 +15,14 @@ function(xx_configure_example target)
 			/fp:fast
 			/MP
 			$<$<COMPILE_LANGUAGE:C>:/std:c17>
-			$<$<CONFIG:MinSizeRel>:/GL>
-			$<$<CONFIG:Release>:/GL>
-			$<$<CONFIG:RelWithDebInfo>:/GL>
 		)
+		if(NOT XX_DEV_FAST)
+			target_compile_options(${target} PRIVATE
+				$<$<CONFIG:MinSizeRel>:/GL>
+				$<$<CONFIG:Release>:/GL>
+				$<$<CONFIG:RelWithDebInfo>:/GL>
+			)
+		endif()
 		target_compile_definitions(${target} PRIVATE
 			UNICODE _UNICODE
 			$<$<CONFIG:MinSizeRel>:_SECURE_SCL=0>
@@ -28,10 +32,14 @@ function(xx_configure_example target)
 			$<$<CONFIG:RelWithDebInfo>:_SECURE_SCL=0>
 			$<$<CONFIG:RelWithDebInfo>:_HAS_ITERATOR_DEBUGGING=0>
 		)
+		if(NOT XX_DEV_FAST)
+			target_link_options(${target} PRIVATE
+				$<$<CONFIG:MinSizeRel>:/LTCG>
+				$<$<CONFIG:Release>:/LTCG>
+				$<$<CONFIG:RelWithDebInfo>:/LTCG>
+			)
+		endif()
 		target_link_options(${target} PRIVATE
-			$<$<CONFIG:MinSizeRel>:/LTCG>
-			$<$<CONFIG:Release>:/LTCG>
-			$<$<CONFIG:RelWithDebInfo>:/LTCG>
 			$<$<CONFIG:Debug>:/NODEFAULTLIB:libcmtd.lib>
 			$<$<CONFIG:MinSizeRel>:/NODEFAULTLIB:libcmt.lib>
 			$<$<CONFIG:Release>:/NODEFAULTLIB:libcmt.lib>
