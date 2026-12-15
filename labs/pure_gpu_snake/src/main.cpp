@@ -1,5 +1,6 @@
 #include "gpu.h"
 #include "capture.h"
+#include "resource.h"
 #include <shellapi.h>
 #include <shlobj.h>
 #include <windowsx.h>
@@ -163,12 +164,16 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
 }
 
 static HWND createWindow(HINSTANCE instance) {
-    WNDCLASSW wc{};
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
     wc.hInstance = instance;
     wc.lpfnWndProc = windowProc;
     wc.lpszClassName = L"PureGpuSnake";
+    wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(IDI_SNAKE));
+    wc.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_SNAKE), IMAGE_ICON,
+        GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    if (!RegisterClassW(&wc)) throw std::runtime_error("Window registration failed");
+    if (!RegisterClassExW(&wc)) throw std::runtime_error("Window registration failed");
 
     // Keep the logical grid fixed. DXGI scales the canvas down on small screens.
     RECT area{};
@@ -184,6 +189,22 @@ static HWND createWindow(HINSTANCE instance) {
     return window;
 }
 
+struct FrameRate {
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point start;
+    uint frames = 0;
+    uint fps = 0;
+
+    void presented(Clock::time_point now) {
+        ++frames;
+        const auto elapsed = now - start;
+        if (elapsed < std::chrono::milliseconds(250)) return;
+        fps = static_cast<uint>(std::lround(frames / std::chrono::duration<double>(elapsed).count()));
+        start = now;
+        frames = 0;
+    }
+};
+
 static void play(HWND window, Gpu& gpu, int show) {
     using namespace std::chrono;
     const auto start = steady_clock::now();
@@ -198,6 +219,7 @@ static void play(HWND window, Gpu& gpu, int show) {
     gpu.submit(initial);
     ShowWindow(window, show);
 
+    FrameRate rate{steady_clock::now()};
     uint previous = 0;
     std::future<Screenshot> capture;
     bool captureHdr = false;
@@ -215,6 +237,7 @@ static void play(HWND window, Gpu& gpu, int show) {
         }
         if (IsIconic(window) && !input.actions && !capture.valid()) {
             WaitMessage();
+            rate = FrameRate{steady_clock::now()};
             continue;
         }
 
@@ -228,10 +251,12 @@ static void play(HWND window, Gpu& gpu, int show) {
         captureRequested = false;
         // Present can process synchronous window messages. Clear consumed
         // events first so new input stays pending for the next frame.
-        const Frame frame = input;
+        Frame frame = input;
+        frame.fps = rate.fps;
         input.direction = NONE;
         input.actions = 0;
         gpu.submit(frame);
+        rate.presented(steady_clock::now());
 
         if (request && !capture.valid()) {
             captureHdr = gpu.hdrStatus() == HDR_ON;
@@ -297,6 +322,16 @@ static void smokeSliders(HWND window) {
 }
 
 static void smokeDisplay(HWND window, Gpu& gpu) {
+    using namespace std::chrono;
+    FrameRate rate{};
+    const auto epoch = rate.start;
+    for (int i = 1; i <= 36; ++i) rate.presented(epoch + microseconds(250000 * i / 36));
+    if (rate.fps != 144) throw std::runtime_error("Incorrect frame rate");
+    const auto start = rate.start;
+    for (int i = 1; i <= 4; ++i) rate.presented(start + milliseconds(i * 100));
+    if (rate.fps != 10) throw std::runtime_error("Incorrect frame rate after slow frames");
+    if (!GetClassLongPtrW(window, GCLP_HICON) || !GetClassLongPtrW(window, GCLP_HICONSM))
+        throw std::runtime_error("Missing window icon");
     // Exercise the actual callback without sending input to the desktop.
     auto press = [&](WPARAM key) {
         windowProc(window, WM_KEYDOWN, key, 0);

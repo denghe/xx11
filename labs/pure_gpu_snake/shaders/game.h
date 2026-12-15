@@ -9,10 +9,11 @@ namespace snake {
 using uint = std::uint32_t;
 #endif
 
-static const uint COLS = 28, ROWS = 16, CELL_COUNT = COLS * ROWS;
-static const uint CANVAS_W = 1152, CANVAS_H = 800;
+static const uint COLS = 33, ROWS = 16, CELL_COUNT = COLS * ROWS;
+static const uint CANVAS_W = 1280, CANVAS_H = 800;
+static const uint CELL_SIZE = 36, START_X = COLS / 2;
 // Each half of a track is logarithmic, with its default at the midpoint.
-static const int SLIDER_X = 615, SLIDER_HALF = 100;
+static const int SLIDER_X = 668, SLIDER_HALF = 148;
 static const int SCENE_SLIDER_Y = 42, RIM_SLIDER_Y = 94;
 static const int BRIGHTNESS_MIN = 10, BRIGHTNESS_MAX = 1000;
 // The calibrated scene and rim each read 100% at the center of their track.
@@ -25,8 +26,9 @@ static const uint HDR_OFF = 0, HDR_ON = 1, HDR_UNAVAILABLE = 2;
 static const uint COPY_OK = 1, COPY_FAILED = 2;
 static const uint JXR_SAVED = 4, SAVE_FAILED = 8, PNG_SAVED = 16;
 
-// Slots in the shader-visible heap. Both views point to the same allocation.
+// The header and grid each have read and write views of one allocation.
 static const uint STATE_UAV = 0, STATE_SRV = 1;
+static const uint CELLS_UAV = 2, CELLS_SRV = 3;
 
 // Zero fullscreen dimensions select the fixed windowed canvas.
 struct Frame {
@@ -42,10 +44,10 @@ struct Frame {
     int brightnessOffset; // Percentage points relative to 100%.
     int rimBrightnessOffset;
     uint captureStatus;
+    uint fps;
 };
 
-// One StructuredBuffer element. Cell indices are y * COLS + x, starting at
-// the top left. Consecutive ages tell the renderer which neighbors connect.
+// The first structured view covers just this header.
 struct Game {
     uint mode;
     uint head;
@@ -58,12 +60,18 @@ struct Game {
     uint elapsedMs;
     uint turn1;
     uint turn2;
-    uint cells[CELL_COUNT]; // 0 = empty, 1 = tail, length = head
 };
 
 #ifdef __cplusplus
-static_assert(sizeof(Frame) == 12 * sizeof(uint));
-static_assert(sizeof(Game) == (11 + CELL_COUNT) * sizeof(uint));
+// The grid follows the header in the same GPU buffer and CPU readback.
+struct GameState {
+    Game header;
+    uint cells[CELL_COUNT]; // 0 = empty, 1 = tail, length = head
+};
+
+static_assert(sizeof(Frame) == 13 * sizeof(uint));
+static_assert(sizeof(Game) == 11 * sizeof(uint));
+static_assert(sizeof(GameState) == (11 + CELL_COUNT) * sizeof(uint));
 } // namespace snake
 #else
 ConstantBuffer<Frame> frame : register(b0);

@@ -25,8 +25,12 @@ if(NOT WIN32 OR NOT EXISTS "${SNAKE_DXC}")
 	return()
 endif()
 
+enable_language(RC)
 add_executable(${PROJECT_NAME} WIN32
-	src/main.cpp src/gpu.cpp src/gpu.h src/smoke.cpp src/capture.cpp src/capture.h shaders/game.h)
+	src/main.cpp src/gpu.cpp src/gpu.h src/smoke.cpp src/capture.cpp src/capture.h shaders/game.h
+	resources/snake.rc resources/resource.h resources/snake.ico)
+target_include_directories(${PROJECT_NAME} PRIVATE resources)
+set_property(SOURCE resources/snake.rc PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/snake.ico")
 # Show shader sources in the IDE. Only the DXC commands below compile them.
 set(shader_files shaders/simulate.hlsl shaders/render.hlsl shaders/font.hlsli)
 set_source_files_properties(${shader_files} PROPERTIES HEADER_FILE_ONLY TRUE)
@@ -41,7 +45,7 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 )
 
 if(MSVC)
-	target_compile_options(${PROJECT_NAME} PRIVATE /utf-8 /Zc:preprocessor /W4)
+	target_compile_options(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/utf-8;/Zc:preprocessor;/W4>")
 endif()
 
 # DXC writes each DXIL program as a byte array (-Fh) with a C++ name (-Vn).

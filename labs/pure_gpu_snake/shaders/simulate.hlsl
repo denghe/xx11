@@ -1,7 +1,7 @@
 #include "game.h"
 
 // Dispatch(1, 1, 1) covers the entire board. A group barrier can synchronize
-// all 448 cells here. A larger board split across groups would need separate
+// all cells here. A larger board split across groups would need separate
 // dispatches and resource barriers between phases.
 groupshared uint oldAge[CELL_COUNT];
 groupshared uint operation, newHead, newLength;
@@ -12,9 +12,10 @@ static const uint HOLD = 0, RESET = 1, MOVE = 2, GROW = 3;
 // the path without a CPU upload or a list of segment coordinates.
 uint InitialAge(uint cell) {
     uint x = cell % COLS, y = cell / COLS;
-    if (y == 9 && x >= 6 && x <= 9) return x - 5;
-    if (y == 8 && x == 9) return 5;
-    if (y == 7 && x >= 9 && x <= 13) return x - 3;
+    uint bend = START_X - 4;
+    if (y == 9 && x >= bend - 3 && x <= bend) return x + 4 - bend;
+    if (y == 8 && x == bend) return 5;
+    if (y == 7 && x >= bend && x <= START_X) return x + 6 - bend;
     return 0;
 }
 
@@ -34,10 +35,10 @@ void Decide(RWStructuredBuffer<Game> game) {
             game[0].seed = frame.seed;
         }
         game[0].mode = retry && !reset ? PLAYING : READY;
-        game[0].head = 7 * COLS + 13;
+        game[0].head = 7 * COLS + START_X;
         game[0].direction = RIGHT;
         game[0].length = 10;
-        game[0].food = 7 * COLS + 18;
+        game[0].food = 7 * COLS + START_X + 5;
         game[0].score = 0;
         game[0].elapsedMs = 0;
         game[0].turn1 = NONE;
@@ -129,7 +130,8 @@ uint FoodKey(uint cell) {
 void Simulate(uint cell : SV_GroupIndex) {
     // SM 6.6 indexes the heap bound by SetDescriptorHeaps directly.
     RWStructuredBuffer<Game> game = ResourceDescriptorHeap[STATE_UAV];
-    if ((frame.actions & ACTION_INIT) == 0) oldAge[cell] = game[0].cells[cell];
+    RWStructuredBuffer<uint> cells = ResourceDescriptorHeap[CELLS_UAV];
+    if ((frame.actions & ACTION_INIT) == 0) oldAge[cell] = cells[cell];
     GroupMemoryBarrierWithGroupSync();
 
     // All lanes must reach each barrier, including on paused frames.
@@ -137,14 +139,14 @@ void Simulate(uint cell : SV_GroupIndex) {
     GroupMemoryBarrierWithGroupSync();
 
     if (operation == RESET) {
-        game[0].cells[cell] = InitialAge(cell);
+        cells[cell] = InitialAge(cell);
     } else if (operation == MOVE || operation == GROW) {
         // On a normal tick each age counts down, erasing the tail. Keeping
         // every age unchanged for one tick adds a segment without shifting.
         uint age = oldAge[cell];
         if (operation == MOVE && age > 0) --age;
         if (cell == newHead) age = newLength;
-        game[0].cells[cell] = age;
+        cells[cell] = age;
         if (operation == GROW && age == 0) InterlockedMin(winner, FoodKey(cell));
     }
 

@@ -148,10 +148,10 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture) {
                      0.0722f * XMConvertHalfToFloat(rgb[2]));
     };
     // Check the independently lit rims and the dimmed scene.
-    const float board = nits(576, 420), head = nits(558, 398);
-    const float rim = nits(558, 384), bodyRim = nits(522, 385), glint = nits(732, 396);
+    const float board = nits(622, 420), head = nits(640, 398);
+    const float rim = nits(640, 384), bodyRim = nits(604, 385), glint = nits(814, 396);
     // The wordmark and the footer keycap text apply the 2x UI gain to paper white.
-    const float wordmark = nits(300, 43), footerKey = nits(1027, 749);
+    const float wordmark = nits(278, 43), footerKey = nits(1175, 749);
     std::printf("HDR (nits): board %.2f, head %.1f, head rim %.1f, body rim %.1f, apple %.1f, "
                 "wordmark %.1f, footer %.1f\n",
                 board, head, rim, bodyRim, glint, wordmark, footerKey);
@@ -163,7 +163,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture) {
     auto image = encodeScreenshot(shot.rgba16f.data(), CANVAS_W, CANVAS_H, CANVAS_W * 8, true, capture);
     checkSdrPng(image);
     auto frame = decodePng(image.hdrPng, GUID_WICPixelFormat48bppRGB);
-    WICRect rect{732, 396, 1, 1};
+    WICRect rect{814, 396, 1, 1};
     UINT16 pixel[3]{};
     require(SUCCEEDED(frame->CopyPixels(&rect, sizeof(pixel), sizeof(pixel), reinterpret_cast<BYTE*>(pixel))) &&
             std::abs(pixel[0] - 38576) <= 4 && pixel[0] == pixel[1] && pixel[1] == pixel[2],
@@ -184,13 +184,13 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture) {
         auto scaled = [](float sample, float base, int percent) {
             return std::abs(sample / (base * percent / 100.0f) - 1) < 0.002f;
         };
-        require(scaled(nits(576, 420), board, scenePercent) && scaled(nits(558, 398), head, scenePercent) &&
-                scaled(nits(732, 396), glint, scenePercent) && scaled(nits(300, 43), wordmark, scenePercent) &&
-                scaled(nits(1027, 749), footerKey, scenePercent), "Incorrect HDR scene brightness");
-        require(scaled(nits(558, 384), rim, rimPercent) && scaled(nits(522, 385), bodyRim, rimPercent),
+        require(scaled(nits(622, 420), board, scenePercent) && scaled(nits(640, 398), head, scenePercent) &&
+                scaled(nits(814, 396), glint, scenePercent) && scaled(nits(278, 43), wordmark, scenePercent) &&
+                scaled(nits(1175, 749), footerKey, scenePercent), "Incorrect HDR scene brightness");
+        require(scaled(nits(640, 384), rim, rimPercent) && scaled(nits(604, 385), bodyRim, rimPercent),
                 "Incorrect HDR snake rim brightness");
         std::printf("HDR scene %d%%, rim %d%% (nits): rim %.1f, apple %.1f\n",
-                    scenePercent, rimPercent, nits(558, 384), nits(732, 396));
+                    scenePercent, rimPercent, nits(640, 384), nits(814, 396));
     };
     for (int y : {SCENE_SLIDER_Y, RIM_SLIDER_Y}) {
         // The thumb has a dark center between two bright edges.
@@ -206,8 +206,8 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture) {
     // even when the game dims the playfield in response.
     gpu.submit({0, NONE, ACTION_SPACE});
     gpu.submit({0, NONE, ACTION_BLUR}, &shot);
-    require(shot.game.mode == PAUSED && std::abs(nits(732, 396) - glint * 0.32f) < 0.1f &&
-                std::abs(nits(300, 43) - wordmark) < 0.01f,
+    require(shot.state.header.mode == PAUSED && std::abs(nits(814, 396) - glint * 0.32f) < 0.1f &&
+                std::abs(nits(278, 43) - wordmark) < 0.01f,
             "Expected a dimmed board and an unchanged header");
 }
 
@@ -250,7 +250,7 @@ void smokeTest(Gpu& gpu, bool capture) {
     checkSdrClipboard();
     checkHdrClipboard();
     Snapshot shot{};
-    const Game& game = shot.game;
+    const Game& game = shot.state.header;
     uint timeMs = 0;
     // Send one input edge, then let the shader run with a deterministic clock.
     // Read back only the last frame of each sequence to avoid extra fence waits.
@@ -258,6 +258,7 @@ void smokeTest(Gpu& gpu, bool capture) {
         for (uint i = 0; i < frames; ++i) {
             timeMs += 50;
             Frame input{50, i ? NONE : direction, i ? 0u : actions, 1234, timeMs};
+            input.fps = 1000 / input.deltaMs; // Fixed 50 ms frames in this test.
             gpu.submit(input, i + 1 == frames ? &shot : nullptr);
         }
     };
@@ -276,57 +277,65 @@ void smokeTest(Gpu& gpu, bool capture) {
         Frame adjusted{0, NONE};
         adjusted.brightnessOffset = percent - 100;
         gpu.submit(adjusted, &shot);
-        const uint green = (shot.rgba.at(420 * CANVAS_W + 576) >> 8) & 255;
-        const uint rim = shot.rgba.at(384 * CANVAS_W + 558);
+        const uint green = (shot.rgba.at(420 * CANVAS_W + 622) >> 8) & 255;
+        const uint rim = shot.rgba.at(384 * CANVAS_W + 640);
         if (!previous) fixedRim = rim;
         require(green > previous && rim == fixedRim, "SDR scene slider failed to isolate the rim");
         previous = green;
     }
-    const uint brightBoard = shot.rgba.at(420 * CANVAS_W + 576);
+    const uint brightBoard = shot.rgba.at(420 * CANVAS_W + 622);
     Frame dimRim{0, NONE};
     dimRim.brightnessOffset = BRIGHTNESS_MAX - 100;
     dimRim.rimBrightnessOffset = BRIGHTNESS_MIN - 100;
     gpu.submit(dimRim, &shot);
-    require(shot.rgba.at(420 * CANVAS_W + 576) == brightBoard &&
-            (shot.rgba.at(384 * CANVAS_W + 558) & 255) < (fixedRim & 255),
+    require(shot.rgba.at(420 * CANVAS_W + 622) == brightBoard &&
+            (shot.rgba.at(384 * CANVAS_W + 640) & 255) < (fixedRim & 255),
             "SDR rim slider failed to isolate the scene");
     advance(1, NONE, ACTION_CHECK_DISPLAY);
-    require(game.mode == READY && game.head == cell(13, 7) && game.length == 10 &&
-            game.cells[cell(6, 9)] == 1 && game.food == cell(18, 7), "Initial state");
+    require(game.mode == READY && game.head == cell(16, 7) && game.length == 10 &&
+            shot.state.cells[cell(9, 9)] == 1 && game.food == cell(21, 7), "Initial state");
     checkImage(shot, "ready.ppm", capture);
+    // Sample the first row of the F and both digits in the "FPS 20" readout.
+    const auto* footer = shot.rgba.data() + 778 * CANVAS_W;
+    require(footer[40] != footer[0] && footer[88] != footer[0] && footer[100] == footer[88] &&
+            footer[112] == footer[0], "Unexpected FPS readout");
+    const auto* row = shot.rgba.data() + CANVAS_W * (CANVAS_H / 2);
+    for (uint x = 0; x < 40; ++x)
+        require(row[x] == row[0] && row[CANVAS_W - 1 - x] == row[0], "Unexpected side margin");
+    require(row[40] != row[0] && row[CANVAS_W - 41] == row[40], "Expected two 40-pixel margins");
     if (capture) checkSavedPng(shot);
 
     advance(1, NONE, ACTION_SPACE);
     advance(2, LEFT);
-    require(game.mode == PLAYING && game.head == cell(14, 7) && game.cells[cell(6, 9)] == 0,
+    require(game.mode == PLAYING && game.head == cell(17, 7) && shot.state.cells[cell(9, 9)] == 0,
             "First tick or reverse rejection");
     advance(12);
-    require(game.head == cell(18, 7) && game.length == 11 && game.score == 1 && game.best == 1,
+    require(game.head == cell(21, 7) && game.length == 11 && game.score == 1 && game.best == 1,
             "Eating and scoring");
-    require(game.food < CELL_COUNT && !game.cells[game.food], "Food must respawn on a free cell");
+    require(game.food < CELL_COUNT && !shot.state.cells[game.food], "Food must respawn on a free cell");
     checkImage(shot, "playing.ppm", capture);
 
     advance(5, NONE, ACTION_SPACE);
-    require(game.mode == PAUSED && game.head == cell(18, 7), "Pause did not freeze movement");
+    require(game.mode == PAUSED && game.head == cell(21, 7), "Pause did not freeze movement");
     checkImage(shot, "paused.ppm", capture);
     advance(1, NONE, ACTION_SPACE);
     require(game.mode == PLAYING, "Resume");
     advance(4, NONE, ACTION_BLUR);
-    require(game.mode == PAUSED && game.head == cell(18, 7), "Focus loss");
+    require(game.mode == PAUSED && game.head == cell(21, 7), "Focus loss");
     advance(1, NONE, ACTION_RESET);
     require(game.mode == READY && game.score == 0 && game.best == 1, "Reset and high score");
 
     // Both turns arrive before the first 150 ms tick. They must execute in order.
     advance(1, UP);
     advance(2, LEFT);
-    require(game.head == cell(13, 6), "First queued turn");
+    require(game.head == cell(16, 6), "First queued turn");
     advance(3);
-    require(game.head == cell(12, 6), "Second queued turn");
+    require(game.head == cell(15, 6), "Second queued turn");
     advance(3, DOWN);
     require(game.mode == LOST, "Self collision");
     checkImage(shot, "lost.ppm", capture);
     advance(1, NONE, ACTION_SPACE);
-    require(game.mode == PLAYING && game.head == cell(13, 7), "Restart after loss");
+    require(game.mode == PLAYING && game.head == cell(16, 7), "Restart after loss");
     advance(24, UP);
     require(game.mode == LOST, "Wall collision");
 
@@ -334,9 +343,17 @@ void smokeTest(Gpu& gpu, bool capture) {
     advance(1, NONE, ACTION_RESET);
     advance(3, UP);
     advance(12, LEFT);
-    require(game.cells[cell(9, 7)] == 1, "Expected tail at the bend");
+    require(shot.state.cells[cell(12, 7)] == 1, "Expected tail at the bend");
     advance(3, DOWN);
-    require(game.mode == PLAYING && game.head == cell(9, 7), "Entering the departing tail");
+    require(game.mode == PLAYING && game.head == cell(12, 7), "Entering the departing tail");
+
+    // Cross the new columns and verify the right wall is just beyond the last one.
+    advance(1, NONE, ACTION_RESET);
+    advance(48, RIGHT);
+    require(game.mode == PLAYING && game.head == cell(COLS - 1, 7) &&
+            shot.state.cells[game.head] == game.length, "Cannot reach the final column");
+    advance(3);
+    require(game.mode == LOST && game.head == cell(COLS - 1, 7), "Right wall collision");
     std::puts("GPU smoke passed (rendering, movement, growth, pause, restart, collisions).");
 }
 

@@ -1,5 +1,6 @@
 #include "gpu.h"
 #include <d3d12sdklayers.h>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <format>
@@ -32,8 +33,7 @@ constexpr uint hdrPitch = CANVAS_W * 4 * sizeof(std::uint16_t);
 constexpr uint gameOffset = CANVAS_H * hdrPitch;
 static_assert(sdrPitch % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT == 0);
 static_assert(hdrPitch % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT == 0);
-// A single structured element can span at most 2048 bytes. To grow the
-// board beyond that, split the header and cells into separate buffers.
+// Each view must keep its element stride within the D3D12 limit.
 static_assert(sizeof(Game) <= D3D12_REQ_MULTI_ELEMENT_STRUCTURE_SIZE_IN_BYTES);
 static_assert(CELL_COUNT <= D3D12_CS_THREAD_GROUP_MAX_THREADS_PER_GROUP);
 
@@ -173,10 +173,10 @@ void Gpu::createState() {
     // DEFAULT memory stays on the GPU, with no per-frame upload of Game.
     // Buffers start in COMMON. First access in each ExecuteCommandLists batch
     // implicitly promotes this one to UAV, and it decays to COMMON at completion.
-    state = buffer(device.Get(), sizeof(Game), D3D12_HEAP_TYPE_DEFAULT,
+    state = buffer(device.Get(), sizeof(GameState), D3D12_HEAP_TYPE_DEFAULT,
                    D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     check(state->SetName(L"Snake game state"));
-    D3D12_DESCRIPTOR_HEAP_DESC heap{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 2,
+    D3D12_DESCRIPTOR_HEAP_DESC heap{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 4,
                                     D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE};
     check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&views)));
     auto at = [&](uint index) {
@@ -185,8 +185,7 @@ void Gpu::createState() {
         return handle;
     };
 
-    // A view is a typed interpretation of an allocation. Shader slot 0 allows
-    // writes, slot 1 allows reads. Creating two descriptors does not copy bytes.
+    // The two writable regions are disjoint. Each has a matching read view.
     D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
     uav.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
     uav.Buffer.NumElements = 1;
@@ -199,6 +198,12 @@ void Gpu::createState() {
     srv.Buffer.NumElements = 1;
     srv.Buffer.StructureByteStride = sizeof(Game);
     device->CreateShaderResourceView(state.Get(), &srv, at(STATE_SRV));
+
+    uav.Buffer.FirstElement = srv.Buffer.FirstElement = offsetof(GameState, cells) / sizeof(uint);
+    uav.Buffer.NumElements = srv.Buffer.NumElements = CELL_COUNT;
+    uav.Buffer.StructureByteStride = srv.Buffer.StructureByteStride = sizeof(uint);
+    device->CreateUnorderedAccessView(state.Get(), nullptr, &uav, at(CELLS_UAV));
+    device->CreateShaderResourceView(state.Get(), &srv, at(CELLS_SRV));
 }
 
 void Gpu::createPipelines() {
@@ -342,16 +347,16 @@ void Gpu::submit(Frame frame, Snapshot* snapshot) {
     check(readback->Map(0, nullptr, &bytes));
     if (hdr == HDR_ON) std::memcpy(snapshot->rgba16f.data(), bytes, hdrPitch * CANVAS_H);
     else std::memcpy(snapshot->rgba.data(), bytes, sdrPitch * CANVAS_H);
-    std::memcpy(&snapshot->game, static_cast<char*>(bytes) + gameOffset, sizeof(Game));
+    std::memcpy(&snapshot->state, static_cast<char*>(bytes) + gameOffset, sizeof(GameState));
     const D3D12_RANGE noWrites{0, 0};
     readback->Unmap(0, &noWrites);
 }
 
 void Gpu::recordReadback(ID3D12Resource* image) {
     // A texture needs a pitched footprint in a linear READBACK buffer.
-    // Reserve space for the larger FP16 image so Game stays at a fixed offset.
+    // Reserve space for the larger FP16 image so GameState stays at a fixed offset.
     if (!readback) {
-        readback = buffer(device.Get(), gameOffset + sizeof(Game), D3D12_HEAP_TYPE_READBACK,
+        readback = buffer(device.Get(), gameOffset + sizeof(GameState), D3D12_HEAP_TYPE_READBACK,
                           D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE);
         check(readback->SetName(L"Snake smoke test readback"));
     }
@@ -366,7 +371,7 @@ void Gpu::recordReadback(ID3D12Resource* image) {
     dst.PlacedFootprint.Footprint = {hdr == HDR_ON ? hdrFormat : sdrFormat, CANVAS_W, CANVAS_H,
                                      1, hdr == HDR_ON ? hdrPitch : sdrPitch};
     commands->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
-    commands->CopyBufferRegion(readback.Get(), gameOffset, state.Get(), 0, sizeof(Game));
+    commands->CopyBufferRegion(readback.Get(), gameOffset, state.Get(), 0, sizeof(GameState));
 }
 
 void Gpu::wait(UINT64 value) {

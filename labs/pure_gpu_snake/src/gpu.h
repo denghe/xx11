@@ -14,7 +14,7 @@ using Microsoft::WRL::ComPtr;
 
 // Only smoke tests request a snapshot. The interactive loop never maps game data.
 struct Snapshot {
-    Game game;
+    GameState state;
     std::vector<uint> rgba;
     std::vector<std::uint16_t> rgba16f;
 };

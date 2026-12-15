@@ -7,9 +7,9 @@ float4 Fullscreen(uint id : SV_VertexID) : SV_Position {
     return float4(id == 1 ? 3 : -1, id == 2 ? -3 : 1, 0, 1);
 }
 
-static const float2 origin = float2(72, 128);
-static const float cellSize = 36;
+static const float cellSize = CELL_SIZE;
 static const float2 boardSize = float2(COLS, ROWS) * cellSize;
+static const float2 origin = float2((CANVAS_W - boardSize.x) * 0.5, 128);
 static const float3 mint = float3(0.39, 1.00, 0.76);
 static const float3 lime = float3(0.81, 1.00, 0.36);
 static const float3 cream = float3(0.94, 0.98, 0.91);
@@ -94,7 +94,8 @@ float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 p, float
         int2 neighbor = int2(cell % COLS, cell / COLS) + step;
         if (min(abs(p.x), abs(p.y)) > 10 || any(neighbor < 0) || any(neighbor >= int2(COLS, ROWS)))
             return bg;
-        uint other = game[0].cells[neighbor.y * COLS + neighbor.x];
+        StructuredBuffer<uint> cells = ResourceDescriptorHeap[CELLS_SRV];
+        uint other = cells[neighbor.y * COLS + neighbor.x];
         return other && abs(int(other) - int(age)) == 1 ? Palette(color * 0.78, whiteNits) : bg;
     }
     if (head) {
@@ -143,7 +144,8 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float pulse, inout bool isRi
             bg += coral * (0.12 + 0.08 * pulse) * falloff;
     }
     if (cell == food) return Apple(local, bg, true);
-    uint age = game[0].cells[cell];
+    StructuredBuffer<uint> cells = ResourceDescriptorHeap[CELLS_SRV];
+    uint age = cells[cell];
     if (age) return Segment(game, cell, age, local, bg, isRim);
     return bg;
 }
@@ -182,7 +184,7 @@ float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
     if (abs(p.x - SLIDER_X) < SLIDER_HALF + 10)
         return BrightnessSlider(p, bg);
     // An S-shaped pixel mascot at the left of the wordmark.
-    float2 v = floor((p - float2(68, 31)) / 4) + 0.5;
+    float2 v = floor((p - float2(40, 31)) / 4) + 0.5;
     if (Box(v - float2(11, 3), float2(3, 3), 1)) {
         if (v.y < 3 && v.x > 11 && v.x < 13) return Palette(ink);
         return Ui(lime, 340);
@@ -194,19 +196,19 @@ float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
         Box(v - float2(10.5, 10.5), float2(1.5, 4.5), 1) ||
         Box(v - float2(6, 13.5), float2(6, 1.5), 1)) return Ui(lerp(lime, mint, v.y / 15), 300);
 
-    if (Text(p - float2(154, 40), 6, gpuLabel)) return Ui(mint, 300);
-    if (Text(p - float2(288, 40), 6, titleLabel)) return Ui(cream);
-    if (Text(p - float2(800, 32), 2, scoreLabel)) return Ui(muted);
-    if (Text(p - float2(1008, 32), 2, bestLabel)) return Ui(muted);
-    if (Number(p - float2(800, 57), game[0].score)) return Ui(cream, 250);
-    if (Number(p - float2(1008, 57), game[0].best)) return Ui(gold, 380);
-    if (abs(p.x - 934) < 1 && abs(p.y - 60) < 24) return Ui(muted * 0.35);
+    if (Text(p - float2(132, 40), 6, gpuLabel)) return Ui(mint, 300);
+    if (Text(p - float2(266, 40), 6, titleLabel)) return Ui(cream);
+    if (Text(p - float2(944, 32), 2, scoreLabel)) return Ui(muted);
+    if (Text(p - float2(1160, 32), 2, bestLabel)) return Ui(muted);
+    if (Number(p - float2(944, 57), game[0].score)) return Ui(cream, 250);
+    if (Number(p - float2(1160, 57), game[0].best)) return Ui(gold, 380);
+    if (abs(p.x - 1056) < 1 && abs(p.y - 60) < 24) return Ui(muted * 0.35);
 
-    float2 crown = floor((p - float2(974, 62)) / 3) + 0.5;
+    float2 crown = floor((p - float2(1118, 62)) / 3) + 0.5;
     if (abs(crown.x) < 6 && crown.y < 4 &&
         (crown.y > 2 || (crown.y < 1 && crown.y + 5 > min(abs(crown.x), 6 - abs(crown.x)) * 1.4)))
         return Ui(gold, 560);
-    return Apple(p - float2(765, 60), bg, false, uiGain);
+    return Apple(p - float2(908, 60), bg, false, uiGain);
 }
 
 static const uint keysLabel[] = {'W','A','S','D'};
@@ -227,6 +229,7 @@ static const uint onLabel[] = {'O','N'};
 static const uint offLabel[] = {'O','F','F'};
 static const uint escLabel[] = {'E','S','C'};
 static const uint exitLabel[] = {'E','X','I','T'};
+static const uint fpsLabel[] = {'F','P','S'};
 static const uint copiedLabel[] = {'C','O','P','I','E','D'};
 static const uint failedLabel[] = {'C','O','P','Y',' ','F','A','I','L','E','D'};
 static const uint jxrSavedLabel[] = {'J','X','R',' ','S','A','V','E','D'};
@@ -241,22 +244,30 @@ float3 Key(float2 p, const uint letters[N]) {
 }
 
 float3 Footer(float2 p, float3 bg) {
-    if ((frame.captureStatus & COPY_OK) && Text(p - float2(879, 778), 2, copiedLabel)) return Ui(mint);
-    if ((frame.captureStatus & COPY_FAILED) && Text(p - float2(849, 778), 2, failedLabel)) return Ui(coral);
-    if ((frame.captureStatus & JXR_SAVED) && Text(p - float2(701, 778), 2, jxrSavedLabel)) return Ui(mint);
-    if ((frame.captureStatus & PNG_SAVED) && Text(p - float2(701, 778), 2, pngSavedLabel)) return Ui(mint);
-    if ((frame.captureStatus & SAVE_FAILED) && Text(p - float2(689, 778), 2, saveFailedLabel)) return Ui(coral);
+    if (frame.fps && p.y >= 778 && p.x < 146) {
+        if (Text(p - float2(40, 778), 2, fpsLabel)) return Ui(muted);
+        uint fps = min(frame.fps, 99999u);
+        const uint digits[] = {'0' + fps / 10000, '0' + fps / 1000 % 10, '0' + fps / 100 % 10,
+                               '0' + fps / 10 % 10, '0' + fps % 10};
+        uint skip = fps < 10 ? 4 : fps < 100 ? 3 : fps < 1000 ? 2 : fps < 10000 ? 1 : 0;
+        if (p.x >= 86 && Text(p - float2(86 - 12 * skip, 778), 2, digits)) return Ui(mint, 260);
+    }
+    if ((frame.captureStatus & COPY_OK) && Text(p - float2(997, 778), 2, copiedLabel)) return Ui(mint);
+    if ((frame.captureStatus & COPY_FAILED) && Text(p - float2(967, 778), 2, failedLabel)) return Ui(coral);
+    if ((frame.captureStatus & JXR_SAVED) && Text(p - float2(789, 778), 2, jxrSavedLabel)) return Ui(mint);
+    if ((frame.captureStatus & PNG_SAVED) && Text(p - float2(789, 778), 2, pngSavedLabel)) return Ui(mint);
+    if ((frame.captureStatus & SAVE_FAILED) && Text(p - float2(777, 778), 2, saveFailedLabel)) return Ui(coral);
     p.y -= 755;
-    if (Box(p - float2(92, 0), float2(32, 17), 5)) return Key(p - float2(92, 0), keysLabel);
-    if (Box(p - float2(298, 0), float2(38, 17), 5)) return Key(p - float2(298, 0), spaceLabel);
-    if (Box(p - float2(434, 0), float2(14, 17), 5)) return Key(p - float2(434, 0), resetKey);
-    if (Box(p - float2(546, 0), float2(14, 17), 5)) return Key(p - float2(546, 0), fullscreenKey);
-    if (Box(p - float2(718, 0), float2(14, 17), 5)) return Key(p - float2(718, 0), vsyncKey);
-    if (Box(p - float2(872, 0), float2(14, 17), 5)) return Key(p - float2(872, 0), hdrKey);
-    if (Box(p - float2(1012, 0), float2(26, 17), 5)) return Key(p - float2(1012, 0), escLabel);
+    if (Box(p - float2(72, 0), float2(32, 17), 5)) return Key(p - float2(72, 0), keysLabel);
+    if (Box(p - float2(308, 0), float2(38, 17), 5)) return Key(p - float2(308, 0), spaceLabel);
+    if (Box(p - float2(474, 0), float2(14, 17), 5)) return Key(p - float2(474, 0), resetKey);
+    if (Box(p - float2(616, 0), float2(14, 17), 5)) return Key(p - float2(616, 0), fullscreenKey);
+    if (Box(p - float2(806, 0), float2(14, 17), 5)) return Key(p - float2(806, 0), vsyncKey);
+    if (Box(p - float2(990, 0), float2(14, 17), 5)) return Key(p - float2(990, 0), hdrKey);
+    if (Box(p - float2(1160, 0), float2(26, 17), 5)) return Key(p - float2(1160, 0), escLabel);
 
     // Four direction arrows share a single shape rotated into each slot.
-    float2 arrow = p - float2(160, 0);
+    float2 arrow = p - float2(140, 0);
     if (abs(arrow.x) < 30) {
         int i = int((arrow.x + 30) / 15);
         arrow.x -= i * 15 - 22.5;
@@ -265,17 +276,17 @@ float3 Footer(float2 p, float3 bg) {
         if ((abs(arrow.y) <= 1 && abs(arrow.x) < 6) ||
             (abs(arrow.x + abs(arrow.y) - 4) <= 1.5 && abs(arrow.y) < 6)) return Ui(muted);
     }
-    if (Text(p - float2(196, -7), 2, moveLabel) || Text(p - float2(344, -7), 2, pauseLabel) ||
-        Text(p - float2(456, -7), 2, resetLabel) || Text(p - float2(740, -7), 2, vsyncLabel) ||
-        Text(p - float2(894, -7), 2, hdrLabel) || Text(p - float2(1046, -7), 2, exitLabel))
+    if (Text(p - float2(176, -7), 2, moveLabel) || Text(p - float2(354, -7), 2, pauseLabel) ||
+        Text(p - float2(496, -7), 2, resetLabel) || Text(p - float2(828, -7), 2, vsyncLabel) ||
+        Text(p - float2(1012, -7), 2, hdrLabel) || Text(p - float2(1194, -7), 2, exitLabel))
         return Ui(muted);
-    float2 mode = p - float2(568, -7);
+    float2 mode = p - float2(638, -7);
     if (frame.fullscreenWidth ? Text(mode, 2, windowLabel) : Text(mode, 2, fullscreenLabel))
         return Ui(muted);
-    float2 status = p - float2(806, -7);
+    float2 status = p - float2(894, -7);
     if (frame.vsyncOff ? Text(status, 2, offLabel) : Text(status, 2, onLabel))
         return Ui(frame.vsyncOff ? gold : mint, 260);
-    status = p - float2(936, -7);
+    status = p - float2(1054, -7);
     if (frame.hdr == HDR_UNAVAILABLE) {
         if (Text(status, 2, unavailableLabel)) return Ui(muted);
     } else if (frame.hdr == HDR_ON ? Text(status, 2, onLabel) : Text(status, 2, offLabel)) {
@@ -324,8 +335,7 @@ float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout 
 }
 
 float4 DrawGame(float4 position : SV_Position) : SV_Target {
-    // Slot 1 aliases the compute UAV as a read-only StructuredBuffer. The
-    // transition in Gpu::submit guarantees that we see this frame's results.
+    // The transition in Gpu::submit makes the header and grid writes visible.
     StructuredBuffer<Game> game = ResourceDescriptorHeap[STATE_SRV];
     float2 p = position.xy;
     if (frame.fullscreenWidth) {
@@ -344,12 +354,12 @@ float4 DrawGame(float4 position : SV_Position) : SV_Target {
         color = Board(game, p - origin, pulse, isRim);
         uint mode = game[0].mode;
         if (mode != PLAYING) color = Overlay(center, mode, game[0].head, pulse, color, isRim);
-    } else if (Box(center, boardSize * 0.5 + 12, 10)) {
+    } else if (Box(center, boardSize * 0.5 + 6, 6)) {
         float2 edge = abs(center) - boardSize * 0.5;
         float d = max(edge.x, edge.y);
-        if (d <= 3) color = Palette(mint * 0.39, 260);
-        else if (d > 9 || edge.x + edge.y > 10) color = Palette(muted * 0.36);
-        if (min(edge.x, edge.y) > -17 && d >= 8) color = Palette(mint, 420);
+        if (d <= 2) color = Palette(mint * 0.39, 260);
+        else if (d > 4 || edge.x + edge.y > 3) color = Palette(muted * 0.36);
+        if (min(edge.x, edge.y) > -17 && d >= 3) color = Palette(mint, 420);
     } else if (p.y < origin.y) {
         color = Header(game, p, color);
     } else if (p.y > origin.y + boardSize.y) {

@@ -5,6 +5,10 @@ collects input, measures time and submits commands. The GPU owns the board,
 movement clock, turns, collisions, growth, food placement and scores. The
 interactive loop never reads the board back.
 
+The initial client area is 1280 × 800 and scales down on smaller desktops.
+The board has 33 columns and 16 rows of 36-pixel squares. The outer frame
+leaves 40 pixels on each side.
+
 ## Build and play
 
 Use Windows, CMake 4+, a C++23 compiler, a recent Windows SDK and DXC. The
@@ -40,6 +44,9 @@ headers. The executable contains the shaders, font and artwork.
 | P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
 | Esc | Exit |
 | Loss of focus | Pause an active game |
+
+The lower-left FPS counter shows frames presented per second. It updates
+every 250 ms and restarts sampling after the window is minimized.
 
 When Windows HDR is active on the current monitor and DXGI supports linear
 FP16 scRGB, the game starts in HDR. It falls back to RGBA8 SDR on other
@@ -106,33 +113,34 @@ Start at `Gpu::submit` in [src/gpu.cpp](src/gpu.cpp). Keep
 the same definitions of `Frame` and `Game`.
 
 ```text
-windowProc -> play -> Frame (12 x 32 bits) -> root constants at b0
+windowProc -> play -> Frame (13 x 32 bits) -> root constants at b0
                                              |
                        Dispatch(1, 1, 1) -> Simulate
-                                             | write via heap slot 0 (UAV)
-                                         Game in GPU memory
+                                             | write via heap slots 0 and 2 (UAV)
+                                         Header and grid in GPU memory
                                              | transition UAV -> pixel SRV
-                       DrawInstanced(3)  -> DrawGame reads heap slot 1
+                       DrawInstanced(3)  -> DrawGame reads heap slots 1 and 3
                                              |
                                       back buffer -> Present -> fence
 ```
 
 1. **Input.** [src/main.cpp](src/main.cpp) sends a direction, action bits,
    elapsed milliseconds, a seed, a visual clock, fullscreen dimensions,
-   VSync, scene and rim brightness offsets and capture status. The GPU submission
+   VSync, scene and rim brightness offsets, capture status and FPS. The GPU submission
    code fills in the active HDR status.
    Holding a key does not repeatedly enqueue turns. The shader accumulates
    time between frames.
    Each frame contributes at most 50 ms, below the shortest 70 ms tick.
    A long stall therefore slows the game instead of skipping several cells.
-2. **Binding.** `Gpu::createState` creates one 1,836-byte buffer and two views
-   of it. `Gpu::createPipelines` enables direct heap indexing on the root
+2. **Binding.** `Gpu::createState` creates one 2,156-byte buffer. The 44-byte
+   header and the 528 cell ages each have a UAV and a matching SRV.
+   `Gpu::createPipelines` enables direct heap indexing on the root
    signature. Bind the heap before setting that signature. SM 6.6 lets HLSL
    use `ResourceDescriptorHeap[STATE_UAV]` and `[STATE_SRV]` directly.
    The compute and graphics stages each need their own root bindings.
 3. **Simulation.** [shaders/simulate.hlsl](shaders/simulate.hlsl) launches
-   one group of 448 threads. Each thread owns the cell whose index is
-   `y * 28 + x`. Thread zero decides the next move. All threads update their
+   one group of 528 threads. Each thread owns the cell whose index is
+   `y * 33 + x`. Thread zero decides the next move. All threads update their
    cells from a shared snapshot. See the example below.
 4. **Drawing.** A resource transition makes the compute writes visible to
    the pixel shader. In [shaders/render.hlsl](shaders/render.hlsl),
@@ -140,7 +148,7 @@ windowProc -> play -> Frame (12 x 32 bits) -> root constants at b0
    pixel coordinates to find a cell, draw its shape and connect consecutive
    ages. The score uses the same GPU state and a small
    [bitmap font](shaders/font.hlsli). In fullscreen, the shader centers the
-   1152 × 800 canvas and scales both axes equally to keep the cells square.
+   1280 × 800 canvas and scales both axes equally to keep the cells square.
 5. **Presentation.** The texture returns to `PRESENT`. The game buffer decays
    to `COMMON` after the command batch completes and promotes to UAV on its
    next compute access. A fence signaled after `Present` protects allocator
@@ -148,8 +156,8 @@ windowProc -> play -> Frame (12 x 32 bits) -> root constants at b0
 
 ## Trace the first apple
 
-Start with Space and keep moving right. The head starts at `(13, 7)` and the
-apple at `(18, 7)`. After five 150 ms ticks, the score becomes 1, the length
+Start with Space and keep moving right. The head starts at `(16, 7)` and the
+apple at `(21, 7)`. After five 150 ms ticks, the score becomes 1, the length
 becomes 11 and the next tick takes 146 ms.
 
 Each cell stores its remaining lifetime in ticks. Consider a three-segment
@@ -175,8 +183,8 @@ Three different synchronization mechanisms appear in this example.
 | Queue fence | The CPU can safely reuse a command allocator or inspect completed test copies. |
 
 For a larger board, check two independent limits. A structured element
-can occupy at most 2,048 bytes. Split the header and cells before exceeding
-that stride. A group can contain at most 1,024 threads. To synchronize
+can occupy at most 2,048 bytes. Separate views keep the header stride at
+44 bytes and the grid stride at 4 bytes. A group can contain at most 1,024 threads. To synchronize
 multiple groups, split the phases into dispatches with resource barriers.
 
 ## Verify the GPU output
