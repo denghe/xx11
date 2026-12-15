@@ -12,8 +12,8 @@ leaves 40 pixels on each side.
 ## Build and play
 
 Use Windows, CMake 4+, a C++23 compiler, a recent Windows SDK and DXC. The
-program selects a hardware adapter with D3D feature level 12_0 or newer,
-Shader Model 6.6 or newer and Resource Binding Tier 3.
+program selects a hardware adapter with D3D feature level 12_0 or newer and
+Shader Model 6.0 or newer.
 
 From the repository root, build the lab independently with these commands.
 
@@ -28,7 +28,7 @@ does not use the engine's `XX_DX_VERSION` setting or headers.
 
 If DXC is missing from the search path, pass `-DSNAKE_DXC=C:/path/to/dxc.exe`
 when configuring. [CMakeLists.txt](CMakeLists.txt) compiles HLSL 2021 to
-`cs_6_6`, `vs_6_6` and `ps_6_6`. DXC writes byte arrays into generated
+`cs_6_0`, `vs_6_0` and `ps_6_0`. DXC writes byte arrays into generated
 headers. The executable contains the shaders, font and artwork.
 
 | Input | Effect |
@@ -116,10 +116,10 @@ the same definitions of `Frame` and `Game`.
 windowProc -> play -> Frame (13 x 32 bits) -> root constants at b0
                                              |
                        Dispatch(1, 1, 1) -> Simulate
-                                             | write via heap slots 0 and 2 (UAV)
+                                             | write via u0 and u1 (UAV)
                                          Header and grid in GPU memory
                                              | transition UAV -> pixel SRV
-                       DrawInstanced(3)  -> DrawGame reads heap slots 1 and 3
+                       DrawInstanced(3)  -> DrawGame reads t0 and t1
                                              |
                                       back buffer -> Present -> fence
 ```
@@ -134,10 +134,11 @@ windowProc -> play -> Frame (13 x 32 bits) -> root constants at b0
    A long stall therefore slows the game instead of skipping several cells.
 2. **Binding.** `Gpu::createState` creates one 2,156-byte buffer. The 44-byte
    header and the 528 cell ages each have a UAV and a matching SRV.
-   `Gpu::createPipelines` enables direct heap indexing on the root
-   signature. Bind the heap before setting that signature. SM 6.6 lets HLSL
-   use `ResourceDescriptorHeap[STATE_UAV]` and `[STATE_SRV]` directly.
-   The compute and graphics stages each need their own root bindings.
+   `Gpu::createPipelines` declares one descriptor table with a two-descriptor
+   UAV range and a two-descriptor SRV range. Bind the heap, set the root
+   signature, then bind the table for each stage. The compute shader uses
+   `u0` and `u1`; the pixel shader uses `t0` and `t1`. The compute and
+   graphics stages each need their own root bindings.
 3. **Simulation.** [shaders/simulate.hlsl](shaders/simulate.hlsl) launches
    one group of 528 threads. Each thread owns the cell whose index is
    `y * 33 + x`. Thread zero decides the next move. All threads update their

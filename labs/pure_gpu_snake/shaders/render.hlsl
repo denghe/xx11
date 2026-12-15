@@ -1,6 +1,10 @@
 #include "game.h"
 #include "font.hlsli"
 
+// The root descriptor table binds the header as t0 and the grid as t1.
+StructuredBuffer<Game> game : register(t0);
+StructuredBuffer<uint> cells : register(t1);
+
 // Three vertices with clip-space positions (-1,1), (3,1), (-1,-3).
 // Clipping the oversized triangle fills the viewport without a diagonal seam.
 float4 Fullscreen(uint id : SV_VertexID) : SV_Position {
@@ -94,7 +98,6 @@ float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 p, float
         int2 neighbor = int2(cell % COLS, cell / COLS) + step;
         if (min(abs(p.x), abs(p.y)) > 10 || any(neighbor < 0) || any(neighbor >= int2(COLS, ROWS)))
             return bg;
-        StructuredBuffer<uint> cells = ResourceDescriptorHeap[CELLS_SRV];
         uint other = cells[neighbor.y * COLS + neighbor.x];
         return other && abs(int(other) - int(age)) == 1 ? Palette(color * 0.78, whiteNits) : bg;
     }
@@ -144,7 +147,6 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float pulse, inout bool isRi
             bg += coral * (0.12 + 0.08 * pulse) * falloff;
     }
     if (cell == food) return Apple(local, bg, true);
-    StructuredBuffer<uint> cells = ResourceDescriptorHeap[CELLS_SRV];
     uint age = cells[cell];
     if (age) return Segment(game, cell, age, local, bg, isRim);
     return bg;
@@ -336,7 +338,6 @@ float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout 
 
 float4 DrawGame(float4 position : SV_Position) : SV_Target {
     // The transition in Gpu::submit makes the header and grid writes visible.
-    StructuredBuffer<Game> game = ResourceDescriptorHeap[STATE_SRV];
     float2 p = position.xy;
     if (frame.fullscreenWidth) {
         // Fit the logical canvas to the monitor without stretching the cells.

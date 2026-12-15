@@ -1,5 +1,9 @@
 #include "game.h"
 
+// The root descriptor table binds the header as u0 and the grid as u1.
+RWStructuredBuffer<Game> game : register(u0);
+RWStructuredBuffer<uint> cells : register(u1);
+
 // Dispatch(1, 1, 1) covers the entire board. A group barrier can synchronize
 // all cells here. A larger board split across groups would need separate
 // dispatches and resource barriers between phases.
@@ -128,9 +132,6 @@ uint FoodKey(uint cell) {
 
 [numthreads(CELL_COUNT, 1, 1)]
 void Simulate(uint cell : SV_GroupIndex) {
-    // SM 6.6 indexes the heap bound by SetDescriptorHeaps directly.
-    RWStructuredBuffer<Game> game = ResourceDescriptorHeap[STATE_UAV];
-    RWStructuredBuffer<uint> cells = ResourceDescriptorHeap[CELLS_UAV];
     if ((frame.actions & ACTION_INIT) == 0) oldAge[cell] = cells[cell];
     GroupMemoryBarrierWithGroupSync();
 

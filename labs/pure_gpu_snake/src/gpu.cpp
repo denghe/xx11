@@ -93,8 +93,8 @@ void Gpu::createDevice(bool validate) {
         HRESULT hr = factory->EnumAdapterByGpuPreference(index, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
                                                         IID_PPV_ARGS(&adapter));
         if (hr == DXGI_ERROR_NOT_FOUND) {
-            throw std::runtime_error("Requires Direct3D 12 hardware with Shader Model 6.6 "
-                                     "and Resource Binding Tier 3. Check Windows and GPU drivers.");
+            throw std::runtime_error("Requires Direct3D 12 hardware with Shader Model 6.0. "
+                                     "Check Windows and GPU drivers.");
         }
         check(hr);
         DXGI_ADAPTER_DESC1 info{};
@@ -106,16 +106,13 @@ void Gpu::createDevice(bool validate) {
             continue;
 
         // Direct3D feature level and shader model are independent capabilities.
-        // Direct heap indexing also requires resource binding tier 3.
-        D3D12_FEATURE_DATA_SHADER_MODEL model{D3D_SHADER_MODEL_6_6};
-        D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
+        // The shaders use SM 6.0 structured buffers and compute.
+        D3D12_FEATURE_DATA_SHADER_MODEL model{D3D_SHADER_MODEL_6_0};
         if (FAILED(candidate->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &model, sizeof(model))) ||
-            model.HighestShaderModel < D3D_SHADER_MODEL_6_6 ||
-            FAILED(candidate->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof(options))) ||
-            options.ResourceBindingTier < D3D12_RESOURCE_BINDING_TIER_3) continue;
+            model.HighestShaderModel < D3D_SHADER_MODEL_6_0) continue;
 
         device = candidate;
-        std::printf("GPU: %ls (SM 6.6, binding tier 3)\n", info.Description);
+        std::printf("GPU: %ls (SM 6.0)\n", info.Description);
         break;
     }
 
@@ -148,7 +145,7 @@ void Gpu::createSwapChain(HWND window) {
     check(factory->MakeWindowAssociation(window, DXGI_MWA_NO_ALT_ENTER));
 
     // The CPU supplies an RTV handle directly to OMSetRenderTargets. This heap
-    // is separate from the shader-visible heap accessed by ResourceDescriptorHeap.
+    // is separate from the shader-visible heap bound for the descriptor table.
     D3D12_DESCRIPTOR_HEAP_DESC heap{D3D12_DESCRIPTOR_HEAP_TYPE_RTV, bufferCount};
     check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&renderTargets)));
     for (Slot& slot : slots)
@@ -185,6 +182,8 @@ void Gpu::createState() {
         return handle;
     };
 
+    // The slots follow game.h: header UAV, cells UAV, header SRV, cells SRV.
+    // The root descriptor table covers the two UAVs and then the two SRVs.
     // The two writable regions are disjoint. Each has a matching read view.
     D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
     uav.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
@@ -207,16 +206,33 @@ void Gpu::createState() {
 }
 
 void Gpu::createPipelines() {
-    // Root parameter 0 feeds b0 in both stages. SM 6.6 direct indexing lets
-    // the shaders fetch UAV/SRV descriptors without a root descriptor table.
-    D3D12_ROOT_PARAMETER param{};
-    param.ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-    param.Constants = {0, 0, sizeof(Frame) / sizeof(uint)};
-    param.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    // Root parameter 0 feeds b0 in both stages. Root parameter 1 is one table
+    // with a two-descriptor UAV range followed by a two-descriptor SRV range,
+    // matching the heap order in createState.
+    D3D12_DESCRIPTOR_RANGE ranges[2]{};
+    ranges[0].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+    ranges[0].NumDescriptors = 2;
+    ranges[0].BaseShaderRegister = 0;
+    ranges[0].RegisterSpace = 0;
+    ranges[0].OffsetInDescriptorsFromTableStart = 0;
+    ranges[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    ranges[1].NumDescriptors = 2;
+    ranges[1].BaseShaderRegister = 0;
+    ranges[1].RegisterSpace = 0;
+    ranges[1].OffsetInDescriptorsFromTableStart = 2;
+
+    D3D12_ROOT_PARAMETER params[2]{};
+    params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    params[0].Constants = {0, 0, sizeof(Frame) / sizeof(uint)};
+    params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+    params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    params[1].DescriptorTable.NumDescriptorRanges = 2;
+    params[1].DescriptorTable.pDescriptorRanges = ranges;
+    params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
+
     D3D12_ROOT_SIGNATURE_DESC desc{};
-    desc.NumParameters = 1;
-    desc.pParameters = &param;
-    desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED;
+    desc.NumParameters = 2;
+    desc.pParameters = params;
     ComPtr<ID3DBlob> blob, errors;
     HRESULT hr = D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors);
     if (FAILED(hr) && errors) throw std::runtime_error(static_cast<char*>(errors->GetBufferPointer()));
@@ -292,12 +308,14 @@ void Gpu::submit(Frame frame, Snapshot* snapshot) {
     check(slot.allocator->Reset());
     check(commands->Reset(slot.allocator.Get(), simulate.Get()));
 
-    // 1. Set the heap BEFORE setting a directly indexed root signature.
-    // Set*Root32BitConstants copies the Frame bytes while recording the list.
+    // 1. Bind the heap before its descriptor table. Set*Root32BitConstants
+    // copies the Frame bytes while recording the list.
     ID3D12DescriptorHeap* heaps[] = {views.Get()};
     commands->SetDescriptorHeaps(1, heaps);
+    const auto table = views->GetGPUDescriptorHandleForHeapStart();
     commands->SetComputeRootSignature(root.Get());
     commands->SetComputeRoot32BitConstants(0, sizeof(Frame) / sizeof(uint), &frame, 0);
+    commands->SetComputeRootDescriptorTable(1, table);
     commands->Dispatch(1, 1, 1);
 
     // 2. Make compute writes visible to pixel shader reads. This transition
@@ -312,6 +330,7 @@ void Gpu::submit(Frame frame, Snapshot* snapshot) {
     commands->SetPipelineState(hdr == HDR_ON ? renderHdr.Get() : render.Get());
     commands->SetGraphicsRootSignature(root.Get());
     commands->SetGraphicsRoot32BitConstants(0, sizeof(Frame) / sizeof(uint), &frame, 0);
+    commands->SetGraphicsRootDescriptorTable(1, table);
     const D3D12_VIEWPORT viewport{0, 0, float(width), float(height), 0, 1};
     const D3D12_RECT scissor{0, 0, LONG(width), LONG(height)};
     commands->RSSetViewports(1, &viewport);

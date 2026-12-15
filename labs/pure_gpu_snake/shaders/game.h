@@ -27,8 +27,9 @@ static const uint COPY_OK = 1, COPY_FAILED = 2;
 static const uint JXR_SAVED = 4, SAVE_FAILED = 8, PNG_SAVED = 16;
 
 // The header and grid each have read and write views of one allocation.
-static const uint STATE_UAV = 0, STATE_SRV = 1;
-static const uint CELLS_UAV = 2, CELLS_SRV = 3;
+// The heap order feeds one descriptor table: two UAVs followed by two SRVs.
+static const uint STATE_UAV = 0, CELLS_UAV = 1;
+static const uint STATE_SRV = 2, CELLS_SRV = 3;
 
 // Zero fullscreen dimensions select the fixed windowed canvas.
 struct Frame {
