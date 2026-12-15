@@ -1,9 +1,13 @@
 #include "gpu.h"
 #include "capture.h"
 #include <shellapi.h>
+#include <shlobj.h>
+#include <windowsx.h>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <future>
 #include <stdexcept>
 #include <string_view>
@@ -14,6 +18,78 @@ namespace snake {
 static Frame input{0, NONE};
 static bool captureRequested = false;
 static constexpr DWORD windowStyle = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+static std::filesystem::path settingsPath;
+static int* draggedOffset = nullptr;
+static int grabOffset = 0;
+static int initialOffset = 0;
+static int initialThumb = 0;
+
+static void loadBrightness(Frame& frame) {
+    auto read = [](const wchar_t* key, int fallback) {
+        if (settingsPath.empty()) return fallback;
+        const UINT value = GetPrivateProfileIntW(L"Display", key, fallback, settingsPath.c_str());
+        return value >= BRIGHTNESS_MIN && value <= BRIGHTNESS_MAX ? int(value) : fallback;
+    };
+    // Older files stored absolute percentages, sometimes with one shared value.
+    auto relative = [](int value, int base) {
+        if (!value) return 100;
+        return std::clamp((value * 100 + base / 2) / base, BRIGHTNESS_MIN, BRIGHTNESS_MAX);
+    };
+    const int scene = read(L"Brightness", 0);
+    const int rim = read(L"RimBrightness", scene);
+    frame.brightnessOffset = read(L"ScenePercent", relative(scene, BASE_SCENE_PERCENT)) - 100;
+    frame.rimBrightnessOffset = read(L"RimPercent", relative(rim, BASE_RIM_PERCENT)) - 100;
+}
+
+static void finishDrag(HWND window) {
+    if (!draggedOffset) return;
+    const bool changed = *draggedOffset != initialOffset;
+    draggedOffset = nullptr;
+    if (GetCapture() == window) ReleaseCapture();
+    if (!changed) return;
+    std::error_code error;
+    if (!settingsPath.empty()) std::filesystem::create_directories(settingsPath.parent_path(), error);
+    if (settingsPath.empty() || error) {
+        std::fprintf(stderr, "Cannot create settings directory\n");
+        return;
+    }
+    auto save = [](const wchar_t* key, int offset) {
+        const auto value = std::to_wstring(100 + offset);
+        if (!WritePrivateProfileStringW(L"Display", key, value.c_str(), settingsPath.c_str()))
+            std::fprintf(stderr, "Cannot save %ls setting\n", key);
+    };
+    save(L"RimPercent", input.rimBrightnessOffset);
+    save(L"ScenePercent", input.brightnessOffset);
+}
+
+static void adjustBrightness(HWND window, LPARAM position, bool start) {
+    RECT client{};
+    if (!GetClientRect(window, &client) || !client.right || !client.bottom) return;
+    // Invert DXGI window scaling or the centered fullscreen fit in DrawGame.
+    double sx = double(client.right) / CANVAS_W, sy = double(client.bottom) / CANVAS_H;
+    if (input.fullscreenWidth) sx = sy = std::min(sx, sy);
+    const int x = std::lround((GET_X_LPARAM(position) - client.right * 0.5) / sx + CANVAS_W * 0.5 - SLIDER_X);
+    if (start) {
+        if (std::abs(x) > SLIDER_HALF + 10) return;
+        const int y = std::lround((GET_Y_LPARAM(position) - client.bottom * 0.5) / sy + CANVAS_H * 0.5);
+        int* offset;
+        if (std::abs(y - SCENE_SLIDER_Y) <= 14) offset = &input.brightnessOffset;
+        else if (std::abs(y - RIM_SLIDER_Y) <= 14) offset = &input.rimBrightnessOffset;
+        else return;
+        SetCapture(window);
+        if (GetCapture() == window) draggedOffset = offset;
+    }
+    if (!draggedOffset) return;
+    if (start) {
+        initialOffset = *draggedOffset;
+        initialThumb = std::lround(SLIDER_HALF * std::log10((100 + initialOffset) / 100.0));
+        grabOffset = std::abs(x - initialThumb) <= 8 && x != 0 ? x - initialThumb : 0;
+    }
+    const int step = std::clamp(x - grabOffset, -SLIDER_HALF, SLIDER_HALF);
+    // A loaded percentage may fall between two pixels on the track.
+    *draggedOffset = step == initialThumb ? initialOffset :
+                     std::lround(100 * std::pow(10.0, double(step) / SLIDER_HALF)) - 100;
+}
 
 static void toggleFullscreen(HWND window) {
     static RECT windowed{};
@@ -53,16 +129,30 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
         case 'F':      toggleFullscreen(hwnd); break;
         case 'V':      input.vsyncOff ^= 1; break;
         case 'H':      input.actions ^= ACTION_TOGGLE_HDR; break;
-        case VK_F2:    input.showLevels ^= 1; break;
         case 'P':      captureRequested = true; break;
         case VK_ESCAPE: PostQuitMessage(0); break;
         }
         return 0;
+    case WM_LBUTTONDOWN:
+        adjustBrightness(hwnd, flags, true);
+        return 0;
+    case WM_MOUSEMOVE:
+        if (draggedOffset) adjustBrightness(hwnd, flags, false);
+        return 0;
+    case WM_LBUTTONUP:
+        if (draggedOffset) adjustBrightness(hwnd, flags, false);
+        finishDrag(hwnd);
+        return 0;
+    case WM_CAPTURECHANGED:
+    case WM_CANCELMODE:
+        finishDrag(hwnd);
+        break;
     case WM_MOVE:
     case WM_DISPLAYCHANGE:
         input.actions |= ACTION_CHECK_DISPLAY;
         break;
     case WM_KILLFOCUS:
+        finishDrag(hwnd);
         input.actions |= ACTION_BLUR;
         return 0;
     case WM_CLOSE:
@@ -98,7 +188,14 @@ static void play(HWND window, Gpu& gpu, int show) {
     using namespace std::chrono;
     const auto start = steady_clock::now();
     const auto seed = static_cast<uint>(start.time_since_epoch().count());
-    gpu.submit({0, NONE, ACTION_INIT, seed, 0});
+    wchar_t local[MAX_PATH]{};
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, local)))
+        settingsPath = std::filesystem::path(local) / "PureGpuSnake" / "settings.ini";
+    loadBrightness(input);
+    Frame initial = input;
+    initial.actions = ACTION_INIT;
+    initial.seed = seed;
+    gpu.submit(initial);
     ShowWindow(window, show);
 
     uint previous = 0;
@@ -108,7 +205,10 @@ static void play(HWND window, Gpu& gpu, int show) {
     for (;;) {
         MSG message{};
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-            if (message.message == WM_QUIT) return;
+            if (message.message == WM_QUIT) {
+                finishDrag(window);
+                return;
+            }
             DispatchMessageW(&message);
             // Preserve quick turns in message order, one per GPU submission.
             if (input.direction != NONE) break;
@@ -147,6 +247,55 @@ static void play(HWND window, Gpu& gpu, int show) {
     }
 }
 
+static void smokeSliders(HWND window) {
+    RECT client{};
+    if (!GetClientRect(window, &client)) throw std::runtime_error("Cannot query slider geometry");
+    double sx = double(client.right) / CANVAS_W, sy = double(client.bottom) / CANVAS_H;
+    if (input.fullscreenWidth) sx = sy = std::min(sx, sy);
+    auto mouse = [&](UINT message, int dx, int trackY) {
+        int x = std::lround(client.right * 0.5 + (SLIDER_X + dx - CANVAS_W * 0.5) * sx);
+        int y = std::lround(client.bottom * 0.5 + (trackY - CANVAS_H * 0.5) * sy);
+        windowProc(window, message, message == WM_LBUTTONUP ? 0 : MK_LBUTTON, MAKELPARAM(x, y));
+    };
+    auto saved = [](int scene, int rim) {
+        Frame restored{};
+        loadBrightness(restored);
+        return 100 + restored.brightnessOffset == scene && 100 + restored.rimBrightnessOffset == rim;
+    };
+    const bool hadSettings = std::filesystem::exists(settingsPath);
+    mouse(WM_LBUTTONDOWN, -SLIDER_HALF, 150);
+    if (draggedOffset || input.brightnessOffset || input.rimBrightnessOffset)
+        throw std::runtime_error("Slider accepted a click on the board");
+    mouse(WM_LBUTTONDOWN, 0, SCENE_SLIDER_Y);
+    mouse(WM_LBUTTONUP, 0, SCENE_SLIDER_Y);
+    mouse(WM_LBUTTONDOWN, 0, RIM_SLIDER_Y);
+    mouse(WM_MOUSEMOVE, 50, RIM_SLIDER_Y);
+    mouse(WM_LBUTTONUP, 0, RIM_SLIDER_Y);
+    if (std::filesystem::exists(settingsPath) != hadSettings || !saved(100, 100))
+        throw std::runtime_error("Unchanged sliders created settings");
+    mouse(WM_LBUTTONDOWN, 0, SCENE_SLIDER_Y);
+    mouse(WM_MOUSEMOVE, -SLIDER_HALF - 50, RIM_SLIDER_Y);
+    if (!draggedOffset || 100 + input.brightnessOffset != BRIGHTNESS_MIN ||
+        input.rimBrightnessOffset || !saved(100, 100))
+        throw std::runtime_error("Scene drag crossed tracks or saved too early");
+    mouse(WM_LBUTTONUP, -SLIDER_HALF - 50, RIM_SLIDER_Y);
+    mouse(WM_MOUSEMOVE, 0, SCENE_SLIDER_Y);
+    if (draggedOffset || GetCapture() == window || !saved(BRIGHTNESS_MIN, 100))
+        throw std::runtime_error("Scene slider release failed");
+    mouse(WM_LBUTTONDOWN, 0, RIM_SLIDER_Y);
+    mouse(WM_LBUTTONUP, SLIDER_HALF + 50, SCENE_SLIDER_Y);
+    if (100 + input.brightnessOffset != BRIGHTNESS_MIN || 100 + input.rimBrightnessOffset != BRIGHTNESS_MAX ||
+        !saved(BRIGHTNESS_MIN, BRIGHTNESS_MAX)) throw std::runtime_error("Independent slider save failed");
+    mouse(WM_LBUTTONDOWN, 0, SCENE_SLIDER_Y);
+    ReleaseCapture();
+    if (draggedOffset || !saved(100, BRIGHTNESS_MAX))
+        throw std::runtime_error("Scene slider capture loss failed");
+    mouse(WM_LBUTTONDOWN, 0, RIM_SLIDER_Y);
+    mouse(WM_LBUTTONUP, 0, RIM_SLIDER_Y);
+    if (!saved(100, 100))
+        throw std::runtime_error("Slider reset failed");
+}
+
 static void smokeDisplay(HWND window, Gpu& gpu) {
     // Exercise the actual callback without sending input to the desktop.
     auto press = [&](WPARAM key) {
@@ -169,8 +318,26 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     captureRequested = false;
     windowProc(window, WM_KEYDOWN, 'P', 1LL << 30);
     if (captureRequested) throw std::runtime_error("Repeated screenshot key");
-    press(VK_F2);
-    if (!input.showLevels) throw std::runtime_error("Showing white levels failed");
+    wchar_t temp[MAX_PATH]{};
+    if (!GetTempFileNameW(std::filesystem::temp_directory_path().c_str(), L"pgu", 0, temp))
+        throw std::runtime_error("Cannot create temporary settings file");
+    settingsPath = temp;
+    struct TempSettings { ~TempSettings() { DeleteFileW(settingsPath.c_str()); } } tempSettings;
+    WritePrivateProfileStringW(L"Display", L"Brightness", L"75", temp);
+    Frame legacy{};
+    loadBrightness(legacy);
+    if (legacy.brightnessOffset != -66 || legacy.rimBrightnessOffset != 275)
+        throw std::runtime_error("Legacy brightness migration failed");
+    WritePrivateProfileStringW(L"Display", L"Brightness", L"219", temp);
+    WritePrivateProfileStringW(L"Display", L"RimBrightness", L"20", temp);
+    loadBrightness(legacy);
+    if (legacy.brightnessOffset || legacy.rimBrightnessOffset)
+        throw std::runtime_error("Calibrated brightness migration failed");
+    if (!DeleteFileW(temp)) throw std::runtime_error("Cannot clear temporary settings file");
+    loadBrightness(input);
+    if (input.brightnessOffset || input.rimBrightnessOffset || std::filesystem::exists(settingsPath))
+        throw std::runtime_error("Expected 100% on both sliders without creating settings");
+    smokeSliders(window);
     press('H');
     const uint toggledHdr = gpu.hdrStatus();
     if (toggledHdr != (initialHdr == HDR_OFF ? HDR_ON : HDR_UNAVAILABLE))
@@ -183,8 +350,8 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     press('V');
     if (!input.vsyncOff) throw std::runtime_error("Disabling VSync failed");
     if (gpu.hdrStatus() != toggledHdr) throw std::runtime_error("HDR changed in fullscreen");
-    press(VK_F2);
-    if (input.showLevels) throw std::runtime_error("Hiding white levels failed");
+    smokeSliders(window);
+    std::puts("Both sliders passed (window, fullscreen, mouse capture, legacy settings, save and reload).");
     press('H');
     if (gpu.hdrStatus() != initialHdr) throw std::runtime_error("Restoring SDR failed");
     press('F');

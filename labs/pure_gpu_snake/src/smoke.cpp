@@ -79,7 +79,16 @@ static void checkSavedPng(const Snapshot& shot) {
     std::printf("SDR PNG verified: %ls\n", image.savedFile.c_str());
 }
 
-static void checkHdrPng(Screenshot& image, bool capture) {
+static void checkHdrClipboard() {
+    // Test the encoder with known neutral FP16 samples even on an SDR monitor.
+    using DirectX::PackedVector::XMConvertFloatToHalf;
+    UINT16 samples[3][4]{};
+    const float nits[] = {200, 400, 1000};
+    for (int i = 0; i < 3; ++i) {
+        samples[i][0] = samples[i][1] = samples[i][2] = XMConvertFloatToHalf(nits[i] / 80);
+        samples[i][3] = XMConvertFloatToHalf(1);
+    }
+    auto image = encodeScreenshot(samples, 3, 1, sizeof(samples), true, false);
     checkSdrPng(image);
     auto& png = image.hdrPng;
     constexpr BYTE tag[] = {'c','I','C','P', 9,16,0,1};
@@ -90,23 +99,17 @@ static void checkHdrPng(Screenshot& image, bool capture) {
     const UINT16 expected[] = {37953, 42767, 49271};
     int previous = 0;
     for (int i = 0; i < 3; ++i) {
-        WICRect rect{540 + 75 * i, 51, 1, 1};
+        WICRect rect{i, 0, 1, 1};
         UINT16 pixel[3]{};
         require(SUCCEEDED(frame->CopyPixels(&rect, sizeof(pixel), sizeof(pixel), reinterpret_cast<BYTE*>(pixel))),
                 "Cannot sample HDR PNG");
         for (auto channel : pixel)
             require(std::abs(channel - expected[i]) <= 1, "Unexpected HDR PNG white level");
-        const auto offset = sizeof(BITMAPINFOHEADER) + 3 * ((CANVAS_H - 1 - rect.Y) * CANVAS_W + rect.X);
+        const auto offset = sizeof(BITMAPINFOHEADER) + 3 * i;
         const auto value = image.dib.at(offset);
         require(value > previous && image.dib.at(offset + 1) == value && image.dib.at(offset + 2) == value,
                 "SDR clipboard preview lost highlight detail");
         previous = value;
-    }
-    if (capture) {
-        std::ofstream file("hdr-levels.png", std::ios::binary);
-        file.write(reinterpret_cast<const char*>(png.data()), png.size());
-        file.close();
-        require(file.good(), "Cannot write HDR PNG");
     }
     std::puts("HDR PNG round trip passed (16-bit BT.2020 PQ).");
 }
@@ -136,7 +139,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture) {
     require(shot.rgba16f.size() == CANVAS_W * CANVAS_H * 4, "Expected an FP16 HDR image");
     for (auto component : shot.rgba16f) {
         const float value = XMConvertHalfToFloat(component);
-        require(value >= 0 && value <= 12.5f, "HDR output outside the 1000-nit range");
+        require(value >= 0 && value <= 564.0f / 80, "HDR channel exceeds the snake rim white level");
     }
     auto nits = [&](uint x, uint y) {
         const auto* rgb = &shot.rgba16f[4 * (y * CANVAS_W + x)];
@@ -144,28 +147,68 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture) {
                      0.7152f * XMConvertHalfToFloat(rgb[1]) +
                      0.0722f * XMConvertHalfToFloat(rgb[2]));
     };
-    // Sample the initial board, head, upper rim and apple reflection.
+    // Check the independently lit rims and the dimmed scene.
     const float board = nits(576, 420), head = nits(558, 398);
-    const float rim = nits(558, 384), glint = nits(732, 396);
-    std::printf("HDR default (scRGB, nits): board %.1f, head %.1f, rim %.1f, apple %.1f\n",
-                board, head, rim, glint);
-    require(board > 0 && board < 5 && head > 350 && head < 500 &&
-            rim > 700 && rim < 950 && glint > 999, "Unexpected HDR luminance");
+    const float rim = nits(558, 384), bodyRim = nits(522, 385), glint = nits(732, 396);
+    // The wordmark and the footer keycap text apply the 2x UI gain to paper white.
+    const float wordmark = nits(300, 43), footerKey = nits(1027, 749);
+    std::printf("HDR (nits): board %.2f, head %.1f, head rim %.1f, body rim %.1f, apple %.1f, "
+                "wordmark %.1f, footer %.1f\n",
+                board, head, rim, bodyRim, glint, wordmark, footerKey);
+    require(board > 0.39f && board < 0.44f && head > 93 && head < 94 &&
+            std::abs(rim - 492) < 1 && std::abs(bodyRim - 393) < 1 &&
+            std::abs(glint - 219) < 0.2f && wordmark > 82 && wordmark < 83 &&
+            footerKey > 82 && footerKey < 83, "Unexpected HDR luminance");
+
+    auto image = encodeScreenshot(shot.rgba16f.data(), CANVAS_W, CANVAS_H, CANVAS_W * 8, true, capture);
+    checkSdrPng(image);
+    auto frame = decodePng(image.hdrPng, GUID_WICPixelFormat48bppRGB);
+    WICRect rect{732, 396, 1, 1};
+    UINT16 pixel[3]{};
+    require(SUCCEEDED(frame->CopyPixels(&rect, sizeof(pixel), sizeof(pixel), reinterpret_cast<BYTE*>(pixel))) &&
+            std::abs(pixel[0] - 38576) <= 4 && pixel[0] == pixel[1] && pixel[1] == pixel[2],
+            "Expected a 219-nit apple reflection in the HDR PNG");
+    if (capture) {
+        checkHdrJxr(shot, image.savedFile);
+        std::ofstream file("hdr-ready.png", std::ios::binary);
+        file.write(reinterpret_cast<const char*>(image.hdrPng.data()), image.hdrPng.size());
+        file.close();
+        require(file.good(), "Cannot write HDR PNG");
+    } else require(image.savedFile.empty(), "Unexpected JXR without --capture");
+
+    auto checkGains = [&](int scenePercent, int rimPercent) {
+        Frame adjusted{0, NONE};
+        adjusted.brightnessOffset = scenePercent - 100;
+        adjusted.rimBrightnessOffset = rimPercent - 100;
+        gpu.submit(adjusted, &shot);
+        auto scaled = [](float sample, float base, int percent) {
+            return std::abs(sample / (base * percent / 100.0f) - 1) < 0.002f;
+        };
+        require(scaled(nits(576, 420), board, scenePercent) && scaled(nits(558, 398), head, scenePercent) &&
+                scaled(nits(732, 396), glint, scenePercent) && scaled(nits(300, 43), wordmark, scenePercent) &&
+                scaled(nits(1027, 749), footerKey, scenePercent), "Incorrect HDR scene brightness");
+        require(scaled(nits(558, 384), rim, rimPercent) && scaled(nits(522, 385), bodyRim, rimPercent),
+                "Incorrect HDR snake rim brightness");
+        std::printf("HDR scene %d%%, rim %d%% (nits): rim %.1f, apple %.1f\n",
+                    scenePercent, rimPercent, nits(558, 384), nits(732, 396));
+    };
+    for (int y : {SCENE_SLIDER_Y, RIM_SLIDER_Y}) {
+        // The thumb has a dark center between two bright edges.
+        require(nits(SLIDER_X, y) < 2 && nits(SLIDER_X - 5, y) > 100 && nits(SLIDER_X + 5, y) > 100,
+                "Default brightness did not center the slider thumb");
+    }
+    checkGains(BRIGHTNESS_MIN, 100);
+    checkGains(100, BRIGHTNESS_MIN);
+    checkGains(BRIGHTNESS_MIN, BRIGHTNESS_MAX);
+    checkGains(BRIGHTNESS_MAX, BRIGHTNESS_MIN);
 
     // Screenshot tools can take focus. Verify that the header stays bright
     // even when the game dims the playfield in response.
     gpu.submit({0, NONE, ACTION_SPACE});
-    Frame blur{0, NONE, ACTION_BLUR};
-    blur.showLevels = 1;
-    gpu.submit(blur, &shot);
-    require(shot.game.mode == PAUSED && nits(732, 396) < 330, "Expected a dimmed board");
-    const float low = nits(540, 51), mid = nits(615, 51), peak = nits(690, 51);
-    std::printf("HDR paused white levels (nits): %.1f, %.1f, %.1f\n", low, mid, peak);
-    require(low == 200 && mid == 400 && peak == 1000, "Unexpected HDR white levels");
-    auto image = encodeScreenshot(shot.rgba16f.data(), CANVAS_W, CANVAS_H, CANVAS_W * 8, true, capture);
-    checkHdrPng(image, capture);
-    if (capture) checkHdrJxr(shot, image.savedFile);
-    else require(image.savedFile.empty(), "Unexpected JXR without --capture");
+    gpu.submit({0, NONE, ACTION_BLUR}, &shot);
+    require(shot.game.mode == PAUSED && std::abs(nits(732, 396) - glint * 0.32f) < 0.1f &&
+                std::abs(nits(300, 43) - wordmark) < 0.01f,
+            "Expected a dimmed board and an unchanged header");
 }
 
 static void checkImage(const Snapshot& shot, const char* path, bool capture) {
@@ -205,6 +248,7 @@ void smokeTest(Gpu& gpu, bool capture) {
     require(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)), "Cannot initialize WIC");
     struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
     checkSdrClipboard();
+    checkHdrClipboard();
     Snapshot shot{};
     const Game& game = shot.game;
     uint timeMs = 0;
@@ -227,10 +271,25 @@ void smokeTest(Gpu& gpu, bool capture) {
         gpu.submit({0, NONE, ACTION_RESET | ACTION_TOGGLE_HDR});
         require(gpu.hdrStatus() == HDR_OFF, "Cannot switch to SDR for captures");
     }
-    Frame levels{0, NONE};
-    levels.showLevels = 1;
-    gpu.submit(levels, &shot);
-    require(shot.rgba.at(51 * CANVAS_W + 615) == 0xffffffffu, "Expected full SDR white");
+    uint previous = 0, fixedRim = 0;
+    for (int percent : {BRIGHTNESS_MIN, 100, BRIGHTNESS_MAX}) {
+        Frame adjusted{0, NONE};
+        adjusted.brightnessOffset = percent - 100;
+        gpu.submit(adjusted, &shot);
+        const uint green = (shot.rgba.at(420 * CANVAS_W + 576) >> 8) & 255;
+        const uint rim = shot.rgba.at(384 * CANVAS_W + 558);
+        if (!previous) fixedRim = rim;
+        require(green > previous && rim == fixedRim, "SDR scene slider failed to isolate the rim");
+        previous = green;
+    }
+    const uint brightBoard = shot.rgba.at(420 * CANVAS_W + 576);
+    Frame dimRim{0, NONE};
+    dimRim.brightnessOffset = BRIGHTNESS_MAX - 100;
+    dimRim.rimBrightnessOffset = BRIGHTNESS_MIN - 100;
+    gpu.submit(dimRim, &shot);
+    require(shot.rgba.at(420 * CANVAS_W + 576) == brightBoard &&
+            (shot.rgba.at(384 * CANVAS_W + 558) & 255) < (fixedRim & 255),
+            "SDR rim slider failed to isolate the scene");
     advance(1, NONE, ACTION_CHECK_DISPLAY);
     require(game.mode == READY && game.head == cell(13, 7) && game.length == 10 &&
             game.cells[cell(6, 9)] == 1 && game.food == cell(18, 7), "Initial state");

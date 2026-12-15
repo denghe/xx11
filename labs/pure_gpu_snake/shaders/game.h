@@ -11,6 +11,12 @@ using uint = std::uint32_t;
 
 static const uint COLS = 28, ROWS = 16, CELL_COUNT = COLS * ROWS;
 static const uint CANVAS_W = 1152, CANVAS_H = 800;
+// Each half of a track is logarithmic, with its default at the midpoint.
+static const int SLIDER_X = 615, SLIDER_HALF = 100;
+static const int SCENE_SLIDER_Y = 42, RIM_SLIDER_Y = 94;
+static const int BRIGHTNESS_MIN = 10, BRIGHTNESS_MAX = 1000;
+// The calibrated scene and rim each read 100% at the center of their track.
+static const int BASE_SCENE_PERCENT = 219, BASE_RIM_PERCENT = 20;
 static const uint READY = 0, PLAYING = 1, PAUSED = 2, LOST = 3, WON = 4;
 static const uint RIGHT = 0, DOWN = 1, LEFT = 2, UP = 3, NONE = 4;
 static const uint ACTION_INIT = 1, ACTION_RESET = 2, ACTION_SPACE = 4, ACTION_BLUR = 8;
@@ -33,7 +39,8 @@ struct Frame {
     uint fullscreenHeight;
     uint vsyncOff;
     uint hdr;
-    uint showLevels;
+    int brightnessOffset; // Percentage points relative to 100%.
+    int rimBrightnessOffset;
     uint captureStatus;
 };
 
@@ -55,7 +62,7 @@ struct Game {
 };
 
 #ifdef __cplusplus
-static_assert(sizeof(Frame) == 11 * sizeof(uint));
+static_assert(sizeof(Frame) == 12 * sizeof(uint));
 static_assert(sizeof(Game) == (11 + CELL_COUNT) * sizeof(uint));
 } // namespace snake
 #else

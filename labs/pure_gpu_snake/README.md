@@ -35,7 +35,8 @@ headers. The executable contains the shaders, font and artwork.
 | F | Toggle borderless fullscreen on the current monitor and restore the previous window |
 | V | Toggle VSync (on by default). The footer shows the current setting. |
 | H | Toggle HDR output for the game (on by default when available). The footer shows ON, OFF or N/A. |
-| F2 | Toggle reference patches above the board. HDR shows 200, 400 and 1,000 nits. SDR shows full white. |
+| SCENE slider | Adjust the board, interface and all game elements except the snake's upper highlights. |
+| SNAKE RIM slider | Adjust only the upper highlights on the snake's head and body. |
 | P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
 | Esc | Exit |
 | Loss of focus | Pause an active game |
@@ -45,15 +46,30 @@ FP16 scRGB, the game starts in HDR. It falls back to RGBA8 SDR on other
 displays and remembers your H key preference across monitors for the session.
 The game leaves system display settings unchanged.
 
-The HDR palette uses 203 nits as the reference white for ordinary text.
-The board stays dark, the snake brightens toward its head, and the small
-reflection on the apple reaches 1,000 nits (12.5 scRGB units). The monitor
-and Windows may tone map these values to match the panel.
+Click or drag either track above the board. Both sliders adjust brightness
+independently in linear light in HDR and SDR. Each track ranges from **10%**
+to **1000%** on a logarithmic scale. Both sliders start at **100%** in the
+center. This preserves the calibrated scene and rim brightness formerly
+shown as 219% and 20%. Click the center to restore either default.
+
+The game writes `ScenePercent` and `RimPercent` to
+`%LOCALAPPDATA%\PureGpuSnake\settings.ini` only when a drag or click ends
+with a changed value. Starting the game or releasing the thumb at its
+original position leaves the file untouched. The next launch restores
+both percentages. Older `Brightness` and `RimBrightness` settings are
+converted to relative percentages within the slider range.
+
+At 100%, the HDR scene uses 21.9% of the original material luminance.
+The header and footer use a separate 2x UI gain in linear light.
+The snake's upper rim uses a 0.6x multiplier with no luminance cap.
+With the initial slider settings, the apple reflection reaches 219 nits
+and the snake head's upper highlight reaches about 492 nits in HDR. High settings
+can exceed the display's peak brightness. SDR clips at full white.
 
 ## Capture an image
 
-Check for **HDR ON** in the footer. Press **F2**, place the pointer beside
-the patches inside the game and press **P**. Keep the pointer there until
+For an HDR capture, check for **HDR ON** in the footer. Place the pointer
+inside the game and press **P**. Keep the pointer there until
 **COPIED** appears under the HDR control. **COPY FAILED** indicates a
 capture or clipboard error. The game ignores key repeats and additional
 requests while a capture is running.
@@ -73,16 +89,13 @@ A numeric suffix prevents overwriting an existing capture. Open the file in
 HDR + WCG Image Viewer. The footer shows **JXR SAVED**, **PNG SAVED** or
 **SAVE FAILED** alongside the clipboard result.
 
-The SDR white level depends on Windows display settings.
-The three HDR patches give known levels within the same image, even when
-the board dims on pause.
-
 [src/capture.cpp](src/capture.cpp) uses Windows Graphics Capture on the
 game window with cursor capture enabled. This requires Windows 10 version
 2004 or later. Windows may briefly outline the window during capture.
 The worker crops the title bar and frame. For the HDR clipboard PNG it
 converts FP16 scRGB to BT.2020 with the ST 2084 transfer function and
-encodes 16 bits per channel.
+encodes 16 bits per channel. PQ clips at 10,000 nits per channel. Use the
+FP16 JPEG XR file to preserve captured values above that range.
 In SDR mode it captures BGRA8 and writes a regular 8-bit PNG. The pointer
 must be visible inside the client area to appear in the image.
 
@@ -93,7 +106,7 @@ Start at `Gpu::submit` in [src/gpu.cpp](src/gpu.cpp). Keep
 the same definitions of `Frame` and `Game`.
 
 ```text
-windowProc -> play -> Frame (11 x 32 bits) -> root constants at b0
+windowProc -> play -> Frame (12 x 32 bits) -> root constants at b0
                                              |
                        Dispatch(1, 1, 1) -> Simulate
                                              | write via heap slot 0 (UAV)
@@ -106,7 +119,7 @@ windowProc -> play -> Frame (11 x 32 bits) -> root constants at b0
 
 1. **Input.** [src/main.cpp](src/main.cpp) sends a direction, action bits,
    elapsed milliseconds, a seed, a visual clock, fullscreen dimensions,
-   VSync, reference patch visibility and capture status. The GPU submission
+   VSync, scene and rim brightness offsets and capture status. The GPU submission
    code fills in the active HDR status.
    Holding a key does not repeatedly enqueue turns. The shader accumulates
    time between frames.
@@ -176,10 +189,12 @@ deterministic smoke test on a private desktop. With Ninja, omit the
 python tests/phys/run_silent.py --exe build/pure-snake-check/Release/labs_pure_gpu_snake.exe --log build/pure-snake-check/smoke.log --timeout 30 -- --smoke --capture
 ```
 
-[src/smoke.cpp](src/smoke.cpp) checks the initial FP16 image when HDR is
-available, including the apple's peak luminance. It also checks the reference
-patches after an HDR PNG encode/decode cycle. With HDR enabled, `--capture`
-writes this GPU readback to `hdr-levels.png` and a timestamped JXR file.
+[src/smoke.cpp](src/smoke.cpp) checks independent brightness scaling in SDR and, when
+available, HDR. It verifies the HDR PNG encoder with known FP16 samples.
+The display test exercises slider callbacks in windowed and fullscreen modes
+and verifies old and new settings using a temporary file.
+With HDR enabled, `--capture` writes the initial GPU readback to
+`hdr-ready.png` and a timestamped JXR file.
 The test decodes the JXR and compares every FP16 component to the original.
 In the SDR pass, `--capture` saves a timestamped PNG and checks that its
 bytes match the clipboard PNG.
