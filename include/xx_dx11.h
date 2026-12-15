@@ -127,7 +127,7 @@ namespace xx {
         void UpdateIndices(uint16_t const* data, UINT count);
         void SetConstants(UINT slot, void const* data, UINT byteSize, bool setVertex = true, bool setPixel = true);
         void Bind(D3D11_PRIMITIVE_TOPOLOGY topology = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        void Draw(UINT vertexCount, UINT instanceCount = 1);
+        void Draw(UINT vertexCount, UINT instanceCount = 1, UINT firstVertex = 0);
         void DrawIndexed(UINT indexCount, UINT instanceCount = 1, UINT startIndex = 0);
         void Reset();
 

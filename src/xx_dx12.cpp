@@ -249,6 +249,15 @@ namespace {
         }
         D3D12_RESOURCE_BARRIER barrier{};
         if (resource.state != state) {
+            // D3D12 implicitly promotes buffers from COMMON on vertex fetch.
+            // Track the promoted state for later writes in this submission.
+            // In particular, COPY_DEST -> vertex still needs a real barrier.
+            if (resource.desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER
+                && resource.state == D3D12_RESOURCE_STATE_COMMON
+                && state == D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER) {
+                resource.state = state;
+                return object;
+            }
             barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
             barrier.Transition = { object, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, resource.state, state };
             resource.state = state;
@@ -971,9 +980,9 @@ void DX12Pipeline::SetConstants(UINT slot, void const* data, UINT bytes, bool se
     if (setPixel) impl->pixelConstants.at(slot) = slice;
 }
 void DX12Pipeline::Bind(D3D_PRIMITIVE_TOPOLOGY topology) { impl->topology = topology; }
-void DX12Pipeline::Draw(UINT count, UINT instances) {
+void DX12Pipeline::Draw(UINT count, UINT instances, UINT firstVertex) {
     impl->Prepare(false);
-    Commands()->DrawInstanced(count, instances, 0, 0);
+    Commands()->DrawInstanced(count, instances, firstVertex, 0);
 }
 void DX12Pipeline::DrawIndexed(UINT count, UINT instances, UINT start) {
     impl->Prepare(true);

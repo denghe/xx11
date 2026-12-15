@@ -156,8 +156,9 @@ void CheckFrustumCulling(std::filesystem::path const& outputDir, Pixel backgroun
             if (!wireframe) {
                 off.Save(outputDir / std::format("culling_{}_off.ppm", view.name));
                 on.Save(outputDir / std::format("culling_{}_on.ppm", view.name));
-                std::println("meshing culling: view={} draws={}->{} vertices={}->{} identical_pixels=true",
+                std::println("meshing culling: view={} chunks={}->{} draws={}->{} vertices={}->{} identical_pixels=true",
                     view.name, off.stats.drawnChunkCount, on.stats.drawnChunkCount,
+                    off.stats.drawCallCount, on.stats.drawCallCount,
                     off.stats.drawnVertexCount, on.stats.drawnVertexCount);
             }
         }
@@ -252,7 +253,7 @@ void CheckCullingBenchmark(std::filesystem::path const& outputDir) {
     Require(static_cast<bool>(info), "Cannot write benchmark metadata");
     std::ofstream csv(outputDir / "culling-benchmark.csv");
     Require(static_cast<bool>(csv), "Cannot create benchmark output");
-    csv << "implementation,view,culling,sample,frames,resident_chunks,draws,culled,drawn_vertices,resident_vertices,cpu_ms_per_frame,gpu_ms_per_frame\n";
+    csv << "implementation,view,culling,sample,frames,resident_chunks,draws,culled,drawn_vertices,resident_vertices,cpu_ms_per_frame,gpu_ms_per_frame,drawn_chunks\n";
     csv << std::fixed << std::setprecision(6);
     meshing::Map map(256, 128, 256);
     for (int z = 0; z < 256; ++z) for (int x = 0; x < 256; ++x) {
@@ -337,13 +338,18 @@ void CheckCullingBenchmark(std::filesystem::path const& outputDir) {
                 && !stats.uploadMilliseconds && !stats.failedChunkCount, "Static benchmark unexpectedly rebuilt or uploaded a chunk");
             std::size_t culledCount{};
             auto drawnVertices = stats.vertexCount;
+            auto draws = stats.drawnChunkCount;
 #ifndef MESHING_LEGACY_RENDERER
             culledCount = stats.culledChunkCount;
             drawnVertices = stats.drawnVertexCount;
+            draws = stats.drawCallCount;
+            Require(draws <= stats.drawnChunkCount && (draws != 0) == (drawnVertices != 0),
+                "Draw calls do not match visible geometry");
 #endif
             csv << implementation << ',' << view.name << ',' << culling << ',' << sample << ',' << frames
-                << ',' << stats.chunkCount << ',' << stats.drawnChunkCount << ',' << culledCount
-                << ',' << drawnVertices << ',' << stats.vertexCount << ',' << cpuMilliseconds << ',' << gpuMilliseconds << '\n';
+                << ',' << stats.chunkCount << ',' << draws << ',' << culledCount
+                << ',' << drawnVertices << ',' << stats.vertexCount << ',' << cpuMilliseconds << ',' << gpuMilliseconds
+                << ',' << stats.drawnChunkCount << '\n';
             Require(static_cast<bool>(csv), "Cannot write benchmark sample");
             cpu[culling].push_back(cpuMilliseconds);
             gpu[culling].push_back(gpuMilliseconds);

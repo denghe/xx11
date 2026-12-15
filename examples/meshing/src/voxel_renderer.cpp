@@ -8,7 +8,8 @@
 // Checker and wireframe shaders adapted from Vercidium's meshing demo.
 // Copyright (c) 2024 Vercidium; see third_party/licenses/vercidium-meshing-MIT.txt.
 #include <chrono>
-#include <limits>
+#include <climits>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 
@@ -18,6 +19,7 @@ using namespace xx::literals;
 namespace {
 
 using Clock = std::chrono::steady_clock;
+constexpr auto terrainClear = 0x181F2B_rgb;
 
 double Milliseconds(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
@@ -28,9 +30,7 @@ struct alignas(16) SceneConstants {
     float wireframe{};
     float padding[3]{};
 };
-struct alignas(16) ChunkConstants { float worldPosition[4]{}; };
 static_assert(sizeof(SceneConstants) == 80 && offsetof(SceneConstants, wireframe) == 64);
-static_assert(sizeof(ChunkConstants) == 16);
 
 constexpr std::string_view vertexShader = R"(
 cbuffer Scene : register(b0) {
@@ -38,13 +38,7 @@ cbuffer Scene : register(b0) {
     float showWireframe;
     float3 padding;
 };
-cbuffer Chunk : register(b1) { float4 worldPosition; };
-struct Input {
-    float3 position : POSITION;
-    float3 normal : NORMAL;
-    float2 bary : TEXCOORD0;
-    int material : MATERIAL;
-};
+struct Input { uint4 packed : POSITION; };
 struct Output {
     float4 position : SV_POSITION;
     float2 uv : TEXCOORD0;
@@ -53,12 +47,14 @@ struct Output {
 };
 Output main(Input i) {
     Output o;
-    float3 p = i.position + worldPosition.xyz;
+    float3 p = i.packed.xyz;
+    uint bits = i.packed.w;
+    o.bary = float2(bits & 1, (bits >> 1) & 1);
+    bool top = (bits & 4) != 0, bottom = (bits & 8) != 0, sideX = (bits & 16) != 0;
     o.position = mul(float4(p, 1.0), viewProjection);
-    o.bary = i.bary;
-    if (i.normal.y > 0.5) { o.brightness = 1.0; o.uv = p.xz; }
-    else if (i.normal.y < -0.5) { o.brightness = 0.25; o.uv = p.xz; }
-    else if (abs(i.normal.x) > 0.5) { o.brightness = 0.75; o.uv = p.zy; }
+    if (top) { o.brightness = 1.0; o.uv = p.xz; }
+    else if (bottom) { o.brightness = 0.25; o.uv = p.xz; }
+    else if (sideX) { o.brightness = 0.75; o.uv = p.zy; }
     else { o.brightness = 0.5; o.uv = p.xy; }
     o.uv *= 2.0;
     return o;
@@ -184,6 +180,27 @@ public:
 using VertexBuffer = xx::DX12Buffer;
 constexpr int MaxTextureDimension = D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION;
 #endif
+
+bool SamePage(VertexBuffer const& a, VertexBuffer const& b) {
+#if XX_DX_VERSION == 11
+    return a.Get() == b.Get();
+#else
+    return a.resource == b.resource;
+#endif
+}
+
+// EmitQuad produces integer corners, axis normals and binary barycentrics.
+// World coordinates (including the outer edge at 4096) fit in 16 bits.
+struct PackedVertex {
+    uint16_t x, y, z, bits;
+
+    PackedVertex(VoxelVertex const& v, Int3 origin)
+        : x(uint16_t(origin.x + v.position.x)), y(uint16_t(origin.y + v.position.y)),
+          z(uint16_t(origin.z + v.position.z)),
+          bits((v.bary.x ? 1 : 0) | (v.bary.y ? 2 : 0) | (v.normal.y > 0 ? 4 : 0)
+              | (v.normal.y < 0 ? 8 : 0) | (v.normal.x ? 16 : 0)) {}
+};
+static_assert(sizeof(PackedVertex) == 8);
 }
 
 struct VoxelRenderer::Impl {
@@ -192,6 +209,7 @@ struct VoxelRenderer::Impl {
         uint64_t revision{};
         VertexBuffer vertices;
         UINT vertexCount{};
+        UINT firstVertex{};
     };
     xx::DXPipeline pipeline;
     xx::FrameBuffer framebuffer;
@@ -202,6 +220,13 @@ struct VoxelRenderer::Impl {
     ComPtr<ID3D11DepthStencilState> depthState;
     ComPtr<ID3D11RasterizerState> rasterizer;
 #endif
+    struct UploadRange {
+        size_t index;
+        uint64_t revision;
+        UINT first, count;
+    };
+    std::vector<PackedVertex> staging;
+    std::vector<UploadRange> ranges;
     bool initialized{};
     std::vector<GpuChunkMesh> gpuChunks;
     RenderStats stats;
@@ -217,13 +242,10 @@ struct VoxelRenderer::Impl {
         if (initialized) return;
         auto device = xx::DXGetDevice();
         if (!device) throw std::runtime_error("VoxelRenderer requires an initialized Direct3D device");
-        static_assert(sizeof(VoxelVertex) == 36);
         pipeline.Init(vertexShader, pixelShader, {
-            { "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(VoxelVertex, position), false, 0 },
-            { "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(VoxelVertex, normal), false, 0 },
-            { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT, 0, offsetof(VoxelVertex, bary), false, 0 },
-            { "MATERIAL", 0, DXGI_FORMAT_R32_SINT, 0, offsetof(VoxelVertex, material), false, 0 }
-        }, sizeof(VoxelVertex));
+            { "POSITION", 0, DXGI_FORMAT_R16G16B16A16_UINT, 0, 0, false, 0 }
+        }, sizeof(PackedVertex));
+        ranges.reserve(tasks.Capacity());
 #if XX_DX_VERSION == 11
         D3D11_DEPTH_STENCIL_DESC depthDesc{};
         depthDesc.DepthEnable = TRUE;
@@ -244,7 +266,12 @@ struct VoxelRenderer::Impl {
     void Resize(int width_, int height_) {
         if (width == width_ && height == height_) return;
         auto texture = xx::MakeShared<xx::GLTexture>();
+#if XX_DX_VERSION == 11
         texture->Make({ static_cast<float>(width_), static_cast<float>(height_) }, false);
+#else
+        texture->size = { static_cast<float>(width_), static_cast<float>(height_) };
+        texture->texture.Init(width_, height_, DXGI_FORMAT_R8G8B8A8_UNORM, true, 1, terrainClear);
+#endif
         texture->SetParm(xx::GL_LINEAR, xx::GL_CLAMP_TO_EDGE);
 #if XX_DX_VERSION == 11
         D3D11_TEXTURE2D_DESC desc{};
@@ -266,6 +293,63 @@ struct VoxelRenderer::Impl {
         width = width_; height = height_;
     }
 
+    // Pages are immutable. Each live chunk owns a range through the buffer's
+    // shared handle. A replacement is published only after the whole copy succeeds.
+    void FlushPage(Map& map) {
+        if (ranges.empty()) return;
+        VertexBuffer page;
+        try {
+            auto bytes = static_cast<UINT>(staging.size() * sizeof(PackedVertex));
+#if XX_DX_VERSION == 11
+            D3D11_BUFFER_DESC desc{};
+            desc.ByteWidth = bytes;
+            desc.Usage = D3D11_USAGE_IMMUTABLE;
+            desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+            D3D11_SUBRESOURCE_DATA data{};
+            data.pSysMem = staging.data();
+            Check(xx::DXGetDevice()->CreateBuffer(&desc, &data, &page), "Could not upload voxel page");
+#else
+            page.Init(bytes);
+            page.Upload(staging.data(), bytes);
+#endif
+            for (auto const& r : ranges) {
+                auto& chunk = *map.Chunks()[r.index];
+                gpuChunks[r.index] = { &chunk, r.revision, page, r.count, r.first };
+                chunk.dirty = false;
+                ++stats.meshedChunkCount;
+            }
+        } catch (std::string const&) {
+            stats.failedChunkCount += ranges.size();
+        } catch (std::exception const&) {
+            stats.failedChunkCount += ranges.size();
+        }
+        ranges.clear();
+        staging.clear();
+    }
+
+    void Stage(Map& map, MeshResult const& result) {
+        if (result.vertices.empty()) {
+            auto& chunk = *map.Chunks()[result.chunkIndex];
+            gpuChunks[result.chunkIndex] = { &chunk, result.revision };
+            chunk.dirty = false;
+            ++stats.meshedChunkCount;
+            return;
+        }
+        // Bound space pinned by a single surviving chunk after sparse edits.
+        // An oversized mesh gets its own page. Poll recycles its input on return.
+        constexpr size_t pageVertices = 512 * 1024 / sizeof(PackedVertex);
+        if (result.vertices.size() > UINT_MAX / sizeof(PackedVertex))
+            throw std::length_error("Voxel chunk exceeds Direct3D limits");
+        if (staging.size() + result.vertices.size() > pageVertices) FlushPage(map);
+        auto first = static_cast<UINT>(staging.size());
+        auto count = static_cast<UINT>(result.vertices.size());
+        staging.reserve(std::max(pageVertices, result.vertices.size()));
+        auto p = result.position;
+        Int3 origin{p.x * Chunk::Size, p.y * Chunk::Size, p.z * Chunk::Size};
+        for (auto const& v : result.vertices) staging.emplace_back(v, origin);
+        ranges.push_back({result.chunkIndex, result.revision, first, count});
+    }
+
     void Rebuild(Map& map) {
         stats = {};
         auto const& chunks = map.Chunks();
@@ -278,35 +362,9 @@ struct VoxelRenderer::Impl {
         gpuChunks.resize(chunks.size());
         auto accept = [&](MeshResult const& result) {
             if (result.error) return; // Still dirty; a later frame can retry.
-            auto& chunk = *chunks[result.chunkIndex];
-            auto& gpu = gpuChunks[result.chunkIndex];
             auto const start = Clock::now();
             try {
-                if (result.vertices.size() > std::numeric_limits<UINT>::max() / sizeof(VoxelVertex))
-                    throw std::length_error("Voxel chunk vertex buffer exceeds Direct3D limits");
-                VertexBuffer newBuffer;
-                if (!result.vertices.empty()) {
-                    auto const bytes = static_cast<UINT>(result.vertices.size() * sizeof(VoxelVertex));
-#if XX_DX_VERSION == 11
-                    D3D11_BUFFER_DESC desc{};
-                    desc.ByteWidth = bytes;
-                    desc.Usage = D3D11_USAGE_IMMUTABLE;
-                    desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-                    D3D11_SUBRESOURCE_DATA data{};
-                    data.pSysMem = result.vertices.data();
-                    Check(xx::DXGetDevice()->CreateBuffer(&desc, &data, &newBuffer), "Could not upload voxel chunk");
-#else
-                    newBuffer.Init(bytes);
-                    if (!newBuffer) throw std::runtime_error("Could not allocate voxel chunk");
-                    newBuffer.Upload(result.vertices.data(), bytes);
-#endif
-                }
-                gpu.vertices = std::move(newBuffer);
-                gpu.vertexCount = static_cast<UINT>(result.vertices.size());
-                gpu.owner = &chunk;
-                gpu.revision = result.revision;
-                chunk.dirty = false;
-                ++stats.meshedChunkCount;
+                Stage(map, result);
             } catch (std::exception const&) {
                 // Preserve the previous GPU mesh and dirty revision on failure.
                 ++stats.failedChunkCount;
@@ -323,6 +381,11 @@ struct VoxelRenderer::Impl {
             stats.meshMilliseconds += completed.meshMilliseconds;
             if (!completed.completed || Milliseconds(uploadStart) >= 4.0) break;
         }
+        if (!ranges.empty()) {
+            auto start = Clock::now();
+            FlushPage(map);
+            stats.uploadMilliseconds += Milliseconds(start);
+        }
         discardedChunkTotal += stats.discardedChunkCount;
         stats.discardedChunkTotal = discardedChunkTotal;
         auto const& resident = map.ResidentChunkIndices();
@@ -337,7 +400,7 @@ struct VoxelRenderer::Impl {
         // starving later chunks. Only resident chunks need inspection, and a
         // small snapshot budget prevents a large batch from blocking input.
         auto const submitStart = Clock::now();
-        auto available = tasks.Capacity() - tasks.Pending();
+        auto available = stats.pendingChunkCount ? tasks.Capacity() - tasks.Pending() : 0;
         for (size_t scanned = 0; scanned < resident.size() && available; ++scanned) {
             nextChunk %= resident.size();
             auto const i = resident[nextChunk++];
@@ -377,7 +440,7 @@ xx::Frame const& VoxelRenderer::Render(Map& map, Camera const& camera, int width
     SceneConstants scene{};
     DirectX::XMStoreFloat4x4(&scene.viewProjection, matrices.viewProjection);
     scene.wireframe = wireframe ? 1.f : 0.f;
-    impl->framebuffer.DrawTo(impl->frame.tex, 0x181F2B_rgb, [&] {
+    impl->framebuffer.DrawTo(impl->frame.tex, terrainClear, [&] {
 #if XX_DX_VERSION == 11
         auto target = impl->frame.tex->rtv.Get();
         context->OMSetRenderTargets(1, &target, impl->depthView.Get());
@@ -399,9 +462,21 @@ xx::Frame const& VoxelRenderer::Render(Map& map, Camera const& camera, int width
 #endif
         impl->pipeline.Bind();
         impl->pipeline.SetConstants(0, &scene, sizeof(scene));
+        VertexBuffer const* page{};
+        UINT first{}, count{};
+        auto flush = [&] {
+            if (!count) return;
 #if XX_DX_VERSION == 11
-        UINT stride = sizeof(VoxelVertex), offset{};
+            auto vertices = page->Get();
+            UINT stride = sizeof(PackedVertex), offset{};
+            context->IASetVertexBuffers(0, 1, &vertices, &stride, &offset);
+#else
+            impl->pipeline.SetVertexBuffer(*page, sizeof(PackedVertex));
 #endif
+            impl->pipeline.Draw(count, 1, first);
+            ++impl->stats.drawCallCount;
+            count = 0;
+        };
         auto const& chunks = map.Chunks();
         for (auto i : map.ResidentChunkIndices()) {
             auto const& gpu = impl->gpuChunks[i];
@@ -413,21 +488,19 @@ xx::Frame const& VoxelRenderer::Render(Map& map, Camera const& camera, int width
                 ++impl->stats.culledChunkCount;
                 continue;
             }
-            ChunkConstants constants{ { static_cast<float>(position.x * Chunk::Size), static_cast<float>(position.y * Chunk::Size),
-                static_cast<float>(position.z * Chunk::Size), 0.f } };
-            impl->pipeline.SetConstants(1, &constants, sizeof(constants), true, false);
-#if XX_DX_VERSION == 11
-            auto vertices = gpu.vertices.Get();
-            context->IASetVertexBuffers(0, 1, &vertices, &stride, &offset);
-#else
-            impl->pipeline.SetVertexBuffer(gpu.vertices, sizeof(VoxelVertex));
-#endif
-            impl->pipeline.Draw(gpu.vertexCount);
+            // Keep resident order. Never bridge a culled or superseded range.
+            if (!page || !SamePage(*page, gpu.vertices) || first + count != gpu.firstVertex) {
+                flush();
+                page = std::addressof(gpu.vertices); // ComPtr overloads operator&.
+                first = gpu.firstVertex;
+            }
+            count += gpu.vertexCount;
             ++impl->stats.drawnChunkCount;
             impl->stats.drawnVertexCount += gpu.vertexCount;
-            ++game->drawCall;
             game->drawVerts += static_cast<int32_t>(gpu.vertexCount);
         }
+        flush();
+        game->drawCall += static_cast<int32_t>(impl->stats.drawCallCount);
     });
     return impl->frame;
 }

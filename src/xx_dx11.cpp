@@ -924,8 +924,8 @@ void DX11Pipeline::Bind(D3D11_PRIMITIVE_TOPOLOGY topology) {
     context->PSSetShader(pixelShader.Get(), nullptr, 0);
 }
 
-void DX11Pipeline::Draw(UINT vertexCount, UINT instanceCount) {
-    if (auto context = DX11GetContext()) context->DrawInstanced(vertexCount, instanceCount, 0, 0);
+void DX11Pipeline::Draw(UINT vertexCount, UINT instanceCount, UINT firstVertex) {
+    if (auto context = DX11GetContext()) context->DrawInstanced(vertexCount, instanceCount, firstVertex, 0);
 }
 
 void DX11Pipeline::DrawIndexed(UINT indexCount, UINT instanceCount, UINT startIndex) {

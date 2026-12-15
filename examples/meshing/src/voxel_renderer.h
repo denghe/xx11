@@ -10,6 +10,7 @@ namespace meshing {
 struct RenderStats {
     size_t chunkCount{};
     size_t drawnChunkCount{};
+    size_t drawCallCount{}; // Multiple visible chunks can share a draw.
     size_t culledChunkCount{};
     size_t meshedChunkCount{};
     size_t pendingChunkCount{};
@@ -27,7 +28,7 @@ struct RenderStats {
 };
 
 // The renderer and its GPU resources belong to the rendering thread. Each
-// chunk retains its vertex buffer until a successful rebuild replaces it.
+// chunk retains its vertex range until a successful rebuild replaces it.
 class VoxelRenderer {
 public:
     VoxelRenderer();
