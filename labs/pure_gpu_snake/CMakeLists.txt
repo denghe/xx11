@@ -26,14 +26,15 @@ if(NOT WIN32 OR NOT EXISTS "${SNAKE_DXC}")
 endif()
 
 add_executable(${PROJECT_NAME} WIN32
-	src/main.cpp src/gpu.cpp src/gpu.h src/smoke.cpp shaders/game.h)
+	src/main.cpp src/gpu.cpp src/gpu.h src/smoke.cpp src/capture.cpp src/capture.h shaders/game.h)
 # Show shader sources in the IDE. Only the DXC commands below compile them.
 set(shader_files shaders/simulate.hlsl shaders/render.hlsl shaders/font.hlsli)
 set_source_files_properties(${shader_files} PROPERTIES HEADER_FILE_ONLY TRUE)
 target_sources(${PROJECT_NAME} PRIVATE ${shader_files})
 target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_23)
 target_compile_definitions(${PROJECT_NAME} PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_link_libraries(${PROJECT_NAME} PRIVATE d3d12 dxgi user32 shell32)
+target_link_libraries(${PROJECT_NAME} PRIVATE d3d12 dxgi user32 shell32
+	d3d11 dwmapi windowsapp windowscodecs ole32 shlwapi)
 set_target_properties(${PROJECT_NAME} PROPERTIES
 	CXX_EXTENSIONS OFF
 	CXX_SCAN_FOR_MODULES OFF

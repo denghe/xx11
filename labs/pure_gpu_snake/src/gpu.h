@@ -16,6 +16,7 @@ using Microsoft::WRL::ComPtr;
 struct Snapshot {
     Game game;
     std::vector<uint> rgba;
+    std::vector<std::uint16_t> rgba16f;
 };
 
 class Gpu {
@@ -44,6 +45,7 @@ private:
     ComPtr<ID3D12CommandQueue> queue;
     ComPtr<IDXGISwapChain3> swapChain;
     uint width = CANVAS_W, height = CANVAS_H;
+    bool hdrRequested = true;
     uint hdr = HDR_UNAVAILABLE;
     UINT swapFlags = 0;
     ComPtr<ID3D12DescriptorHeap> renderTargets, views;

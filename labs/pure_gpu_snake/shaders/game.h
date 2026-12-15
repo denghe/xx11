@@ -16,6 +16,8 @@ static const uint RIGHT = 0, DOWN = 1, LEFT = 2, UP = 3, NONE = 4;
 static const uint ACTION_INIT = 1, ACTION_RESET = 2, ACTION_SPACE = 4, ACTION_BLUR = 8;
 static const uint ACTION_TOGGLE_HDR = 16, ACTION_CHECK_DISPLAY = 32;
 static const uint HDR_OFF = 0, HDR_ON = 1, HDR_UNAVAILABLE = 2;
+static const uint COPY_OK = 1, COPY_FAILED = 2;
+static const uint JXR_SAVED = 4, SAVE_FAILED = 8, PNG_SAVED = 16;
 
 // Slots in the shader-visible heap. Both views point to the same allocation.
 static const uint STATE_UAV = 0, STATE_SRV = 1;
@@ -31,6 +33,8 @@ struct Frame {
     uint fullscreenHeight;
     uint vsyncOff;
     uint hdr;
+    uint showLevels;
+    uint captureStatus;
 };
 
 // One StructuredBuffer element. Cell indices are y * COLS + x, starting at
@@ -51,7 +55,7 @@ struct Game {
 };
 
 #ifdef __cplusplus
-static_assert(sizeof(Frame) == 9 * sizeof(uint));
+static_assert(sizeof(Frame) == 11 * sizeof(uint));
 static_assert(sizeof(Game) == (11 + CELL_COUNT) * sizeof(uint));
 } // namespace snake
 #else

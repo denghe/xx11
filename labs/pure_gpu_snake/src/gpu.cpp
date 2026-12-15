@@ -27,9 +27,11 @@ bool displayHasHdr(IDXGISwapChain3* chain) {
            (desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 || desc.ColorSpace == scRGB);
 }
 
-constexpr uint pitch = CANVAS_W * sizeof(uint);
-constexpr uint imageBytes = CANVAS_H * pitch;
-static_assert(pitch % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT == 0);
+constexpr uint sdrPitch = CANVAS_W * sizeof(uint);
+constexpr uint hdrPitch = CANVAS_W * 4 * sizeof(std::uint16_t);
+constexpr uint gameOffset = CANVAS_H * hdrPitch;
+static_assert(sdrPitch % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT == 0);
+static_assert(hdrPitch % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT == 0);
 // A single structured element can span at most 2048 bytes. To grow the
 // board beyond that, split the header and cells into separate buffers.
 static_assert(sizeof(Game) <= D3D12_REQ_MULTI_ELEMENT_STRUCTURE_SIZE_IN_BYTES);
@@ -247,8 +249,11 @@ void Gpu::updateOutput(const Frame& frame) {
     const uint targetHeight = frame.fullscreenHeight ? frame.fullscreenHeight : CANVAS_H;
     const bool wasHdr = hdr == HDR_ON;
     if (frame.actions & (ACTION_INIT | ACTION_CHECK_DISPLAY | ACTION_TOGGLE_HDR)) {
-        const bool enable = wasHdr != bool(frame.actions & ACTION_TOGGLE_HDR);
-        hdr = displayHasHdr(swapChain.Get()) ? (enable ? HDR_ON : HDR_OFF) : HDR_UNAVAILABLE;
+        // Keep the player's preference when crossing an SDR display.
+        const bool available = displayHasHdr(swapChain.Get());
+        if (available && hdr != HDR_UNAVAILABLE && (frame.actions & ACTION_TOGGLE_HDR))
+            hdrRequested = !hdrRequested;
+        hdr = available ? (hdrRequested ? HDR_ON : HDR_OFF) : HDR_UNAVAILABLE;
     }
     if (width == targetWidth && height == targetHeight && wasHdr == (hdr == HDR_ON)) return;
 
@@ -275,8 +280,8 @@ void Gpu::updateOutput(const Frame& frame) {
 void Gpu::submit(Frame frame, Snapshot* snapshot) {
     updateOutput(frame);
     frame.hdr = hdr;
-    if (snapshot && (width != CANVAS_W || height != CANVAS_H || hdr == HDR_ON))
-        throw std::logic_error("Smoke captures require the fixed SDR canvas");
+    if (snapshot && (width != CANVAS_W || height != CANVAS_H))
+        throw std::logic_error("Smoke captures require the fixed canvas");
     Slot& slot = slots[swapChain->GetCurrentBackBufferIndex()];
     wait(slot.done);
     check(slot.allocator->Reset());
@@ -331,20 +336,22 @@ void Gpu::submit(Frame frame, Snapshot* snapshot) {
     // Interactive play ends here. Tests can explicitly pay for a CPU/GPU sync.
     if (!snapshot) return;
     wait(slot.done);
-    snapshot->rgba.resize(CANVAS_W * CANVAS_H);
+    snapshot->rgba.resize(hdr == HDR_ON ? 0 : CANVAS_W * CANVAS_H);
+    snapshot->rgba16f.resize(hdr == HDR_ON ? CANVAS_W * CANVAS_H * 4 : 0);
     void* bytes = nullptr;
     check(readback->Map(0, nullptr, &bytes));
-    std::memcpy(snapshot->rgba.data(), bytes, imageBytes);
-    std::memcpy(&snapshot->game, static_cast<char*>(bytes) + imageBytes, sizeof(Game));
+    if (hdr == HDR_ON) std::memcpy(snapshot->rgba16f.data(), bytes, hdrPitch * CANVAS_H);
+    else std::memcpy(snapshot->rgba.data(), bytes, sdrPitch * CANVAS_H);
+    std::memcpy(&snapshot->game, static_cast<char*>(bytes) + gameOffset, sizeof(Game));
     const D3D12_RANGE noWrites{0, 0};
     readback->Unmap(0, &noWrites);
 }
 
 void Gpu::recordReadback(ID3D12Resource* image) {
     // A texture needs a pitched footprint in a linear READBACK buffer.
-    // CANVAS_W makes pitch a multiple of 256. Place Game after the last row.
+    // Reserve space for the larger FP16 image so Game stays at a fixed offset.
     if (!readback) {
-        readback = buffer(device.Get(), imageBytes + sizeof(Game), D3D12_HEAP_TYPE_READBACK,
+        readback = buffer(device.Get(), gameOffset + sizeof(Game), D3D12_HEAP_TYPE_READBACK,
                           D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE);
         check(readback->SetName(L"Snake smoke test readback"));
     }
@@ -356,9 +363,10 @@ void Gpu::recordReadback(ID3D12Resource* image) {
     src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     dst.pResource = readback.Get();
     dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-    dst.PlacedFootprint.Footprint = {sdrFormat, CANVAS_W, CANVAS_H, 1, pitch};
+    dst.PlacedFootprint.Footprint = {hdr == HDR_ON ? hdrFormat : sdrFormat, CANVAS_W, CANVAS_H,
+                                     1, hdr == HDR_ON ? hdrPitch : sdrPitch};
     commands->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
-    commands->CopyBufferRegion(readback.Get(), imageBytes, state.Get(), 0, sizeof(Game));
+    commands->CopyBufferRegion(readback.Get(), gameOffset, state.Get(), 0, sizeof(Game));
 }
 
 void Gpu::wait(UINT64 value) {

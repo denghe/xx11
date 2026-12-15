@@ -1,7 +1,11 @@
 #include "gpu.h"
+#include "capture.h"
 
+#include <DirectXPackedVector.h>
+#include <wincodec.h>
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <stdexcept>
 
@@ -9,6 +13,159 @@ namespace snake {
 
 static void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
+}
+
+static ComPtr<IWICBitmapFrameDecode> decodePng(std::vector<BYTE>& png, const GUID& expectedFormat) {
+    ComPtr<IWICImagingFactory> factory;
+    ComPtr<IWICStream> stream;
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    WICPixelFormatGUID format{};
+    require(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                       IID_PPV_ARGS(&factory))) &&
+            SUCCEEDED(factory->CreateStream(&stream)) &&
+            SUCCEEDED(stream->InitializeFromMemory(png.data(), static_cast<DWORD>(png.size()))) &&
+            SUCCEEDED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnDemand,
+                                                       &decoder)) &&
+            SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetPixelFormat(&format)) &&
+            format == expectedFormat, "Unexpected clipboard PNG format");
+    return frame;
+}
+
+static void checkSdrPng(Screenshot& shot) {
+    auto frame = decodePng(shot.sdrPng, GUID_WICPixelFormat24bppBGR);
+    UINT width = 0, height = 0;
+    require(SUCCEEDED(frame->GetSize(&width, &height)), "Cannot read SDR PNG dimensions");
+    const UINT stride = (width * 3 + 3) & ~3u;
+    std::vector<BYTE> decoded(stride * height);
+    require(shot.dib.size() == sizeof(BITMAPINFOHEADER) + decoded.size() &&
+            SUCCEEDED(frame->CopyPixels(nullptr, stride, static_cast<UINT>(decoded.size()), decoded.data())),
+            "Cannot decode SDR PNG");
+    for (UINT y = 0; y < height; ++y) {
+        const auto* row = shot.dib.data() + sizeof(BITMAPINFOHEADER) + (height - y - 1) * stride;
+        require(std::memcmp(row, decoded.data() + y * stride, width * 3) == 0,
+                "Chat PNG colors differ from the SDR bitmap");
+    }
+}
+
+static void checkSdrClipboard() {
+    // One BGRA pixel and four padding bytes per source row.
+    const BYTE source[] = {1, 2, 3, 255, 0, 0, 0, 0, 4, 5, 6, 255, 0, 0, 0, 0};
+    auto shot = encodeScreenshot(source, 1, 2, 8, false, false);
+    require(shot.savedFile.empty(), "Unexpected PNG without --capture");
+    BITMAPINFOHEADER header{};
+    require(shot.hdrPng.empty() && shot.dib.size() == sizeof(header) + 8, "Invalid SDR capture size");
+    checkSdrPng(shot);
+    std::memcpy(&header, shot.dib.data(), sizeof(header));
+    require(header.biSize == sizeof(header) && header.biWidth == 1 && header.biHeight == 2 &&
+            header.biPlanes == 1 && header.biBitCount == 24 && header.biCompression == BI_RGB &&
+            header.biSizeImage == 8, "Invalid clipboard bitmap header");
+    const BYTE expected[] = {4, 5, 6, 0, 1, 2, 3, 0};
+    require(std::equal(std::begin(expected), std::end(expected), shot.dib.begin() + sizeof(header)),
+            "Incorrect clipboard bitmap orientation, color or padding");
+}
+
+static void checkSavedPng(const Snapshot& shot) {
+    // GPU snapshots use RGBA, while Windows Graphics Capture supplies BGRA.
+    auto bgra = shot.rgba;
+    for (auto& p : bgra) p = (p & 0xff00ff00u) | ((p & 255) << 16) | ((p >> 16) & 255);
+    auto image = encodeScreenshot(bgra.data(), CANVAS_W, CANVAS_H, CANVAS_W * 4, false, true);
+    require(image.savedFile.extension() == L".png", "Expected an SDR PNG file");
+    checkSdrPng(image);
+    std::ifstream file(image.savedFile, std::ios::binary);
+    std::vector<BYTE> bytes(image.sdrPng.size());
+    file.read(reinterpret_cast<char*>(bytes.data()), bytes.size());
+    require(file.good() && file.peek() == EOF && bytes == image.sdrPng, "Saved PNG differs from clipboard PNG");
+    std::printf("SDR PNG verified: %ls\n", image.savedFile.c_str());
+}
+
+static void checkHdrPng(Screenshot& image, bool capture) {
+    checkSdrPng(image);
+    auto& png = image.hdrPng;
+    constexpr BYTE tag[] = {'c','I','C','P', 9,16,0,1};
+    require(png.size() > 57 && std::equal(std::begin(tag), std::end(tag), png.begin() + 37) &&
+            std::equal(png.begin() + 53, png.begin() + 57, "IDAT"), "Unexpected HDR PNG metadata");
+    auto frame = decodePng(png, GUID_WICPixelFormat48bppRGB);
+    // ST 2084 reference codes for 200, 400 and 1000 nits at full 16-bit precision.
+    const UINT16 expected[] = {37953, 42767, 49271};
+    int previous = 0;
+    for (int i = 0; i < 3; ++i) {
+        WICRect rect{540 + 75 * i, 51, 1, 1};
+        UINT16 pixel[3]{};
+        require(SUCCEEDED(frame->CopyPixels(&rect, sizeof(pixel), sizeof(pixel), reinterpret_cast<BYTE*>(pixel))),
+                "Cannot sample HDR PNG");
+        for (auto channel : pixel)
+            require(std::abs(channel - expected[i]) <= 1, "Unexpected HDR PNG white level");
+        const auto offset = sizeof(BITMAPINFOHEADER) + 3 * ((CANVAS_H - 1 - rect.Y) * CANVAS_W + rect.X);
+        const auto value = image.dib.at(offset);
+        require(value > previous && image.dib.at(offset + 1) == value && image.dib.at(offset + 2) == value,
+                "SDR clipboard preview lost highlight detail");
+        previous = value;
+    }
+    if (capture) {
+        std::ofstream file("hdr-levels.png", std::ios::binary);
+        file.write(reinterpret_cast<const char*>(png.data()), png.size());
+        file.close();
+        require(file.good(), "Cannot write HDR PNG");
+    }
+    std::puts("HDR PNG round trip passed (16-bit BT.2020 PQ).");
+}
+
+static void checkHdrJxr(const Snapshot& shot, const std::filesystem::path& path) {
+    ComPtr<IWICImagingFactory> factory;
+    ComPtr<IWICBitmapDecoder> decoder;
+    ComPtr<IWICBitmapFrameDecode> frame;
+    WICPixelFormatGUID format{};
+    UINT width = 0, height = 0;
+    require(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                                       IID_PPV_ARGS(&factory))) &&
+            SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
+                                                         WICDecodeMetadataCacheOnLoad, &decoder)) &&
+            SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetPixelFormat(&format)) &&
+            format == GUID_WICPixelFormat64bppRGBAHalf && SUCCEEDED(frame->GetSize(&width, &height)) &&
+            width == CANVAS_W && height == CANVAS_H, "Cannot decode FP16 JXR capture");
+    std::vector<UINT16> decoded(shot.rgba16f.size());
+    require(SUCCEEDED(frame->CopyPixels(nullptr, width * 8, width * height * 8,
+                                         reinterpret_cast<BYTE*>(decoded.data()))) &&
+            decoded == shot.rgba16f, "JXR changed scRGB pixels");
+    std::printf("Lossless FP16 JXR verified: %ls\n", path.c_str());
+}
+
+static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture) {
+    using DirectX::PackedVector::XMConvertHalfToFloat;
+    require(shot.rgba16f.size() == CANVAS_W * CANVAS_H * 4, "Expected an FP16 HDR image");
+    for (auto component : shot.rgba16f) {
+        const float value = XMConvertHalfToFloat(component);
+        require(value >= 0 && value <= 12.5f, "HDR output outside the 1000-nit range");
+    }
+    auto nits = [&](uint x, uint y) {
+        const auto* rgb = &shot.rgba16f[4 * (y * CANVAS_W + x)];
+        return 80 * (0.2126f * XMConvertHalfToFloat(rgb[0]) +
+                     0.7152f * XMConvertHalfToFloat(rgb[1]) +
+                     0.0722f * XMConvertHalfToFloat(rgb[2]));
+    };
+    // Sample the initial board, head, upper rim and apple reflection.
+    const float board = nits(576, 420), head = nits(558, 398);
+    const float rim = nits(558, 384), glint = nits(732, 396);
+    std::printf("HDR default (scRGB, nits): board %.1f, head %.1f, rim %.1f, apple %.1f\n",
+                board, head, rim, glint);
+    require(board > 0 && board < 5 && head > 350 && head < 500 &&
+            rim > 700 && rim < 950 && glint > 999, "Unexpected HDR luminance");
+
+    // Screenshot tools can take focus. Verify that the header stays bright
+    // even when the game dims the playfield in response.
+    gpu.submit({0, NONE, ACTION_SPACE});
+    Frame blur{0, NONE, ACTION_BLUR};
+    blur.showLevels = 1;
+    gpu.submit(blur, &shot);
+    require(shot.game.mode == PAUSED && nits(732, 396) < 330, "Expected a dimmed board");
+    const float low = nits(540, 51), mid = nits(615, 51), peak = nits(690, 51);
+    std::printf("HDR paused white levels (nits): %.1f, %.1f, %.1f\n", low, mid, peak);
+    require(low == 200 && mid == 400 && peak == 1000, "Unexpected HDR white levels");
+    auto image = encodeScreenshot(shot.rgba16f.data(), CANVAS_W, CANVAS_H, CANVAS_W * 8, true, capture);
+    checkHdrPng(image, capture);
+    if (capture) checkHdrJxr(shot, image.savedFile);
+    else require(image.savedFile.empty(), "Unexpected JXR without --capture");
 }
 
 static void checkImage(const Snapshot& shot, const char* path, bool capture) {
@@ -45,6 +202,9 @@ static void checkImage(const Snapshot& shot, const char* path, bool capture) {
 }
 
 void smokeTest(Gpu& gpu, bool capture) {
+    require(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)), "Cannot initialize WIC");
+    struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
+    checkSdrClipboard();
     Snapshot shot{};
     const Game& game = shot.game;
     uint timeMs = 0;
@@ -59,10 +219,23 @@ void smokeTest(Gpu& gpu, bool capture) {
     };
     auto cell = [](uint x, uint y) { return y * COLS + x; };
 
-    advance(1, NONE, ACTION_INIT);
+    // Check startup in the actual output format, then capture portable SDR images.
+    gpu.submit({0, NONE, ACTION_INIT, 1234, 0}, &shot);
+    require(gpu.hdrStatus() != HDR_OFF, "HDR should start enabled when supported");
+    if (gpu.hdrStatus() == HDR_ON) {
+        checkHdr(gpu, shot, capture);
+        gpu.submit({0, NONE, ACTION_RESET | ACTION_TOGGLE_HDR});
+        require(gpu.hdrStatus() == HDR_OFF, "Cannot switch to SDR for captures");
+    }
+    Frame levels{0, NONE};
+    levels.showLevels = 1;
+    gpu.submit(levels, &shot);
+    require(shot.rgba.at(51 * CANVAS_W + 615) == 0xffffffffu, "Expected full SDR white");
+    advance(1, NONE, ACTION_CHECK_DISPLAY);
     require(game.mode == READY && game.head == cell(13, 7) && game.length == 10 &&
             game.cells[cell(6, 9)] == 1 && game.food == cell(18, 7), "Initial state");
     checkImage(shot, "ready.ppm", capture);
+    if (capture) checkSavedPng(shot);
 
     advance(1, NONE, ACTION_SPACE);
     advance(2, LEFT);

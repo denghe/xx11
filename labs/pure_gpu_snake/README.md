@@ -34,13 +34,57 @@ headers. The executable contains the shaders, font and artwork.
 | R | Reset to the ready screen and keep the session best |
 | F | Toggle borderless fullscreen on the current monitor and restore the previous window |
 | V | Toggle VSync (on by default). The footer shows the current setting. |
-| H | Toggle HDR output for the game (off by default). The footer shows ON or OFF, or N/A if HDR is unavailable. |
+| H | Toggle HDR output for the game (on by default when available). The footer shows ON, OFF or N/A. |
+| F2 | Toggle reference patches above the board. HDR shows 200, 400 and 1,000 nits. SDR shows full white. |
+| P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
 | Esc | Exit |
 | Loss of focus | Pause an active game |
 
-Enable HDR in Windows for the monitor running the game to use this option.
-The game switches between RGBA8 SDR and linear FP16 scRGB without changing
-system settings. Moving to an SDR monitor restores SDR output.
+When Windows HDR is active on the current monitor and DXGI supports linear
+FP16 scRGB, the game starts in HDR. It falls back to RGBA8 SDR on other
+displays and remembers your H key preference across monitors for the session.
+The game leaves system display settings unchanged.
+
+The HDR palette uses 203 nits as the reference white for ordinary text.
+The board stays dark, the snake brightens toward its head, and the small
+reflection on the apple reaches 1,000 nits (12.5 scRGB units). The monitor
+and Windows may tone map these values to match the panel.
+
+## Capture an image
+
+Check for **HDR ON** in the footer. Press **F2**, place the pointer beside
+the patches inside the game and press **P**. Keep the pointer there until
+**COPIED** appears under the HDR control. **COPY FAILED** indicates a
+capture or clipboard error. The game ignores key repeats and additional
+requests while a capture is running.
+
+**P** offers matching 8-bit sRGB images in PNG and Windows bitmap (CF_DIB)
+formats. HDR captures use tone mapping for both. This keeps chat attachments
+in color even when an editor discards PNG color metadata. The original
+16-bit image is also available as the custom clipboard format
+`Pure GPU Snake HDR PNG` in HDR mode.
+
+The same key press saves a file in the executable directory. With HDR on,
+the game writes the FP16 scRGB pixels as a lossless JPEG XR image.
+With HDR off or unavailable, it saves the exact sRGB PNG from the clipboard.
+The filename starts with the executable name without its extension, followed
+by a local timestamp with milliseconds, for example `labs_pure_gpu_snake_20261215-192548-860.jxr`.
+A numeric suffix prevents overwriting an existing capture. Open the file in
+HDR + WCG Image Viewer. The footer shows **JXR SAVED**, **PNG SAVED** or
+**SAVE FAILED** alongside the clipboard result.
+
+The SDR white level depends on Windows display settings.
+The three HDR patches give known levels within the same image, even when
+the board dims on pause.
+
+[src/capture.cpp](src/capture.cpp) uses Windows Graphics Capture on the
+game window with cursor capture enabled. This requires Windows 10 version
+2004 or later. Windows may briefly outline the window during capture.
+The worker crops the title bar and frame. For the HDR clipboard PNG it
+converts FP16 scRGB to BT.2020 with the ST 2084 transfer function and
+encodes 16 bits per channel.
+In SDR mode it captures BGRA8 and writes a regular 8-bit PNG. The pointer
+must be visible inside the client area to appear in the image.
 
 ## Trace one frame
 
@@ -49,7 +93,7 @@ Start at `Gpu::submit` in [src/gpu.cpp](src/gpu.cpp). Keep
 the same definitions of `Frame` and `Game`.
 
 ```text
-windowProc -> play -> Frame (9 x 32 bits) -> root constants at b0
+windowProc -> play -> Frame (11 x 32 bits) -> root constants at b0
                                              |
                        Dispatch(1, 1, 1) -> Simulate
                                              | write via heap slot 0 (UAV)
@@ -61,8 +105,9 @@ windowProc -> play -> Frame (9 x 32 bits) -> root constants at b0
 ```
 
 1. **Input.** [src/main.cpp](src/main.cpp) sends a direction, action bits,
-   elapsed milliseconds, a seed, a visual clock, fullscreen dimensions and
-   the VSync setting. The GPU submission code fills in the active HDR status.
+   elapsed milliseconds, a seed, a visual clock, fullscreen dimensions,
+   VSync, reference patch visibility and capture status. The GPU submission
+   code fills in the active HDR status.
    Holding a key does not repeatedly enqueue turns. The shader accumulates
    time between frames.
    Each frame contributes at most 50 ms, below the shortest 70 ms tick.
@@ -131,8 +176,16 @@ deterministic smoke test on a private desktop. With Ninja, omit the
 python tests/phys/run_silent.py --exe build/pure-snake-check/Release/labs_pure_gpu_snake.exe --log build/pure-snake-check/smoke.log --timeout 30 -- --smoke --capture
 ```
 
-[src/smoke.cpp](src/smoke.cpp) supplies 50 ms frames and checks the actual
-GPU results. At checkpoints, `recordReadback` copies the rendered image and
+[src/smoke.cpp](src/smoke.cpp) checks the initial FP16 image when HDR is
+available, including the apple's peak luminance. It also checks the reference
+patches after an HDR PNG encode/decode cycle. With HDR enabled, `--capture`
+writes this GPU readback to `hdr-levels.png` and a timestamped JXR file.
+The test decodes the JXR and compares every FP16 component to the original.
+In the SDR pass, `--capture` saves a timestamped PNG and checks that its
+bytes match the clipboard PNG.
+The smoke test skips Windows
+cursor capture and leaves the clipboard untouched. It then runs 50 ms frames
+in SDR for consistent captures. At checkpoints, `recordReadback` copies the rendered image and
 game buffer into a readback allocation. The CPU waits for the fence before
 mapping it. The optional `--capture` flag writes `ready.ppm`, `playing.ppm`,
 `paused.ppm` and `lost.ppm` in the launcher's working directory beside the

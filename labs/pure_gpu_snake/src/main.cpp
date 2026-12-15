@@ -1,8 +1,10 @@
 #include "gpu.h"
+#include "capture.h"
 #include <shellapi.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <future>
 #include <stdexcept>
 #include <string_view>
 
@@ -10,6 +12,7 @@ namespace snake {
 
 // Display settings persist across frames. Game input is consumed once.
 static Frame input{0, NONE};
+static bool captureRequested = false;
 static constexpr DWORD windowStyle = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 
 static void toggleFullscreen(HWND window) {
@@ -50,6 +53,8 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
         case 'F':      toggleFullscreen(hwnd); break;
         case 'V':      input.vsyncOff ^= 1; break;
         case 'H':      input.actions ^= ACTION_TOGGLE_HDR; break;
+        case VK_F2:    input.showLevels ^= 1; break;
+        case 'P':      captureRequested = true; break;
         case VK_ESCAPE: PostQuitMessage(0); break;
         }
         return 0;
@@ -97,6 +102,9 @@ static void play(HWND window, Gpu& gpu, int show) {
     ShowWindow(window, show);
 
     uint previous = 0;
+    std::future<Screenshot> capture;
+    bool captureHdr = false;
+    auto hideStatus = start;
     for (;;) {
         MSG message{};
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
@@ -105,7 +113,7 @@ static void play(HWND window, Gpu& gpu, int show) {
             // Preserve quick turns in message order, one per GPU submission.
             if (input.direction != NONE) break;
         }
-        if (IsIconic(window) && !input.actions) {
+        if (IsIconic(window) && !input.actions && !capture.valid()) {
             WaitMessage();
             continue;
         }
@@ -115,12 +123,27 @@ static void play(HWND window, Gpu& gpu, int show) {
         input.timeMs = static_cast<uint>(duration_cast<milliseconds>(steady_clock::now() - start).count());
         input.deltaMs = std::min(input.timeMs - previous, 50u);
         previous = input.timeMs;
+        if (steady_clock::now() >= hideStatus || captureRequested) input.captureStatus = 0;
+        const auto request = captureRequested;
+        captureRequested = false;
         // Present can process synchronous window messages. Clear consumed
         // events first so new input stays pending for the next frame.
         const Frame frame = input;
         input.direction = NONE;
         input.actions = 0;
         gpu.submit(frame);
+
+        if (request && !capture.valid()) {
+            captureHdr = gpu.hdrStatus() == HDR_ON;
+            capture = std::async(std::launch::async, captureWindow, window, captureHdr);
+        }
+        if (capture.valid() && capture.wait_for(0ms) == std::future_status::ready) {
+            const auto shot = capture.get();
+            const bool copied = copyScreenshot(window, shot);
+            input.captureStatus = copied && (!captureHdr || !shot.hdrPng.empty()) ? COPY_OK : COPY_FAILED;
+            input.captureStatus |= shot.savedFile.empty() ? SAVE_FAILED : (captureHdr ? JXR_SAVED : PNG_SAVED);
+            hideStatus = steady_clock::now() + 2s;
+        }
     }
 }
 
@@ -141,6 +164,13 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
         !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor))
         throw std::runtime_error("Cannot query window geometry");
     const uint initialHdr = gpu.hdrStatus();
+    windowProc(window, WM_KEYDOWN, 'P', 0);
+    if (!captureRequested) throw std::runtime_error("Screenshot key failed");
+    captureRequested = false;
+    windowProc(window, WM_KEYDOWN, 'P', 1LL << 30);
+    if (captureRequested) throw std::runtime_error("Repeated screenshot key");
+    press(VK_F2);
+    if (!input.showLevels) throw std::runtime_error("Showing white levels failed");
     press('H');
     const uint toggledHdr = gpu.hdrStatus();
     if (toggledHdr != (initialHdr == HDR_OFF ? HDR_ON : HDR_UNAVAILABLE))
@@ -153,6 +183,8 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     press('V');
     if (!input.vsyncOff) throw std::runtime_error("Disabling VSync failed");
     if (gpu.hdrStatus() != toggledHdr) throw std::runtime_error("HDR changed in fullscreen");
+    press(VK_F2);
+    if (input.showLevels) throw std::runtime_error("Hiding white levels failed");
     press('H');
     if (gpu.hdrStatus() != initialHdr) throw std::runtime_error("Restoring SDR failed");
     press('F');
