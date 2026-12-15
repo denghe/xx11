@@ -1,0 +1,65 @@
+#pragma once
+
+#include <windows.h>
+#include <d3d12.h>
+#include <dxgi1_6.h>
+#include <wrl/client.h>
+#include <vector>
+
+#include "game.h"
+
+namespace snake {
+
+using Microsoft::WRL::ComPtr;
+
+// Only smoke tests request a snapshot. The interactive loop never maps game data.
+struct Snapshot {
+    Game game;
+    std::vector<uint> rgba;
+};
+
+class Gpu {
+public:
+    Gpu(HWND window, bool validate);
+    ~Gpu();
+    Gpu(const Gpu&) = delete;
+    Gpu& operator=(const Gpu&) = delete;
+
+    void submit(const Frame& frame, Snapshot* snapshot = nullptr);
+    void checkDiagnostics();
+
+private:
+    void createDevice(bool validate);
+    void createSwapChain(HWND window);
+    void createState();
+    void createPipelines();
+    void recordReadback(ID3D12Resource* image);
+    void wait(UINT64 value);
+
+    ComPtr<ID3D12Device> device;
+    ComPtr<IDXGIFactory6> factory;
+    ComPtr<ID3D12CommandQueue> queue;
+    ComPtr<IDXGISwapChain3> swapChain;
+    ComPtr<ID3D12DescriptorHeap> renderTargets, views;
+    ComPtr<ID3D12Resource> state, readback;
+    ComPtr<ID3D12RootSignature> root;
+    ComPtr<ID3D12PipelineState> simulate, render;
+    ComPtr<ID3D12GraphicsCommandList> commands;
+    ComPtr<ID3D12Fence> fence;
+    UINT64 submitted = 0;
+
+    // A command allocator cannot be reset while its work is in flight.
+    // Each back buffer owns one allocator and the fence value guarding it.
+    struct Slot {
+        ComPtr<ID3D12Resource> image;
+        ComPtr<ID3D12CommandAllocator> allocator;
+        D3D12_CPU_DESCRIPTOR_HANDLE rtv{};
+        UINT64 done = 0;
+    };
+    static constexpr uint bufferCount = 2;
+    Slot slots[bufferCount];
+};
+
+void smokeTest(Gpu& gpu, bool capture);
+
+} // namespace snake

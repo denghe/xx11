@@ -1,0 +1,55 @@
+#ifndef SNAKE_GAME_H
+#define SNAKE_GAME_H
+
+// One definition of the GPU memory layout, compiled by both C++ and DXC.
+// Keep fields 32-bit. In particular, C++ bool and HLSL bool differ in size.
+#ifdef __cplusplus
+#include <cstdint>
+namespace snake {
+using uint = std::uint32_t;
+#endif
+
+static const uint COLS = 28, ROWS = 16, CELL_COUNT = COLS * ROWS;
+static const uint CANVAS_W = 1152, CANVAS_H = 800;
+static const uint READY = 0, PLAYING = 1, PAUSED = 2, LOST = 3, WON = 4;
+static const uint RIGHT = 0, DOWN = 1, LEFT = 2, UP = 3, NONE = 4;
+static const uint ACTION_INIT = 1, ACTION_RESET = 2, ACTION_SPACE = 4, ACTION_BLUR = 8;
+
+// Slots in the shader-visible heap. Both views point to the same allocation.
+static const uint STATE_UAV = 0, STATE_SRV = 1;
+
+// Five DWORDs of root constants, copied into the command stream every frame.
+struct Frame {
+    uint deltaMs;
+    uint direction;
+    uint actions;
+    uint seed;
+    uint timeMs;
+};
+
+// One StructuredBuffer element. Cell indices are y * COLS + x, starting at
+// the top left. Consecutive ages tell the renderer which neighbors connect.
+struct Game {
+    uint mode;
+    uint head;
+    uint direction;
+    uint length;
+    uint food;
+    uint score;
+    uint best;
+    uint seed;
+    uint elapsedMs;
+    uint turn1;
+    uint turn2;
+    uint cells[CELL_COUNT]; // 0 = empty, 1 = tail, length = head
+};
+
+#ifdef __cplusplus
+static_assert(sizeof(Frame) == 5 * sizeof(uint));
+static_assert(sizeof(Game) == (11 + CELL_COUNT) * sizeof(uint));
+} // namespace snake
+#else
+ConstantBuffer<Frame> frame : register(b0);
+#endif
+
+#endif

@@ -1,0 +1,129 @@
+# Pure GPU Snake
+
+Follow the first apple from a key press to a pixel. The CPU owns the window,
+collects input, measures time and submits commands. The GPU owns the board,
+movement clock, turns, collisions, growth, food placement and scores. The
+interactive loop never reads the board back.
+
+## Build and play
+
+Use Windows, CMake 4+, a C++23 compiler, a recent Windows SDK and DXC. The
+program selects a hardware adapter with D3D feature level 12_0 or newer,
+Shader Model 6.6 or newer and Resource Binding Tier 3.
+
+From the repository root, build the lab independently with these commands.
+
+```powershell
+cmake -S labs/pure_gpu_snake -B build/pure-snake-check
+cmake --build build/pure-snake-check --config Release --target labs_pure_gpu_snake
+```
+
+In CLion, open this directory directly or select `labs_pure_gpu_snake` in the
+root project with `XX_BUILD_LABS=ON`. The lab has its own DX12 setup and
+does not use the engine's `XX_DX_VERSION` setting or headers.
+
+If DXC is missing from the search path, pass `-DSNAKE_DXC=C:/path/to/dxc.exe`
+when configuring. [CMakeLists.txt](CMakeLists.txt) compiles HLSL 2021 to
+`cs_6_6`, `vs_6_6` and `ps_6_6`. DXC writes byte arrays into generated
+headers. The executable contains the shaders, font and artwork.
+
+| Input | Effect |
+| --- | --- |
+| Space | Start, pause, resume or retry |
+| Arrows or WASD | Start or queue up to two turns |
+| R | Reset to the ready screen and keep the session best |
+| Esc | Exit |
+| Loss of focus | Pause an active game |
+
+## Trace one frame
+
+Start at `Gpu::submit` in [src/gpu.cpp](src/gpu.cpp). Keep
+[shaders/game.h](shaders/game.h) open alongside it. C++ and HLSL compile
+the same definitions of `Frame` and `Game`.
+
+```text
+windowProc -> play -> Frame (5 x 32 bits) -> root constants at b0
+                                             |
+                       Dispatch(1, 1, 1) -> Simulate
+                                             | write via heap slot 0 (UAV)
+                                         Game in GPU memory
+                                             | transition UAV -> pixel SRV
+                       DrawInstanced(3)  -> DrawGame reads heap slot 1
+                                             |
+                                      back buffer -> Present -> fence
+```
+
+1. **Input.** [src/main.cpp](src/main.cpp) sends a direction, action bits,
+   elapsed milliseconds, a seed and a visual clock. Holding a key does not
+   repeatedly enqueue turns. The shader accumulates time between frames.
+   Each frame contributes at most 50 ms, below the shortest 70 ms tick.
+   A long stall therefore slows the game instead of skipping several cells.
+2. **Binding.** `Gpu::createState` creates one 1,836-byte buffer and two views
+   of it. `Gpu::createPipelines` enables direct heap indexing on the root
+   signature. Bind the heap before setting that signature. SM 6.6 lets HLSL
+   use `ResourceDescriptorHeap[STATE_UAV]` and `[STATE_SRV]` directly.
+   The compute and graphics stages each need their own root bindings.
+3. **Simulation.** [shaders/simulate.hlsl](shaders/simulate.hlsl) launches
+   one group of 448 threads. Each thread owns the cell whose index is
+   `y * 28 + x`. Thread zero decides the next move. All threads update their
+   cells from a shared snapshot. See the example below.
+4. **Drawing.** A resource transition makes the compute writes visible to
+   the pixel shader. In [shaders/render.hlsl](shaders/render.hlsl),
+   `Fullscreen` derives three vertices from `SV_VertexID`. `DrawGame` uses
+   pixel coordinates to find a cell, draw its shape and connect consecutive
+   ages. The score uses the same GPU state and a small
+   [bitmap font](shaders/font.hlsli).
+5. **Presentation.** The texture returns to `PRESENT`. The game buffer decays
+   to `COMMON` after the command batch completes and promotes to UAV on its
+   next compute access. A fence signaled after `Present` protects allocator
+   reuse and final shutdown. Each back buffer has its own allocator.
+
+## Trace the first apple
+
+Start with Space and keep moving right. The head starts at `(13, 7)` and the
+apple at `(18, 7)`. After five 150 ms ticks, the score becomes 1, the length
+becomes 11 and the next tick takes 146 ms.
+
+Each cell stores its remaining lifetime in ticks. Consider a three-segment
+snake moving right. The two outcomes below start from the same four cells.
+
+| Situation | Tail side | Middle | Old head | Destination |
+| --- | ---: | ---: | ---: | ---: |
+| Before | 1 | 2 | 3 | 0 |
+| Ordinary move | 0 | 1 | 2 | 3 |
+| Eating an apple | 1 | 2 | 3 | 4 |
+
+On an ordinary move the old tail vacates its cell. This is why `Decide`
+tests `oldAge[newHead] > 1`. On growth, every occupied cell keeps its age.
+Each remaining empty cell proposes a hash with its index in the low ten
+bits. `InterlockedMin` picks one proposal. If none arrive, the board is full.
+
+Three different synchronization mechanisms appear in this example.
+
+| Mechanism | What it guarantees |
+| --- | --- |
+| `GroupMemoryBarrierWithGroupSync` | All threads in the group finish a shared-memory phase before the next begins. Even paused threads must reach each barrier. |
+| UAV to pixel SRV transition | The draw can read the writes from this dispatch on the same command queue. |
+| Queue fence | The CPU can safely reuse a command allocator or inspect completed test copies. |
+
+For a larger board, check two independent limits. A structured element
+can occupy at most 2,048 bytes. Split the header and cells before exceeding
+that stride. A group can contain at most 1,024 threads. To synchronize
+multiple groups, split the phases into dispatches with resource barriers.
+
+## Verify the GPU output
+
+From the repository root with the Visual Studio build above, run the
+deterministic smoke test on a private desktop. With Ninja, omit the
+`Release/` directory from the executable path for a single-config build.
+
+```powershell
+python tests/phys/run_silent.py --exe build/pure-snake-check/Release/labs_pure_gpu_snake.exe --log build/pure-snake-check/smoke.log --timeout 30 -- --smoke --capture
+```
+
+[src/smoke.cpp](src/smoke.cpp) supplies 50 ms frames and checks the actual
+GPU results. At checkpoints, `recordReadback` copies the rendered image and
+game buffer into a readback allocation. The CPU waits for the fence before
+mapping it. The optional `--capture` flag writes `ready.ppm`, `playing.ppm`,
+`paused.ppm` and `lost.ppm` in the launcher's working directory beside the
+executable. The test enables the D3D12 debug layer when available.
