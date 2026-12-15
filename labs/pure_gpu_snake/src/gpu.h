@@ -31,6 +31,7 @@ public:
 private:
     void createDevice(bool validate);
     void createSwapChain(HWND window);
+    void bindBackBuffers();
     void createState();
     void createPipelines();
     void recordReadback(ID3D12Resource* image);
@@ -40,6 +41,8 @@ private:
     ComPtr<IDXGIFactory6> factory;
     ComPtr<ID3D12CommandQueue> queue;
     ComPtr<IDXGISwapChain3> swapChain;
+    uint width = CANVAS_W, height = CANVAS_H;
+    UINT swapFlags = 0;
     ComPtr<ID3D12DescriptorHeap> renderTargets, views;
     ComPtr<ID3D12Resource> state, readback;
     ComPtr<ID3D12RootSignature> root;

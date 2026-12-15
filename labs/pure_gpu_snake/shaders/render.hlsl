@@ -128,6 +128,13 @@ static const uint spaceLabel[] = {'S','P','A','C','E'};
 static const uint pauseLabel[] = {'P','A','U','S','E'};
 static const uint resetKey[] = {'R'};
 static const uint resetLabel[] = {'R','E','S','E','T'};
+static const uint fullscreenKey[] = {'F'};
+static const uint fullscreenLabel[] = {'F','U','L','L','S','C','R','E','E','N'};
+static const uint windowLabel[] = {'W','I','N','D','O','W','E','D'};
+static const uint vsyncKey[] = {'V'};
+static const uint vsyncLabel[] = {'V','S','Y','N','C'};
+static const uint onLabel[] = {'O','N'};
+static const uint offLabel[] = {'O','F','F'};
 static const uint escLabel[] = {'E','S','C'};
 static const uint exitLabel[] = {'E','X','I','T'};
 
@@ -141,9 +148,11 @@ float3 Key(float2 p, const uint letters[N]) {
 float3 Footer(float2 p, float3 bg) {
     p.y -= 755;
     if (Box(p - float2(108, 0), float2(36, 17), 5)) return Key(p - float2(108, 0), keysLabel);
-    if (Box(p - float2(435, 0), float2(42, 17), 5)) return Key(p - float2(435, 0), spaceLabel);
-    if (Box(p - float2(714, 0), float2(18, 17), 5)) return Key(p - float2(714, 0), resetKey);
-    if (Box(p - float2(986, 0), float2(30, 17), 5)) return Key(p - float2(986, 0), escLabel);
+    if (Box(p - float2(338, 0), float2(42, 17), 5)) return Key(p - float2(338, 0), spaceLabel);
+    if (Box(p - float2(490, 0), float2(18, 17), 5)) return Key(p - float2(490, 0), resetKey);
+    if (Box(p - float2(618, 0), float2(18, 17), 5)) return Key(p - float2(618, 0), fullscreenKey);
+    if (Box(p - float2(806, 0), float2(18, 17), 5)) return Key(p - float2(806, 0), vsyncKey);
+    if (Box(p - float2(994, 0), float2(30, 17), 5)) return Key(p - float2(994, 0), escLabel);
 
     // Four direction arrows share a single shape rotated into each slot.
     float2 arrow = p - float2(180, 0);
@@ -155,9 +164,16 @@ float3 Footer(float2 p, float3 bg) {
         if ((abs(arrow.y) <= 1 && abs(arrow.x) < 6) ||
             (abs(arrow.x + abs(arrow.y) - 4) <= 1.5 && abs(arrow.y) < 6)) return muted;
     }
-    if (Text(p - float2(226, -7), 2, moveLabel) || Text(p - float2(493, -7), 2, pauseLabel) ||
-        Text(p - float2(748, -7), 2, resetLabel) || Text(p - float2(1032, -7), 2, exitLabel))
+    if (Text(p - float2(226, -7), 2, moveLabel) || Text(p - float2(390, -7), 2, pauseLabel) ||
+        Text(p - float2(518, -7), 2, resetLabel) || Text(p - float2(834, -7), 2, vsyncLabel) ||
+        Text(p - float2(1034, -7), 2, exitLabel))
         return muted;
+    float2 mode = p - float2(646, -7);
+    if (frame.fullscreenWidth ? Text(mode, 2, windowLabel) : Text(mode, 2, fullscreenLabel))
+        return muted;
+    float2 status = p - float2(906, -7);
+    if (frame.vsyncOff ? Text(status, 2, offLabel) : Text(status, 2, onLabel))
+        return frame.vsyncOff ? gold : mint;
     return bg;
 }
 
@@ -197,6 +213,14 @@ float4 DrawGame(float4 position : SV_Position) : SV_Target {
     // transition in Gpu::submit guarantees that we see this frame's results.
     StructuredBuffer<Game> game = ResourceDescriptorHeap[STATE_SRV];
     float2 p = position.xy;
+    if (frame.fullscreenWidth) {
+        // Fit the logical canvas to the monitor without stretching the cells.
+        float2 screen = float2(frame.fullscreenWidth, frame.fullscreenHeight);
+        float2 canvas = float2(CANVAS_W, CANVAS_H);
+        float scale = min(screen.x / canvas.x, screen.y / canvas.y);
+        p = (p - screen * 0.5) / scale + canvas * 0.5;
+        if (any(p < 0) || any(p >= canvas)) return float4(ink, 1);
+    }
     float2 center = p - origin - boardSize * 0.5;
     float pulse = 0.5 + 0.5 * sin((frame.timeMs % 2000) * 0.003141593);
     float3 color = ink + float3(0.012, 0.025, 0.036) * saturate(1 - p.y / CANVAS_H);

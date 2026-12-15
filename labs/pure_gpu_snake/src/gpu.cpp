@@ -114,9 +114,15 @@ void Gpu::createDevice(bool validate) {
 }
 
 void Gpu::createSwapChain(HWND window) {
+    BOOL tearing = FALSE;
+    if (SUCCEEDED(factory->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING,
+                                               &tearing, sizeof(tearing))) && tearing)
+        swapFlags = DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+
     DXGI_SWAP_CHAIN_DESC1 desc{};
-    desc.Width = CANVAS_W;
-    desc.Height = CANVAS_H;
+    desc.Width = width;
+    desc.Height = height;
+    desc.Flags = swapFlags;
     desc.Format = format;
     desc.SampleDesc.Count = 1;
     desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
@@ -131,6 +137,12 @@ void Gpu::createSwapChain(HWND window) {
     // is separate from the shader-visible heap accessed by ResourceDescriptorHeap.
     D3D12_DESCRIPTOR_HEAP_DESC heap{D3D12_DESCRIPTOR_HEAP_TYPE_RTV, bufferCount};
     check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&renderTargets)));
+    for (Slot& slot : slots)
+        check(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&slot.allocator)));
+    bindBackBuffers();
+}
+
+void Gpu::bindBackBuffers() {
     auto handle = renderTargets->GetCPUDescriptorHandleForHeapStart();
     for (uint i = 0; i < bufferCount; ++i) {
         Slot& slot = slots[i];
@@ -138,8 +150,7 @@ void Gpu::createSwapChain(HWND window) {
         check(slot.image->SetName(L"Snake back buffer"));
         slot.rtv = handle;
         device->CreateRenderTargetView(slot.image.Get(), nullptr, handle);
-        handle.ptr += device->GetDescriptorHandleIncrementSize(heap.Type);
-        check(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&slot.allocator)));
+        handle.ptr += device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     }
 }
 
@@ -218,6 +229,20 @@ void Gpu::createPipelines() {
 }
 
 void Gpu::submit(const Frame& frame, Snapshot* snapshot) {
+    const uint targetWidth = frame.fullscreenWidth ? frame.fullscreenWidth : CANVAS_W;
+    const uint targetHeight = frame.fullscreenHeight ? frame.fullscreenHeight : CANVAS_H;
+    if (snapshot && (targetWidth != CANVAS_W || targetHeight != CANVAS_H))
+        throw std::logic_error("Smoke captures require the fixed canvas size");
+    if (width != targetWidth || height != targetHeight) {
+        // Retire both images before resizing. The game buffer stays live.
+        wait(submitted);
+        for (Slot& slot : slots) slot.image.Reset();
+        check(swapChain->ResizeBuffers(bufferCount, targetWidth, targetHeight, format, swapFlags));
+        width = targetWidth;
+        height = targetHeight;
+        bindBackBuffers();
+    }
+
     Slot& slot = slots[swapChain->GetCurrentBackBufferIndex()];
     wait(slot.done);
     check(slot.allocator->Reset());
@@ -243,8 +268,8 @@ void Gpu::submit(const Frame& frame, Snapshot* snapshot) {
     commands->SetPipelineState(render.Get());
     commands->SetGraphicsRootSignature(root.Get());
     commands->SetGraphicsRoot32BitConstants(0, sizeof(Frame) / sizeof(uint), &frame, 0);
-    const D3D12_VIEWPORT viewport{0, 0, CANVAS_W, CANVAS_H, 0, 1};
-    const D3D12_RECT scissor{0, 0, CANVAS_W, CANVAS_H};
+    const D3D12_VIEWPORT viewport{0, 0, float(width), float(height), 0, 1};
+    const D3D12_RECT scissor{0, 0, LONG(width), LONG(height)};
     commands->RSSetViewports(1, &viewport);
     commands->RSSetScissorRects(1, &scissor);
     commands->OMSetRenderTargets(1, &slot.rtv, FALSE, nullptr);
@@ -262,7 +287,9 @@ void Gpu::submit(const Frame& frame, Snapshot* snapshot) {
     queue->ExecuteCommandLists(1, lists);
     // Present may enqueue work that still references the back buffer. Signal
     // AFTER it so waiting on the final fence also makes shutdown safe.
-    HRESULT presented = swapChain->Present(1, 0);
+    const UINT flags = frame.vsyncOff && (swapFlags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING)
+                       ? DXGI_PRESENT_ALLOW_TEARING : 0;
+    HRESULT presented = swapChain->Present(frame.vsyncOff ? 0 : 1, flags);
     check(queue->Signal(fence.Get(), submitted + 1));
     slot.done = ++submitted;
     check(presented);

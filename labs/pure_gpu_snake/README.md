@@ -32,6 +32,8 @@ headers. The executable contains the shaders, font and artwork.
 | Space | Start, pause, resume or retry |
 | Arrows or WASD | Start or queue up to two turns |
 | R | Reset to the ready screen and keep the session best |
+| F | Toggle borderless fullscreen on the current monitor and restore the previous window |
+| V | Toggle VSync (on by default). The footer shows the current setting. |
 | Esc | Exit |
 | Loss of focus | Pause an active game |
 
@@ -42,7 +44,7 @@ Start at `Gpu::submit` in [src/gpu.cpp](src/gpu.cpp). Keep
 the same definitions of `Frame` and `Game`.
 
 ```text
-windowProc -> play -> Frame (5 x 32 bits) -> root constants at b0
+windowProc -> play -> Frame (8 x 32 bits) -> root constants at b0
                                              |
                        Dispatch(1, 1, 1) -> Simulate
                                              | write via heap slot 0 (UAV)
@@ -54,7 +56,8 @@ windowProc -> play -> Frame (5 x 32 bits) -> root constants at b0
 ```
 
 1. **Input.** [src/main.cpp](src/main.cpp) sends a direction, action bits,
-   elapsed milliseconds, a seed and a visual clock. Holding a key does not
+   elapsed milliseconds, a seed, a visual clock, fullscreen dimensions and
+   the VSync setting. Holding a key does not
    repeatedly enqueue turns. The shader accumulates time between frames.
    Each frame contributes at most 50 ms, below the shortest 70 ms tick.
    A long stall therefore slows the game instead of skipping several cells.
@@ -72,7 +75,8 @@ windowProc -> play -> Frame (5 x 32 bits) -> root constants at b0
    `Fullscreen` derives three vertices from `SV_VertexID`. `DrawGame` uses
    pixel coordinates to find a cell, draw its shape and connect consecutive
    ages. The score uses the same GPU state and a small
-   [bitmap font](shaders/font.hlsli).
+   [bitmap font](shaders/font.hlsli). In fullscreen, the shader centers the
+   1152 × 800 canvas and scales both axes equally to keep the cells square.
 5. **Presentation.** The texture returns to `PRESENT`. The game buffer decays
    to `COMMON` after the command batch completes and promotes to UAV on its
    next compute access. A fence signaled after `Present` protects allocator

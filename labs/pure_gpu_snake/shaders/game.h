@@ -18,13 +18,16 @@ static const uint ACTION_INIT = 1, ACTION_RESET = 2, ACTION_SPACE = 4, ACTION_BL
 // Slots in the shader-visible heap. Both views point to the same allocation.
 static const uint STATE_UAV = 0, STATE_SRV = 1;
 
-// Five DWORDs of root constants, copied into the command stream every frame.
+// Zero fullscreen dimensions select the fixed windowed canvas.
 struct Frame {
     uint deltaMs;
     uint direction;
     uint actions;
     uint seed;
     uint timeMs;
+    uint fullscreenWidth;
+    uint fullscreenHeight;
+    uint vsyncOff;
 };
 
 // One StructuredBuffer element. Cell indices are y * COLS + x, starting at
@@ -45,7 +48,7 @@ struct Game {
 };
 
 #ifdef __cplusplus
-static_assert(sizeof(Frame) == 5 * sizeof(uint));
+static_assert(sizeof(Frame) == 8 * sizeof(uint));
 static_assert(sizeof(Game) == (11 + CELL_COUNT) * sizeof(uint));
 } // namespace snake
 #else

@@ -8,9 +8,33 @@
 
 namespace snake {
 
-// The window collects input edges only. The GPU decides when to turn, how
-// fast to move and whether an action is legal in the current game mode.
-static Frame input{0, NONE, 0, 0, 0};
+// Display settings persist across frames. Game input is consumed once.
+static Frame input{0, NONE};
+static constexpr DWORD windowStyle = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+
+static void toggleFullscreen(HWND window) {
+    static RECT windowed{};
+    const bool entering = !input.fullscreenWidth;
+    RECT target = windowed;
+    if (entering) {
+        MONITORINFO monitor{sizeof(MONITORINFO)};
+        if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor) ||
+            !GetWindowRect(window, &windowed)) return;
+        target = monitor.rcMonitor;
+    }
+
+    const LONG style = GetWindowLongW(window, GWL_STYLE);
+    const DWORD next = entering ? WS_POPUP : windowStyle;
+    if (!SetWindowLongW(window, GWL_STYLE, (style & ~(windowStyle | WS_POPUP)) | next)) return;
+    const int width = target.right - target.left, height = target.bottom - target.top;
+    if (!SetWindowPos(window, HWND_TOP, target.left, target.top, width, height,
+                      SWP_FRAMECHANGED | SWP_NOACTIVATE)) {
+        SetWindowLongW(window, GWL_STYLE, style);
+        return;
+    }
+    input.fullscreenWidth = entering ? width : 0;
+    input.fullscreenHeight = entering ? height : 0;
+}
 
 static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags) {
     switch (msg) {
@@ -23,6 +47,8 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
         case VK_DOWN:  case 'S': input.direction = DOWN; break;
         case VK_SPACE: input.actions |= ACTION_SPACE; break;
         case 'R':      input.actions |= ACTION_RESET; break;
+        case 'F':      toggleFullscreen(hwnd); break;
+        case 'V':      input.vsyncOff ^= 1; break;
         case VK_ESCAPE: PostQuitMessage(0); break;
         }
         return 0;
@@ -47,12 +73,11 @@ static HWND createWindow(HINSTANCE instance) {
     // Keep the logical grid fixed. DXGI scales the canvas down on small screens.
     RECT area{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
-    const DWORD style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     const auto scale = std::min({1.0, (area.right - area.left - 40.0) / CANVAS_W,
                                 (area.bottom - area.top - 80.0) / CANVAS_H});
     RECT rect{0, 0, LONG(CANVAS_W * scale), LONG(CANVAS_H * scale)};
-    AdjustWindowRect(&rect, style, FALSE);
-    HWND window = CreateWindowExW(0, wc.lpszClassName, L"Pure GPU Snake", style,
+    AdjustWindowRect(&rect, windowStyle, FALSE);
+    HWND window = CreateWindowExW(0, wc.lpszClassName, L"Pure GPU Snake", windowStyle,
                                   CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left,
                                   rect.bottom - rect.top, nullptr, nullptr, instance, nullptr);
     if (!window) throw std::runtime_error("Could not create game window");
@@ -94,6 +119,33 @@ static void play(HWND window, Gpu& gpu, int show) {
     }
 }
 
+static void smokeDisplay(HWND window, Gpu& gpu) {
+    // Exercise the actual callback without sending input to the desktop.
+    auto press = [&](WPARAM key) {
+        windowProc(window, WM_KEYDOWN, key, 0);
+        windowProc(window, WM_KEYDOWN, key, 1LL << 30);
+        gpu.submit(input);
+    };
+    RECT before{}, after{};
+    MONITORINFO monitor{sizeof(MONITORINFO)};
+    if (!GetWindowRect(window, &before) ||
+        !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor))
+        throw std::runtime_error("Cannot query window geometry");
+    press('F');
+    if (!input.fullscreenWidth || !GetWindowRect(window, &after) ||
+        !EqualRect(&after, &monitor.rcMonitor) || (GetWindowLongW(window, GWL_STYLE) & WS_CAPTION))
+        throw std::runtime_error("Fullscreen toggle failed");
+    press('V');
+    if (!input.vsyncOff) throw std::runtime_error("Disabling VSync failed");
+    press('F');
+    if (input.fullscreenWidth || !input.vsyncOff || !GetWindowRect(window, &after) ||
+        !EqualRect(&after, &before) || !(GetWindowLongW(window, GWL_STYLE) & WS_CAPTION))
+        throw std::runtime_error("Window restoration failed");
+    press('V');
+    if (input.vsyncOff) throw std::runtime_error("Enabling VSync failed");
+    std::puts("Display smoke passed (fullscreen, window restoration, VSync, key repeat).");
+}
+
 } // namespace snake
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
@@ -115,6 +167,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             snake::Gpu gpu(window, smoke);
             if (smoke) {
                 snake::smokeTest(gpu, capture);
+                snake::smokeDisplay(window, gpu);
                 gpu.checkDiagnostics();
             } else {
                 snake::play(window, gpu, show);
