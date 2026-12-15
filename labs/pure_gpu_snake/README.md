@@ -56,8 +56,11 @@ The game leaves system display settings unchanged.
 Click or drag either track above the board. Both sliders adjust brightness
 independently in linear light in HDR and SDR. Each track ranges from **10%**
 to **1000%** on a logarithmic scale. Both sliders start at **100%** in the
-center. This preserves the calibrated scene and rim brightness formerly
-shown as 219% and 20%. Click the center to restore either default.
+center. In HDR, 100% preserves the calibrated scene and rim brightness
+formerly shown as 219% and 20%. In SDR, 100% uses the calibrated
+display-referred look: 0.32 scene exposure with a 1.08 contrast curve,
+0.80 for the snake rim, and 0.54 for the apple. Click the center to
+restore either default.
 
 The game writes `ScenePercent` and `RimPercent` to
 `%LOCALAPPDATA%\PureGpuSnake\settings.ini` only when a drag or click ends
@@ -67,11 +70,14 @@ both percentages. Older `Brightness` and `RimBrightness` settings are
 converted to relative percentages within the slider range.
 
 At 100%, the HDR scene uses 21.9% of the original material luminance.
-The header and footer use a separate 2x UI gain in linear light.
-The snake's upper rim uses a 0.6x multiplier with no luminance cap.
-With the initial slider settings, the apple reflection reaches 219 nits
-and the snake head's upper highlight reaches about 492 nits in HDR. High settings
-can exceed the display's peak brightness. SDR clips at full white.
+The header and footer use a separate 2x UI gain in HDR. SDR applies the
+scene calibration to the chrome instead, so it tracks the HDR reference
+without clipping to white. The snake's upper rim uses a 0.6x multiplier
+with no luminance cap. With the initial slider settings, the apple
+reflection reaches 219 nits and the snake head's upper highlight reaches
+about 492 nits in HDR. High settings can exceed the display's peak
+brightness. In SDR, the sliders scale the calibrated look; values clip
+only when a slider is pushed above the calibrated range.
 
 ## Capture an image
 

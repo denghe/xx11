@@ -283,7 +283,23 @@ void smokeTest(Gpu& gpu, bool capture) {
         require(green > previous && rim == fixedRim, "SDR scene slider failed to isolate the rim");
         previous = green;
     }
+    // At 100% the SDR calibration must match the HDR reference's display-referred
+    // contrast. The old absolute 219%/20% gains washed the scene out and
+    // turned the snake rim dark.
     const uint brightBoard = shot.rgba.at(420 * CANVAS_W + 622);
+    Frame neutral{0, NONE};
+    gpu.submit(neutral, &shot);
+    const uint neutralBoard = shot.rgba.at(420 * CANVAS_W + 622);
+    const uint neutralRim = shot.rgba.at(384 * CANVAS_W + 640);
+    const uint neutralWordmark = shot.rgba.at(43 * CANVAS_W + 278);
+    const uint neutralFooter = shot.rgba.at(748 * CANVAS_W + 176);
+    const uint neutralApple = shot.rgba.at(396 * CANVAS_W + 822);
+    require(((neutralBoard >> 8) & 255) < 40, "SDR scene is washed out at 100%");
+    require((neutralRim & 255) > 180, "SDR snake rim is too dark at 100%");
+    require((neutralWordmark & 0x00ffffff) != 0x00ffffff, "SDR chrome clips to white");
+    require(((neutralFooter >> 8) & 255) < 230, "SDR footer text clips to white");
+    require((neutralApple & 255) > 180 && ((neutralApple >> 8) & 255) < 100,
+            "SDR apple highlight is too dark");
     Frame dimRim{0, NONE};
     dimRim.brightnessOffset = BRIGHTNESS_MAX - 100;
     dimRim.rimBrightnessOffset = BRIGHTNESS_MIN - 100;

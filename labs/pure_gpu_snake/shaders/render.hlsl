@@ -29,6 +29,13 @@ static const float hdrSceneScale = 0.10;
 static const float snakeRimScale = 3.00;
 // The header and footer use their own gain on top of the scene scale.
 static const float uiGain = 2.00;
+// SDR follows the HDR reference's display-referred contrast: the scene sits
+// lower, while the snake rim keeps its highlight separation.
+static const float sdrSceneGain = 0.32;
+static const float sdrSceneGamma = 1.08;
+static const float sdrRimGain = 0.80;
+static const float sdrFoodGain = 0.54;
+static const float3 sdrGlowColor = float3(1.00, 0.16, 0.20);
 
 float3 ToLinear(float3 color) {
     return select(color <= 0.04045, color / 12.92, pow((color + 0.055) / 1.055, 2.4));
@@ -38,12 +45,19 @@ float3 ToSrgb(float3 color) {
     return select(color <= 0.0031308, color * 12.92, 1.055 * pow(color, 1 / 2.4) - 0.055);
 }
 
-float4 OutputColor(float3 color, bool isRim = false) {
-    int offset = isRim ? frame.rimBrightnessOffset : frame.brightnessOffset;
-    int base = isRim ? BASE_RIM_PERCENT : BASE_SCENE_PERCENT;
-    float gain = (100 + offset) * base / 10000.0;
-    if (frame.hdr == HDR_ON) return float4(color * gain, 1);
-    return float4(ToSrgb(saturate(ToLinear(color) * gain)), 1);
+float4 OutputColor(float3 color, bool isRim = false, bool isFood = false) {
+    const float percent = (100 + (isRim ? frame.rimBrightnessOffset : frame.brightnessOffset)) / 100.0;
+    // HDR colors are pre-scaled by hdrSceneScale, so their calibrated base gain
+    // restores the reference white level. SDR uses a separate display-referred
+    // calibration to match the HDR reference without its extra headroom.
+    if (frame.hdr == HDR_ON) {
+        const int base = isRim ? BASE_RIM_PERCENT : BASE_SCENE_PERCENT;
+        return float4(color * (percent * base / 100.0), 1);
+    }
+    float3 linearColor = ToLinear(color);
+    if (!isRim && !isFood) linearColor = pow(linearColor, sdrSceneGamma);
+    const float gain = isRim ? sdrRimGain : isFood ? sdrFoodGain : sdrSceneGain;
+    return float4(ToSrgb(saturate(linearColor * percent * gain)), 1);
 }
 
 // Each material gets a white level. Scale all channels together in linear
@@ -63,8 +77,14 @@ float3 Palette(float3 color, float whiteNits = paperWhite, float gain = 1.0) {
 
 // Chrome materials share one gain. Use this instead of repeating uiGain at
 // every header and footer call site.
+float ChromeGain() {
+    // SDR already uses the full 0..1 range. A linear 2x gain would clip the
+    // chrome to white, so the extra brightness only applies where HDR has headroom.
+    return frame.hdr == HDR_ON ? uiGain : 1.0;
+}
+
 float3 Ui(float3 color, float whiteNits = paperWhite) {
-    return Palette(color, whiteNits, uiGain);
+    return Palette(color, whiteNits, ChromeGain());
 }
 
 bool Box(float2 p, float2 halfSize, float bevel) {
@@ -72,16 +92,28 @@ bool Box(float2 p, float2 halfSize, float bevel) {
     return max(d.x, d.y) < 0 && d.x + d.y < -bevel;
 }
 
-float3 Apple(float2 p, float3 bg, bool onBoard, float gain = 1.0) {
+float3 Apple(float2 p, float3 bg, bool onBoard, inout bool isFood, float gain = 1.0) {
     // Work in two-pixel steps to match the type and the square board.
     p = floor(p / 2) * 2 + 1;
-    if (Box(p - float2(5, -12), float2(5, 3), 2)) return Palette(mint, onBoard ? 480 : 260, gain);
-    if (abs(p.x) < 2 && p.y < -5 && p.y > -16) return Palette(gold, onBoard ? 540 : 300, gain);
+    if (Box(p - float2(5, -12), float2(5, 3), 2)) {
+        isFood = true;
+        return Palette(mint, onBoard ? 480 : 260, gain);
+    }
+    if (abs(p.x) < 2 && p.y < -5 && p.y > -16) {
+        isFood = true;
+        return Palette(gold, onBoard ? 540 : 300, gain);
+    }
     if (!Box(p - float2(0, 3), float2(14, 12), 6)) return bg;
     if (abs(p.x) < 3 && (p.y < -6 || p.y > 12)) return bg;
-    if (Box(p + float2(6, 2), float2(2, 3), 0))
+    if (Box(p + float2(6, 2), float2(2, 3), 0)) {
+        isFood = true;
         return frame.hdr == HDR_ON && onBoard ? Palette(1, peakNits) : Palette(cream, 450, gain);
-    if (p.y > 8 || p.x > 9) return Palette(float3(0.83, 0.15, 0.31), onBoard ? 580 : 300, gain);
+    }
+    if (p.y > 8 || p.x > 9) {
+        isFood = true;
+        return Palette(float3(0.83, 0.15, 0.31), onBoard ? 580 : 300, gain);
+    }
+    isFood = true;
     return Palette(coral, onBoard ? 960 : 480, gain);
 }
 
@@ -125,7 +157,7 @@ float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 p, float
     return Palette(color, whiteNits);
 }
 
-float3 Board(StructuredBuffer<Game> game, float2 p, float pulse, inout bool isRim) {
+float3 Board(StructuredBuffer<Game> game, float2 p, float pulse, inout bool isRim, inout bool isFood) {
     // SV_Position gives the center of a screen pixel. Integer division picks
     // one record in the compute grid, and the fractional part draws that cell.
     uint2 xy = uint2(p / cellSize);
@@ -144,9 +176,9 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float pulse, inout bool isRi
         if (frame.hdr == HDR_ON)
             bg += Palette(coral, 65 + 85 * pulse) * falloff;
         else
-            bg += coral * (0.12 + 0.08 * pulse) * falloff;
+            bg += sdrGlowColor * ((0.9 + 0.4 * pulse) * falloff);
     }
-    if (cell == food) return Apple(local, bg, true);
+    if (cell == food) return Apple(local, bg, true, isFood);
     uint age = cells[cell];
     if (age) return Segment(game, cell, age, local, bg, isRim);
     return bg;
@@ -183,6 +215,7 @@ float3 BrightnessSlider(float2 p, float3 bg) {
 }
 
 float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
+    bool ignoredFood = false;
     if (abs(p.x - SLIDER_X) < SLIDER_HALF + 10)
         return BrightnessSlider(p, bg);
     // An S-shaped pixel mascot at the left of the wordmark.
@@ -210,7 +243,7 @@ float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
     if (abs(crown.x) < 6 && crown.y < 4 &&
         (crown.y > 2 || (crown.y < 1 && crown.y + 5 > min(abs(crown.x), 6 - abs(crown.x)) * 1.4)))
         return Ui(gold, 560);
-    return Apple(p - float2(908, 60), bg, false, uiGain);
+    return Apple(p - float2(908, 60), bg, false, ignoredFood, ChromeGain());
 }
 
 static const uint keysLabel[] = {'W','A','S','D'};
@@ -304,17 +337,19 @@ static const uint wonLabel[] = {'Y','O','U',' ','W','I','N'};
 static const uint resumeLabel[] = {'S','P','A','C','E',' ','T','O',' ','R','E','S','U','M','E'};
 static const uint retryLabel[] = {'S','P','A','C','E',' ','T','O',' ','R','E','T','R','Y'};
 
-float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout bool isRim) {
+float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout bool isRim, inout bool isFood) {
     if (mode == READY) {
         p.y -= 155;
         if (Text(p + float2(110, 10), 3, startLabel)) {
             isRim = false;
+            isFood = false;
             return Palette(cream);
         }
         // A pulsing play glyph marks the start prompt.
         float2 v = floor((p + float2(134, 0)) / 3);
         if (v.x >= -2 && v.x + abs(v.y) < 2) {
             isRim = false;
+            isFood = false;
             return Palette(lerp(mint, lime, pulse), 340 + 160 * pulse);
         }
         return board;
@@ -324,8 +359,13 @@ float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout 
     // still see the collision or plan the next turn while paused.
     p.y -= head / COLS < ROWS / 2 ? 153 : -153;
     float3 accent = mode == LOST ? coral : mode == WON ? gold : mint;
-    if (!Box(p, float2(208, 86), 16)) return board * (frame.hdr == HDR_ON ? 0.32 : 0.72);
+    if (!Box(p, float2(208, 86), 16)) {
+        isRim = false;
+        isFood = false;
+        return board * (frame.hdr == HDR_ON ? 0.32 : 0.72);
+    }
     isRim = false;
+    isFood = false;
     float whiteNits = mode == LOST ? 700 : mode == WON ? 500 : 320;
     if (!Box(p, float2(205, 83), 15)) return Palette(accent * 0.8, whiteNits);
     if (mode == PAUSED && Text(p + float2(105, 48), 6, pausedLabel)) return Palette(accent, whiteNits);
@@ -350,11 +390,12 @@ float4 DrawGame(float4 position : SV_Position) : SV_Target {
     float2 center = p - origin - boardSize * 0.5;
     float pulse = 0.5 + 0.5 * sin((frame.timeMs % 2000) * 0.003141593);
     bool isRim = false;
+    bool isFood = false;
     float3 color = Palette(ink + float3(0.012, 0.025, 0.036) * saturate(1 - p.y / CANVAS_H));
     if (all(abs(center) < boardSize * 0.5)) {
-        color = Board(game, p - origin, pulse, isRim);
+        color = Board(game, p - origin, pulse, isRim, isFood);
         uint mode = game[0].mode;
-        if (mode != PLAYING) color = Overlay(center, mode, game[0].head, pulse, color, isRim);
+        if (mode != PLAYING) color = Overlay(center, mode, game[0].head, pulse, color, isRim, isFood);
     } else if (Box(center, boardSize * 0.5 + 6, 6)) {
         float2 edge = abs(center) - boardSize * 0.5;
         float d = max(edge.x, edge.y);
@@ -366,5 +407,5 @@ float4 DrawGame(float4 position : SV_Position) : SV_Target {
     } else if (p.y > origin.y + boardSize.y) {
         color = Footer(p, color);
     }
-    return OutputColor(color, isRim);
+    return OutputColor(color, isRim, isFood);
 }
