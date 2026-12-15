@@ -9,9 +9,10 @@ namespace snake {
 using uint = std::uint32_t;
 #endif
 
-static const uint COLS = 33, ROWS = 16, CELL_COUNT = COLS * ROWS;
+static const uint COLS = 619, ROWS = 300, CELL_COUNT = COLS * ROWS;
 static const uint CANVAS_W = 1280, CANVAS_H = 800;
-static const uint CELL_SIZE = 36, START_X = COLS / 2;
+static const uint CELL_SIZE = 36, START_X = COLS / 2, START_Y = ROWS / 2;
+static const uint BOARD_X = 46, BOARD_Y = 128, BOARD_W = 1188, BOARD_H = 576;
 // Each half of a track is logarithmic, with its default at the midpoint.
 static const int SLIDER_X = 668, SLIDER_HALF = 148;
 static const int SCENE_SLIDER_Y = 42, RIM_SLIDER_Y = 94;
@@ -46,6 +47,7 @@ struct Frame {
     int rimBrightnessOffset;
     uint captureStatus;
     uint fps;
+    float zoom;
 };
 
 // The first structured view covers just this header.
@@ -70,7 +72,7 @@ struct GameState {
     uint cells[CELL_COUNT]; // 0 = empty, 1 = tail, length = head
 };
 
-static_assert(sizeof(Frame) == 13 * sizeof(uint));
+static_assert(sizeof(Frame) == 14 * sizeof(uint));
 static_assert(sizeof(Game) == 11 * sizeof(uint));
 static_assert(sizeof(GameState) == (11 + CELL_COUNT) * sizeof(uint));
 } // namespace snake

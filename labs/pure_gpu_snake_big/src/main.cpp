@@ -19,6 +19,7 @@ namespace snake {
 static Frame input{0, NONE};
 static bool captureRequested = false;
 static constexpr DWORD windowStyle = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+static constexpr float defaultZoom = 16.0f;
 static std::filesystem::path settingsPath;
 static int* draggedOffset = nullptr;
 static int grabOffset = 0;
@@ -140,6 +141,22 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
     case WM_MOUSEMOVE:
         if (draggedOffset) adjustBrightness(hwnd, flags, false);
         return 0;
+    case WM_MOUSEWHEEL: {
+        POINT cursor{GET_X_LPARAM(flags), GET_Y_LPARAM(flags)};
+        if (!ScreenToClient(hwnd, &cursor)) return 0;
+        RECT client{};
+        if (!GetClientRect(hwnd, &client) || !client.right || !client.bottom) return 0;
+        double sx = double(client.right) / CANVAS_W, sy = double(client.bottom) / CANVAS_H;
+        if (input.fullscreenWidth) sx = sy = std::min(sx, sy);
+        const double x = (cursor.x - client.right * 0.5) / sx + CANVAS_W * 0.5;
+        const double y = (cursor.y - client.bottom * 0.5) / sy + CANVAS_H * 0.5;
+        if (x < BOARD_X || x >= BOARD_X + BOARD_W || y < BOARD_Y || y >= BOARD_Y + BOARD_H) return 0;
+        const float fit = std::min(float(BOARD_W) / COLS, float(BOARD_H) / ROWS);
+        const float current = input.zoom > 0 ? input.zoom : defaultZoom;
+        const float factor = std::pow(1.15f, GET_WHEEL_DELTA_WPARAM(key) / 120.0f);
+        input.zoom = std::clamp(current * factor, fit, 48.0f);
+        return 0;
+    }
     case WM_LBUTTONUP:
         if (draggedOffset) adjustBrightness(hwnd, flags, false);
         finishDrag(hwnd);
@@ -213,6 +230,7 @@ static void play(HWND window, Gpu& gpu, int show) {
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, local)))
         settingsPath = std::filesystem::path(local) / "PureGpuSnake" / "settings.ini";
     loadBrightness(input);
+    if (input.zoom <= 0) input.zoom = defaultZoom;
     Frame initial = input;
     initial.actions = ACTION_INIT;
     initial.seed = seed;
@@ -373,6 +391,13 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     if (input.brightnessOffset || input.rimBrightnessOffset || std::filesystem::exists(settingsPath))
         throw std::runtime_error("Expected 100% on both sliders without creating settings");
     smokeSliders(window);
+    const float zoomBefore = input.zoom;
+    RECT zoomClient{};
+    if (!GetClientRect(window, &zoomClient)) throw std::runtime_error("Cannot query wheel client area");
+    POINT zoomPoint{zoomClient.right / 2, zoomClient.bottom / 2};
+    if (!ClientToScreen(window, &zoomPoint)) throw std::runtime_error("Cannot map wheel position");
+    windowProc(window, WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA), MAKELPARAM(zoomPoint.x, zoomPoint.y));
+    if (!(input.zoom > zoomBefore)) throw std::runtime_error("Mouse wheel did not zoom the board");
     press('H');
     const uint toggledHdr = gpu.hdrStatus();
     if (toggledHdr != (initialHdr == HDR_OFF ? HDR_ON : HDR_UNAVAILABLE))

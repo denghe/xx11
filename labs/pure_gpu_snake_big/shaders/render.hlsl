@@ -12,8 +12,9 @@ float4 Fullscreen(uint id : SV_VertexID) : SV_Position {
 }
 
 static const float cellSize = CELL_SIZE;
-static const float2 boardSize = float2(COLS, ROWS) * cellSize;
-static const float2 origin = float2((CANVAS_W - boardSize.x) * 0.5, 128);
+static const float2 boardWorld = float2(COLS, ROWS) * cellSize;
+static const float2 boardView = float2(BOARD_W, BOARD_H);
+static const float2 boardOrigin = float2(BOARD_X, BOARD_Y);
 static const float3 mint = float3(0.39, 1.00, 0.76);
 static const float3 lime = float3(0.81, 1.00, 0.36);
 static const float3 cream = float3(0.94, 0.98, 0.91);
@@ -163,10 +164,11 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float pulse, inout bool isRi
     uint2 xy = uint2(p / cellSize);
     uint cell = xy.y * COLS + xy.x;
     float2 local = p - (float2(xy) + 0.5) * cellSize;
-    float2 uv = p / boardSize - 0.5;
+    float2 uv = p / boardWorld - 0.5;
     float3 bg = float3(0.064, 0.116, 0.164) * (1 - 0.72 * dot(uv, uv));
-    if ((xy.x + xy.y) & 1) bg += float3(0.006, 0.011, 0.014);
-    if (all(abs(local) >= 17)) bg += 0.080;
+    if ((xy.x + xy.y) & 1) bg += float3(0.018, 0.030, 0.040);
+    // Full grid lines stay visible when the 300-row board is zoomed out.
+    if (abs(local.x) >= 17 || abs(local.y) >= 17) bg += 0.060;
 
     uint food = game[0].food;
     float2 toFood = p - (float2(food % COLS, food / COLS) + 0.5) * cellSize;
@@ -387,25 +389,35 @@ float4 DrawGame(float4 position : SV_Position) : SV_Target {
         p = (p - screen * 0.5) / scale + canvas * 0.5;
         if (any(p < 0) || any(p >= canvas)) return OutputColor(Palette(ink));
     }
-    float2 center = p - origin - boardSize * 0.5;
     float pulse = 0.5 + 0.5 * sin((frame.timeMs % 2000) * 0.003141593);
     bool isRim = false;
     bool isFood = false;
     float3 color = Palette(ink + float3(0.012, 0.025, 0.036) * saturate(1 - p.y / CANVAS_H));
-    if (all(abs(center) < boardSize * 0.5)) {
-        color = Board(game, p - origin, pulse, isRim, isFood);
-        uint mode = game[0].mode;
-        if (mode != PLAYING) color = Overlay(center, mode, game[0].head, pulse, color, isRim, isFood);
-    } else if (Box(center, boardSize * 0.5 + 6, 6)) {
-        float2 edge = abs(center) - boardSize * 0.5;
-        float d = max(edge.x, edge.y);
-        if (d <= 2) color = Palette(mint * 0.39, 260);
-        else if (d > 4 || edge.x + edge.y > 3) color = Palette(muted * 0.36);
-        if (min(edge.x, edge.y) > -17 && d >= 3) color = Palette(mint, 420);
-    } else if (p.y < origin.y) {
+    if (p.y < boardOrigin.y) {
         color = Header(game, p, color);
-    } else if (p.y > origin.y + boardSize.y) {
+    } else if (p.y > boardOrigin.y + boardView.y) {
         color = Footer(p, color);
+    } else {
+        // The camera follows the head. Near an edge it stops at the board
+        // boundary so the playfield never shows empty space beyond that edge.
+        float fitZoom = min(boardView.x / COLS, boardView.y / ROWS);
+        float zoom = max(frame.zoom > 0 ? frame.zoom : fitZoom, fitZoom);
+        float2 halfCells = boardView * 0.5 / zoom;
+        float2 headCell = float2(game[0].head % COLS, game[0].head / COLS) + 0.5;
+        float2 camera = headCell;
+        camera.x = 2 * halfCells.x >= COLS ? COLS * 0.5 : clamp(headCell.x, halfCells.x, COLS - halfCells.x);
+        camera.y = 2 * halfCells.y >= ROWS ? ROWS * 0.5 : clamp(headCell.y, halfCells.y, ROWS - halfCells.y);
+
+        float2 local = p - boardOrigin;
+        float2 cellF = (local - boardView * 0.5) / zoom + camera;
+        if (all(cellF >= 0) && all(cellF < float2(COLS, ROWS))) {
+            color = Board(game, cellF * cellSize, pulse, isRim, isFood);
+            uint mode = game[0].mode;
+            if (mode != PLAYING)
+                color = Overlay(local - boardView * 0.5, mode, game[0].head, pulse, color, isRim, isFood);
+        } else {
+            color = Palette(ink + float3(0.012, 0.025, 0.036) * saturate(1 - p.y / CANVAS_H));
+        }
     }
     return OutputColor(color, isRim, isFood);
 }

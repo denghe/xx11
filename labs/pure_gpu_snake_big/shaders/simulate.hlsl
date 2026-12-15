@@ -4,28 +4,26 @@
 RWStructuredBuffer<Game> game : register(u0);
 RWStructuredBuffer<uint> cells : register(u1);
 
-// Dispatch(1, 1, 1) covers the entire board. A group barrier can synchronize
-// all cells here. A larger board split across groups would need separate
-// dispatches and resource barriers between phases.
-groupshared uint oldAge[CELL_COUNT];
+// One fixed group walks the whole board. This keeps the board size independent
+// from the thread-group limit and avoids a grid-wide synchronization problem.
 groupshared uint operation, newHead, newLength;
-groupshared uint foodSeed, winner;
+groupshared uint foodSeed;
+groupshared uint candidateHash[1024];
+groupshared uint candidateCell[1024];
 static const uint HOLD = 0, RESET = 1, MOVE = 2, GROW = 3;
+static const uint GROUP_SIZE = 1024;
 
-// The initial path bends twice. Each cell can derive its own position along
-// the path without a CPU upload or a list of segment coordinates.
+// The initial path is a horizontal body around the center of the board.
 uint InitialAge(uint cell) {
     uint x = cell % COLS, y = cell / COLS;
-    uint bend = START_X - 4;
-    if (y == 9 && x >= bend - 3 && x <= bend) return x + 4 - bend;
-    if (y == 8 && x == bend) return 5;
-    if (y == 7 && x >= bend && x <= START_X) return x + 6 - bend;
+    if (y == START_Y && x >= START_X - 9 && x <= START_X)
+        return x - (START_X - 9) + 1;
     return 0;
 }
 
 // Only lane zero writes the game header. It publishes a tiny shared command
 // so the other lanes never have to read its in-flight UAV writes.
-void Decide(RWStructuredBuffer<Game> game) {
+void Decide(RWStructuredBuffer<Game> game, RWStructuredBuffer<uint> cells) {
     operation = HOLD;
     bool init = (frame.actions & ACTION_INIT) != 0;
     bool reset = (frame.actions & ACTION_RESET) != 0;
@@ -39,10 +37,10 @@ void Decide(RWStructuredBuffer<Game> game) {
             game[0].seed = frame.seed;
         }
         game[0].mode = retry && !reset ? PLAYING : READY;
-        game[0].head = 7 * COLS + START_X;
+        game[0].head = START_Y * COLS + START_X;
         game[0].direction = RIGHT;
         game[0].length = 10;
-        game[0].food = 7 * COLS + START_X + 5;
+        game[0].food = game[0].head + 5;
         game[0].score = 0;
         game[0].elapsedMs = 0;
         game[0].turn1 = NONE;
@@ -97,7 +95,7 @@ void Decide(RWStructuredBuffer<Game> game) {
     newHead = next.y * COLS + next.x;
     // The tail (age 1) vacates its cell on a normal move. Food only occupies
     // empty cells, so moving into the tail can never coincide with growth.
-    if (oldAge[newHead] > 1) {
+    if (cells[newHead] > 1) {
         game[0].mode = LOST;
         return;
     }
@@ -114,49 +112,71 @@ void Decide(RWStructuredBuffer<Game> game) {
         game[0].best = max(score, game[0].best);
         foodSeed = game[0].seed * 1664525u + 1013904223u;
         game[0].seed = foodSeed;
-        winner = 0xffffffffu;
     }
 }
 
-// Mix nearby cell IDs into distant priorities. Reserve the low ten bits for
-// the winning cell index, enough for the D3D12 limit of 1024 threads per group.
-uint FoodKey(uint cell) {
+uint FoodHash(uint cell) {
     uint hash = foodSeed ^ cell;
     hash ^= hash >> 16;
     hash *= 0x7feb352du;
     hash ^= hash >> 15;
     hash *= 0x846ca68bu;
     hash ^= hash >> 16;
-    return (hash << 10) | cell;
+    return hash;
 }
 
-[numthreads(CELL_COUNT, 1, 1)]
-void Simulate(uint cell : SV_GroupIndex) {
-    if ((frame.actions & ACTION_INIT) == 0) oldAge[cell] = cells[cell];
-    GroupMemoryBarrierWithGroupSync();
-
-    // All lanes must reach each barrier, including on paused frames.
-    if (cell == 0) Decide(game);
+[numthreads(GROUP_SIZE, 1, 1)]
+void Simulate(uint tid : SV_GroupThreadID) {
+    if (tid == 0) Decide(game, cells);
     GroupMemoryBarrierWithGroupSync();
 
     if (operation == RESET) {
-        cells[cell] = InitialAge(cell);
+        for (uint cell = tid; cell < CELL_COUNT; cell += GROUP_SIZE)
+            cells[cell] = InitialAge(cell);
     } else if (operation == MOVE || operation == GROW) {
         // On a normal tick each age counts down, erasing the tail. Keeping
         // every age unchanged for one tick adds a segment without shifting.
-        uint age = oldAge[cell];
-        if (operation == MOVE && age > 0) --age;
-        if (cell == newHead) age = newLength;
-        cells[cell] = age;
-        if (operation == GROW && age == 0) InterlockedMin(winner, FoodKey(cell));
+        for (uint cell = tid; cell < CELL_COUNT; cell += GROUP_SIZE) {
+            uint age = cells[cell];
+            if (operation == MOVE && age > 0) --age;
+            if (cell == newHead) age = newLength;
+            cells[cell] = age;
+        }
     }
 
-    // The atomic resolves contention, the barrier waits for all candidates.
-    // Even the last free cell wins in one pass. No candidate means a full board.
+    // Make every cell update visible before any lane scans for free cells.
     GroupMemoryBarrierWithGroupSync();
-    if (cell == 0 && operation == GROW) {
-        bool full = winner == 0xffffffffu;
-        game[0].food = full ? CELL_COUNT : (winner & 1023u);
+
+    if (operation == GROW) {
+        uint bestHash = 0xffffffffu;
+        uint bestCell = 0xffffffffu;
+        for (uint cell = tid; cell < CELL_COUNT; cell += GROUP_SIZE) {
+            if (cells[cell] == 0) {
+                uint hash = FoodHash(cell);
+                if (hash < bestHash || (hash == bestHash && cell < bestCell)) {
+                    bestHash = hash;
+                    bestCell = cell;
+                }
+            }
+        }
+        candidateHash[tid] = bestHash;
+        candidateCell[tid] = bestCell;
+    }
+    GroupMemoryBarrierWithGroupSync();
+
+    if (tid == 0 && operation == GROW) {
+        uint bestHash = 0xffffffffu;
+        uint bestCell = 0xffffffffu;
+        for (uint i = 0; i < GROUP_SIZE; ++i) {
+            uint hash = candidateHash[i];
+            uint cell = candidateCell[i];
+            if (cell < CELL_COUNT && (hash < bestHash || (hash == bestHash && cell < bestCell))) {
+                bestHash = hash;
+                bestCell = cell;
+            }
+        }
+        bool full = bestCell == 0xffffffffu;
+        game[0].food = full ? CELL_COUNT : bestCell;
         if (full) game[0].mode = WON;
     }
 }

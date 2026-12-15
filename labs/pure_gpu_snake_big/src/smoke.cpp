@@ -244,11 +244,88 @@ static void checkImage(const Snapshot& shot, const char* path, bool capture) {
     require(file.good(), "Could not save frame capture");
 }
 
+static void bigSmokeTest(Gpu& gpu, bool capture) {
+    Snapshot shot{};
+    const Game& game = shot.state.header;
+    const auto cell = [](uint x, uint y) { return y * COLS + x; };
+    uint timeMs = 0;
+    auto advance = [&](uint frames, uint direction = NONE, uint actions = 0) {
+        for (uint i = 0; i < frames; ++i) {
+            timeMs += 50;
+            Frame input{50, i ? NONE : direction, i ? 0u : actions, 1234, timeMs};
+            input.fps = 1000 / input.deltaMs;
+            input.zoom = 16.0f;
+            gpu.submit(input, i + 1 == frames ? &shot : nullptr);
+        }
+    };
+
+    Frame initial{0, NONE, ACTION_INIT, 1234, 0};
+    initial.zoom = 16.0f;
+    gpu.submit(initial, &shot);
+    require(gpu.hdrStatus() != HDR_OFF, "HDR should start enabled when supported");
+    if (gpu.hdrStatus() == HDR_ON) {
+        Frame sdr{0, NONE, ACTION_RESET | ACTION_TOGGLE_HDR, 1234, 0};
+        sdr.zoom = 16.0f;
+        gpu.submit(sdr, &shot);
+        require(gpu.hdrStatus() == HDR_OFF, "Cannot switch to SDR for captures");
+    }
+
+    require(game.mode == READY && game.head == cell(START_X, START_Y) && game.length == 10 &&
+            game.score == 0 && game.food == cell(START_X + 5, START_Y), "Initial state");
+    require(shot.state.cells[cell(START_X - 9, START_Y)] == 1 &&
+            shot.state.cells[game.head] == 10, "Initial body");
+    if (capture) {
+        checkImage(shot, "big-ready.ppm", true);
+        checkSavedPng(shot);
+    }
+
+    // Start and let one fixed tick run. The default camera should keep the
+    // initial head near the center of the viewport.
+    advance(3, NONE, ACTION_SPACE);
+    require(game.mode == PLAYING && game.head == cell(START_X + 1, START_Y) && game.length == 10,
+            "Initial move");
+    advance(12);
+    require(game.head == cell(START_X + 5, START_Y) && game.length == 11 && game.score == 1,
+            "Eating and scoring");
+    require(game.food < CELL_COUNT && !shot.state.cells[game.food], "Food must respawn on a free cell");
+    if (capture) {
+        checkImage(shot, "big-playing.ppm", true);
+        checkSavedPng(shot);
+    }
+
+    advance(1, NONE, ACTION_SPACE);
+    require(game.mode == PAUSED && game.head == cell(START_X + 5, START_Y), "Pause");
+    advance(1, NONE, ACTION_SPACE);
+    require(game.mode == PLAYING, "Resume");
+    advance(1, NONE, ACTION_RESET);
+    require(game.mode == READY && game.score == 0 && game.head == cell(START_X, START_Y), "Reset");
+
+    advance(3, UP, ACTION_SPACE);
+    require(game.head == cell(START_X, START_Y - 1), "First queued turn");
+    advance(3, LEFT);
+    require(game.head == cell(START_X - 1, START_Y - 1), "Second queued turn");
+
+    // Drive to the top edge. The camera should stop at the board boundary
+    // instead of centering the head and revealing empty space above it.
+    advance(1, NONE, ACTION_RESET);
+    advance(450, UP);
+    require(game.mode == PLAYING && game.head == cell(START_X, 0), "Top edge");
+    if (capture) {
+        checkImage(shot, "big-edge.ppm", true);
+        checkSavedPng(shot);
+    }
+    std::puts("GPU smoke passed (300-row board, movement, growth, pause, reset, camera edge).");
+}
+
 void smokeTest(Gpu& gpu, bool capture) {
     require(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)), "Cannot initialize WIC");
     struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
     checkSdrClipboard();
     checkHdrClipboard();
+    if constexpr (CELL_COUNT != 528) {
+        bigSmokeTest(gpu, capture);
+        return;
+    }
     Snapshot shot{};
     const Game& game = shot.state.header;
     uint timeMs = 0;

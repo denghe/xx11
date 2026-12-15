@@ -35,7 +35,7 @@ static_assert(sdrPitch % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT == 0);
 static_assert(hdrPitch % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT == 0);
 // Each view must keep its element stride within the D3D12 limit.
 static_assert(sizeof(Game) <= D3D12_REQ_MULTI_ELEMENT_STRUCTURE_SIZE_IN_BYTES);
-static_assert(CELL_COUNT <= D3D12_CS_THREAD_GROUP_MAX_THREADS_PER_GROUP);
+static_assert(1024 <= D3D12_CS_THREAD_GROUP_MAX_THREADS_PER_GROUP);
 
 void check(HRESULT result, std::source_location caller = std::source_location::current()) {
     if (FAILED(result)) {

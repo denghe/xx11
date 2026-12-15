@@ -1,4 +1,4 @@
-# Pure GPU Snake
+# Pure GPU Snake Big
 
 Follow the first apple from a key press to a pixel. The CPU owns the window,
 collects input, measures time and submits commands. The GPU owns the board,
@@ -6,8 +6,10 @@ movement clock, turns, collisions, growth, food placement and scores. The
 interactive loop never reads the board back.
 
 The initial client area is 1280 × 800 and scales down on smaller desktops.
-The board has 33 columns and 16 rows of 36-pixel squares. The outer frame
-leaves 40 pixels on each side.
+The board has 619 columns and 300 rows of 36-pixel squares. The outer frame
+leaves 40 pixels on each side. The camera follows the snake head at a default
+zoom of 16 screen pixels per cell; the mouse wheel zooms between the fit-to-board
+view and 48 pixels per cell. Near a board edge the camera stops at that edge.
 
 ## Build and play
 
@@ -18,11 +20,11 @@ Shader Model 6.0 or newer.
 From the repository root, build the lab independently with these commands.
 
 ```powershell
-cmake -S labs/pure_gpu_snake -B build/pure-snake-check
-cmake --build build/pure-snake-check --config Release --target labs_pure_gpu_snake
+cmake -S labs/pure_gpu_snake_big -B build/pure-snake-big-check
+cmake --build build/pure-snake-big-check --config Release --target labs_pure_gpu_snake_big
 ```
 
-In CLion, open this directory directly or select `labs_pure_gpu_snake` in the
+In CLion, open this directory directly or select `labs_pure_gpu_snake_big` in the
 root project with `XX_BUILD_LABS=ON`. The lab has its own DX12 setup and
 does not use the engine's `XX_DX_VERSION` setting or headers.
 
@@ -56,6 +58,7 @@ every `ninja` invocation.
 | --- | --- |
 | Space | Start, pause, resume or retry |
 | Arrows or WASD | Start or queue up to two turns |
+| Mouse wheel over the board | Zoom the camera around the snake head (fit-to-board up to 48 px per cell) |
 | R | Reset to the ready screen and keep the session best |
 | F | Toggle borderless fullscreen on the current monitor and restore the previous window |
 | V | Toggle VSync (on by default). The footer shows the current setting. |
@@ -118,7 +121,7 @@ The same key press saves a file in the executable directory. With HDR on,
 the game writes the FP16 scRGB pixels as a lossless JPEG XR image.
 With HDR off or unavailable, it saves the exact sRGB PNG from the clipboard.
 The filename starts with the executable name without its extension, followed
-by a local timestamp with milliseconds, for example `labs_pure_gpu_snake_20261215-192548-860.jxr`.
+by a local timestamp with milliseconds, for example `labs_pure_gpu_snake_big_20261216-002558-813.jxr`.
 A numeric suffix prevents overwriting an existing capture. Open the file in
 HDR + WCG Image Viewer. The footer shows **JXR SAVED**, **PNG SAVED** or
 **SAVE FAILED** alongside the clipboard result.
@@ -140,7 +143,7 @@ Start at `Gpu::submit` in [src/gpu.cpp](src/gpu.cpp). Keep
 the same definitions of `Frame` and `Game`.
 
 ```text
-windowProc -> play -> Frame (13 x 32 bits) -> root constants at b0
+windowProc -> play -> Frame (14 x 32 bits) -> root constants at b0
                                              |
                        Dispatch(1, 1, 1) -> Simulate
                                              | write via u0 and u1 (UAV)
@@ -153,28 +156,30 @@ windowProc -> play -> Frame (13 x 32 bits) -> root constants at b0
 
 1. **Input.** [src/main.cpp](src/main.cpp) sends a direction, action bits,
    elapsed milliseconds, a seed, a visual clock, fullscreen dimensions,
-   VSync, scene and rim brightness offsets, capture status and FPS. The GPU submission
+   VSync, scene and rim brightness offsets, capture status, FPS and the
+   current camera zoom. The GPU submission
    code fills in the active HDR status.
    Holding a key does not repeatedly enqueue turns. The shader accumulates
    time between frames.
    Each frame contributes at most 50 ms, below the shortest 70 ms tick.
    A long stall therefore slows the game instead of skipping several cells.
-2. **Binding.** `Gpu::createState` creates one 2,156-byte buffer. The 44-byte
-   header and the 528 cell ages each have a UAV and a matching SRV.
+2. **Binding.** `Gpu::createState` creates one 742,844-byte buffer. The 44-byte
+   header and the 185,700 cell ages each have a UAV and a matching SRV.
    `Gpu::createPipelines` declares one descriptor table with a two-descriptor
    UAV range and a two-descriptor SRV range. Bind the heap, set the root
    signature, then bind the table for each stage. The compute shader uses
    `u0` and `u1`; the pixel shader uses `t0` and `t1`. The compute and
    graphics stages each need their own root bindings.
 3. **Simulation.** [shaders/simulate.hlsl](shaders/simulate.hlsl) launches
-   one group of 528 threads. Each thread owns the cell whose index is
-   `y * 33 + x`. Thread zero decides the next move. All threads update their
-   cells from a shared snapshot. See the example below.
+   one group of 1,024 threads and walks all cells with a grid-stride loop.
+   Thread zero decides the next move. All threads update the cells in place
+   after a group barrier. On growth, each thread proposes its best free cell
+   and lane zero reduces the candidates to one food cell.
 4. **Drawing.** A resource transition makes the compute writes visible to
    the pixel shader. In [shaders/render.hlsl](shaders/render.hlsl),
-   `Fullscreen` derives three vertices from `SV_VertexID`. `DrawGame` uses
-   pixel coordinates to find a cell, draw its shape and connect consecutive
-   ages. The score uses the same GPU state and a small
+   `Fullscreen` derives three vertices from `SV_VertexID`. `DrawGame` maps
+   screen pixels through the follow camera and zoom to a cell, draws its shape
+   and connects consecutive ages. The score uses the same GPU state and a small
    [bitmap font](shaders/font.hlsli). In fullscreen, the shader centers the
    1280 × 800 canvas and scales both axes equally to keep the cells square.
 5. **Presentation.** The texture returns to `PRESENT`. The game buffer decays
@@ -184,8 +189,8 @@ windowProc -> play -> Frame (13 x 32 bits) -> root constants at b0
 
 ## Trace the first apple
 
-Start with Space and keep moving right. The head starts at `(16, 7)` and the
-apple at `(21, 7)`. After five 150 ms ticks, the score becomes 1, the length
+Start with Space and keep moving right. The head starts at `(309, 150)` and the
+apple at `(314, 150)`. After five 150 ms ticks, the score becomes 1, the length
 becomes 11 and the next tick takes 146 ms.
 
 Each cell stores its remaining lifetime in ticks. Consider a three-segment
@@ -198,9 +203,10 @@ snake moving right. The two outcomes below start from the same four cells.
 | Eating an apple | 1 | 2 | 3 | 4 |
 
 On an ordinary move the old tail vacates its cell. This is why `Decide`
-tests `oldAge[newHead] > 1`. On growth, every occupied cell keeps its age.
-Each remaining empty cell proposes a hash with its index in the low ten
-bits. `InterlockedMin` picks one proposal. If none arrive, the board is full.
+tests `cells[newHead] > 1`. On growth, every occupied cell keeps its age.
+Each remaining empty cell proposes a 32-bit hash of its index. Each thread
+publishes its best candidate; lane zero reduces the 1,024 candidates and
+picks the smallest hash. If none arrive, the board is full.
 
 Three different synchronization mechanisms appear in this example.
 
@@ -210,10 +216,12 @@ Three different synchronization mechanisms appear in this example.
 | UAV to pixel SRV transition | The draw can read the writes from this dispatch on the same command queue. |
 | Queue fence | The CPU can safely reuse a command allocator or inspect completed test copies. |
 
-For a larger board, check two independent limits. A structured element
-can occupy at most 2,048 bytes. Separate views keep the header stride at
-44 bytes and the grid stride at 4 bytes. A group can contain at most 1,024 threads. To synchronize
-multiple groups, split the phases into dispatches with resource barriers.
+The board is 619 × 300 = 185,700 cells. The header keeps a 44-byte stride and
+the grid keeps a 4-byte stride, both safely below the 2,048-byte structured
+element limit. The compute group is fixed at 1,024 threads; each thread loops
+over cells with `cell += 1024`. The camera is derived in the pixel shader from
+the current head and the zoom, so resizing or zooming does not change the
+simulation layout.
 
 ## Verify the GPU output
 
@@ -222,22 +230,20 @@ deterministic smoke test on a private desktop. With Ninja, omit the
 `Release/` directory from the executable path for a single-config build.
 
 ```powershell
-python tests/phys/run_silent.py --exe build/pure-snake-check/Release/labs_pure_gpu_snake.exe --log build/pure-snake-check/smoke.log --timeout 30 -- --smoke --capture
+python tests/phys/run_silent.py --exe build/pure-snake-big-check/Release/labs_pure_gpu_snake_big.exe --log build/pure-snake-big-check/smoke.log --timeout 90 -- --smoke --capture
 ```
 
-[src/smoke.cpp](src/smoke.cpp) checks independent brightness scaling in SDR and, when
-available, HDR. It verifies the HDR PNG encoder with known FP16 samples.
-The display test exercises slider callbacks in windowed and fullscreen modes
-and verifies old and new settings using a temporary file.
-With HDR enabled, `--capture` writes the initial GPU readback to
-`hdr-ready.png` and a timestamped JXR file.
-The test decodes the JXR and compares every FP16 component to the original.
-In the SDR pass, `--capture` saves a timestamped PNG and checks that its
-bytes match the clipboard PNG.
+[src/smoke.cpp](src/smoke.cpp) verifies the HDR PNG encoder with known FP16
+samples. The big-board smoke test checks the initial 619 × 300 state, movement,
+growth, pause, reset, queued turns and the top-edge camera clamp. The display
+test exercises slider callbacks in windowed and fullscreen modes and verifies
+old and new settings using a temporary file. It also exercises the mouse-wheel
+zoom callback. In the SDR pass, `--capture` saves timestamped PNGs and checks
+that their bytes match the clipboard PNG.
 The smoke test skips Windows
-cursor capture and leaves the clipboard untouched. It then runs 50 ms frames
+cursor capture and leaves the clipboard untouched. It runs 50 ms frames
 in SDR for consistent captures. At checkpoints, `recordReadback` copies the rendered image and
 game buffer into a readback allocation. The CPU waits for the fence before
-mapping it. The optional `--capture` flag writes `ready.ppm`, `playing.ppm`,
-`paused.ppm` and `lost.ppm` in the launcher's working directory beside the
-executable. The test enables the D3D12 debug layer when available.
+mapping it. The optional `--capture` flag writes `big-ready.ppm`,
+`big-playing.ppm` and `big-edge.ppm` in the launcher's working directory beside
+the executable. The test enables the D3D12 debug layer when available.
