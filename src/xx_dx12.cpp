@@ -676,11 +676,13 @@ void DX12SetDepth(bool enabled, bool write, D3D12_COMPARISON_FUNC func) {
 void DX12DepthTestEnd() { DX12SetDepth(false, false); }
 
 namespace {
-    ComPtr<ID3D12RootSignature> RootSignature(std::vector<D3D12_ROOT_PARAMETER> const& params, bool graphics) {
+    ComPtr<ID3D12RootSignature> RootSignature(std::vector<D3D12_ROOT_PARAMETER> const& params, bool graphics,
+        D3D12_ROOT_SIGNATURE_FLAGS flags = D3D12_ROOT_SIGNATURE_FLAG_NONE) {
         D3D12_ROOT_SIGNATURE_DESC desc{};
         desc.NumParameters = UINT(params.size());
         desc.pParameters = params.data();
-        if (graphics) desc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+        desc.Flags = flags;
+        if (graphics) desc.Flags |= D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
         ComPtr<ID3DBlob> code, errors;
         auto hr = D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &code, &errors);
         if (FAILED(hr) && errors) XX_THROW(static_cast<char const*>(errors->GetBufferPointer()));
@@ -691,13 +693,13 @@ namespace {
         return root;
     }
 
-    DescriptorPage& BindHeaps() {
+    DescriptorPage& BindHeaps(UINT reserve = textureCount) {
         auto& slot = *dx->slot;
         auto& heaps = slot.descriptors;
         if (slot.activeHeap < heaps.size()) {
             auto& page = heaps[slot.activeHeap];
             if (page.id) {
-                if (page.used + textureCount <= page.capacity && page.samplerCache.size() + textureCount <= 2048)
+                if (page.used + reserve <= page.capacity && page.samplerCache.size() + reserve <= 2048)
                     return page;
                 ++slot.activeHeap;
             }
@@ -1419,3 +1421,7 @@ void DX12Shutdown() {
     dx = nullptr;
 }
 }
+
+#if defined(XX_ENABLE_MODERN_QUAD)
+#include "xx_modern_quad.inl"
+#endif
