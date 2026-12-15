@@ -49,9 +49,14 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
         case 'R':      input.actions |= ACTION_RESET; break;
         case 'F':      toggleFullscreen(hwnd); break;
         case 'V':      input.vsyncOff ^= 1; break;
+        case 'H':      input.actions ^= ACTION_TOGGLE_HDR; break;
         case VK_ESCAPE: PostQuitMessage(0); break;
         }
         return 0;
+    case WM_MOVE:
+    case WM_DISPLAYCHANGE:
+        input.actions |= ACTION_CHECK_DISPLAY;
+        break;
     case WM_KILLFOCUS:
         input.actions |= ACTION_BLUR;
         return 0;
@@ -124,26 +129,39 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     auto press = [&](WPARAM key) {
         windowProc(window, WM_KEYDOWN, key, 0);
         windowProc(window, WM_KEYDOWN, key, 1LL << 30);
-        gpu.submit(input);
+        const Frame frame = input;
+        input.actions = 0;
+        if (key == 'H' && !(frame.actions & ACTION_TOGGLE_HDR))
+            throw std::runtime_error("HDR key or repeat handling failed");
+        gpu.submit(frame);
     };
     RECT before{}, after{};
     MONITORINFO monitor{sizeof(MONITORINFO)};
     if (!GetWindowRect(window, &before) ||
         !GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor))
         throw std::runtime_error("Cannot query window geometry");
+    const uint initialHdr = gpu.hdrStatus();
+    press('H');
+    const uint toggledHdr = gpu.hdrStatus();
+    if (toggledHdr != (initialHdr == HDR_OFF ? HDR_ON : HDR_UNAVAILABLE))
+        throw std::runtime_error("HDR activation or SDR fallback failed");
+    std::puts(toggledHdr == HDR_ON ? "HDR enabled (scRGB)" : "HDR unavailable, verified SDR fallback");
     press('F');
     if (!input.fullscreenWidth || !GetWindowRect(window, &after) ||
         !EqualRect(&after, &monitor.rcMonitor) || (GetWindowLongW(window, GWL_STYLE) & WS_CAPTION))
         throw std::runtime_error("Fullscreen toggle failed");
     press('V');
     if (!input.vsyncOff) throw std::runtime_error("Disabling VSync failed");
+    if (gpu.hdrStatus() != toggledHdr) throw std::runtime_error("HDR changed in fullscreen");
+    press('H');
+    if (gpu.hdrStatus() != initialHdr) throw std::runtime_error("Restoring SDR failed");
     press('F');
     if (input.fullscreenWidth || !input.vsyncOff || !GetWindowRect(window, &after) ||
         !EqualRect(&after, &before) || !(GetWindowLongW(window, GWL_STYLE) & WS_CAPTION))
         throw std::runtime_error("Window restoration failed");
     press('V');
     if (input.vsyncOff) throw std::runtime_error("Enabling VSync failed");
-    std::puts("Display smoke passed (fullscreen, window restoration, VSync, key repeat).");
+    std::puts("Display smoke passed (fullscreen, window restoration, VSync, HDR, key repeat).");
 }
 
 } // namespace snake

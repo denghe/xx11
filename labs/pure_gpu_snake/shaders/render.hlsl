@@ -18,6 +18,11 @@ static const float3 coral = float3(1.00, 0.35, 0.40);
 static const float3 muted = float3(0.56, 0.67, 0.73);
 static const float3 ink = float3(0.035, 0.061, 0.103);
 
+// Reserve values above paper white for small reflections on the apple and snake.
+float3 Highlight(float3 color) {
+    return frame.hdr == HDR_ON ? color * 1.35 : color;
+}
+
 bool Box(float2 p, float2 halfSize, float bevel) {
     float2 d = abs(p) - halfSize;
     return max(d.x, d.y) < 0 && d.x + d.y < -bevel;
@@ -30,7 +35,7 @@ float3 Apple(float2 p, float3 bg) {
     if (abs(p.x) < 2 && p.y < -5 && p.y > -16) return gold;
     if (!Box(p - float2(0, 3), float2(14, 12), 6)) return bg;
     if (abs(p.x) < 3 && (p.y < -6 || p.y > 12)) return bg;
-    if (Box(p + float2(6, 2), float2(2, 3), 0)) return cream;
+    if (Box(p + float2(6, 2), float2(2, 3), 0)) return Highlight(cream);
     return p.y > 8 || p.x > 9 ? float3(0.83, 0.15, 0.31) : coral;
 }
 
@@ -63,7 +68,7 @@ float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 p, float
         return color * 0.85;
     }
     if (p.y > (head ? 13 : 11)) color *= 0.74;
-    if (p.y < -11 && abs(p.x) < 9) color = lerp(color, cream, 0.35);
+    if (p.y < -11 && abs(p.x) < 9) color = Highlight(lerp(color, cream, 0.35));
     return color;
 }
 
@@ -133,6 +138,9 @@ static const uint fullscreenLabel[] = {'F','U','L','L','S','C','R','E','E','N'};
 static const uint windowLabel[] = {'W','I','N','D','O','W','E','D'};
 static const uint vsyncKey[] = {'V'};
 static const uint vsyncLabel[] = {'V','S','Y','N','C'};
+static const uint hdrKey[] = {'H'};
+static const uint hdrLabel[] = {'H','D','R'};
+static const uint unavailableLabel[] = {'N','/','A'};
 static const uint onLabel[] = {'O','N'};
 static const uint offLabel[] = {'O','F','F'};
 static const uint escLabel[] = {'E','S','C'};
@@ -140,22 +148,23 @@ static const uint exitLabel[] = {'E','X','I','T'};
 
 template<int N>
 float3 Key(float2 p, const uint letters[N]) {
-    float2 halfSize = float2(N * 6 + 12, 17);
+    float2 halfSize = float2(N * 6 + 8, 17);
     if (Text(p + float2(N * 6 - 1, 7), 2, letters)) return cream;
     return Box(p, halfSize - float2(2, 3), 3) ? muted * 0.23 : muted * 0.44;
 }
 
 float3 Footer(float2 p, float3 bg) {
     p.y -= 755;
-    if (Box(p - float2(108, 0), float2(36, 17), 5)) return Key(p - float2(108, 0), keysLabel);
-    if (Box(p - float2(338, 0), float2(42, 17), 5)) return Key(p - float2(338, 0), spaceLabel);
-    if (Box(p - float2(490, 0), float2(18, 17), 5)) return Key(p - float2(490, 0), resetKey);
-    if (Box(p - float2(618, 0), float2(18, 17), 5)) return Key(p - float2(618, 0), fullscreenKey);
-    if (Box(p - float2(806, 0), float2(18, 17), 5)) return Key(p - float2(806, 0), vsyncKey);
-    if (Box(p - float2(994, 0), float2(30, 17), 5)) return Key(p - float2(994, 0), escLabel);
+    if (Box(p - float2(92, 0), float2(32, 17), 5)) return Key(p - float2(92, 0), keysLabel);
+    if (Box(p - float2(298, 0), float2(38, 17), 5)) return Key(p - float2(298, 0), spaceLabel);
+    if (Box(p - float2(434, 0), float2(14, 17), 5)) return Key(p - float2(434, 0), resetKey);
+    if (Box(p - float2(546, 0), float2(14, 17), 5)) return Key(p - float2(546, 0), fullscreenKey);
+    if (Box(p - float2(718, 0), float2(14, 17), 5)) return Key(p - float2(718, 0), vsyncKey);
+    if (Box(p - float2(872, 0), float2(14, 17), 5)) return Key(p - float2(872, 0), hdrKey);
+    if (Box(p - float2(1012, 0), float2(26, 17), 5)) return Key(p - float2(1012, 0), escLabel);
 
     // Four direction arrows share a single shape rotated into each slot.
-    float2 arrow = p - float2(180, 0);
+    float2 arrow = p - float2(160, 0);
     if (abs(arrow.x) < 30) {
         int i = int((arrow.x + 30) / 15);
         arrow.x -= i * 15 - 22.5;
@@ -164,16 +173,22 @@ float3 Footer(float2 p, float3 bg) {
         if ((abs(arrow.y) <= 1 && abs(arrow.x) < 6) ||
             (abs(arrow.x + abs(arrow.y) - 4) <= 1.5 && abs(arrow.y) < 6)) return muted;
     }
-    if (Text(p - float2(226, -7), 2, moveLabel) || Text(p - float2(390, -7), 2, pauseLabel) ||
-        Text(p - float2(518, -7), 2, resetLabel) || Text(p - float2(834, -7), 2, vsyncLabel) ||
-        Text(p - float2(1034, -7), 2, exitLabel))
+    if (Text(p - float2(196, -7), 2, moveLabel) || Text(p - float2(344, -7), 2, pauseLabel) ||
+        Text(p - float2(456, -7), 2, resetLabel) || Text(p - float2(740, -7), 2, vsyncLabel) ||
+        Text(p - float2(894, -7), 2, hdrLabel) || Text(p - float2(1046, -7), 2, exitLabel))
         return muted;
-    float2 mode = p - float2(646, -7);
+    float2 mode = p - float2(568, -7);
     if (frame.fullscreenWidth ? Text(mode, 2, windowLabel) : Text(mode, 2, fullscreenLabel))
         return muted;
-    float2 status = p - float2(906, -7);
+    float2 status = p - float2(806, -7);
     if (frame.vsyncOff ? Text(status, 2, offLabel) : Text(status, 2, onLabel))
         return frame.vsyncOff ? gold : mint;
+    status = p - float2(936, -7);
+    if (frame.hdr == HDR_UNAVAILABLE) {
+        if (Text(status, 2, unavailableLabel)) return muted;
+    } else if (frame.hdr == HDR_ON ? Text(status, 2, onLabel) : Text(status, 2, offLabel)) {
+        return frame.hdr == HDR_ON ? mint : gold;
+    }
     return bg;
 }
 
@@ -208,6 +223,15 @@ float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board) {
     return ink;
 }
 
+float4 OutputColor(float3 color) {
+    if (frame.hdr == HDR_ON) {
+        // Decode the sRGB palette for linear scRGB. One scRGB unit is 80 nits.
+        float3 rgb = select(color <= 0.04045, color / 12.92, pow((color + 0.055) / 1.055, 2.4));
+        color = rgb * (203.0 / 80.0);
+    }
+    return float4(color, 1);
+}
+
 float4 DrawGame(float4 position : SV_Position) : SV_Target {
     // Slot 1 aliases the compute UAV as a read-only StructuredBuffer. The
     // transition in Gpu::submit guarantees that we see this frame's results.
@@ -219,7 +243,7 @@ float4 DrawGame(float4 position : SV_Position) : SV_Target {
         float2 canvas = float2(CANVAS_W, CANVAS_H);
         float scale = min(screen.x / canvas.x, screen.y / canvas.y);
         p = (p - screen * 0.5) / scale + canvas * 0.5;
-        if (any(p < 0) || any(p >= canvas)) return float4(ink, 1);
+        if (any(p < 0) || any(p >= canvas)) return OutputColor(ink);
     }
     float2 center = p - origin - boardSize * 0.5;
     float pulse = 0.5 + 0.5 * sin((frame.timeMs % 2000) * 0.003141593);
@@ -239,5 +263,5 @@ float4 DrawGame(float4 position : SV_Position) : SV_Target {
     } else if (p.y > origin.y + boardSize.y) {
         color = Footer(p, color);
     }
-    return float4(color, 1);
+    return OutputColor(color);
 }

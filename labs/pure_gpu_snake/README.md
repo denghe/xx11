@@ -34,8 +34,13 @@ headers. The executable contains the shaders, font and artwork.
 | R | Reset to the ready screen and keep the session best |
 | F | Toggle borderless fullscreen on the current monitor and restore the previous window |
 | V | Toggle VSync (on by default). The footer shows the current setting. |
+| H | Toggle HDR output for the game (off by default). The footer shows ON or OFF, or N/A if HDR is unavailable. |
 | Esc | Exit |
 | Loss of focus | Pause an active game |
+
+Enable HDR in Windows for the monitor running the game to use this option.
+The game switches between RGBA8 SDR and linear FP16 scRGB without changing
+system settings. Moving to an SDR monitor restores SDR output.
 
 ## Trace one frame
 
@@ -44,7 +49,7 @@ Start at `Gpu::submit` in [src/gpu.cpp](src/gpu.cpp). Keep
 the same definitions of `Frame` and `Game`.
 
 ```text
-windowProc -> play -> Frame (8 x 32 bits) -> root constants at b0
+windowProc -> play -> Frame (9 x 32 bits) -> root constants at b0
                                              |
                        Dispatch(1, 1, 1) -> Simulate
                                              | write via heap slot 0 (UAV)
@@ -57,8 +62,9 @@ windowProc -> play -> Frame (8 x 32 bits) -> root constants at b0
 
 1. **Input.** [src/main.cpp](src/main.cpp) sends a direction, action bits,
    elapsed milliseconds, a seed, a visual clock, fullscreen dimensions and
-   the VSync setting. Holding a key does not
-   repeatedly enqueue turns. The shader accumulates time between frames.
+   the VSync setting. The GPU submission code fills in the active HDR status.
+   Holding a key does not repeatedly enqueue turns. The shader accumulates
+   time between frames.
    Each frame contributes at most 50 ms, below the shortest 70 ms tick.
    A long stall therefore slows the game instead of skipping several cells.
 2. **Binding.** `Gpu::createState` creates one 1,836-byte buffer and two views

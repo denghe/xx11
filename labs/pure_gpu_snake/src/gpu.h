@@ -25,12 +25,14 @@ public:
     Gpu(const Gpu&) = delete;
     Gpu& operator=(const Gpu&) = delete;
 
-    void submit(const Frame& frame, Snapshot* snapshot = nullptr);
+    void submit(Frame frame, Snapshot* snapshot = nullptr);
+    uint hdrStatus() const { return hdr; }
     void checkDiagnostics();
 
 private:
     void createDevice(bool validate);
     void createSwapChain(HWND window);
+    void updateOutput(const Frame& frame);
     void bindBackBuffers();
     void createState();
     void createPipelines();
@@ -42,11 +44,12 @@ private:
     ComPtr<ID3D12CommandQueue> queue;
     ComPtr<IDXGISwapChain3> swapChain;
     uint width = CANVAS_W, height = CANVAS_H;
+    uint hdr = HDR_UNAVAILABLE;
     UINT swapFlags = 0;
     ComPtr<ID3D12DescriptorHeap> renderTargets, views;
     ComPtr<ID3D12Resource> state, readback;
     ComPtr<ID3D12RootSignature> root;
-    ComPtr<ID3D12PipelineState> simulate, render;
+    ComPtr<ID3D12PipelineState> simulate, render, renderHdr;
     ComPtr<ID3D12GraphicsCommandList> commands;
     ComPtr<ID3D12Fence> fence;
     UINT64 submitted = 0;

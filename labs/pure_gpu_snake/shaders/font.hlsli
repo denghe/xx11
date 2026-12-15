@@ -43,6 +43,7 @@ static const uint2 glyphs[] = {
 
 bool Glyph(uint ascii, uint2 p) {
     if (ascii == 32 || p.x == 5) return false;
+    if (ascii == '/') return p.x == 4 - (p.y * 4 + 3) / 6;
     // ASCII digits start at 48 and uppercase letters at 65.
     uint2 bits = glyphs[ascii < 65 ? ascii - 48 : ascii - 65 + 10];
     uint rows = p.y < 4 ? bits.x : bits.y;

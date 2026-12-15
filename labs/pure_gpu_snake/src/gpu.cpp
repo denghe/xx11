@@ -14,7 +14,19 @@
 namespace snake {
 
 namespace {
-constexpr DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM;
+constexpr DXGI_FORMAT sdrFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+constexpr DXGI_FORMAT hdrFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
+constexpr auto scRGB = DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709;
+
+bool displayHasHdr(IDXGISwapChain3* chain) {
+    ComPtr<IDXGIOutput> output;
+    ComPtr<IDXGIOutput6> output6;
+    DXGI_OUTPUT_DESC1 desc{};
+    return SUCCEEDED(chain->GetContainingOutput(&output)) && SUCCEEDED(output.As(&output6)) &&
+           SUCCEEDED(output6->GetDesc1(&desc)) &&
+           (desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 || desc.ColorSpace == scRGB);
+}
+
 constexpr uint pitch = CANVAS_W * sizeof(uint);
 constexpr uint imageBytes = CANVAS_H * pitch;
 static_assert(pitch % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT == 0);
@@ -123,7 +135,7 @@ void Gpu::createSwapChain(HWND window) {
     desc.Width = width;
     desc.Height = height;
     desc.Flags = swapFlags;
-    desc.Format = format;
+    desc.Format = sdrFormat;
     desc.SampleDesc.Count = 1;
     desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
     desc.BufferCount = bufferCount;
@@ -223,26 +235,48 @@ void Gpu::createPipelines() {
     gfx.SampleMask = UINT_MAX;
     gfx.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
     gfx.NumRenderTargets = 1;
-    gfx.RTVFormats[0] = format;
+    gfx.RTVFormats[0] = sdrFormat;
     gfx.SampleDesc.Count = 1;
     check(device->CreateGraphicsPipelineState(&gfx, IID_PPV_ARGS(&render)));
+    gfx.RTVFormats[0] = hdrFormat;
+    check(device->CreateGraphicsPipelineState(&gfx, IID_PPV_ARGS(&renderHdr)));
 }
 
-void Gpu::submit(const Frame& frame, Snapshot* snapshot) {
+void Gpu::updateOutput(const Frame& frame) {
     const uint targetWidth = frame.fullscreenWidth ? frame.fullscreenWidth : CANVAS_W;
     const uint targetHeight = frame.fullscreenHeight ? frame.fullscreenHeight : CANVAS_H;
-    if (snapshot && (targetWidth != CANVAS_W || targetHeight != CANVAS_H))
-        throw std::logic_error("Smoke captures require the fixed canvas size");
-    if (width != targetWidth || height != targetHeight) {
-        // Retire both images before resizing. The game buffer stays live.
-        wait(submitted);
-        for (Slot& slot : slots) slot.image.Reset();
-        check(swapChain->ResizeBuffers(bufferCount, targetWidth, targetHeight, format, swapFlags));
-        width = targetWidth;
-        height = targetHeight;
-        bindBackBuffers();
+    const bool wasHdr = hdr == HDR_ON;
+    if (frame.actions & (ACTION_INIT | ACTION_CHECK_DISPLAY | ACTION_TOGGLE_HDR)) {
+        const bool enable = wasHdr != bool(frame.actions & ACTION_TOGGLE_HDR);
+        hdr = displayHasHdr(swapChain.Get()) ? (enable ? HDR_ON : HDR_OFF) : HDR_UNAVAILABLE;
     }
+    if (width == targetWidth && height == targetHeight && wasHdr == (hdr == HDR_ON)) return;
 
+    // Retire both images before changing the size or format. The game buffer stays live.
+    wait(submitted);
+    for (Slot& slot : slots) slot.image.Reset();
+    if (hdr == HDR_ON) {
+        UINT support = 0;
+        if (FAILED(swapChain->ResizeBuffers(bufferCount, targetWidth, targetHeight, hdrFormat, swapFlags)) ||
+            FAILED(swapChain->CheckColorSpaceSupport(scRGB, &support)) ||
+            !(support & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT) ||
+            FAILED(swapChain->SetColorSpace1(scRGB)))
+            hdr = HDR_UNAVAILABLE;
+    }
+    if (hdr != HDR_ON) {
+        check(swapChain->ResizeBuffers(bufferCount, targetWidth, targetHeight, sdrFormat, swapFlags));
+        check(swapChain->SetColorSpace1(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709));
+    }
+    width = targetWidth;
+    height = targetHeight;
+    bindBackBuffers();
+}
+
+void Gpu::submit(Frame frame, Snapshot* snapshot) {
+    updateOutput(frame);
+    frame.hdr = hdr;
+    if (snapshot && (width != CANVAS_W || height != CANVAS_H || hdr == HDR_ON))
+        throw std::logic_error("Smoke captures require the fixed SDR canvas");
     Slot& slot = slots[swapChain->GetCurrentBackBufferIndex()];
     wait(slot.done);
     check(slot.allocator->Reset());
@@ -265,7 +299,7 @@ void Gpu::submit(const Frame& frame, Snapshot* snapshot) {
 
     // 3. Graphics and compute keep separate root bindings, even when the
     // signature is shared. Rebind the same frame constants for visual effects.
-    commands->SetPipelineState(render.Get());
+    commands->SetPipelineState(hdr == HDR_ON ? renderHdr.Get() : render.Get());
     commands->SetGraphicsRootSignature(root.Get());
     commands->SetGraphicsRoot32BitConstants(0, sizeof(Frame) / sizeof(uint), &frame, 0);
     const D3D12_VIEWPORT viewport{0, 0, float(width), float(height), 0, 1};
@@ -322,7 +356,7 @@ void Gpu::recordReadback(ID3D12Resource* image) {
     src.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     dst.pResource = readback.Get();
     dst.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-    dst.PlacedFootprint.Footprint = {format, CANVAS_W, CANVAS_H, 1, pitch};
+    dst.PlacedFootprint.Footprint = {sdrFormat, CANVAS_W, CANVAS_H, 1, pitch};
     commands->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
     commands->CopyBufferRegion(readback.Get(), imageBytes, state.Get(), 0, sizeof(Game));
 }
