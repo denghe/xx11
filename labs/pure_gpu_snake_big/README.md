@@ -10,6 +10,7 @@ The board has 619 columns and 300 rows of 36-pixel squares. The outer frame
 leaves 40 pixels on each side. The camera follows the snake head at a default
 zoom of 16 screen pixels per cell; the mouse wheel zooms between the fit-to-board
 view and 48 pixels per cell. Near a board edge the camera stops at that edge.
+The footer has a speed slider from 0.2× to 10000× and a G-key auto mode.
 
 ## Build and play
 
@@ -63,6 +64,8 @@ every `ninja` invocation.
 | F | Toggle borderless fullscreen on the current monitor and restore the previous window |
 | V | Toggle VSync (on by default). The footer shows the current setting. |
 | H | Toggle HDR output for the game (on by default when available). The footer shows ON, OFF or N/A. |
+| G | Toggle auto mode. From the ready screen or an un-bent body the snake follows the Hamiltonian cycle. A bent body shows **AUTO BLOCK** until you reset. |
+| Bottom speed slider | Scale simulation time from 0.2× to 10000×. The track is logarithmic around 1× at the center. |
 | SCENE slider | Adjust the board, interface and all game elements except the snake's upper highlights. |
 | SNAKE RIM slider | Adjust only the upper highlights on the snake's head and body. |
 | P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
@@ -102,6 +105,33 @@ reflection reaches 219 nits and the snake head's upper highlight reaches
 about 492 nits in HDR. High settings can exceed the display's peak
 brightness. In SDR, the sliders scale the calibrated look; values clip
 only when a slider is pushed above the calibrated range.
+
+## Speed and auto mode
+
+The speed slider multiplies the simulation clock in the shader. Its left half
+maps 0.2×–1× and its right half maps 1×–10000×, so 0.2× is at the left edge,
+1× at the center and 10000× at the right edge. The game stores elapsed time in
+microseconds; at 0.2× a 240 Hz frame still advances time correctly. Above 1×,
+one submit runs several fixed ticks, up to `MAX_STEPS = 8192`, and keeps the
+remaining time for the next submit.
+
+AUTO starts only when the body is an exact contiguous arc of the
+Hamiltonian cycle. The ready state satisfies that condition; a body bent by
+manual turns reports **AUTO BLOCK**, so auto never drives into itself. Press R,
+then G to start again. AUTO uses the same random food placement as manual play.
+
+While the body stays inside the cycle arc from tail to head, AUTO may take a
+forward shortcut through the complementary free arc instead of following every
+cycle cell. It picks the largest forward step that does not pass the food;
+otherwise it advances one cell along the cycle. This keeps every move safe and
+eventually covers the full board. A 600-frame 10000× smoke run eats about 3,100
+apples. A raw shortest-path BFS was also tested: it ate faster, but could coil
+into a dead end around length 850, so it is not used.
+
+The cycle is built for an even number of rows: row 0 goes right, odd rows go
+right-to-left and stop at x=1, even rows go left-to-right, and column 0 returns
+from the bottom to the start. The initial body at `(300..309, 150)` lies on
+the cycle, so G works immediately from READY.
 
 ## Capture an image
 
@@ -143,7 +173,7 @@ Start at `Gpu::submit` in [src/gpu.cpp](src/gpu.cpp). Keep
 the same definitions of `Frame` and `Game`.
 
 ```text
-windowProc -> play -> Frame (14 x 32 bits) -> root constants at b0
+windowProc -> play -> Frame (15 x 32 bits) -> root constants at b0
                                              |
                        Dispatch(1, 1, 1) -> Simulate
                                              | write via u0 and u1 (UAV)
@@ -156,14 +186,15 @@ windowProc -> play -> Frame (14 x 32 bits) -> root constants at b0
 
 1. **Input.** [src/main.cpp](src/main.cpp) sends a direction, action bits,
    elapsed milliseconds, a seed, a visual clock, fullscreen dimensions,
-   VSync, scene and rim brightness offsets, capture status, FPS and the
-   current camera zoom. The GPU submission
+   VSync, scene and rim brightness offsets, capture status, FPS, the current
+   camera zoom and the speed multiplier. The GPU submission
    code fills in the active HDR status.
    Holding a key does not repeatedly enqueue turns. The shader accumulates
    time between frames.
    Each frame contributes at most 50 ms, below the shortest 70 ms tick.
-   A long stall therefore slows the game instead of skipping several cells.
-2. **Binding.** `Gpu::createState` creates one 742,844-byte buffer. The 44-byte
+   A long stall therefore slows the game instead of skipping several cells;
+   the speed multiplier explicitly asks the shader to run multiple fixed ticks.
+2. **Binding.** `Gpu::createState` creates one 742,852-byte buffer. The 52-byte
    header and the 185,700 cell ages each have a UAV and a matching SRV.
    `Gpu::createPipelines` declares one descriptor table with a two-descriptor
    UAV range and a two-descriptor SRV range. Bind the heap, set the root
@@ -173,8 +204,10 @@ windowProc -> play -> Frame (14 x 32 bits) -> root constants at b0
 3. **Simulation.** [shaders/simulate.hlsl](shaders/simulate.hlsl) launches
    one group of 1,024 threads and walks all cells with a grid-stride loop.
    Thread zero decides the next move. All threads update the cells in place
-   after a group barrier. On growth, each thread proposes its best free cell
-   and lane zero reduces the candidates to one food cell.
+   after a group barrier. The first tick consumes the frame actions and time;
+   later ticks in the same submit consume only the remaining elapsed time.
+   On growth, each thread proposes its best free cell and lane zero reduces
+   the candidates to one random food cell, in both manual and auto modes.
 4. **Drawing.** A resource transition makes the compute writes visible to
    the pixel shader. In [shaders/render.hlsl](shaders/render.hlsl),
    `Fullscreen` derives three vertices from `SV_VertexID`. `DrawGame` maps
@@ -216,7 +249,7 @@ Three different synchronization mechanisms appear in this example.
 | UAV to pixel SRV transition | The draw can read the writes from this dispatch on the same command queue. |
 | Queue fence | The CPU can safely reuse a command allocator or inspect completed test copies. |
 
-The board is 619 × 300 = 185,700 cells. The header keeps a 44-byte stride and
+The board is 619 × 300 = 185,700 cells. The header keeps a 52-byte stride and
 the grid keeps a 4-byte stride, both safely below the 2,048-byte structured
 element limit. The compute group is fixed at 1,024 threads; each thread loops
 over cells with `cell += 1024`. The camera is derived in the pixel shader from
@@ -230,16 +263,17 @@ deterministic smoke test on a private desktop. With Ninja, omit the
 `Release/` directory from the executable path for a single-config build.
 
 ```powershell
-python tests/phys/run_silent.py --exe build/pure-snake-big-check/Release/labs_pure_gpu_snake_big.exe --log build/pure-snake-big-check/smoke.log --timeout 90 -- --smoke --capture
+python tests/phys/run_silent.py --exe build/pure-snake-big-check/Release/labs_pure_gpu_snake_big.exe --log build/pure-snake-big-check/smoke.log --timeout 300 -- --smoke --capture
 ```
 
 [src/smoke.cpp](src/smoke.cpp) verifies the HDR PNG encoder with known FP16
 samples. The big-board smoke test checks the initial 619 × 300 state, movement,
-growth, pause, reset, queued turns and the top-edge camera clamp. The display
-test exercises slider callbacks in windowed and fullscreen modes and verifies
-old and new settings using a temporary file. It also exercises the mouse-wheel
-zoom callback. In the SDR pass, `--capture` saves timestamped PNGs and checks
-that their bytes match the clipboard PNG.
+growth, pause, reset, queued turns, the top-edge camera clamp, the auto cycle,
+a blocked bent body and a 10000× multi-tick auto run. The display test exercises
+both brightness sliders and the speed slider in windowed and fullscreen modes,
+and verifies old and new settings using a temporary file. It also exercises the
+mouse-wheel zoom callback. In the SDR pass, `--capture` saves timestamped PNGs
+and checks that their bytes match the clipboard PNG.
 The smoke test skips Windows
 cursor capture and leaves the clipboard untouched. It runs 50 ms frames
 in SDR for consistent captures. At checkpoints, `recordReadback` copies the rendered image and

@@ -249,23 +249,26 @@ static void bigSmokeTest(Gpu& gpu, bool capture) {
     const Game& game = shot.state.header;
     const auto cell = [](uint x, uint y) { return y * COLS + x; };
     uint timeMs = 0;
-    auto advance = [&](uint frames, uint direction = NONE, uint actions = 0) {
+    auto advance = [&](uint frames, uint direction = NONE, uint actions = 0, float speed = 1.0f) {
         for (uint i = 0; i < frames; ++i) {
             timeMs += 50;
             Frame input{50, i ? NONE : direction, i ? 0u : actions, 1234, timeMs};
             input.fps = 1000 / input.deltaMs;
             input.zoom = 16.0f;
+            input.speed = speed;
             gpu.submit(input, i + 1 == frames ? &shot : nullptr);
         }
     };
 
     Frame initial{0, NONE, ACTION_INIT, 1234, 0};
     initial.zoom = 16.0f;
+    initial.speed = 1.0f;
     gpu.submit(initial, &shot);
     require(gpu.hdrStatus() != HDR_OFF, "HDR should start enabled when supported");
     if (gpu.hdrStatus() == HDR_ON) {
         Frame sdr{0, NONE, ACTION_RESET | ACTION_TOGGLE_HDR, 1234, 0};
         sdr.zoom = 16.0f;
+        sdr.speed = 1.0f;
         gpu.submit(sdr, &shot);
         require(gpu.hdrStatus() == HDR_OFF, "Cannot switch to SDR for captures");
     }
@@ -314,7 +317,41 @@ static void bigSmokeTest(Gpu& gpu, bool capture) {
         checkImage(shot, "big-edge.ppm", true);
         checkSavedPng(shot);
     }
-    std::puts("GPU smoke passed (300-row board, movement, growth, pause, reset, camera edge).");
+
+    // Auto mode starts on the cycle and follows the normal random food.
+    advance(1, NONE, ACTION_RESET);
+    advance(1, NONE, ACTION_TOGGLE_AUTO);
+    require(game.food == cell(START_X + 5, START_Y), "Auto changed the random initial food");
+    advance(3);
+    require(game.autoMode == 1 && game.mode == PLAYING && game.head == cell(START_X + 1, START_Y),
+            "Auto cycle did not start");
+    advance(12);
+    require(game.length == 11 && game.score == 1 && game.head == cell(START_X + 5, START_Y),
+            "Auto cycle did not eat the initial food");
+    advance(1, NONE, ACTION_TOGGLE_AUTO);
+    require(game.autoMode == 0, "Auto mode did not turn off");
+
+    // 10000x must run many fixed ticks in one submit instead of one snake step.
+    advance(1, NONE, ACTION_RESET);
+    advance(1, NONE, ACTION_TOGGLE_AUTO);
+    advance(600, NONE, 0, 10000.0f);
+    require(game.autoMode == 1 && game.mode == PLAYING && game.length >= 11 && game.score > 1000,
+            "High speed auto loop failed");
+    std::printf("Auto high-speed score %u, length %u\n", game.score, game.length);
+    advance(1, NONE, ACTION_RESET);
+    advance(1, NONE, ACTION_TOGGLE_AUTO);
+    require(game.autoMode == 0, "High speed auto did not turn off");
+
+    // A bent body cannot join the cycle; the UI must report a blocked state.
+    advance(1, NONE, ACTION_RESET);
+    advance(3, UP, ACTION_SPACE);
+    advance(3, LEFT);
+    advance(1, NONE, ACTION_TOGGLE_AUTO);
+    require(game.autoMode == 2, "Bent auto body was not blocked");
+    advance(1, NONE, ACTION_RESET);
+    require(game.autoMode == 0 && game.mode == READY, "Reset did not clear blocked auto");
+
+    std::puts("GPU smoke passed (300-row board, movement, growth, pause, reset, camera edge, auto cycle).");
 }
 
 void smokeTest(Gpu& gpu, bool capture) {
@@ -336,6 +373,7 @@ void smokeTest(Gpu& gpu, bool capture) {
             timeMs += 50;
             Frame input{50, i ? NONE : direction, i ? 0u : actions, 1234, timeMs};
             input.fps = 1000 / input.deltaMs; // Fixed 50 ms frames in this test.
+            input.speed = 1.0f;
             gpu.submit(input, i + 1 == frames ? &shot : nullptr);
         }
     };

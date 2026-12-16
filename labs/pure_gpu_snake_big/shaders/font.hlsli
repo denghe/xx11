@@ -43,6 +43,7 @@ static const uint2 glyphs[] = {
 
 bool Glyph(uint ascii, uint2 p) {
     if (ascii == 32 || p.x == 5) return false;
+    if (ascii == '.') return p.x == 2 && p.y >= 5;
     if (ascii == '%' && ((p.x < 2 && p.y < 2) || (p.x > 2 && p.y > 4))) return true;
     if (ascii == '/' || ascii == '%') return p.x == 4 - (p.y * 4 + 3) / 6;
     // ASCII digits start at 48 and uppercase letters at 65.
@@ -57,6 +58,14 @@ template<int N>
 bool Text(float2 p, float scale, const uint letters[N]) {
     p /= scale;
     if (any(p < 0) || p.x >= N * 6 || p.y >= 7) return false;
+    uint2 pixel = uint2(p);
+    return Glyph(letters[pixel.x / 6], uint2(pixel.x % 6, pixel.y));
+}
+
+// Fixed-size helper for a runtime-formatted speed readout.
+bool Text6(float2 p, float scale, uint letters[6]) {
+    p /= scale;
+    if (any(p < 0) || p.x >= 36 || p.y >= 7) return false;
     uint2 pixel = uint2(p);
     return Glyph(letters[pixel.x / 6], uint2(pixel.x % 6, pixel.y));
 }

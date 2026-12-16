@@ -22,9 +22,14 @@ static constexpr DWORD windowStyle = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 static constexpr float defaultZoom = 16.0f;
 static std::filesystem::path settingsPath;
 static int* draggedOffset = nullptr;
+static bool draggedSpeed = false;
 static int grabOffset = 0;
 static int initialOffset = 0;
 static int initialThumb = 0;
+static float initialSpeed = 1.0f;
+static int speedInitialThumb = 0;
+static int speedGrabOffset = 0;
+static constexpr float defaultSpeed = 1.0f;
 
 static void loadBrightness(Frame& frame) {
     auto read = [](const wchar_t* key, int fallback) {
@@ -44,11 +49,12 @@ static void loadBrightness(Frame& frame) {
 }
 
 static void finishDrag(HWND window) {
-    if (!draggedOffset) return;
-    const bool changed = *draggedOffset != initialOffset;
+    if (!draggedOffset && !draggedSpeed) return;
+    const bool brightnessChanged = draggedOffset && *draggedOffset != initialOffset;
     draggedOffset = nullptr;
+    draggedSpeed = false;
     if (GetCapture() == window) ReleaseCapture();
-    if (!changed) return;
+    if (!brightnessChanged) return;
     std::error_code error;
     if (!settingsPath.empty()) std::filesystem::create_directories(settingsPath.parent_path(), error);
     if (settingsPath.empty() || error) {
@@ -93,6 +99,40 @@ static void adjustBrightness(HWND window, LPARAM position, bool start) {
                      std::lround(100 * std::pow(10.0, double(step) / SLIDER_HALF)) - 100;
 }
 
+static float speedFraction(float speed) {
+    speed = std::clamp(speed, SPEED_MIN, SPEED_MAX);
+    return speed >= 1 ? float(std::log10(speed) / std::log10(SPEED_MAX)) :
+                        float(-std::log10(speed) / std::log10(SPEED_MIN));
+}
+
+static float speedFromThumb(int step) {
+    const float t = float(step) / SPEED_HALF;
+    return t >= 0 ? float(std::pow(10.0, double(t) * std::log10(SPEED_MAX))) :
+                    float(std::pow(10.0, -double(t) * std::log10(SPEED_MIN)));
+}
+
+static void adjustSpeed(HWND window, LPARAM position, bool start) {
+    RECT client{};
+    if (!GetClientRect(window, &client) || !client.right || !client.bottom) return;
+    double sx = double(client.right) / CANVAS_W, sy = double(client.bottom) / CANVAS_H;
+    if (input.fullscreenWidth) sx = sy = std::min(sx, sy);
+    const int x = std::lround((GET_X_LPARAM(position) - client.right * 0.5) / sx + CANVAS_W * 0.5 - SPEED_X);
+    if (start) {
+        const int y = std::lround((GET_Y_LPARAM(position) - client.bottom * 0.5) / sy + CANVAS_H * 0.5);
+        if (std::abs(x) > SPEED_HALF + 10 || std::abs(y - SPEED_Y) > 14) return;
+        SetCapture(window);
+        if (GetCapture() == window) draggedSpeed = true;
+    }
+    if (!draggedSpeed) return;
+    if (start) {
+        initialSpeed = input.speed;
+        speedInitialThumb = std::lround(SPEED_HALF * speedFraction(initialSpeed));
+        speedGrabOffset = std::abs(x - speedInitialThumb) <= 8 && x != 0 ? x - speedInitialThumb : 0;
+    }
+    const int step = std::clamp(x - speedGrabOffset, -SPEED_HALF, SPEED_HALF);
+    input.speed = step == speedInitialThumb ? initialSpeed : speedFromThumb(step);
+}
+
 static void toggleFullscreen(HWND window) {
     static RECT windowed{};
     const bool entering = !input.fullscreenWidth;
@@ -131,15 +171,18 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
         case 'F':      toggleFullscreen(hwnd); break;
         case 'V':      input.vsyncOff ^= 1; break;
         case 'H':      input.actions ^= ACTION_TOGGLE_HDR; break;
+        case 'G':      input.actions |= ACTION_TOGGLE_AUTO; break;
         case 'P':      captureRequested = true; break;
         case VK_ESCAPE: PostQuitMessage(0); break;
         }
         return 0;
     case WM_LBUTTONDOWN:
         adjustBrightness(hwnd, flags, true);
+        adjustSpeed(hwnd, flags, true);
         return 0;
     case WM_MOUSEMOVE:
         if (draggedOffset) adjustBrightness(hwnd, flags, false);
+        if (draggedSpeed) adjustSpeed(hwnd, flags, false);
         return 0;
     case WM_MOUSEWHEEL: {
         POINT cursor{GET_X_LPARAM(flags), GET_Y_LPARAM(flags)};
@@ -159,6 +202,7 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
     }
     case WM_LBUTTONUP:
         if (draggedOffset) adjustBrightness(hwnd, flags, false);
+        if (draggedSpeed) adjustSpeed(hwnd, flags, false);
         finishDrag(hwnd);
         return 0;
     case WM_CAPTURECHANGED:
@@ -231,6 +275,7 @@ static void play(HWND window, Gpu& gpu, int show) {
         settingsPath = std::filesystem::path(local) / "PureGpuSnake" / "settings.ini";
     loadBrightness(input);
     if (input.zoom <= 0) input.zoom = defaultZoom;
+    if (input.speed <= 0) input.speed = defaultSpeed;
     Frame initial = input;
     initial.actions = ACTION_INIT;
     initial.seed = seed;
@@ -341,6 +386,7 @@ static void smokeSliders(HWND window) {
 
 static void smokeDisplay(HWND window, Gpu& gpu) {
     using namespace std::chrono;
+    input.speed = defaultSpeed;
     FrameRate rate{};
     const auto epoch = rate.start;
     for (int i = 1; i <= 36; ++i) rate.presented(epoch + microseconds(250000 * i / 36));
@@ -391,6 +437,27 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     if (input.brightnessOffset || input.rimBrightnessOffset || std::filesystem::exists(settingsPath))
         throw std::runtime_error("Expected 100% on both sliders without creating settings");
     smokeSliders(window);
+    input.speed = defaultSpeed;
+    RECT speedClient{};
+    if (!GetClientRect(window, &speedClient)) throw std::runtime_error("Cannot query speed client area");
+    double speedSx = double(speedClient.right) / CANVAS_W, speedSy = double(speedClient.bottom) / CANVAS_H;
+    if (input.fullscreenWidth) speedSx = speedSy = std::min(speedSx, speedSy);
+    auto clickSpeed = [&](int dx) {
+        int x = std::lround(speedClient.right * 0.5 + (SPEED_X + dx - CANVAS_W * 0.5) * speedSx);
+        int y = std::lround(speedClient.bottom * 0.5 + (SPEED_Y - CANVAS_H * 0.5) * speedSy);
+        windowProc(window, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
+        windowProc(window, WM_LBUTTONUP, 0, MAKELPARAM(x, y));
+    };
+    clickSpeed(80);
+    if (!(input.speed > 1.0f) || input.speed > SPEED_MAX)
+        throw std::runtime_error("Speed slider did not increase speed");
+    clickSpeed(-SPEED_HALF);
+    if (input.speed < 0.19f || input.speed > 0.21f)
+        throw std::runtime_error("Speed slider did not reach 0.2x");
+    clickSpeed(SPEED_HALF);
+    if (std::abs(input.speed - SPEED_MAX) > 1.0f)
+        throw std::runtime_error("Speed slider did not reach 10000x");
+    input.speed = defaultSpeed;
     const float zoomBefore = input.zoom;
     RECT zoomClient{};
     if (!GetClientRect(window, &zoomClient)) throw std::runtime_error("Cannot query wheel client area");

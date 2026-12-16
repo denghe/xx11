@@ -267,6 +267,10 @@ static const uint offLabel[] = {'O','F','F'};
 static const uint escLabel[] = {'E','S','C'};
 static const uint exitLabel[] = {'E','X','I','T'};
 static const uint fpsLabel[] = {'F','P','S'};
+static const uint speedLabel[] = {'S','P','E','E','D'};
+static const uint autoKeyLabel[] = {'G'};
+static const uint autoLabel[] = {'A','U','T','O'};
+static const uint blockedLabel[] = {'B','L','O','C','K'};
 static const uint copiedLabel[] = {'C','O','P','I','E','D'};
 static const uint failedLabel[] = {'C','O','P','Y',' ','F','A','I','L','E','D'};
 static const uint jxrSavedLabel[] = {'J','X','R',' ','S','A','V','E','D'};
@@ -278,6 +282,65 @@ float3 Key(float2 p, const uint letters[N]) {
     float2 halfSize = float2(N * 6 + 8, 17);
     if (Text(p + float2(N * 6 - 1, 7), 2, letters)) return Ui(cream);
     return Ui(Box(p, halfSize - float2(2, 3), 3) ? muted * 0.23 : muted * 0.44);
+}
+
+float SpeedFraction(float speed) {
+    speed = clamp(speed, SPEED_MIN, SPEED_MAX);
+    return speed >= 1 ? log10(speed) / log10(SPEED_MAX) : -log10(speed) / log10(SPEED_MIN);
+}
+
+float3 SpeedSlider(float2 p, float3 bg) {
+    if (p.y < 704 || p.y >= 740 || p.x >= 512) return bg;
+    if (Text(p - float2(SPEED_LABEL_X, 710), 2, speedLabel)) return Ui(muted);
+
+    float speed = frame.speed > 0 ? frame.speed : 1.0f;
+    speed = clamp(speed, SPEED_MIN, SPEED_MAX);
+    uint chars[6] = {' ', ' ', ' ', ' ', ' ', ' '};
+    if (speed < 10) {
+        uint value = min(99u, uint(round(speed * 10)));
+        chars[0] = '0' + value / 10;
+        chars[1] = '.';
+        chars[2] = '0' + value % 10;
+        chars[3] = 'X';
+    } else if (speed < 100) {
+        uint value = uint(round(speed));
+        chars[0] = '0' + value / 10;
+        chars[1] = '0' + value % 10;
+        chars[2] = 'X';
+    } else if (speed < 1000) {
+        uint value = uint(round(speed));
+        chars[0] = '0' + value / 100;
+        chars[1] = '0' + value / 10 % 10;
+        chars[2] = '0' + value % 10;
+        chars[3] = 'X';
+    } else if (speed < 10000) {
+        uint value = uint(round(speed));
+        chars[0] = '0' + value / 1000;
+        chars[1] = '0' + value / 100 % 10;
+        chars[2] = '0' + value / 10 % 10;
+        chars[3] = '0' + value % 10;
+        chars[4] = 'X';
+    } else {
+        chars[0] = '1';
+        chars[1] = '0';
+        chars[2] = '0';
+        chars[3] = '0';
+        chars[4] = '0';
+        chars[5] = 'X';
+    }
+    if (Text6(p - float2(SPEED_VALUE_X, 710), 2, chars)) return Ui(mint, 260);
+
+    float2 q = p - float2(SPEED_X, SPEED_Y);
+    if (abs(q.x) > SPEED_HALF + 10 || abs(q.y) > 14) return bg;
+    float thumb = SPEED_HALF * SpeedFraction(speed);
+    float2 d = q - float2(thumb, 0);
+    if (Box(d, float2(8, 10), 4)) {
+        if (abs(d.x) < 2 && abs(d.y) < 5) return Palette(ink);
+        return Ui(cream, 280);
+    }
+    if (abs(q.x) <= SPEED_HALF && abs(q.y) < 3)
+        return q.x < thumb ? Ui(mint, 260) : Ui(muted * 0.48);
+    return bg;
 }
 
 float3 Footer(float2 p, float3 bg) {
@@ -294,6 +357,25 @@ float3 Footer(float2 p, float3 bg) {
     if ((frame.captureStatus & JXR_SAVED) && Text(p - float2(789, 778), 2, jxrSavedLabel)) return Ui(mint);
     if ((frame.captureStatus & PNG_SAVED) && Text(p - float2(789, 778), 2, pngSavedLabel)) return Ui(mint);
     if ((frame.captureStatus & SAVE_FAILED) && Text(p - float2(777, 778), 2, saveFailedLabel)) return Ui(coral);
+
+    // Speed and auto controls occupy the blank upper band of the footer.
+    if (p.y >= 704 && p.y < 740) {
+        float3 speed = SpeedSlider(p, bg);
+        if (any(speed != bg)) return speed;
+        if (Box(p - float2(SPEED_AUTO_X, SPEED_AUTO_Y), float2(14, 17), 5))
+            return Key(p - float2(SPEED_AUTO_X, SPEED_AUTO_Y), autoKeyLabel);
+        if (Text(p - float2(SPEED_AUTO_X + 26, 710), 2, autoLabel)) return Ui(muted);
+        float2 autoStatus = p - float2(SPEED_AUTO_X + 80, 710);
+        if (game[0].autoMode == 2) {
+            if (Text(autoStatus, 2, blockedLabel)) return Ui(coral);
+        } else if (game[0].autoMode) {
+            if (Text(autoStatus, 2, onLabel)) return Ui(mint, 260);
+        } else if (Text(autoStatus, 2, offLabel)) {
+            return Ui(gold, 260);
+        }
+        return bg;
+    }
+
     p.y -= 755;
     if (Box(p - float2(72, 0), float2(32, 17), 5)) return Key(p - float2(72, 0), keysLabel);
     if (Box(p - float2(308, 0), float2(38, 17), 5)) return Key(p - float2(308, 0), spaceLabel);
