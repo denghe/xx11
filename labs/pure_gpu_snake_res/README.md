@@ -2,8 +2,7 @@
 
 Follow the first apple from a key press to a pixel. The CPU owns the window,
 collects input, measures time and submits commands. The GPU owns the board,
-movement clock, turns, collisions, growth, food placement and scores. The
-interactive loop never reads the board back.
+movement clock, turns, collisions, growth, food placement and scores. Each completed GPU state reaches the CPU for sound, autosave and undo.
 
 The initial client area is 1280 × 800 and scales down on smaller desktops.
 The board has 33 columns and 16 rows of 36-pixel squares. The outer frame
@@ -11,7 +10,7 @@ leaves 40 pixels on each side.
 
 ## Build and play
 
-Use Windows, CMake 4+, a C++23 compiler, a recent Windows SDK and DXC. The
+Use Windows, CMake 4+, C and C++23 compilers, a recent Windows SDK and DXC. The
 program selects a hardware adapter with D3D feature level 12_0 or newer and
 Shader Model 6.0 or newer.
 
@@ -30,8 +29,9 @@ If DXC is missing from the search path, pass `-DSNAKE_DXC=C:/path/to/dxc.exe`
 when configuring. [CMakeLists.txt](CMakeLists.txt) compiles HLSL 2021 to
 `cs_6_0`, `vs_6_0` and `ps_6_0`. DXC writes byte arrays into generated
 headers. The EXE embeds the three shaders, all five PNG images and the icon.
-Distribute the EXE alone; it needs no external `snake_res/` directory or
-shader files. Changes to files in [resources](resources) rebuild the embedded
+The EXE also links the repository's LMDB library and embeds the OpenLDAP
+license and copyright notice as resources. The EXE runs without external
+assets, shaders or an LMDB DLL. Changes to files in [resources](resources) rebuild the embedded
 resources and relink the EXE.
 
 ## Embedded art
@@ -76,6 +76,7 @@ independently of movement, including while paused.
 | 8 | Apple glint | 12 | 16 |
 | 9 | Eaten apple sparks | 12 | 24 |
 | 10, 11, 12 | Left/down, right/up, left/up bends | 8 each | 12 |
+| 13 | Swaying apple tree across nine cells | 16 | 8 |
 
 The material channels are red for rim, green for emission, blue for specular
 highlights and alpha for snake tint weight. Preserve RGB even when alpha is
@@ -84,7 +85,7 @@ contain sRGB values, and the existing shader handles linear-light gains.
 The apple halo and color gradients remain dynamic. Adjacent ages select
 connected segments, so a U-turn keeps neighboring lanes separate.
 
-The 124 frames and UI are reproducible with Python 3 and Pillow. Running
+The 140 frames and UI are reproducible with Python 3 and Pillow. Running
 `python labs/pure_gpu_snake_res/tools/art.py` overwrites the two atlases,
 canvas and UI in the source directory. Back up custom paint first. The font
 is an independent bitmap converted from the original lab's glyphs. Neither
@@ -95,14 +96,16 @@ Python nor Pillow is required to build or play.
 | Input | Effect |
 | --- | --- |
 | Space | Start, pause, resume or retry |
-| Arrows or WASD | Start or queue up to two turns |
+| Arrows or WASD | Hold to move, release to stop |
+| C | Toggle safety. A new profile starts with safety on. |
+| Backspace | Undo one movement. The footer shows how many steps are available. |
 | R | Reset to the ready screen and keep the session best |
 | F | Toggle borderless fullscreen on the current monitor and restore the previous window |
 | V | Toggle VSync (on by default). The footer shows the current setting. |
 | H | Toggle HDR output for the game (on by default when available). The footer shows ON, OFF or N/A. |
 | M | Mute or unmute music and sound effects together. The footer shows SOUND ON or OFF. |
 | SCENE slider | Adjust the board, interface and all game elements except the snake's upper highlights. |
-| SNAKE RIM slider | Adjust only the upper highlights on the snake's head and body. |
+| APPLE GLOW slider | Adjust the halo radius for apples and edible skin. |
 | VOLUME slider | Adjust sound effects from 0% to 100%. Changes apply while dragging and are saved on release. |
 | MUSIC slider | Adjust background music from 0% to 100%; the first 80% of the track covers 0% to 20% for fine adjustment. The default is 40%. |
 | SPEED slider | Adjust movement from 0.10x to 3.00x. Changes apply while dragging and are saved on release. |
@@ -110,7 +113,9 @@ Python nor Pillow is required to build or play.
 | Esc | Exit |
 | Loss of focus | Pause an active game |
 
-The lower-left FPS counter shows frames presented per second. It updates
+Each footer key and its label share a clickable area that lights up on hover.
+Hold a direction button to keep moving. The FPS counter on the right shows
+frames presented per second. It updates
 every 250 ms and restarts sampling after the window is minimized.
 
 When Windows HDR is active on the current monitor and DXGI supports linear
@@ -118,21 +123,21 @@ FP16 scRGB, the game starts in HDR. It falls back to RGBA8 SDR on other
 displays and remembers your H key preference across monitors for the session.
 The game leaves system display settings unchanged.
 
-Click or drag the SCENE and SNAKE RIM tracks above the board. Both adjust brightness
-independently in linear light in HDR and SDR. Each track ranges from **10%**
-to **1000%** on a logarithmic scale. Both sliders start at **100%** in the
-center. In HDR, 100% preserves the calibrated scene and rim brightness
-formerly shown as 219% and 20%. In SDR, 100% uses the calibrated
-display-referred look with 0.32 scene exposure with a 1.08 contrast curve,
-0.80 for the snake rim, and 0.54 for the apple. Click the center to
-restore either default.
+SCENE adjusts brightness in linear light from **10% to 1000%** on a
+logarithmic scale. The snake rim stays at its calibrated brightness.
+APPLE GLOW controls the halo radius for apples and edible skin on a linear **0% to 200%**
+scale. At 0% the halos disappear. At 100% the radius matches the original
+glow, and at 200% it doubles. Both tracks default to 100% in the center.
+Edible skin shares the white apple glow. Only the nearest edible segment
+contributes at each pixel, so long runs stay evenly lit. The halo follows
+connected segments and stops extending at gaps and solid skin.
 
-The game writes `ScenePercent` and `RimPercent` to
+The game writes `ScenePercent` and `AppleGlowPercent` to
 `%LOCALAPPDATA%\PureGpuSnakeRes\settings.ini` only when a drag or click ends
 with a changed value. Starting the game or releasing the thumb at its
 original position leaves the file untouched. The next launch restores
-both percentages. Older `Brightness` and `RimBrightness` settings are
-converted to relative percentages within the slider range.
+both percentages. The game converts older `Brightness` values to relative
+scene percentages and ignores legacy rim settings.
 
 The VOLUME track on the right uses a linear **0% to 100%** range and starts
 at 100%, preserving the original sound effect level. MUSIC uses a nonlinear
@@ -142,8 +147,17 @@ travel for quiet music levels. The midpoint selects 13%; MUSIC still starts
 at 40%. Displayed and saved percentages remain the actual playback gain,
 so existing settings keep their volume. The SPEED track in the center
 uses a linear **0.10x to 3.00x** range in 0.01x increments, starting at 1.00x.
-The speed multiplier scales the existing score-based movement rate. It
-does not change sprite animation or audio pitch. Skin still ages once per
+Pressing a direction takes one immediate
+step. Holding it continues at the selected speed. Releasing all directions
+stops movement, including the tree and skin clocks. Safety checks walls, the live body,
+solid skin and the tree before committing a move. A blocked direction
+sounds once until released or changed. A blocked move consumes no history,
+leaves the board unchanged and does not advance decay or fruit production.
+With safety off a fatal move ends the round.
+
+At 1.00x the interval between moves stays at 150 ms regardless of score,
+length or food. Only the SPEED slider changes the movement rate. It does
+not change sprite animation or audio pitch. Skin still ages once per
 successful movement, and pausing freezes the movement clock at every speed.
 
 All three controls apply immediately while dragging. Releasing a changed
@@ -161,27 +175,77 @@ without clipping to white. The snake's upper rim uses a 0.6x multiplier
 with no luminance cap. With the initial slider settings, the apple
 reflection reaches 219 nits and the snake head's upper highlight reaches
 about 492 nits in HDR. High settings can exceed the display's peak
-brightness. In SDR, the sliders scale the calibrated look. Values clip
-only when a slider is pushed above the calibrated range.
+brightness. In SDR, the scene slider scales the calibrated look. High values can clip highlights.
+
+## Autosave and undo
+
+The game resumes from `%LOCALAPPDATA%\PureGpuSnakeRes\progress.mdb` on
+launch. Each move, pause, safety change, reset and undo updates the file.
+Resuming clears held input and transient effects. A paused game stays
+paused. Press Space to resume or R to begin a new round.
+
+Backspace restores the previous board, score, growth, shell timers, tree
+and random seed. The best score and current safety setting survive undo.
+The footer count starts at zero and grows with each successful move up to
+1,000. Moving after undo starts a new branch. Reset and retry clear the
+history. A lost game can be rewound before retrying.
+
+LMDB stores the board and the bounded undo history in one write transaction
+per change. It uses copy-on-write pages, alternating metadata pages and
+the default synchronous commit settings. The game reads both application
+checkpoints from one snapshot and verifies checksums on the chosen board
+and its entire history. If the newest checkpoint fails validation, it
+tries the preceding one. If neither is complete, the game leaves the
+database untouched and shows SAVE FAILED. A stale second instance cannot
+commit over another game's newer transaction.
+
+When the new database is empty, the game imports a valid legacy
+`progress.bin` and its undo history in one transaction. The old file stays
+intact. The adjacent `progress.mdb-lock` is managed by LMDB. Close the
+game before copying the database for backup. Smoke tests use disposable
+databases and simulate aborted transactions and damaged records.
 
 ## Apples and shedding
 
-The snake starts at length 10 with one red apple on the board. Eaten red
-apples are replaced. Every third red apple adds another permanent apple,
-so the board holds two after three meals, three after six, and so on.
-Apples only spawn in empty cells. If the board is crowded, missing apples
-wait for a later move to free space.
+The snake starts at length 10 with one white apple and one solid 3x3 apple
+tree. Each new round randomly places the tree with two clear rings between
+its footprint and the board edges, starting snake and route to the first apple.
+Hitting any of its nine cells ends the round.
 
-Reaching length 25 sheds the trailing 15 segments in place and keeps the
-leading 10, including the head. The amber shell is an obstacle: touching
-an intact segment ends the game. Each shell stays intact for 20 successful
+| Apple | White | Green | Blue | Purple | Orange | Red |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Points | 1 | 2 | 4 | 8 | 16 | 32 |
+
+Every five successful moves the tree chooses a random eligible cell in
+the two surrounding rings, including diagonals. It drops a white apple
+on empty ground, turns either kind of shed skin into a green apple, or
+upgrades an existing apple by one level. Red is the maximum. The tree
+skips a drop if the snake blocks all eligible cells.
+
+Each apple grows the snake by one segment. Its point value rises from the
+pickup in the matching color and fades over 720 ms. The GPU tracks the
+last 24 pickups independently, including pickups on consecutive frames.
+Eating any apple or edible skin triggers one random placement on the board.
+Every third white apple grants a second placement. Each placement creates
+a white apple on empty ground, turns solid skin into a green apple, or
+upgrades an existing apple by one level, capped at red. An upgrade leaves
+the apple count unchanged. Placements never carry over to later moves.
+
+The first shed occurs at length 25. The threshold increases by five each
+time, so the following sheds occur at 30, 35, 40 and so on. LENGTH shows
+the current length and the next threshold. The leading ten segments stay
+alive, including the head. The remaining segments form a shell with a torn
+edge. All new segments are protected from placement on the shedding move,
+including tree drops. The charcoal shell has sulfur-yellow spots and
+skulls. Touching
+an intact segment ends the game. Surviving segments stay solid for 20 successful
 movements. Starting with movement 21, one segment per movement rots from
-its tail end and turns into edible green flakes. Paused frames and animation
+its tail end and turns into edible pearl-white scales. Paused frames and animation
 time do not advance decay. Different shells decay independently.
 
-Eating a rotten segment removes it, adds one segment and one point, and can
-trigger another shed. It does not advance the red apple bonus. Rotten
-segments remain until eaten. The header shows current length, apple count,
+Eating a rotten segment gives the same floating white `+1` as a white apple,
+grows the snake by one segment and can trigger another shed. It does not advance the white apple bonus. Rotten
+segments remain until eaten or converted by the tree. The header shows current length, apple count,
 and progress toward the next extra apple. Reset and retry clear all shells
 and restore one apple while preserving the session best.
 
@@ -194,11 +258,15 @@ across the ready screen, play, pause, reset and retry. Game speed does not
 change the music tempo. Note envelopes and zero-valued loop endpoints avoid
 clicks at the loop boundary.
 
-Twelve short retro effects cover start/retry, quiet movement ticks, executed
-turns, eating red apples, the extra-apple bonus, shedding, the first rotten
-segment of each shell, eating rotten skin, pause, resume, reset and collision.
-Rejected turns and idle frames stay silent. Bonus and shedding effects take
-priority over the ordinary eating sound when they happen together.
+Seventeen short retro effects cover start/retry, quiet movement ticks, executed
+turns, eating apples, the extra-apple bonus, shedding, the first rotten
+segment of each shell, pause, resume, reset, collision and safety blocks.
+Eating edible skin plays exactly the white apple pickup melody.
+Idle frames and rejected reversals stay silent. Each apple tier has its own
+melody. White starts with two notes, and higher tiers use quicker attacks,
+higher pitches and longer flourishes. Red ends on a high C. Pickup melodies
+continue to play alongside a simultaneous bonus or shed. A shed takes
+priority over the bonus cue when both trigger together.
 
 [src/audio.cpp](src/audio.cpp) synthesizes music and effects as 48 kHz, 16-bit
 mono PCM at startup and plays separate voices through Windows XAudio2. There
@@ -211,7 +279,7 @@ board column maps to -1, the center to 0 and the rightmost to +1, using
 `pan = 2 * column / (COLS - 1) - 1`. Movement, turns, eating and shedding
 capture the new head position; collisions use the impact column. Skin decay
 uses the decaying segment's position. Each event keeps its own position even
-when later simulation substeps move the snake again. Music stays centered.
+when later frames move the snake again. Music stays centered.
 `Audio::play(events, pan)` also accepts an explicit floating-point pan, clamps
 it to [-1, 1] and centers non-finite values. `Audio::play(SoundEvents)` accepts
 an independent pan for each event. Reused voices receive a fresh pan before
@@ -227,15 +295,15 @@ events. The mute setting is stored as `Audio/Muted` in the same
 `%LOCALAPPDATA%\PureGpuSnakeRes\settings.ini` file as the display settings;
 starting the game does not create or rewrite the file.
 
-The GPU emits a fresh 32-bit sound event mask and twelve emitting columns
-each dispatch. Two 52-byte readback buffers accompany the existing
-back-buffer slots. The CPU polls
-completed copies and drains a slot before reusing it, without adding a
-fence wait or reading the board. Repeated event types are coalesced using
+The GPU emits a fresh 32-bit sound event mask and thirteen emitting columns
+each dispatch. Each apple tier uses a separate event bit. At most one
+apple can be eaten per dispatch. Blue through red share the white pickup
+column, and green uses the former skin column to preserve the save layout. Two readback buffers accompany the existing back-buffer slots.
+The CPU polls completed copies and drains a slot before reusing it. Repeated event types are coalesced using
 their latest emitting position, ordered by submission fence value. The
 standalone benchmark leaves this event readback disabled.
 
-The smoke test checks all twelve effect waveforms, all sixteen music bars,
+The smoke test checks all seventeen effect waveforms, all sixteen music bars,
 peak levels and loop endpoints. A short music excerpt tests repeated XAudio2
 loop playback, independent channel gains and mute/resume while the mastering
 voice stays fixed at zero volume. Runs under `run_silent.py` also force
@@ -243,14 +311,14 @@ zero output volume, since an isolated desktop shares the system audio
 endpoint. These checks never play through the speakers or change system
 volume. Stereo tests check left, center and right routing, equal power,
 independent effect positions and voice reuse. GPU tests check event timing,
-asynchronous position delivery and position retention across substeps. The
+asynchronous position delivery and position retention across frames. The
 display test checks the mute key, ignored repeats and saved preference.
 
 ## Capture an image
 
 For an HDR capture, check for **HDR ON** in the footer. Place the pointer
 inside the game and press **P**. Keep the pointer there until
-**COPIED** appears under the HDR control. **COPY FAILED** indicates a
+**COPIED** appears beside the HDR control. **COPY FAILED** indicates a
 capture or clipboard error. The game ignores key repeats and additional
 requests while a capture is running.
 
@@ -286,7 +354,7 @@ Start at `Gpu::submit` in [src/gpu.cpp](src/gpu.cpp). Keep
 the same definitions of `Frame` and `Game`.
 
 ```text
-windowProc -> play -> Frame (17 x 32 bits) -> root constants at b0
+windowProc -> play -> Frame (20 x 32 bits) -> root constants at b0
                                              |
                        Dispatch(1, 1, 1) -> Simulate
                                              | write via u0 and u1 (UAV)
@@ -299,19 +367,18 @@ windowProc -> play -> Frame (17 x 32 bits) -> root constants at b0
 
 1. **Input.** [src/main.cpp](src/main.cpp) sends a direction, action bits,
    elapsed milliseconds, a seed, a visual clock, fullscreen dimensions,
-   VSync, scene and rim brightness offsets, capture status, FPS, mute status,
-   effect volume, music volume and speed. The GPU submission
+   VSync, scene brightness and apple glow offsets, capture status, FPS, mute status,
+   effect volume, music volume, speed, hover, save status and the held direction. The GPU submission
    code fills in the active HDR status.
-   Holding a key does not repeatedly enqueue turns. The shader accumulates
+   The shader accumulates
    time between frames.
    Each frame contributes at most 50 ms of real time. The shader multiplies
    that delta by the selected speed and accumulates simulation time in
    hundredths of a millisecond, preserving fractional time even at 0.10x.
-   Up to three movement passes handle a 50 ms frame at 3.00x and the fastest
-   70 ms base tick. Each pass updates the grid, checks collisions and applies
-   growth, shedding and decay before the next. Input edges are consumed
-   only in the first pass. Sprite animation uses the independent visual clock.
-2. **Binding.** `Gpu::createState` creates one 2,228-byte buffer. The 116-byte
+   At 3.00x a capped 50 ms frame advances the clock by 150 ms, so each frame
+   needs at most one movement tick. Sprite animation uses the independent
+   visual clock.
+2. **Binding.** `Gpu::createState` creates one 2,540-byte buffer. The 428-byte
    header and the 528 tagged cells each have a UAV and a matching SRV.
    `Gpu::createPipelines` declares one descriptor table with a two-descriptor
    UAV range and a seven-descriptor SRV range. Bind the heap, set the root
@@ -333,17 +400,17 @@ windowProc -> play -> Frame (17 x 32 bits) -> root constants at b0
    to `COMMON` after the command batch completes and promotes to UAV on its
    next compute access. A fence signaled after `Present` protects allocator
    reuse and final shutdown. Each back buffer has its own allocator.
-6. **Sound.** Interactive play copies `Game::soundEvents` and its twelve
-   emitting columns after drawing. `Gpu::takeSoundEvents` reads completed
-   52-byte copies and maps the columns to pan values. `Audio::play`
-   selects and submits the corresponding panned effect. Movement, collisions and
-   apple placement still run entirely in the compute shader.
+6. **Sound and progress.** After drawing, copy the game state into the
+   current slot. Completed states are consumed in fence order. The CPU maps
+   the sound columns to stereo pan values and writes progress changes to
+   disk. Undo and exit drain outstanding submissions first.
 
 ## Trace the first apple
 
-Start with Space and keep moving right. The head starts at `(16, 7)` and the
-apple at `(21, 7)`. After five 150 ms ticks, the score becomes 1, the length
-becomes 11 and the next tick takes 146 ms.
+Hold Right in manual mode. The head starts at `(16, 7)` and the
+apple at `(21, 7)`. After the first step and four 150 ms ticks, the score becomes 1, the length
+becomes 11 and the next tick still takes 150 ms. The tree drops its first apple
+on the same tick that the original apple refills.
 
 Each live cell stores its remaining lifetime in ticks. Consider a three-segment
 snake moving right. The two outcomes below start from the same four cells.
@@ -356,17 +423,21 @@ snake moving right. The two outcomes below start from the same four cells.
 
 On an ordinary move the old tail vacates its cell. This is why `Decide`
 rejects live ages above 1. On growth, every live cell keeps its age.
-Each remaining empty cell proposes a hash with its index in the low ten
-bits. `InterlockedMin` picks one proposal for each missing apple. If none
-arrive, remaining apples wait for space instead of replacing occupied cells.
+Each eligible cell proposes a hash with its index in the low ten bits.
+`InterlockedMin` picks one proposal per placement. The tree resolves first,
+followed by the replacement and any bonus. A placement with no candidates
+expires immediately.
 
-The upper four bits of a cell distinguish apples, solid skin and rotten skin
-from live ages. Skin keeps its original segment age in bits 0..7, its decay
-countdown in bits 8..15, and a shell ID in bits 16..27. Shedding remaps the
-leading live ages to 1..10 and tags the other 15 cells as skin. Solid skin
+The upper four bits of a cell distinguish trees, apples, solid skin and rotten
+skin from live ages. The low three bits of each apple store its level from 0 to 5.
+Skin stores age in bits 0..8, original neighbor directions in bits 9..12, its
+decay countdown in bits 13..22, and a shell ID in bits 23..27. Shedding remaps
+the leading live ages to 1..10 and tags the trailing cells as skin. Solid skin
 counts down once per movement, including moves that eat food. A countdown
 of one becomes edible on the upcoming move, before collision is decided.
 Rendering connects consecutive ages only within the same live snake or shell.
+A missing original neighbor exposes a torn edge. Even isolated pieces keep
+their original orientation and bends.
 
 Three different synchronization mechanisms appear in this example.
 
@@ -378,7 +449,7 @@ Three different synchronization mechanisms appear in this example.
 
 For a larger board, check two independent limits. A structured element
 can occupy at most 2,048 bytes. Separate views keep the header stride at
-116 bytes and the grid stride at 4 bytes. A group can contain at most 1,024 threads. To synchronize
+428 bytes and the grid stride at 4 bytes. A group can contain at most 1,024 threads. To synchronize
 multiple groups, split the phases into dispatches with resource barriers.
 
 ## Verify the GPU output
@@ -391,7 +462,7 @@ deterministic smoke test on a private desktop. With Ninja, omit the
 python tests/phys/run_silent.py --exe build/snake-res/Release/labs_pure_gpu_snake_res.exe --log build/snake-res/smoke.log --timeout 30 -- --smoke --capture
 ```
 
-[src/smoke.cpp](src/smoke.cpp) checks animation, event timing and independent brightness scaling in SDR and, when
+[src/smoke.cpp](src/smoke.cpp) checks animation, event timing and scene exposure and apple halo size in SDR and, when
 available, HDR. It verifies the HDR PNG encoder with known FP16 samples.
 The display test exercises slider callbacks in windowed and fullscreen modes
 and verifies old and new settings using a temporary file.
@@ -406,16 +477,16 @@ in SDR for consistent captures. At checkpoints, `recordReadback` copies the rend
 game buffer into a readback allocation. The CPU waits for the fence before
 mapping it. Additional fixtures upload deterministic boards only during the
 smoke test, then exercise the actual compute shader. They check the third,
-sixth and ninth red apple bonuses, the 25-to-10 shed, the 20-movement delay,
+sixth and ninth white apple bonuses, the 25-to-10 shed, the 20-movement delay,
 gradual decay, solid and edible collisions, repeated sheds, pause, reset and
-apple placement on a full board. The interactive loop never uploads a board.
+apple placement on a full board. The tests also exercise safety blocks, progressive shedding, autosave recovery and the 1,000-step history boundary.
 Speed tests cover the full multiplier range, submillisecond accumulation,
-three moves in one frame, queued turns, pause, collision and shedding at 3.00x.
-The display tests exercise all five sliders, including exact setting reloads,
+fixed intervals after eating, manual turns, pause, collision and shedding at 3.00x.
+The display tests exercise the clickable footer and all five sliders, including exact setting reloads,
 limits, unchanged thumb clicks, delayed saving and dragging across other tracks.
 The two audio tracks also verify that adjusting music preserves the effect volume.
 The optional `--capture` flag writes `ready.ppm`, `playing.ppm`, `paused.ppm`,
-`lost.ppm`, `apples.ppm`, `shed.ppm` and `rotten.ppm` in the launcher's working
+`lost.ppm`, `glow-off.ppm`, `glow-max.ppm`, `levels.ppm`, `points.ppm`, `apples.ppm`, `shed.ppm`, `torn.ppm` and `rotten.ppm` in the launcher's working
 directory beside the executable. The test enables the D3D12 debug layer
 when available.
 

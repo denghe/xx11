@@ -163,6 +163,36 @@ def apple(kind, frame, phase):
     return tile
 
 
+def apple_tree(phase):
+    tree = Image.new("RGBA", (64, 64))
+    draw = ImageDraw.Draw(tree)
+    draw.ellipse((6, 47, 57, 61), "#091e27")
+    draw.ellipse((10, 46, 53, 58), "#286345")
+    draw.polygon([(14, 55), (24, 48), (26, 31), (39, 31), (40, 48),
+                  (50, 55), (36, 54), (31, 58), (27, 54)], "#854137", "#381e31")
+    draw.polygon([(20, 53), (27, 47), (28, 35), (34, 35), (30, 51)], "#ed9950")
+    draw.line([(36, 42), (36, 49), (41, 52)], "#b96139", 2)
+    # Each cluster carries its fruit. The upper branches bend furthest.
+    clusters = [(32, 17, 15), (16, 25, 13), (47, 25, 14),
+                (14, 34, 11), (49, 34, 11), (31, 31, 14)]
+    offsets = []
+    for x, y, r in clusters:
+        sway = sin(phase + (y-17)*0.035)
+        dx = round((47-y)*0.115*sway)
+        dy = round((x-32)*0.055*sway)
+        offsets.append((dx, dy))
+        x, y = x+dx, y+dy
+        draw.ellipse((x-r, y-r, x+r, y+r), "#084237")
+        draw.ellipse((x-r+1, y-r+1, x+r-1, y+r-3), "#168053")
+        draw.ellipse((x-r+2, y-r+1, x+r-4, y+3), "#43bf58")
+        draw.arc((x-r+3, y-r+2, x+r-5, y+3), 193, 268, "#b9ed58", 2)
+    fruit = apple(7, 0, 0).color.resize((12, 12), NEAREST)
+    for branch, x, y in [(0, 25, 5), (1, 8, 19), (2, 42, 16), (5, 25, 26), (4, 46, 31)]:
+        dx, dy = offsets[branch]
+        tree.alpha_composite(fruit, (x+dx, y+dy))
+    return tree
+
+
 def sheets():
     sprites = Image.new("RGBA", (1024, 1024))
     masks = Image.new("RGBA", sprites.size)
@@ -173,6 +203,8 @@ def sheets():
             pos = (64*i, 64*row)
             sprites.paste(tile.color.resize((64, 64), NEAREST), pos)
             masks.paste(tile.mask.resize((64, 64), NEAREST), pos)
+    for i in range(16):
+        sprites.paste(apple_tree(tau*i/16), (64*i, 13*64))
     sprites.save(OUT / "sprites.png")
     masks.save(OUT / "materials.png")
 

@@ -8,15 +8,18 @@ RWStructuredBuffer<uint> cells : register(u1);
 // all cells here. A larger board split across groups would need separate
 // dispatches and resource barriers between phases.
 groupshared uint oldAge[CELL_COUNT];
-groupshared uint operation, newHead, newLength;
-groupshared uint foodSeed, winner, spawnNeeded, skinId, skinSoundCell, anotherStep;
+groupshared uint treeCenter, dropFruit, upgraded;
+groupshared uint operation, newHead, newLength, discarded;
+groupshared uint foodSeed, winner, spawnNeeded, skinId, skinSoundCell;
 static const uint HOLD = 0, RESET = 1, MOVE = 2, GROW = 3, SHED = 4;
 
-// Capture the emitter now, before a later substep moves the head again.
+static const int2 offsets[4] = {int2(1, 0), int2(0, 1), int2(-1, 0), int2(0, -1)};
+
+// Capture the emitter column for each event.
 void EmitSound(uint events, uint cell) {
     game[0].soundEvents |= events;
     for (uint i = 0; i < SOUND_COUNT; ++i)
-        if (events & (1u << i)) game[0].soundColumns[i] = cell % COLS;
+        if (events & (1u << i)) game[0].soundColumns[SoundColumn(i)] = cell % COLS;
 }
 
 // The initial path bends twice. Each cell can derive its own position along
@@ -32,16 +35,22 @@ uint InitialAge(uint cell) {
 
 // Only lane zero writes the game header. It publishes a tiny shared command
 // so the other lanes never have to read its in-flight UAV writes.
-void Decide(RWStructuredBuffer<Game> game, bool firstPass) {
+void Decide(RWStructuredBuffer<Game> game) {
     operation = HOLD;
     spawnNeeded = 0;
+    dropFruit = 0;
+    treeCenter = 0;
     skinSoundCell = CELL_COUNT;
-    anotherStep = 0;
-    if (firstPass) game[0].soundEvents = 0;
-    bool init = firstPass && (frame.actions & ACTION_INIT) != 0;
-    bool reset = firstPass && (frame.actions & ACTION_RESET) != 0;
-    bool space = firstPass && (frame.actions & ACTION_SPACE) != 0;
-    bool blur = firstPass && (frame.actions & ACTION_BLUR) != 0;
+    game[0].soundEvents = 0;
+    bool init = (frame.actions & ACTION_INIT) != 0;
+    bool reset = (frame.actions & ACTION_RESET) != 0;
+    bool space = (frame.actions & ACTION_SPACE) != 0;
+    bool blur = (frame.actions & ACTION_BLUR) != 0;
+    if (init) game[0].safety = 1;
+    if (frame.actions & ACTION_SAFETY) {
+        game[0].safety ^= 1;
+        game[0].blocked = 0;
+    }
     uint mode = init ? READY : game[0].mode;
     bool retry = (mode == WON || mode == LOST) && space && !blur;
     if (init || reset || retry) {
@@ -54,14 +63,20 @@ void Decide(RWStructuredBuffer<Game> game, bool firstPass) {
         game[0].direction = RIGHT;
         game[0].length = INITIAL_LENGTH;
         game[0].appleCount = 1;
+        game[0].moving = 0;
+        game[0].popupCursor = 0;
+        game[0].treeSteps = 0;
+        foodSeed = game[0].seed * 1664525u + 1013904223u;
+        game[0].seed = foodSeed;
+        winner = 0xffffffffu;
         game[0].score = 0;
         game[0].elapsedUnits = 0;
-        game[0].turn1 = NONE;
-        game[0].turn2 = NONE;
+        game[0].undoCount = 0;
+        game[0].blocked = 0;
         game[0].eatenCell = CELL_COUNT;
         game[0].eatenMs = 0;
         game[0].lostMs = 0;
-        game[0].redEaten = 0;
+        game[0].whiteEaten = 0;
         game[0].shedCount = 0;
         EmitSound(retry && !reset ? SOUND_START : reset ? SOUND_RESET : 0, game[0].head);
         operation = RESET;
@@ -81,59 +96,50 @@ void Decide(RWStructuredBuffer<Game> game, bool firstPass) {
     } else if (mode == PAUSED && space) {
         mode = PLAYING;
         EmitSound(SOUND_RESUME, game[0].head);
-    } else if (mode == READY && firstPass && (space || frame.direction != NONE)) {
+    } else if (mode == READY && (space || frame.direction != NONE)) {
         mode = PLAYING;
         EmitSound(SOUND_START, game[0].head);
     }
     game[0].mode = mode;
     if (mode != PLAYING) return;
 
-    // Buffer two quick corners between ticks. Even directions are horizontal
-    // and odd ones are vertical. Testing the most recent queued direction
-    // rejects both repeats and 180-degree reversals before they reach a tick.
-    uint direction = game[0].direction;
-    uint first = game[0].turn1, second = game[0].turn2;
-    uint previous = first == NONE ? direction : first;
-    if (firstPass && frame.direction != NONE && second == NONE && ((previous ^ frame.direction) & 1u)) {
-        if (first == NONE) first = frame.direction;
-        else second = frame.direction;
-    }
-
-    // Fixed-point time preserves 0.1x increments even with 1 ms frames.
-    // A capped 50 ms frame at 3x can need up to three movement passes.
-    uint period = (150 - min(game[0].score, 20u) * 4) * 100;
-    uint speed = uint(clamp(100 + frame.speedOffset, SPEED_MIN, SPEED_MAX));
-    uint elapsed = game[0].elapsedUnits + (firstPass ? min(frame.deltaMs, 50u) * speed : 0);
-    bool tick = elapsed >= period;
-    game[0].elapsedUnits = tick ? elapsed - period : elapsed;
-    if (tick && first != NONE) {
-        direction = first;
-        first = second;
-        second = NONE;
-    }
-    game[0].turn1 = first;
-    game[0].turn2 = second;
-    if (!tick) return;
-
-    static const int2 offsets[4] = {int2(1, 0), int2(0, 1), int2(-1, 0), int2(0, -1)};
-    uint head = game[0].head;
-    int2 next = int2(head % COLS, head / COLS) + offsets[direction];
-    if (any(next < 0) || any(next >= int2(COLS, ROWS))) {
-        game[0].mode = LOST;
-        game[0].lostMs = frame.timeMs;
-        game[0].soundEvents = 0;
-        EmitSound(SOUND_LOST, head);
+    uint held = frame.heldDirection;
+    if (held != game[0].blocked) game[0].blocked = 0;
+    if (!held || held == game[0].blocked || held - 1 == (game[0].direction ^ 2u)) {
+        game[0].moving = 0;
+        game[0].elapsedUnits = 0;
         return;
     }
-    newHead = next.y * COLS + next.x;
+    uint direction = held - 1;
+    uint period = MOVE_PERIOD_MS * 100;
+    uint speed = uint(clamp(100 + frame.speedOffset, SPEED_MIN, SPEED_MAX));
+    uint elapsed = game[0].moving ? game[0].elapsedUnits + min(frame.deltaMs, MAX_FRAME_MS) * speed : period;
+    game[0].moving = 1;
+    bool tick = elapsed >= period;
+    game[0].elapsedUnits = tick ? elapsed - period : elapsed;
+    if (!tick) return;
+
+    uint head = game[0].head;
+    int2 next = int2(head % COLS, head / COLS) + offsets[direction];
+    bool wall = any(next < 0) || any(next >= int2(COLS, ROWS));
+    newHead = wall ? head : next.y * COLS + next.x;
     uint destination = oldAge[newHead];
     uint kind = destination & CELL_KIND_MASK;
-    uint remaining = (destination >> 8) & 255u;
+    uint remaining = Decay(destination);
     // Apply the coming movement's decay before collision, so the first rotten
     // segment is edible on the same step that its countdown expires.
     bool solidSkin = kind == SKIN_CELL && remaining > 1;
     bool liveBody = kind == 0 && destination > 1;
-    if (liveBody || solidSkin) {
+    if (wall || liveBody || solidSkin || kind == TREE_CELL) {
+        if (game[0].safety) {
+            // Latch until the player releases or changes the rejected direction.
+            game[0].blocked = held;
+            game[0].moving = 0;
+            game[0].elapsedUnits = 0;
+            game[0].soundEvents = 0;
+            EmitSound(SOUND_BLOCK, newHead);
+            return;
+        }
         game[0].mode = LOST;
         game[0].lostMs = frame.timeMs;
         game[0].soundEvents = 0;
@@ -141,17 +147,20 @@ void Decide(RWStructuredBuffer<Game> game, bool firstPass) {
         return;
     }
 
-    bool redApple = kind == APPLE_CELL;
-    bool eat = redApple || kind == ROTTEN_CELL || (kind == SKIN_CELL && remaining <= 1);
-    EmitSound(eat ? (redApple ? SOUND_APPLE : SOUND_EAT_SKIN) :
+    game[0].undoCount = min(game[0].undoCount + 1, HISTORY_LIMIT);
+    bool apple = kind == APPLE_CELL;
+    uint level = apple ? destination & 7u : WHITE;
+    bool eat = apple || kind == ROTTEN_CELL || (kind == SKIN_CELL && remaining <= 1);
+    EmitSound(eat ? AppleSound(level) :
         direction != game[0].direction ? SOUND_TURN : SOUND_MOVE, newHead);
     operation = eat ? GROW : MOVE;
     newLength = game[0].length + uint(eat);
-    if (newLength >= SHED_LENGTH) {
+    if (newLength >= ShedLength(game[0].shedCount)) {
         operation = SHED;
+        discarded = newLength - INITIAL_LENGTH;
         newLength = INITIAL_LENGTH;
         game[0].shedCount += 1;
-        skinId = (game[0].shedCount << 16) & SKIN_ID_MASK;
+        skinId = (game[0].shedCount << ID_SHIFT) & SKIN_ID_MASK;
         EmitSound(SOUND_SHED, newHead);
     }
     game[0].head = newHead;
@@ -160,23 +169,38 @@ void Decide(RWStructuredBuffer<Game> game, bool firstPass) {
     if (eat) {
         game[0].eatenCell = newHead;
         game[0].eatenMs = frame.timeMs;
-        uint score = game[0].score + 1;
+        uint score = game[0].score + (1u << level);
         game[0].score = score;
         game[0].best = max(score, game[0].best);
-        if (redApple) {
-            game[0].redEaten += 1;
+        uint slot = game[0].popupCursor % POPUP_COUNT;
+        game[0].popups[slot].cell = newHead;
+        game[0].popups[slot].timeMs = frame.timeMs;
+        game[0].popups[slot].level = level;
+        game[0].popupCursor += 1;
+
+        // Each meal grants one roll, even if it upgrades an existing apple.
+        spawnNeeded = 1;
+        if (apple) {
             game[0].appleCount -= 1;
-            if (game[0].redEaten % 3 == 0) EmitSound(SOUND_BONUS, newHead);
+            if (level == WHITE) {
+                game[0].whiteEaten += 1;
+                if (game[0].whiteEaten % 3 == 0) {
+                    ++spawnNeeded;
+                    EmitSound(SOUND_BONUS, newHead);
+                }
+            }
         }
     }
-    uint target = min(1 + game[0].redEaten / 3, CELL_COUNT);
-    spawnNeeded = target - game[0].appleCount;
-    if (spawnNeeded) {
+    treeCenter = game[0].treeCenter;
+    if (treeCenter && ++game[0].treeSteps == TREE_PERIOD) {
+        game[0].treeSteps = 0;
+        dropFruit = 1;
+    }
+    if (spawnNeeded || dropFruit) {
         foodSeed = game[0].seed * 1664525u + 1013904223u;
         game[0].seed = foodSeed;
         winner = 0xffffffffu;
     }
-    anotherStep = game[0].elapsedUnits >= (150 - min(game[0].score, 20u) * 4) * 100;
 }
 
 // Mix nearby cell IDs into distant priorities. Reserve the low ten bits for
@@ -191,51 +215,97 @@ uint FoodKey(uint cell) {
     return (hash << 10) | cell;
 }
 
+uint TreeDistance(uint cell, uint center) {
+    int2 d = abs(int2(cell % COLS, cell / COLS) - int2(center % COLS, center / COLS));
+    return max(d.x, d.y);
+}
+
+// Capture the original links before any lane replaces a live age with skin.
+uint ShellLinks(uint cell, uint age) {
+    uint links = 0;
+    int2 xy = int2(cell % COLS, cell / COLS);
+    for (uint dir = 0; dir < 4; ++dir) {
+        int2 p = xy + offsets[dir];
+        if (any(p < 0) || any(p >= int2(COLS, ROWS))) continue;
+        uint other = oldAge[p.y * COLS + p.x];
+        // Retain the link to the first live segment as the exposed cut face.
+        if (other && other <= CELL_COUNT && abs(int(other) - int(age)) == 1)
+            links |= 1u << dir;
+    }
+    return links << LINK_SHIFT;
+}
+
 void UpdateCell(uint cell) {
+    bool freshSkin = false;
     if (operation == RESET) {
-        cells[cell] = cell == 7 * COLS + START_X + 5 ? APPLE_CELL : InitialAge(cell);
+        // Keep both fruit rings on the board and clear of the starting
+        // snake and its straight approach to the first apple.
+        uint x = cell % COLS, y = cell / COLS;
+        bool fits = x >= FRUIT_RADIUS && x < COLS - FRUIT_RADIUS &&
+                    y >= FRUIT_RADIUS && y < ROWS - FRUIT_RADIUS;
+        bool clear = x + FRUIT_RADIUS < START_X - 7 || x > START_X + 5 + FRUIT_RADIUS ||
+                     y + FRUIT_RADIUS < 7 || y > 9 + FRUIT_RADIUS;
+        if (fits && clear) InterlockedMin(winner, FoodKey(cell));
+        GroupMemoryBarrierWithGroupSync();
+        uint center = winner & 1023u;
+        if (cell == 0) game[0].treeCenter = center;
+        cells[cell] = TreeDistance(cell, center) <= TREE_RADIUS ? TREE_CELL :
+                      cell == 7 * COLS + START_X + 5 ? APPLE_CELL : InitialAge(cell);
     } else if (operation == MOVE || operation == GROW || operation == SHED) {
         // On a normal tick each age counts down, erasing the tail. Keeping
         // every age unchanged for one tick adds a segment without shifting.
         uint age = oldAge[cell];
         uint kind = age & CELL_KIND_MASK;
         if (kind == SKIN_CELL) {
-            uint remaining = (age >> 8) & 255u;
-            if (remaining == 1 && (age & 255u) == 1) InterlockedMin(skinSoundCell, cell);
-            age = remaining > 1 ? age - 256u : ROTTEN_CELL | (age & (SKIN_ID_MASK | 255u));
+            uint remaining = Decay(age);
+            if (remaining == 1 && (age & SKIN_AGE_MASK) == 1) InterlockedMin(skinSoundCell, cell);
+            age = remaining > 1 ? age - (1u << DECAY_SHIFT) : ROTTEN_CELL | (age & (SKIN_ID_MASK | SKIN_LINK_MASK | SKIN_AGE_MASK));
         } else if (kind == 0 && age > 0) {
             if (operation == MOVE) --age;
             else if (operation == SHED) {
-                uint discarded = SHED_LENGTH - INITIAL_LENGTH;
-                age = age <= discarded ? SKIN_CELL | skinId | ((SKIN_DELAY + age) << 8) | age
+                freshSkin = age <= discarded;
+                age = freshSkin ? SKIN_CELL | skinId | ((SKIN_DELAY + age) << DECAY_SHIFT) | ShellLinks(cell, age) | age
                                        : age - discarded;
             }
         }
         if (cell == newHead) age = newLength;
         cells[cell] = age;
+        if (operation == SHED) GroupMemoryBarrierWithGroupSync();
         oldAge[cell] = age;
     }
 
-    // Refill eaten apples and add one permanent slot per three red apples.
-    // A crowded board can defer a slot until a later movement frees a cell.
+    // Resolve each roll against the preceding result. Protect the entire new
+    // shell from tree drops, replacements and bonuses on the shedding tick.
     GroupMemoryBarrierWithGroupSync();
-    while (spawnNeeded > 0) {
-        if (oldAge[cell] == 0) InterlockedMin(winner, FoodKey(cell));
+    while (dropFruit || spawnNeeded) {
+        bool localFruit = dropFruit != 0;
+        uint value = oldAge[cell], kind = value & CELL_KIND_MASK;
+        bool eligible = value == 0 || kind == APPLE_CELL || (kind == SKIN_CELL && !freshSkin);
+        if (localFruit)
+            eligible = (eligible || kind == ROTTEN_CELL) && TreeDistance(cell, treeCenter) <= FRUIT_RADIUS;
+        if (eligible)
+            InterlockedMin(winner, FoodKey(cell));
         GroupMemoryBarrierWithGroupSync();
         bool found = winner != 0xffffffffu;
         if (found && cell == (winner & 1023u)) {
-            cells[cell] = APPLE_CELL;
-            oldAge[cell] = APPLE_CELL;
+            upgraded = uint(kind == APPLE_CELL);
+            uint level = kind == APPLE_CELL ? min((value & 7u) + 1, RED) :
+                         value == 0 ? WHITE : GREEN;
+            uint apple = APPLE_CELL | level;
+            cells[cell] = apple;
+            oldAge[cell] = apple;
         }
         GroupMemoryBarrierWithGroupSync();
         if (cell == 0) {
+            // A blocked drop expires, even if a global refill is still due.
+            if (localFruit) dropFruit = 0;
+            else spawnNeeded = found ? spawnNeeded - 1 : 0;
             if (found) {
-                game[0].appleCount += 1;
-                --spawnNeeded;
+                if (!upgraded) game[0].appleCount += 1;
                 foodSeed = foodSeed * 1664525u + 1013904223u;
                 game[0].seed = foodSeed;
                 winner = 0xffffffffu;
-            } else spawnNeeded = 0;
+            }
         }
         GroupMemoryBarrierWithGroupSync();
     }
@@ -246,12 +316,7 @@ void UpdateCell(uint cell) {
 void Simulate(uint cell : SV_GroupIndex) {
     if ((frame.actions & ACTION_INIT) == 0) oldAge[cell] = cells[cell];
     GroupMemoryBarrierWithGroupSync();
-    for (uint pass = 0; pass < 3; ++pass) {
-        // Shared commands keep loop exits uniform across the entire group.
-        if (cell == 0) Decide(game, pass == 0);
-        GroupMemoryBarrierWithGroupSync();
-        UpdateCell(cell);
-        GroupMemoryBarrierWithGroupSync();
-        if (!anotherStep) break;
-    }
+    if (cell == 0) Decide(game);
+    GroupMemoryBarrierWithGroupSync();
+    UpdateCell(cell);
 }

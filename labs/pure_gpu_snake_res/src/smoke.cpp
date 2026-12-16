@@ -1,4 +1,5 @@
 #include "gpu.h"
+#include "progress.h"
 #include "capture.h"
 
 #include <DirectXPackedVector.h>
@@ -152,7 +153,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture) {
     const float board = nits(622, 420), head = nits(640, 398);
     const float rim = nits(636, 384), bodyRim = nits(604, 388), glint = nits(814, 396);
     // The wordmark and the footer keycap text apply the 2x UI gain to paper white.
-    const float wordmark = nits(198, 23), footerKey = nits(1175, 760);
+    const float wordmark = nits(198, 23), footerKey = nits(1139, 767);
     std::printf("HDR (nits): board %.2f, head %.1f, head rim %.1f, body rim %.1f, apple %.1f, "
                 "wordmark %.1f, footer %.1f\n",
                 board, head, rim, bodyRim, glint, wordmark, footerKey);
@@ -177,31 +178,36 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture) {
         require(file.good(), "Cannot write HDR PNG");
     } else require(image.savedFile.empty(), "Unexpected JXR without --capture");
 
-    auto checkGains = [&](int scenePercent, int rimPercent) {
+    const float halo = nits(866, 398);
+    auto checkGains = [&](int scenePercent, int glowPercent) {
         Frame adjusted{0, NONE};
         adjusted.brightnessOffset = scenePercent - 100;
-        adjusted.rimBrightnessOffset = rimPercent - 100;
+        adjusted.glowOffset = glowPercent - 100;
         gpu.submit(adjusted, &shot);
         auto scaled = [](float sample, float base, int percent) {
             return std::abs(sample / (base * percent / 100.0f) - 1) < 0.002f;
         };
         require(scaled(nits(622, 420), board, scenePercent) && scaled(nits(640, 398), head, scenePercent) &&
                 scaled(nits(814, 396), glint, scenePercent) && scaled(nits(198, 23), wordmark, scenePercent) &&
-                scaled(nits(1175, 760), footerKey, scenePercent), "Incorrect HDR scene brightness");
-        require(scaled(nits(636, 384), rim, rimPercent) && scaled(nits(604, 388), bodyRim, rimPercent),
+                scaled(nits(1139, 767), footerKey, scenePercent), "Incorrect HDR scene brightness");
+        require(scaled(nits(636, 384), rim, 100) && scaled(nits(604, 388), bodyRim, 100),
                 "Incorrect HDR snake rim brightness");
-        std::printf("HDR scene %d%%, rim %d%% (nits): rim %.1f, apple %.1f\n",
-                    scenePercent, rimPercent, nits(636, 384), nits(814, 396));
+        if (scenePercent == 100 && glowPercent != 100)
+            require(glowPercent == 0 ? nits(866, 398) < halo : nits(866, 398) > halo,
+                    "HDR apple halo radius did not change");
+        std::printf("HDR scene %d%%, apple glow %d%% (nits): rim %.1f, apple %.1f\n",
+                    scenePercent, glowPercent, nits(636, 384), nits(814, 396));
     };
-    for (int x : {SCENE_SLIDER_X, RIM_SLIDER_X}) {
+    for (int x : {SCENE_SLIDER_X, GLOW_SLIDER_X}) {
         // The thumb has a dark center between two bright edges.
         require(nits(x, SLIDER_Y) < 2 && nits(x - 5, SLIDER_Y) > 100 && nits(x + 5, SLIDER_Y) > 100,
-                "Default brightness did not center the slider thumb");
+                "Default display setting did not center the slider thumb");
     }
     checkGains(BRIGHTNESS_MIN, 100);
-    checkGains(100, BRIGHTNESS_MIN);
-    checkGains(BRIGHTNESS_MIN, BRIGHTNESS_MAX);
-    checkGains(BRIGHTNESS_MAX, BRIGHTNESS_MIN);
+    checkGains(100, GLOW_MIN);
+    checkGains(100, GLOW_MAX);
+    checkGains(BRIGHTNESS_MIN, GLOW_MAX);
+    checkGains(BRIGHTNESS_MAX, GLOW_MIN);
 
     // Screenshot tools can take focus. Verify that the header stays bright
     // even when the game dims the playfield in response.
@@ -246,20 +252,181 @@ static void checkImage(const Snapshot& shot, const char* path, bool capture) {
 }
 
 static void checkBoard(const GameState& state) {
-    uint apples = 0, live = 0;
-    bool ages[SHED_LENGTH]{};
+    uint apples = 0, live = 0, trees = 0;
+    bool ages[CELL_COUNT + 1]{};
     for (auto value : state.cells) {
         const uint kind = value & CELL_KIND_MASK;
         if (value && kind == 0) {
-            require(value < SHED_LENGTH && !ages[value], "Invalid or duplicate live segment age");
+            require(value <= CELL_COUNT && !ages[value], "Invalid or duplicate live segment age");
             ages[value] = true;
             ++live;
-        } else if (kind == APPLE_CELL) ++apples;
+        } else if (kind == APPLE_CELL) {
+            ++apples;
+            require((value & 7u) <= RED, "Unknown apple level");
+        } else if (kind == TREE_CELL) ++trees;
         else require(!value || kind == SKIN_CELL || kind == ROTTEN_CELL, "Unknown cell kind");
     }
     require(live == state.header.length && state.cells[state.header.head] == live,
             "Live length disagrees with the grid");
+    require(trees == (state.header.treeCenter ? 9u : 0u),
+            "Tree footprint disagrees with the grid");
     require(apples == state.header.appleCount, "Apple count disagrees with the grid");
+}
+
+// Change only disposable test records through the public LMDB API.
+static void damageTestRecord(const std::filesystem::path& path, uint slot, bool commit) {
+    MDB_env* raw = nullptr;
+    require(!mdb_env_create(&raw), "Cannot create recovery test environment");
+    std::unique_ptr<MDB_env, decltype(&mdb_env_close)> env(raw, mdb_env_close);
+    const auto name = path.u8string();
+    require(!mdb_env_open(raw, reinterpret_cast<const char*>(name.c_str()), MDB_NOSUBDIR, 0600),
+            "Cannot open recovery test environment");
+    MDB_txn* handle = nullptr;
+    require(!mdb_txn_begin(raw, nullptr, 0, &handle), "Cannot start test transaction");
+    std::unique_ptr<MDB_txn, decltype(&mdb_txn_abort)> txn(handle, mdb_txn_abort);
+    MDB_dbi db{};
+    MDB_val key{sizeof(slot), &slot}, data{};
+    require(!mdb_dbi_open(handle, nullptr, 0, &db) && !mdb_get(handle, db, &key, &data) &&
+            data.mv_size == sizeof(ProgressRecord), "Missing test checkpoint or history slot");
+    ProgressRecord damaged;
+    std::memcpy(&damaged, data.mv_data, sizeof(damaged));
+    damaged.checksum ^= 1;
+    data.mv_data = &damaged;
+    require(!mdb_put(handle, db, &key, &data, 0), "Cannot stage test record");
+    if (commit) require(!mdb_txn_commit(txn.release()), "Cannot commit test record");
+}
+
+static void checkRecovery(const std::filesystem::path& database, const std::filesystem::path& legacy,
+                          const std::vector<GameState>& frames) {
+    // Simulate a legacy file with a valid board and one undo step.
+    ProgressRecord records[3]{};
+    records[0].state = frames[1];
+    records[0].next = 1;
+    records[0].serial = 2;
+    records[1].state = records[2].state = frames[0];
+    records[1].serial = 1;
+    for (auto& record : records) record.checksum = record.digest();
+    {
+        std::ofstream file(legacy, std::ios::binary);
+        file.write(reinterpret_cast<const char*>(records), sizeof(records));
+        require(bool(file), "Could not create legacy fixture");
+    }
+    {
+        Progress imported(database);
+        require(imported.load() && !imported.error() && imported.state().header.undoCount == 1 &&
+                imported.state().header.head == frames[1].header.head, "Legacy import failed");
+        imported.observe(frames[2]);
+        require(!imported.error(), "Cannot commit second move after import");
+    }
+    ProgressRecord original[3]{};
+    std::ifstream(legacy, std::ios::binary).read(reinterpret_cast<char*>(original), sizeof(original));
+    require(!std::memcmp(original, records, sizeof(records)), "Import modified the old save");
+
+    // Slot 3 belongs only to the latest move. An abort must preserve it.
+    damageTestRecord(database, 3, false);
+    {
+        Progress intact(database);
+        require(intact.load() && intact.state().header.undoCount == 2 &&
+                intact.state().header.head == frames[2].header.head, "Aborted write became visible");
+    }
+    damageTestRecord(database, 3, true);
+    {
+        Progress fallback(database);
+        require(fallback.load() && fallback.state().header.head == frames[1].header.head &&
+                fallback.state().header.undoCount == 1 && fallback.undo() &&
+                fallback.state().header.head == frames[0].header.head, "Incomplete history was accepted");
+    }
+    damageTestRecord(database, 0, true);
+    {
+        Progress previous(database);
+        require(previous.load() && previous.state().header.head == frames[1].header.head,
+                "Did not recover from a damaged checkpoint");
+    }
+    damageTestRecord(database, 1, true);
+    {
+        Progress rejected(database);
+        require(!rejected.load() && rejected.error(), "Damaged database silently reused stale legacy data");
+        rejected.observe(frames[0]);
+        require(rejected.error() && !rejected.load(), "Unrecoverable save was overwritten");
+    }
+    std::puts("LMDB passed (legacy import, aborted transaction, damaged history, checkpoint fallback, write protection).");
+}
+
+static void checkProgress(Gpu& gpu, bool capture) {
+    wchar_t path[MAX_PATH]{};
+    require(GetTempFileNameW(std::filesystem::temp_directory_path().c_str(), L"sgp", 0, path) != 0,
+            "Cannot allocate a temporary save");
+    const std::filesystem::path database = std::wstring(path) + L".mdb";
+    const std::filesystem::path legacy = std::wstring(path) + L".bin";
+    struct Cleanup {
+        std::filesystem::path temp, database, legacy;
+        ~Cleanup() {
+            DeleteFileW(temp.c_str());
+            DeleteFileW(database.c_str());
+            DeleteFileW((database.wstring() + L"-lock").c_str());
+            DeleteFileW(legacy.c_str());
+        }
+    } cleanup{path, database, legacy};
+
+    std::vector<GameState> frames;
+    gpu.trackProgress();
+
+    gpu.submit({0, NONE, ACTION_INIT, 1234});
+    Frame forward{50, RIGHT};
+    forward.speedOffset = SPEED_MAX - 100;
+    forward.heldDirection = RIGHT + 1;
+    for (uint i = 0; i < 5; ++i) gpu.submit(forward);
+    gpu.drainProgress(frames, true);
+    require(frames.size() == 6, "Lost asynchronous progress frames");
+    checkRecovery(database, legacy, frames);
+    require(DeleteFileW(database.c_str()) && DeleteFileW(legacy.c_str()), "Cannot reset recovery fixtures");
+    Progress progress(database);
+    require(!progress.load() && !progress.error(), "An empty file must start a new session");
+    for (const auto& state : frames) progress.observe(state);
+    require(!progress.error() && progress.state().header.score == 1 && progress.state().header.undoCount == 5,
+            "The first apple was not saved");
+
+    require(progress.load() && progress.state().header.undoCount == 5 &&
+            progress.state().header.safety && !progress.state().header.moving &&
+            !std::memcmp(progress.state().cells, frames.back().cells, sizeof(GameState::cells)),
+            "Restored board or history differs");
+    require(progress.undo() && progress.state().header.undoCount == 4 && !progress.state().header.score &&
+            progress.state().header.best == 1 && progress.state().header.treeSteps == 4, "Cannot undo an apple");
+    gpu.restoreState(progress.state());
+    gpu.submit(forward);
+    std::vector<GameState> replay;
+    gpu.drainProgress(replay, true);
+    require(replay.size() == 1 && replay[0].header.seed == frames.back().header.seed &&
+            !std::memcmp(replay[0].cells, frames.back().cells, sizeof(GameState::cells)),
+            "Replaying a move changed the random drop");
+    Frame turn = forward;
+    turn.direction = UP;
+    turn.heldDirection = UP + 1;
+    turn.hover = 6;
+    gpu.restoreState(progress.state());
+    Snapshot branch{};
+    gpu.submit(turn, &branch);
+    checkImage(branch, "undo-hover.ppm", capture);
+    progress.observe(branch.state);
+    require(progress.load() && progress.state().header.head == frames[4].header.head - COLS &&
+            progress.state().header.undoCount == 5, "Save lost the new branch after undo");
+    require(progress.undo() && progress.state().header.head == frames[4].header.head, "Undo followed an abandoned branch");
+
+    // Reuse two valid boards to exercise wraparound without 1000 presents.
+    progress.observe(frames[0]);
+    for (uint i = 1; i <= HISTORY_LIMIT + 7; ++i) {
+        auto move = frames[1 + (i % 2)];
+        move.header.score = move.header.best = i;
+        progress.observe(move);
+    }
+    require(progress.load() && progress.state().header.undoCount == HISTORY_LIMIT, "History did not wrap");
+    for (uint i = 0; i < HISTORY_LIMIT; ++i)
+        require(progress.undo() && progress.state().header.score == HISTORY_LIMIT + 6 - i,
+                "Incorrect move at the history boundary");
+    require(!progress.undo() && !progress.error(), "History exceeded 1000 steps");
+    progress.observe(frames[1]);
+    require(progress.state().header.undoCount == 1 && progress.undo(), "Undo capacity did not recover");
+    std::puts("Progress passed (autosave, reload, rewind, replay, branch, 1000 steps).");
 }
 
 static void checkRules(Gpu& gpu, bool capture, const std::function<void(const GameState&)>& restore) {
@@ -271,33 +438,28 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         gpu.submit({0, NONE, 0, 0, clock}, &shot);
     };
     auto step = [&](uint direction = NONE) {
-        uint remaining = 150 - std::min(game.score, 20u) * 4 - game.elapsedUnits / 100;
-        while (remaining) {
-            const uint delta = std::min(remaining, 50u);
-            clock += delta;
-            remaining -= delta;
-            gpu.submit({delta, direction, 0, 0, clock}, remaining ? nullptr : &shot);
-            direction = NONE;
-        }
+        Frame movement{50, direction, 0, 0, clock += 50};
+        movement.heldDirection = 1 + (direction == NONE ? game.direction : direction);
+        movement.speedOffset = SPEED_MAX - 100;
+        gpu.submit(movement, &shot);
         checkBoard(shot.state);
         const auto sounds = gpu.takeSoundEvents();
         require(sounds.events == game.soundEvents,
                 "Asynchronous sound delivery lost, duplicated or invented an event");
         for (uint i = 0; i < SOUND_COUNT; ++i) if (sounds.events & (1u << i))
-            require(std::abs(sounds.pans[i] - (2.0f * game.soundColumns[i] / (COLS - 1) - 1)) < .001f,
+            require(std::abs(sounds.pans[i] - (2.0f * game.soundColumns[SoundColumn(i)] / (COLS - 1) - 1)) < .001f,
                     "Asynchronous sound delivery detached an event from its position");
     };
-    auto fixture = [](uint length, uint red) -> GameState {
+    auto fixture = [](uint length, uint white) -> GameState {
         GameState state{};
         auto& g = state.header;
         g.mode = PLAYING;
         g.head = 8 * COLS + 24;
         g.direction = RIGHT;
         g.length = length;
-        g.appleCount = 1 + red / 3;
-        g.score = g.best = g.redEaten = red;
+        g.appleCount = 1 + white / 3;
+        g.score = g.best = g.whiteEaten = white;
         g.seed = 1234;
-        g.turn1 = g.turn2 = NONE;
         g.eatenCell = CELL_COUNT;
         for (uint age = 1; age <= length; ++age) state.cells[g.head - length + age] = age;
         for (uint i = 0; i < g.appleCount; ++i) state.cells[i] = APPLE_CELL;
@@ -313,6 +475,176 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         return std::count_if(std::begin(shot.state.cells), std::end(shot.state.cells),
                              [&](uint value) { return (value & CELL_KIND_MASK) == kind; });
     };
+
+    auto manual = fixture(INITIAL_LENGTH, 0);
+    load(manual);
+    auto hold = [&](uint direction, uint actions = 0) {
+        Frame frame{50, NONE, actions, 0, clock += 50};
+        frame.heldDirection = direction == NONE ? 0 : direction + 1;
+        frame.speedOffset = 50;
+        gpu.submit(frame, &shot);
+    };
+    for (int i = 0; i < 4; ++i) hold(NONE);
+    require(game.head == manual.header.head && !game.elapsedUnits, "Manual movement without a key");
+    hold(RIGHT);
+    hold(RIGHT);
+    require(game.head == manual.header.head + 1 && game.elapsedUnits == 7500, "Manual first step or speed");
+    hold(RIGHT);
+    hold(NONE);
+    hold(NONE);
+    require(game.head == manual.header.head + 2 && !game.elapsedUnits, "Key release did not stop movement");
+    hold(LEFT);
+    require(game.head == manual.header.head + 2, "Manual reverse must be ignored");
+    hold(UP);
+    require(game.head == manual.header.head + 2 - COLS, "Manual turn failed");
+    gpu.takeSoundEvents();
+    std::puts("Manual movement passed (idle, hold, speed, release, reverse, turn).");
+
+    for (uint obstacle : {SKIN_CELL | (2u << DECAY_SHIFT) | 1u, 5u, 0u}) {
+        auto danger = fixture(INITIAL_LENGTH, 0);
+        danger.header.safety = 1;
+        danger.header.treeSteps = 4;
+        if (!obstacle) {
+            for (uint& value : danger.cells) if (value && value < CELL_COUNT) value = 0;
+            danger.header.head = 9 * COLS - 1;
+            for (uint i = 0; i < INITIAL_LENGTH; ++i) danger.cells[danger.header.head - i] = INITIAL_LENGTH - i;
+        } else {
+            if (obstacle == 5) danger.cells[danger.header.head - 5] = 0;
+            danger.cells[danger.header.head + 1] = obstacle;
+        }
+        load(danger);
+        step();
+        require(game.soundEvents == SOUND_BLOCK && game.mode == PLAYING && !game.undoCount &&
+                !std::memcmp(danger.cells, shot.state.cells, sizeof(danger.cells)),
+                "Safety failed to preserve the board at a collision");
+        hold(NONE);
+        hold(RIGHT, ACTION_SAFETY);
+        require(!game.safety && game.mode == LOST && game.soundEvents == SOUND_LOST,
+                "Disabling safety failed to restore fatal collisions");
+        gpu.takeSoundEvents();
+    }
+    std::puts("Safety passed (wall, self, skin, block sound and toggle).");
+
+    auto orchard = fixture(INITIAL_LENGTH, 0);
+    const uint center = orchard.header.treeCenter = 8 * COLS + 26;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            orchard.cells[center + y * COLS + x] = TREE_CELL;
+    orchard.header.treeSteps = 4;
+    load(orchard);
+    step();
+    require(game.mode == LOST && game.treeSteps == 4 && game.appleCount == 1, "Tree collision");
+
+    // Replay the same seed with different contents at the winning location.
+    orchard.header.safety = 1;
+    load(orchard);
+    step();
+    require(game.mode == PLAYING && game.head == orchard.header.head && game.soundEvents == SOUND_BLOCK &&
+            !game.undoCount && game.treeSteps == 4, "Safety failed to block the tree");
+    step();
+    require(!game.soundEvents && game.treeSteps == 4, "Blocked key repeated");
+    step(UP);
+    require(game.head == orchard.header.head - COLS && game.undoCount == 1, "Cannot turn away from obstacle");
+    orchard.header.direction = UP;
+    load(orchard);
+    step();
+    require(game.mode == PLAYING && !game.treeSteps && game.appleCount == 2, "Missing tree drop");
+    uint fruitCell = 1;
+    while (fruitCell < CELL_COUNT && shot.state.cells[fruitCell] != APPLE_CELL) ++fruitCell;
+    require(fruitCell < CELL_COUNT, "Expected a white tree apple");
+    for (uint i = 0; i < 4; ++i) step();
+    require(game.treeSteps == 4 && game.appleCount == 2, "Premature second tree drop");
+    step();
+    require(!game.treeSteps && (game.appleCount == 3 || shot.state.cells[fruitCell] == GREEN_APPLE),
+            "Missing second tree drop");
+    for (uint skin : {SKIN_CELL | (2u << DECAY_SHIFT) | 1u, ROTTEN_CELL | 1u}) {
+        auto state = orchard;
+        state.cells[fruitCell] = skin;
+        load(state);
+        step();
+        require(shot.state.cells[fruitCell] == GREEN_APPLE && game.appleCount == 2,
+                "Tree must turn skin into a green apple");
+    }
+    for (uint level = WHITE; level <= RED; ++level) {
+        auto state = orchard;
+        state.cells[fruitCell] = APPLE_CELL | level;
+        state.header.appleCount = 2;
+        load(state);
+        step();
+        require(shot.state.cells[fruitCell] == (APPLE_CELL | std::min(level + 1, RED)) &&
+                game.appleCount == 2, "Tree upgrade or red cap failed");
+    }
+    std::puts("Apple tree passed (collision, skin, six levels, repeat).");
+
+    // Force the global refill onto the only solid segment, then eat it.
+    auto green = fixture(INITIAL_LENGTH, 1);
+    for (auto& value : green.cells) if (!value) value = ROTTEN_CELL | 1u;
+    green.cells[0] = ROTTEN_CELL | 1u;
+    green.cells[green.header.head + 1] = APPLE_CELL;
+    green.cells[green.header.head + 2] = SKIN_CELL | (10u << DECAY_SHIFT) | 1u;
+    load(green);
+    step();
+    require(shot.state.cells[game.head + 1] == GREEN_APPLE && game.appleCount == 1,
+            "A regular refill on solid skin must become a green apple");
+    auto refill = shot.state;
+    refill.cells[0] = 0;
+    load(refill);
+    step();
+    require(game.score == 4 && game.best == 4 && game.length == INITIAL_LENGTH + 2 &&
+            game.whiteEaten == 2 && game.appleCount == 1 && shot.state.cells[0] == APPLE_CELL &&
+            game.soundEvents == AppleSound(GREEN), "Green apple scoring, bonus or refill failed");
+    auto preview = orchard;
+    preview.cells[0] = 0;
+    for (uint level = WHITE; level <= RED; ++level) {
+        preview.cells[4 * COLS + 9 + 3 * level] = APPLE_CELL | level;
+        auto state = fixture(INITIAL_LENGTH, 0);
+        state.cells[0] = 0;
+        state.cells[state.header.head + 1] = APPLE_CELL | level;
+        load(state);
+        step();
+        require(game.soundEvents == AppleSound(level), "Wrong pickup cue for apple level");
+        const auto& pop = game.popups[0];
+        require(game.score == (1u << level) && game.best == game.score && game.appleCount == 1 &&
+                game.popupCursor == 1 && pop.level == level && pop.cell == game.head &&
+                pop.timeMs == clock && game.whiteEaten == uint(level == WHITE), "Tier score or popup failed");
+    }
+    // Pickups on successive frames must retain separate origins.
+    auto chain = fixture(INITIAL_LENGTH, 20);
+    chain.cells[0] = chain.cells[1] = 0;
+    chain.cells[chain.header.head + 1] = APPLE_CELL | RED;
+    chain.cells[chain.header.head + 2] = APPLE_CELL | BLUE;
+    load(chain);
+    Frame burst{50, NONE, 0, 0, clock += 50};
+    burst.speedOffset = 200;
+    burst.heldDirection = RIGHT + 1;
+    gpu.submit(burst);
+    burst.timeMs = clock += 50;
+    gpu.submit(burst, &shot);
+    require(game.popupCursor == 2 && game.popups[0].cell == game.head - 1 &&
+            game.popups[1].cell == game.head && game.score == 56, "Missing simultaneous score popups");
+    const auto pair = gpu.takeSoundEvents();
+    require(pair.events == (AppleSound(RED) | AppleSound(BLUE)) &&
+            pair.pans[AppleIndex(RED)] < pair.pans[AppleIndex(BLUE)],
+            "Consecutive apple levels lost a cue or its independent position");
+    preview.header.appleCount = 6;
+    load(preview);
+    checkBoard(shot.state);
+    checkImage(shot, "levels.ppm", capture);
+    preview.header.popupCursor = 6;
+    for (uint level = WHITE; level <= RED; ++level)
+        preview.header.popups[level] = {4 * COLS + 9 + 3 * level, level, clock};
+    load(preview);
+    const uint plusX = 46 + 9 * CELL_SIZE + 18 - 9;
+    auto plus = [&](uint y) { return shot.rgba.at(y * CANVAS_W + plusX) & 255; };
+    require(plus(277) > 160, "Missing white score at the pickup");
+    gpu.submit({0, NONE, 0, 0, clock + 240}, &shot);
+    checkImage(shot, "points.ppm", capture);
+    require(plus(244) > 150, "Score did not rise");
+    gpu.submit({0, NONE, 0, 0, clock + 540}, &shot);
+    const uint dim = plus(221);
+    gpu.submit({0, NONE, 0, 0, clock + POPUP_MS}, &shot);
+    require(dim > plus(221) + 10 && dim < 100, "Score did not fade and expire");
+    std::puts("Six apple scores, floating text, overlapping pickups and refills passed.");
 
     // Pause at each board extreme and its center to exercise the GPU-to-audio
     // mapping without requiring movement or a CPU readback of the board in play.
@@ -334,6 +666,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         load(fixture(INITIAL_LENGTH, 20));
         Frame fast{50, NONE, 0, 0, clock};
         fast.speedOffset = 200;
+        fast.heldDirection = RIGHT + 1;
         gpu.submit(fast);
         gpu.submit(fast, &shot);
         const auto sounds = gpu.takeSoundEvents();
@@ -343,30 +676,32 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
                 "Coalesced sound position did not come from the latest submission");
     }
 
-    for (uint red : {0u, 1u, 2u, 4u, 5u, 8u}) {
-        feed(fixture(INITIAL_LENGTH, red));
-        require(game.mode == PLAYING && game.redEaten == red + 1 &&
-                game.appleCount == 1 + (red + 1) / 3 && game.length == INITIAL_LENGTH + 1,
-                "Every third red apple must add a permanent apple");
-        require(game.soundEvents == (SOUND_APPLE | ((red + 1) % 3 == 0 ? SOUND_BONUS : 0)),
+    for (uint white : {0u, 1u, 2u, 4u, 5u, 8u}) {
+        feed(fixture(INITIAL_LENGTH, white));
+        require(game.mode == PLAYING && game.whiteEaten == white + 1 &&
+                game.appleCount == 1 + (white + 1) / 3 && game.length == INITIAL_LENGTH + 1,
+                "Expected an extra roll for every third white apple");
+        require(game.soundEvents == (SOUND_APPLE | ((white + 1) % 3 == 0 ? SOUND_BONUS : 0)),
                 "Apple or third-apple sound missing");
     }
     checkImage(shot, "apples.ppm", capture);
-    std::puts("Apple rules passed (replacement, third, sixth and ninth red apples, free cells).");
+    std::puts("Apple rules passed (replacement, third, sixth and ninth white apples, free cells).");
 
     feed(fixture(SHED_LENGTH - 2, 13));
     require(game.length == SHED_LENGTH - 1 && !game.shedCount && !countKind(SKIN_CELL),
             "Shedding happened before length 25");
     feed(fixture(SHED_LENGTH - 1, 14));
     require(game.mode == PLAYING && game.length == INITIAL_LENGTH && game.shedCount == 1 &&
-            game.redEaten == 15 && game.score == 15 && game.appleCount == 6 &&
+            game.whiteEaten == 15 && game.score == 15 && game.appleCount == 6 &&
             countKind(SKIN_CELL) == SHED_LENGTH - INITIAL_LENGTH && !countKind(ROTTEN_CELL),
             "Length 25 must shed 15 segments and retain the leading 10");
     require(game.soundEvents == (SOUND_APPLE | SOUND_BONUS | SOUND_SHED), "Shedding sound missing");
     for (uint x = 1; x <= SHED_LENGTH - INITIAL_LENGTH; ++x) {
         const uint value = shot.state.cells[8 * COLS + x];
-        require((value & CELL_KIND_MASK) == SKIN_CELL && (value & 255) == x &&
-                ((value >> 8) & 255) == SKIN_DELAY + x, "Wrong shed geometry or decay order");
+        uint links = (x > 1 ? 1u << LEFT : 0) | (1u << RIGHT);
+        require((value & SKIN_LINK_MASK) == (links << LINK_SHIFT) &&
+                (value & CELL_KIND_MASK) == SKIN_CELL && (value & SKIN_AGE_MASK) == x &&
+                Decay(value) == SKIN_DELAY + x, "Wrong shed geometry or decay order");
     }
     for (uint age = 1; age <= INITIAL_LENGTH; ++age)
         require(shot.state.cells[8 * COLS + 15 + age] == age, "Shedding moved the retained body");
@@ -407,95 +742,223 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     require(game.mode == PLAYING && !countKind(SKIN_CELL) && countKind(ROTTEN_CELL) == 15,
             "Every shed segment must eventually become edible");
     checkImage(shot, "rotten.ppm", capture);
+    const uint pearl = shot.rgba.at(434 * CANVAS_W + 316);
+    require((pearl & 255) > 75 && (pearl & 255) == ((pearl >> 8) & 255) &&
+            (pearl & 255) == ((pearl >> 16) & 255), "Edible skin must be white");
     std::puts("Shedding passed (25 to 10, retained path, 20-step delay, gradual decay, pause).");
 
-    for (uint value : {SKIN_CELL | (2u << 8) | 1u, SKIN_CELL | (1u << 8) | 1u, ROTTEN_CELL | 1u}) {
+    // Bite through the middle of a real decayed shell, then inspect both faces.
+    auto cut = fixture(INITIAL_LENGTH, 0);
+    const uint bite = cut.header.head - COLS;
+    for (uint x = 1; x <= 15; ++x)
+        cut.cells[bite - 8 + x] = shot.state.cells[8 * COLS + x];
+    load(cut);
+    step(UP);
+    require(game.head == bite && countKind(ROTTEN_CELL) == 14 &&
+            shot.state.cells[bite-1] == cut.cells[bite-1] && shot.state.cells[bite+1] == cut.cells[bite+1],
+            "Biting the middle changed the adjacent shell shapes");
+    cut.cells[bite] = cut.cells[bite - 2] = 0;
+    const uint isolated = bite - 1;
+    const uint vertical = isolated - 2 * COLS;
+    cut.cells[vertical] = ROTTEN_CELL | ((1u << UP | 1u << DOWN) << LINK_SHIFT) | 4u;
+    cut.cells[vertical+2] = ROTTEN_CELL | ((1u << RIGHT | 1u << DOWN) << LINK_SHIFT) | 5u;
+    load(cut);
+    checkImage(shot, "torn.ppm", capture);
+    auto edgePixels = [&](uint cell, int dx, int dy) {
+        int cx = int((CANVAS_W - COLS * CELL_SIZE) / 2 + (cell % COLS) * CELL_SIZE + CELL_SIZE / 2);
+        int cy = int(128 + (cell / COLS) * CELL_SIZE + CELL_SIZE / 2);
+        uint count = 0;
+        for (int along = 11; along <= 16; ++along)
+            for (int across = -7; across <= 7; ++across) {
+                int x = cx + along * dx + across * dy;
+                int y = cy + along * dy + across * dx;
+                if (((shot.rgba[y * CANVAS_W + x] >> 8) & 255) > 120) ++count;
+            }
+        return count;
+    };
+    require(edgePixels(isolated, -1, 0) > 12 && edgePixels(isolated, 1, 0) > 12 &&
+            edgePixels(bite + 1, -1, 0) > 12 && edgePixels(bite - 3, 1, 0) > 12 &&
+            edgePixels(vertical, 0, -1) > 12 && edgePixels(vertical, 0, 1) > 12 &&
+            edgePixels(vertical + 2, 1, 0) > 12 && edgePixels(vertical + 2, 0, 1) > 12,
+            "Missing torn edges on a split, isolated segment or bend");
+    std::puts("Torn shell passed (middle bite, horizontal, vertical, bend).");
+
+    // Compare the same pixel next to one edible segment and a long shell.
+    auto shell = fixture(INITIAL_LENGTH, 0);
+    const uint middle = 8 * COLS + 8;
+    for (uint i = 1; i <= 15; ++i) {
+        const uint links = (i > 1 ? 1u << LEFT : 0) | (i < 15 ? 1u << RIGHT : 0);
+        shell.cells[8 * COLS + i] = ROTTEN_CELL | (links << LINK_SHIFT) | i;
+    }
+    auto sampleHalo = [&](int radius, const char* name) {
+        Frame frame{0, NONE, 0, 0, 0};
+        frame.glowOffset = radius - 100;
+        gpu.submit(frame, &shot);
+        if (name && capture) checkImage(shot, name, true);
+        return shot.rgba.at(398 * CANVAS_W + 352) & 255;
+    };
+    load(shell);
+    const uint off = sampleHalo(0, "skin-glow-off.ppm");
+    const uint normal = sampleHalo(100, "skin-glow.ppm");
+    const uint joint = shot.rgba.at(398 * CANVAS_W + 370) & 255;
+    require(std::abs(int(joint) - int(normal)) <= 3, "Skin halo dipped at a joint");
+    const uint wide = sampleHalo(200, "skin-glow-max.ppm");
+    require(off < normal && normal < wide, "Edible skin ignored the glow radius");
+    auto single = fixture(INITIAL_LENGTH, 0);
+    single.cells[middle] = shell.cells[middle];
+    load(single);
+    require(std::abs(int(sampleHalo(100, "skin-single.ppm")) - int(normal)) <= 1 &&
+            std::abs(int(sampleHalo(200, nullptr)) - int(wide)) <= 1,
+            "Adjacent skin halos accumulated brightness");
+    single.cells[middle] = SKIN_CELL | (10u << DECAY_SHIFT) | (shell.cells[middle] & (SKIN_LINK_MASK | SKIN_AGE_MASK));
+    load(single);
+    require(sampleHalo(200, nullptr) == off, "Solid skin emitted a food halo");
+    std::puts("Skin glow passed (off, default, double radius, isolated, continuous, solid).");
+
+    for (uint value : {SKIN_CELL | (2u << DECAY_SHIFT) | 1u, SKIN_CELL | (1u << DECAY_SHIFT) | 1u, ROTTEN_CELL | 1u}) {
         auto state = fixture(INITIAL_LENGTH, 2);
         state.cells[state.header.head + 1] = value;
         state.header.shedCount = 1;
         load(state);
         step();
-        if (((value >> 8) & 255) == 2) {
+        if (Decay(value) == 2) {
             require(game.mode == LOST && game.length == INITIAL_LENGTH && game.score == 2 &&
                     shot.state.cells[state.header.head + 1] == value && game.lostMs == clock,
                     "Solid skin must be a fatal obstacle");
             require(game.soundEvents == SOUND_LOST, "Solid skin collision sound missing");
         } else {
             require(game.mode == PLAYING && game.length == INITIAL_LENGTH + 1 && game.score == 3 &&
-                    game.redEaten == 2 && game.appleCount == 1 && !countKind(SKIN_CELL) &&
+                    game.whiteEaten == 2 && game.appleCount == 2 && !countKind(SKIN_CELL) &&
                     !countKind(ROTTEN_CELL) && game.eatenCell == game.head && game.eatenMs == clock,
-                    "Edible skin must grow the snake without increasing the red apple count");
-            require((game.soundEvents & ~SOUND_RIPEN) == SOUND_EAT_SKIN, "Edible skin sound missing");
+                    "Edible skin must grow the snake without increasing the white apple count");
+            require(game.popupCursor == 1 && game.popups[0].level == WHITE &&
+                    game.popups[0].cell == game.head && game.popups[0].timeMs == clock,
+                    "Missing white +1 popup for edible skin");
+            require((game.soundEvents & ~SOUND_RIPEN) == AppleSound(WHITE), "Edible skin must play the white apple cue");
+            if (value == (ROTTEN_CELL | 1u)) {
+                gpu.submit({0, NONE, 0, 0, clock + 240}, &shot);
+                checkImage(shot, "skin-score.ppm", capture);
+            }
         }
     }
-    auto repeated = fixture(SHED_LENGTH - 1, 2);
+    auto afterShed = fixture(SHED_LENGTH - 1, 2);
+    afterShed.header.shedCount = 1;
+    feed(afterShed);
+    require(game.length == 25 && game.shedCount == 1, "Second shed occurred too early");
+    auto repeated = fixture(INITIAL_LENGTH, 2);
+    repeated.header.length = 29;
+    repeated.header.head = 8 * COLS + 29;
+    for (auto& cell : repeated.cells) if (cell && cell < CELL_COUNT) cell = 0;
+    for (uint age = 1; age <= 29; ++age) repeated.cells[8 * COLS + age] = age;
     repeated.cells[repeated.header.head + 1] = ROTTEN_CELL | 1u;
-    repeated.cells[10 * COLS + 30] = SKIN_CELL | (1u << 16) | (30u << 8) | 2u;
+    repeated.cells[10 * COLS + 30] = SKIN_CELL | (1u << ID_SHIFT) | (30u << DECAY_SHIFT) | 2u;
     repeated.header.shedCount = 1;
     load(repeated);
     step();
-    require(game.length == INITIAL_LENGTH && game.shedCount == 2 && game.redEaten == 2 &&
-            game.appleCount == 1 && countKind(SKIN_CELL) == 16 &&
-            (shot.state.cells[8 * COLS + 1] & SKIN_ID_MASK) == (2u << 16) &&
-            shot.state.cells[10 * COLS + 30] == (SKIN_CELL | (1u << 16) | (29u << 8) | 2u),
+    require(game.length == INITIAL_LENGTH && game.shedCount == 2 && game.whiteEaten == 2 &&
+            game.appleCount == 2 && countKind(SKIN_CELL) == 21 &&
+            (shot.state.cells[8 * COLS + 1] & SKIN_ID_MASK) == (2u << ID_SHIFT) &&
+            shot.state.cells[10 * COLS + 30] == (SKIN_CELL | (1u << ID_SHIFT) | (29u << DECAY_SHIFT) | 2u),
             "Eating skin must support repeated shedding and preserve earlier skins");
     gpu.submit({0, NONE, ACTION_RESET, 0, clock}, &shot);
     checkBoard(shot.state);
     require(game.mode == READY && game.length == INITIAL_LENGTH && game.appleCount == 1 &&
-            !game.redEaten && !game.shedCount && !game.score && game.best == 3 &&
+            !game.whiteEaten && !game.shedCount && !game.score && game.best == 3 &&
             !countKind(SKIN_CELL) && !countKind(ROTTEN_CELL), "Reset must clear all new rule state");
 
+    // Exercise ages and decay values beyond eight bits on a serpentine path.
+    for (uint goal : {35u, 275u}) {
+        auto large = fixture(INITIAL_LENGTH, 0);
+        std::fill(std::begin(large.cells), std::end(large.cells), 0u);
+        large.header.shedCount = (goal - SHED_LENGTH) / 5;
+        large.header.length = goal - 1;
+        auto position = [](uint age) {
+            uint y = (age - 1) / COLS, x = (age - 1) % COLS;
+            return y * COLS + (y % 2 ? COLS - 1 - x : x);
+        };
+        large.header.head = position(goal - 1);
+        large.header.direction = position(goal) > large.header.head ? RIGHT : LEFT;
+        for (uint age = 1; age < goal; ++age) large.cells[position(age)] = age;
+        large.cells[position(goal)] = APPLE_CELL;
+        load(large);
+        step();
+        uint discarded = goal - INITIAL_LENGTH;
+        uint last = shot.state.cells[position(discarded)];
+        require(game.length == INITIAL_LENGTH && ShedLength(game.shedCount) == goal + 5 &&
+                countKind(SKIN_CELL) == discarded && (last & SKIN_AGE_MASK) == discarded &&
+                Decay(last) == SKIN_DELAY + discarded, "Progressive shed truncated age or countdown");
+    }
+    std::puts("Progressive shedding passed (25, 30, 35, 275).");
+
+    // The last shed segment turns from above into the retained horizontal body.
+    auto bent = fixture(SHED_LENGTH - 1, 0);
+    for (uint x = 1; x <= 14; ++x) bent.cells[8 * COLS + x] = 0;
+    for (uint x = 2; x <= 15; ++x) bent.cells[7 * COLS + x] = x - 1;
+    feed(bent);
+    const uint corner = shot.state.cells[8 * COLS + 15];
+    require((corner & CELL_KIND_MASK) == SKIN_CELL &&
+            (corner & SKIN_LINK_MASK) == (((1u << UP) | (1u << RIGHT)) << LINK_SHIFT),
+            "The cut face lost the original turn into the retained body");
+    checkImage(shot, "bent-shed.ppm", capture);
+
+    // With a single eligible apple a global refill must upgrade it exactly once.
+    for (uint level = WHITE; level <= RED; ++level) {
+        auto full = fixture(INITIAL_LENGTH, 0);
+        for (auto& value : full.cells) if (!value) value = ROTTEN_CELL | 1u;
+        full.cells[0] = APPLE_CELL | level;
+        load(full);
+        step();
+        require(game.appleCount == 1 && shot.state.cells[0] == (APPLE_CELL | std::min(level + 1, RED)),
+                "Global upgrade or red cap failed");
+    }
+
+    // Reproduce a board full of apples through 15 consecutive meals. The
+    // final pickup and tree drop coincide with the shed.
     auto crowded = fixture(INITIAL_LENGTH, 0);
+    for (auto& value : crowded.cells) if (value && value <= INITIAL_LENGTH) value = 0;
+    crowded.header.head = 8 * COLS + 9;
+    for (uint i = 0; i < INITIAL_LENGTH; ++i) crowded.cells[8 * COLS + i] = i + 1;
+    crowded.header.treeCenter = 6 * COLS + 9;
+    for (int y = 5; y <= 7; ++y)
+        for (int x = 8; x <= 10; ++x) crowded.cells[y * COLS + x] = TREE_CELL;
     for (auto& value : crowded.cells) if (!value) value = APPLE_CELL;
-    crowded.header.appleCount = CELL_COUNT - INITIAL_LENGTH;
-    crowded.header.redEaten = crowded.header.score = crowded.header.best = 3 * (CELL_COUNT - 1);
+    crowded.header.appleCount = CELL_COUNT - INITIAL_LENGTH - 9;
     load(crowded);
-    step();
-    require(game.mode == PLAYING && game.appleCount == CELL_COUNT - INITIAL_LENGTH - 1,
-            "A full board must defer extra apples without overwriting occupied cells");
-    crowded.cells[crowded.header.head + 1] = 0;
-    --crowded.header.appleCount;
-    load(crowded);
-    step();
-    require(game.mode == PLAYING && game.appleCount == CELL_COUNT - INITIAL_LENGTH &&
-            shot.state.cells[crowded.header.head - INITIAL_LENGTH + 1] == APPLE_CELL,
-            "Deferred apples must use a newly vacated tail cell");
-    std::puts("Skin collisions and eating passed (solid, ripe boundary, red count, repeat shed, reset, full board).");
+    for (uint i = 0; i < SHED_LENGTH - INITIAL_LENGTH; ++i) step();
+    require(game.mode == PLAYING && game.shedCount == 1 && countKind(SKIN_CELL) == 15 &&
+            game.appleCount == CELL_COUNT - SHED_LENGTH - 9 && !game.treeSteps,
+            "A crowded board consumed the new shell on the shedding tick");
+    checkImage(shot, "crowded-shed.ppm", capture);
+    std::puts("Global upgrades and crowded shedding passed.");
+    std::puts("Skin collisions and eating passed (solid, ripe boundary, white count, repeat shed, reset, full board).");
 
     auto speedFrame = [&](uint delta, int percent, uint direction = NONE, uint actions = 0) {
         Frame frame{delta, direction, actions, 0, clock += delta};
         frame.speedOffset = percent - 100;
+        frame.heldDirection = (direction == NONE ? game.direction : direction) + 1;
         gpu.submit(frame, &shot);
         checkBoard(shot.state);
     };
     for (int percent : {10, 33, 100, 150, 300}) {
         auto state = fixture(INITIAL_LENGTH, 20);
         load(state);
+        speedFrame(0, percent);
         speedFrame(50, percent);
         speedFrame(50, percent);
         speedFrame(40, percent);
         const uint units = 140 * percent;
-        require(game.mode == PLAYING && game.head == state.header.head + units / 7000 &&
-                game.elapsedUnits == units % 7000, "Speed multiplier or multiple movement passes failed");
+        require(game.mode == PLAYING && game.head == state.header.head + 1 + units / 15000 &&
+                game.elapsedUnits == units % 15000, "Speed multiplier or tick remainder failed");
     }
     auto fractional = fixture(INITIAL_LENGTH, 20);
     load(fractional);
-    for (uint i = 0; i < 700; ++i) {
-        Frame frame{1, NONE, 0, 0, ++clock};
-        frame.speedOffset = SPEED_MIN - 100;
-        gpu.submit(frame, i == 699 ? &shot : nullptr);
-    }
-    checkBoard(shot.state);
-    require(game.head == fractional.header.head + 1 && !game.elapsedUnits,
-            "Submillisecond speed increments were lost");
-    auto queued = fixture(INITIAL_LENGTH, 20);
-    load(queued);
-    speedFrame(0, 300, UP);
-    speedFrame(0, 300, LEFT);
-    speedFrame(50, 300);
-    require(game.mode == PLAYING && game.head == queued.header.head - COLS - 1 &&
-            game.direction == LEFT && game.turn1 == NONE && game.turn2 == NONE,
-            "Fast substeps must consume both queued turns in order");
+    speedFrame(0, 10);
+    for (uint i = 0; i < 10; ++i) speedFrame(1, 10);
+    require(game.elapsedUnits == 100, "Submillisecond speed increments were lost");
+    speedFrame(50, 300, UP);
+    speedFrame(50, 300, LEFT);
+    require(game.head == fractional.header.head - COLS && game.direction == LEFT,
+            "Fast manual turns failed");
     const auto paused = shot.state;
     speedFrame(50, 10, NONE, ACTION_SPACE);
     speedFrame(50, 300);
@@ -505,12 +968,26 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     require(game.mode == PLAYING && game.head == paused.header.head &&
             game.elapsedUnits == paused.header.elapsedUnits, "Resume discarded fractional simulation time");
 
-    auto threeSteps = fixture(INITIAL_LENGTH, 20);
-    threeSteps.header.elapsedUnits = 6900;
-    load(threeSteps);
-    speedFrame(50, 300);
-    require(game.head == threeSteps.header.head + 3 && game.elapsedUnits == 900,
-            "Fast frames must handle up to three steps and retain their remainder");
+    // A red apple used to shorten the next interval from 150 ms to 70 ms.
+    {
+        auto apple = fixture(INITIAL_LENGTH, 0);
+        apple.cells[0] = 0;
+        apple.cells[apple.header.head + 1] = APPLE_CELL | RED;
+        load(apple);
+        auto advanceHeld = [&](uint ms) {
+            Frame frame{ms, RIGHT, 0, 0, clock += ms};
+            frame.heldDirection = RIGHT + 1;
+            gpu.submit(frame, &shot);
+        };
+        advanceHeld(50);
+        require(game.score == 32 && game.head == apple.header.head + 1, "Red apple pickup failed");
+        advanceHeld(50);
+        advanceHeld(50);
+        advanceHeld(49);
+        require(game.head == apple.header.head + 1 && game.elapsedUnits == 14900, "Apple accelerated movement");
+        advanceHeld(1);
+        require(game.head == apple.header.head + 2 && !game.elapsedUnits, "Wrong tick interval after eating");
+    }
     auto collision = fixture(INITIAL_LENGTH, 20);
     for (auto& value : collision.cells) if (value && !(value & CELL_KIND_MASK)) value = 0;
     collision.header.head = 8 * COLS + COLS - 2;
@@ -518,22 +995,22 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         collision.cells[collision.header.head - INITIAL_LENGTH + age] = age;
     load(collision);
     speedFrame(50, 300);
+    speedFrame(50, 300);
     require(game.mode == LOST && game.head == collision.header.head + 1 && game.soundEvents == SOUND_LOST,
-            "Fast substeps skipped a wall or kept moving after collision");
+            "Fast frames skipped a wall or kept moving after collision");
     auto fastShed = fixture(SHED_LENGTH - 1, 20);
     fastShed.cells[0] = 0;
     fastShed.cells[fastShed.header.head + 1] = APPLE_CELL;
     load(fastShed);
     speedFrame(50, 300);
+    require((game.soundEvents & SOUND_SHED) && game.soundColumns[3] == game.head % COLS &&
+            game.soundColumns[5] == game.soundColumns[3], "Missing eating or shedding sound");
+    speedFrame(50, 300);
     require(game.mode == PLAYING && game.head == fastShed.header.head + 2 &&
             game.length == INITIAL_LENGTH && game.shedCount == 1 && countKind(SKIN_CELL) == 15 &&
-            ((shot.state.cells[8 * COLS + 1] >> 8) & 255) == SKIN_DELAY &&
-            (game.soundEvents & SOUND_SHED), "Fast substeps skipped growth, shedding or skin aging");
-    require(game.soundColumns[3] == (fastShed.header.head + 1) % COLS &&
-            game.soundColumns[5] == game.soundColumns[3] &&
-            game.soundColumns[1] == game.head % COLS,
-            "Later substeps moved the earlier eating or shedding sound");
-    std::puts("Speed passed (0.10x to 3.00x, fractional time, three substeps, queued turns, pause, collisions, shedding).");
+            Decay(shot.state.cells[8 * COLS + 1]) == SKIN_DELAY &&
+            game.soundColumns[1] == game.head % COLS, "Fast movement skipped growth, shedding or skin aging");
+    std::puts("Speed passed (fixed interval after eating, 0.10x to 3.00x, manual turns, pause, collisions, shedding).");
 }
 
 void smokeTest(Gpu& gpu, bool capture) {
@@ -547,10 +1024,14 @@ void smokeTest(Gpu& gpu, bool capture) {
     uint timeMs = 0;
     // Send one input edge, then let the shader run with a deterministic clock.
     // Read back only the last frame of each sequence to avoid extra fence waits.
+    uint held = NONE;
     auto advance = [&](uint frames, uint direction = NONE, uint actions = 0) {
+        if (actions) held = NONE;
+        if (direction != NONE) held = direction;
         for (uint i = 0; i < frames; ++i) {
             timeMs += 50;
             Frame input{50, i ? NONE : direction, i ? 0u : actions, 1234, timeMs};
+            input.heldDirection = held == NONE ? 0 : held + 1;
             input.fps = 1000 / input.deltaMs; // Fixed 50 ms frames in this test.
             gpu.submit(input, i + 1 == frames ? &shot : nullptr);
         }
@@ -580,7 +1061,6 @@ void smokeTest(Gpu& gpu, bool capture) {
     // At 100% the SDR calibration must match the HDR reference's display-referred
     // contrast. The old absolute 219%/20% gains washed the scene out and
     // turned the snake rim dark.
-    const uint brightBoard = shot.rgba.at(420 * CANVAS_W + 622);
     Frame neutral{0, NONE};
     gpu.submit(neutral, &shot);
     const uint neutralBoard = shot.rgba.at(420 * CANVAS_W + 622);
@@ -592,15 +1072,20 @@ void smokeTest(Gpu& gpu, bool capture) {
     require((neutralRim & 255) > 180, "SDR snake rim is too dark at 100%");
     require((neutralWordmark & 0x00ffffff) != 0x00ffffff, "SDR chrome clips to white");
     require(((neutralFooter >> 8) & 255) < 230, "SDR footer text clips to white");
-    require((neutralApple & 255) > 180 && ((neutralApple >> 8) & 255) < 100,
+    require((neutralApple & 255) > 150 && ((neutralApple >> 8) & 255) > 150,
             "SDR apple highlight is too dark");
-    Frame dimRim{0, NONE};
-    dimRim.brightnessOffset = BRIGHTNESS_MAX - 100;
-    dimRim.rimBrightnessOffset = BRIGHTNESS_MIN - 100;
-    gpu.submit(dimRim, &shot);
-    require(shot.rgba.at(420 * CANVAS_W + 622) == brightBoard &&
-            (shot.rgba.at(384 * CANVAS_W + 636) & 255) < (fixedRim & 255),
-            "SDR rim slider failed to isolate the scene");
+    const uint halo = shot.rgba.at(398 * CANVAS_W + 866) & 255;
+    for (int radius : {GLOW_MIN, GLOW_MAX}) {
+        Frame glow{0, NONE};
+        glow.glowOffset = radius - 100;
+        gpu.submit(glow, &shot);
+        const uint changed = shot.rgba.at(398 * CANVAS_W + 866) & 255;
+        require((radius == 0 ? changed < halo : changed > halo) &&
+                shot.rgba.at(396 * CANVAS_W + 822) == neutralApple &&
+                shot.rgba.at(384 * CANVAS_W + 636) == neutralRim,
+                "SDR halo radius or isolation failed");
+        checkImage(shot, radius == 0 ? "glow-off.ppm" : "glow-max.ppm", capture);
+    }
     // Hold the simulation still and sample a blink and the apple bob.
     // Count the moving apple's opaque white reflection to exclude its glow.
     gpu.submit(neutral, &shot);
@@ -623,16 +1108,24 @@ void smokeTest(Gpu& gpu, bool capture) {
             changes(604, 398) > 0 && changes(388, 470) > 10, "Stationary atlas animation failed");
     require(still[43 * CANVAS_W + 278] == shot.rgba[43 * CANVAS_W + 278],
             "Unexpected change to the font during animation");
-    std::puts("Sprite animation passed (head, body, tail, apple).");
+    const uint treeX = (CANVAS_W - COLS * CELL_SIZE) / 2 + (game.treeCenter % COLS) * CELL_SIZE + CELL_SIZE / 2;
+    const uint treeY = 128 + (game.treeCenter / COLS) * CELL_SIZE + CELL_SIZE / 2;
+    require(changes(treeX, treeY - CELL_SIZE / 2) > 100, "Tree canopy did not sway");
+    std::puts("Sprite animation passed (head, body, tail, apple, tree canopy).");
     advance(1, NONE, ACTION_CHECK_DISPLAY);
     require(game.mode == READY && game.head == cell(16, 7) && game.length == 10 &&
             shot.state.cells[cell(9, 9)] == 1 && game.appleCount == 1 &&
             shot.state.cells[cell(21, 7)] == APPLE_CELL, "Initial state");
+    checkBoard(shot.state);
+    const int tx = game.treeCenter % COLS, ty = game.treeCenter / COLS;
+    require(tx >= 3 && tx < int(COLS) - 3 && ty >= 3 && ty < int(ROWS) - 3 &&
+            (tx < 6 || tx > 24 || ty < 4 || ty > 12), "Unsafe initial tree placement");
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x)
+            require(shot.state.cells[game.treeCenter + y * COLS + x] == TREE_CELL, "Tree footprint");
     checkImage(shot, "ready.ppm", capture);
-    // Sample the first row of the F and both digits in the "FPS 20" readout.
-    const auto* footer = shot.rgba.data() + 778 * CANVAS_W;
-    require(footer[40] != footer[0] && footer[88] != footer[0] && footer[100] == footer[88] &&
-            footer[112] == footer[0], "Unexpected FPS readout");
+    require(FooterHit(325, 730) == 5 && FooterHit(412, 730) == 5 && FooterHit(690, 730) == 6,
+            "Footer key or label hit testing failed");
     const auto* row = shot.rgba.data() + CANVAS_W * (CANVAS_H / 2);
     for (uint x = 0; x < 40; ++x)
         require(row[x] == row[0] && row[CANVAS_W - 1 - x] == row[0], "Unexpected side margin");
@@ -640,21 +1133,31 @@ void smokeTest(Gpu& gpu, bool capture) {
     if (capture) checkSavedPng(shot);
 
     gpu.takeSoundEvents();
-    advance(1, NONE, ACTION_SPACE);
+    require(game.safety && !game.undoCount, "Expected safety by default");
+    advance(1, NONE, ACTION_SPACE | ACTION_SAFETY);
     require(game.soundEvents == SOUND_START && gpu.takeSoundEvents().events == SOUND_START, "Start sound missing");
-    advance(2, LEFT);
+    advance(1, RIGHT);
     require(game.mode == PLAYING && game.head == cell(17, 7) && shot.state.cells[cell(9, 9)] == 0,
             "First tick or reverse rejection");
     require(game.soundEvents == SOUND_MOVE && gpu.takeSoundEvents().events == SOUND_MOVE,
             "Moving or rejecting a reverse produced the wrong sound");
-    advance(12);
+    advance(9);
+    require(game.treeSteps == 4 && game.appleCount == 1, "Premature tree drop");
+    advance(3);
     require(game.head == cell(21, 7) && game.length == 11 && game.score == 1 && game.best == 1,
             "Eating and scoring");
     require(game.eatenCell == game.head && game.eatenMs == timeMs, "Missing eating animation event");
     require(game.soundEvents == SOUND_APPLE, "Apple sound missing");
-    require(game.redEaten == 1 && game.appleCount == 1 &&
-            std::count(std::begin(shot.state.cells), std::end(shot.state.cells), APPLE_CELL) == 1,
+    checkBoard(shot.state);
+    require(game.whiteEaten == 1 && game.appleCount == 2 && !game.treeSteps &&
+            std::count(std::begin(shot.state.cells), std::end(shot.state.cells), APPLE_CELL) == 2,
             "Food must respawn on a free cell");
+    bool nearTree = false;
+    for (uint i = 0; i < CELL_COUNT; ++i) if (shot.state.cells[i] == APPLE_CELL) {
+        int distance = std::max(std::abs(int(i % COLS) - tx), std::abs(int(i / COLS) - ty));
+        nearTree |= distance == 2 || distance == 3;
+    }
+    require(nearTree, "Missing fruit in the tree rings");
     checkImage(shot, "playing.ppm", capture);
 
     gpu.takeSoundEvents();
@@ -669,16 +1172,16 @@ void smokeTest(Gpu& gpu, bool capture) {
     require(game.mode == PAUSED && game.head == cell(21, 7), "Focus loss");
     require(!game.soundEvents && gpu.takeSoundEvents().events == SOUND_PAUSE, "Focus loss sound missing or repeated");
     advance(1, NONE, ACTION_RESET);
-    require(game.mode == READY && game.score == 0 && game.best == 1, "Reset and high score");
+    checkBoard(shot.state);
+    require(game.mode == READY && game.score == 0 && game.best == 1 && game.treeCenter &&
+            !game.treeSteps && game.appleCount == 1, "Reset and high score");
     require(game.soundEvents == SOUND_RESET && gpu.takeSoundEvents().events == SOUND_RESET, "Reset sound missing");
 
-    // Both turns arrive before the first 150 ms tick. They must execute in order.
+    // Switch directions after the initial manual step. They must execute in order.
     advance(1, UP);
-    advance(2, LEFT);
-    require(game.head == cell(16, 6), "First queued turn");
-    require(game.soundEvents == SOUND_TURN, "Executed turn sound missing");
-    advance(3);
-    require(game.head == cell(15, 6), "Second queued turn");
+    require(game.head == cell(16, 6) && (game.soundEvents & SOUND_TURN), "First manual turn");
+    advance(3, LEFT);
+    require(game.head == cell(15, 6) && game.soundEvents == SOUND_TURN, "Second manual turn");
     advance(3, DOWN);
     require(game.mode == LOST && game.lostMs == timeMs, "Self collision or missing death animation");
     require(game.soundEvents == SOUND_LOST, "Self collision sound missing");
@@ -688,7 +1191,7 @@ void smokeTest(Gpu& gpu, bool capture) {
             game.lostMs == 0, "Restart after loss");
     require(game.soundEvents == SOUND_START, "Retry sound missing");
     gpu.takeSoundEvents();
-    advance(24, UP);
+    advance(22, UP);
     require(game.mode == LOST, "Wall collision");
     require(game.soundEvents == SOUND_LOST && gpu.takeSoundEvents().events == (SOUND_TURN | SOUND_MOVE | SOUND_LOST),
             "Wall collision sound missing");
@@ -711,7 +1214,8 @@ void smokeTest(Gpu& gpu, bool capture) {
     advance(3);
     require(game.mode == LOST && game.head == cell(COLS - 1, 7), "Right wall collision");
     std::puts("GPU smoke passed (rendering, movement, growth, pause, restart, collisions).");
-    checkRules(gpu, capture, [&](const GameState& fixture) { gpu.restoreTestState(fixture); });
+    checkRules(gpu, capture, [&](const GameState& fixture) { gpu.restoreState(fixture); });
+    checkProgress(gpu, capture);
     std::puts("GPU sound events passed (start, move, turn, apple, bonus, shed, ripen, eat skin, pause, resume, reset, loss, async delivery).");
 }
 

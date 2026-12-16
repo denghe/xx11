@@ -15,9 +15,18 @@ bool Text(float2 p, float scale, const uint letters[N]) {
 }
 
 bool Number(float2 p, uint value) {
-    p /= 4;
-    if (any(p < 0) || p.x >= 18 || p.y >= 7) return false;
+    // Keep the original three-digit spacing and fit longer scores in the HUD.
+    uint digits = 3;
+    uint divisor = 100;
+    while (value / divisor >= 10) {
+        ++digits;
+        divisor *= 10;
+    }
+    float scale = min(4.0, 80.0 / (digits * 6));
+    p.y -= floor((28 - 7 * scale) * 0.5);
+    p /= scale;
+    if (any(p < 0) || p.x >= digits * 6 || p.y >= 7) return false;
     uint2 pixel = uint2(p);
-    uint divisor = pixel.x < 6 ? 100 : (pixel.x < 12 ? 10 : 1);
+    for (uint i = 0; i < pixel.x / 6; ++i) divisor /= 10;
     return Glyph(48 + (value / divisor) % 10, uint2(pixel.x % 6, pixel.y));
 }

@@ -16,7 +16,7 @@ using Microsoft::WRL::ComPtr;
 bool verifyTestDesktop();
 std::filesystem::path executablePath();
 
-// Only smoke tests request a board snapshot. Play reads sound events and columns.
+// Pixel readback is only used by smoke tests.
 struct Snapshot {
     GameState state;
     std::vector<uint> rgba;
@@ -37,12 +37,16 @@ public:
     void enableSoundEvents();
 #ifndef SNAKE_RES_BASELINE
     SoundEvents takeSoundEvents();
+    void trackProgress() { wait(submitted); collectReady(); tracking = true; }
+    void drainProgress(std::vector<GameState>& output, bool sync);
+    void restoreState(const GameState& state);
 #endif
 
 private:
     friend void smokeTest(Gpu& gpu, bool capture);
-    // Deterministic smoke fixtures only; interactive play never uploads a board.
-    void restoreTestState(const GameState& fixture);
+#ifdef SNAKE_RES_BASELINE
+    void restoreState(const GameState& state);
+#endif
     void createDevice(bool validate);
     void createSwapChain(HWND window);
     void updateOutput(const Frame& frame);
@@ -75,6 +79,9 @@ private:
     ComPtr<ID3D12Fence> fence;
     UINT64 submitted = 0;
 #ifndef SNAKE_RES_BASELINE
+    bool tracking = false;
+    std::vector<GameState> progress;
+    void collectReady();
     SoundEvents pendingSounds;
     UINT64 pendingSoundTimes[SOUND_COUNT]{};
 #endif

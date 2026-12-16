@@ -49,23 +49,43 @@ Samples synth(std::initializer_list<Note> notes) {
 }
 
 std::array<Samples, SOUND_COUNT> makeBank() {
-    // The order follows the bit positions of SOUND_START through SOUND_LOST.
+    // Higher tiers compress the attack rhythm and extend the final flourish.
+    // Slot 3 plays for both white apples and edible skin. Slot 7 plays for green.
     return {
         synth({{392, 392, .08f, .26f}, {523.25f, 523.25f, .08f, .26f}, {783.99f, 880, .17f, .27f}}),
         synth({{150, 100, .025f, .045f, .18f}}),
         synth({{420, 620, .045f, .10f}}),
-        synth({{620, 980, .065f, .27f}, {1046.5f, 1318.5f, .10f, .23f}}),
+        synth({{392, 523.25f, .065f, .23f}, {659.25f, 659.25f, .075f, .19f}}),
         synth({{659.25f, 659.25f, .07f, .26f}, {783.99f, 783.99f, .07f, .26f},
                {1046.5f, 1046.5f, .07f, .26f}, {1568, 1568, .17f, .22f}}),
         synth({{170, 510, .14f, .25f, .55f}, {523.25f, 783.99f, .09f, .24f, .15f},
                {1046.5f, 1046.5f, .09f, .24f}, {1568, 1760, .20f, .22f}}),
         synth({{280, 560, .045f, .12f, .50f}, {720, 1080, .08f, .12f, .30f}}),
-        synth({{240, 400, .06f, .23f, .40f}, {460, 760, .09f, .22f, .25f}}),
+        // Green: a springy major triad.
+        synth({{493.88f, 523.25f, .055f, .24f}, {659.25f, 659.25f, .055f, .22f},
+               {783.99f, 830.61f, .082f, .19f}}),
         synth({{660, 660, .075f, .18f}, {440, 440, .13f, .17f}}),
         synth({{440, 440, .06f, .18f}, {660, 660, .12f, .19f}}),
         synth({{620, 460, .06f, .20f}, {380, 260, .12f, .18f}}),
         synth({{160, 70, .15f, .30f, .65f}, {392, 294, .13f, .24f},
-               {261.63f, 196, .15f, .23f}, {196, 65, .30f, .22f, .12f}})
+               {261.63f, 196, .15f, .23f}, {196, 65, .30f, .22f, .12f}}),
+        synth({{310, 160, .055f, .23f, .5f}, {210, 115, .085f, .20f, .4f}}),
+        // Blue: climb through the octave.
+        synth({{523.25f, 587.33f, .046f, .25f}, {659.25f, 659.25f, .046f, .23f},
+               {783.99f, 783.99f, .046f, .22f}, {1046.5f, 1046.5f, .09f, .20f}}),
+        // Purple: a faster ascent with a lifted ninth.
+        synth({{587.33f, 659.25f, .040f, .25f}, {783.99f, 783.99f, .040f, .23f},
+               {987.77f, 987.77f, .040f, .22f}, {1174.66f, 1174.66f, .040f, .21f},
+               {1318.51f, 1318.51f, .105f, .19f}}),
+        // Orange: leap up, dip back, then resolve above the octave.
+        synth({{659.25f, 783.99f, .035f, .26f}, {987.77f, 987.77f, .035f, .24f},
+               {1174.66f, 1174.66f, .035f, .23f}, {1567.98f, 1567.98f, .035f, .20f},
+               {1174.66f, 1174.66f, .035f, .22f}, {1567.98f, 1760, .125f, .19f}}),
+        // Red: a double run with a high C finish.
+        synth({{783.99f, 880, .030f, .26f}, {1046.5f, 1046.5f, .030f, .24f},
+               {1318.51f, 1318.51f, .030f, .22f}, {1567.98f, 1567.98f, .030f, .21f},
+               {1046.5f, 1174.66f, .030f, .24f}, {1318.51f, 1318.51f, .030f, .22f},
+               {1567.98f, 1760, .044f, .21f}, {2093, 2093, .145f, .17f}})
     };
 }
 
@@ -143,8 +163,8 @@ uint selectSounds(uint events) {
     if (events & SOUND_LOST) return SOUND_LOST;
     if (events & SOUND_RESET) return SOUND_RESET;
     if (events & SOUND_PAUSE) return SOUND_PAUSE;
-    if (events & SOUND_SHED) events &= ~(SOUND_APPLE | SOUND_BONUS | SOUND_EAT_SKIN | SOUND_RIPEN);
-    else if (events & SOUND_BONUS) events &= ~SOUND_APPLE;
+    // Preserve the pickup melody when a bonus or shed lands on the same tick.
+    if (events & SOUND_SHED) events &= ~(SOUND_BONUS | SOUND_RIPEN);
     if (events & ~(SOUND_MOVE | SOUND_TURN)) events &= ~(SOUND_MOVE | SOUND_TURN);
     else if (events & SOUND_TURN) events &= ~SOUND_MOVE;
     return events;
@@ -160,7 +180,7 @@ std::array<float, 2> panGains(float pan) {
 struct Audio::Impl {
     std::array<Samples, SOUND_COUNT> bank = makeBank();
     Samples music = makeMusic();
-    std::array<IXAudio2SourceVoice*, 16> voices{};
+    std::array<IXAudio2SourceVoice*, SOUND_COUNT> voices{};
     IXAudio2SubmixVoice* effectsBus = nullptr;
     IXAudio2SourceVoice* musicVoice = nullptr;
     IXAudio2* engine = nullptr;
@@ -339,8 +359,20 @@ void smokeAudio() {
         require(samples.front() == 0 && std::abs(int(samples.back())) < 100 &&
                 std::sqrt(energy / samples.size()) > 100, "Silent effect or discontinuous envelope");
     }
-    require(selectSounds(SOUND_APPLE | SOUND_BONUS | SOUND_SHED | SOUND_MOVE) == SOUND_SHED &&
-            selectSounds(SOUND_APPLE | SOUND_BONUS) == SOUND_BONUS &&
+    size_t previousLength = 0;
+    double previousPitch = 0;
+    for (uint level = WHITE; level <= RED; ++level) {
+        const auto& cue = audio.impl->bank[AppleIndex(level)];
+        uint crossings = 0;
+        for (size_t i = 1; i < cue.size(); ++i)
+            if (cue[i - 1] <= 0 && cue[i] > 0) ++crossings;
+        double pitch = double(crossings) * sampleRate / cue.size();
+        require(cue.size() > previousLength && pitch > previousPitch, "Pickup progression lost its lift");
+        previousLength = cue.size();
+        previousPitch = pitch;
+    }
+    require(selectSounds(SOUND_APPLE | SOUND_BONUS | SOUND_SHED | SOUND_MOVE) == (SOUND_SHED | SOUND_APPLE) &&
+            selectSounds(SOUND_APPLE | SOUND_BONUS) == (SOUND_APPLE | SOUND_BONUS) &&
             selectSounds(SOUND_LOST | SOUND_MOVE) == SOUND_LOST &&
             selectSounds(SOUND_TURN | SOUND_MOVE) == SOUND_TURN,
             "Overlapping sound priority failed");
@@ -475,7 +507,7 @@ void smokeAudio() {
         require(audio.impl->submitted == submitted + 1, "Unmuting did not restore playback");
         audio.impl->master->GetVolume(&volume);
         require(volume == 0, "Unmuting a silent test enabled speakers");
-        std::puts("Audio smoke passed (12 effects, stereo panning, voice reuse, original music, continuous loop, independent volumes, mute/resume, silent output).");
+        std::puts("Audio smoke passed (17 effects, six rising apple cues, stereo panning, voice reuse, original music, continuous loop, independent volumes, mute/resume, silent output).");
     } else std::puts("Audio synthesis passed; output device unavailable, playback test skipped.");
 }
 

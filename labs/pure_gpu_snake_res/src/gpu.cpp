@@ -420,7 +420,7 @@ void Gpu::submit(Frame frame, Snapshot* snapshot) {
     Slot& slot = slots[swapChain->GetCurrentBackBufferIndex()];
     wait(slot.done);
 #ifndef SNAKE_RES_BASELINE
-    collectSoundEvents(slot);
+    collectReady();
 #endif
     check(slot.allocator->Reset());
     check(commands->Reset(slot.allocator.Get(), simulate.Get()));
@@ -464,8 +464,7 @@ void Gpu::submit(Frame frame, Snapshot* snapshot) {
     if (slot.soundReadback) {
         if (!snapshot) transition(commands.Get(), state.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
                                   D3D12_RESOURCE_STATE_COPY_SOURCE);
-        commands->CopyBufferRegion(slot.soundReadback.Get(), 0, state.Get(), offsetof(Game, soundEvents),
-                                  (1 + SOUND_COUNT) * sizeof(uint));
+        commands->CopyBufferRegion(slot.soundReadback.Get(), 0, state.Get(), 0, sizeof(GameState));
         slot.soundPending = true;
     }
 #endif
@@ -504,7 +503,7 @@ void Gpu::submit(Frame frame, Snapshot* snapshot) {
     readback->Unmap(0, &noWrites);
 }
 
-void Gpu::restoreTestState(const GameState& fixture) {
+void Gpu::restoreState(const GameState& fixture) {
     wait(submitted);
 #ifndef SNAKE_RES_BASELINE
     takeSoundEvents();
@@ -532,9 +531,9 @@ void Gpu::restoreTestState(const GameState& fixture) {
 void Gpu::enableSoundEvents() {
     for (auto& slot : slots) {
         if (!slot.soundReadback) {
-            slot.soundReadback = buffer(device.Get(), (1 + SOUND_COUNT) * sizeof(uint), D3D12_HEAP_TYPE_READBACK,
+            slot.soundReadback = buffer(device.Get(), sizeof(GameState), D3D12_HEAP_TYPE_READBACK,
                                         D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE);
-            check(slot.soundReadback->SetName(L"Snake sound events"));
+            check(slot.soundReadback->SetName(L"Snake progress and sound events"));
         }
     }
 }
@@ -542,13 +541,16 @@ void Gpu::enableSoundEvents() {
 void Gpu::collectSoundEvents(Slot& slot) {
     if (!slot.soundPending) return;
     void* bytes = nullptr;
-    D3D12_RANGE range{0, (1 + SOUND_COUNT) * sizeof(uint)};
+    D3D12_RANGE range{0, sizeof(GameState)};
     check(slot.soundReadback->Map(0, &range, &bytes));
-    const auto* words = static_cast<const uint*>(bytes);
-    pendingSounds.events |= words[0];
+    GameState completed;
+    std::memcpy(&completed, bytes, sizeof(completed));
+    if (tracking) progress.push_back(completed);
+    const auto& header = completed.header;
+    pendingSounds.events |= header.soundEvents;
     for (uint i = 0; i < SOUND_COUNT; ++i) {
-        if ((words[0] & (1u << i)) && slot.done >= pendingSoundTimes[i]) {
-            pendingSounds.pans[i] = 2.0f * std::min(words[i + 1], COLS - 1) / (COLS - 1) - 1.0f;
+        if ((header.soundEvents & (1u << i)) && slot.done >= pendingSoundTimes[i]) {
+            pendingSounds.pans[i] = 2.0f * std::min(header.soundColumns[SoundColumn(i)], COLS - 1) / (COLS - 1) - 1.0f;
             pendingSoundTimes[i] = slot.done;
         }
     }
@@ -557,12 +559,25 @@ void Gpu::collectSoundEvents(Slot& slot) {
     slot.soundPending = false;
 }
 
-SoundEvents Gpu::takeSoundEvents() {
+void Gpu::collectReady() {
     const auto completed = fence->GetCompletedValue();
     if (completed == UINT64_MAX) check(device->GetDeviceRemovedReason());
-    // Poll completed copies only. Reusing a slot drains it after the existing
-    // allocator wait, so sound never adds a CPU/GPU fence wait or reads a cell.
-    for (auto& slot : slots) if (slot.soundPending && completed >= slot.done) collectSoundEvents(slot);
+    // Both buffers can complete together. Deliver moves in submission order.
+    static_assert(bufferCount == 2);
+    uint first = slots[0].done <= slots[1].done ? 0 : 1;
+    for (uint index : {first, 1u - first})
+        if (slots[index].done <= completed) collectSoundEvents(slots[index]);
+}
+
+void Gpu::drainProgress(std::vector<GameState>& output, bool sync) {
+    if (sync) wait(submitted);
+    collectReady();
+    output.clear();
+    output.swap(progress);
+}
+
+SoundEvents Gpu::takeSoundEvents() {
+    collectReady();
     const auto result = pendingSounds;
     pendingSounds = {};
     return result;
@@ -585,6 +600,9 @@ void Gpu::benchmark() {
             for (uint i = 0; i < batch; ++i) {
                 Frame frame{8, i == 160 ? DOWN : NONE, i == 0 ? ACTION_INIT : i == 1 ? ACTION_SPACE : 0,
                             1234, i * 8};
+#ifndef SNAKE_RES_BASELINE
+                frame.heldDirection = 1 + (i >= 160 ? DOWN : RIGHT);
+#endif
                 if (toggleHdr && !round && !i) frame.actions |= ACTION_TOGGLE_HDR;
                 frame.fullscreenWidth = w;
                 frame.fullscreenHeight = h;

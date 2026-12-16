@@ -39,7 +39,10 @@ static const float sdrSceneGain = 0.32;
 static const float sdrSceneGamma = 1.08;
 static const float sdrRimGain = 0.80;
 static const float sdrFoodGain = 0.54;
-static const float3 sdrGlowColor = float3(1.00, 0.16, 0.20);
+static const float3 appleColors[6] = {
+    float3(1, 1, 1), float3(0.40, 1, 0.16), float3(0.19, 0.61, 1),
+    float3(0.76, 0.33, 1), float3(1, 0.56, 0.09), float3(1, 0.16, 0.22)
+};
 
 float3 ToLinear(float3 color) {
     return select(color <= 0.04045, color / 12.92, pow((color + 0.055) / 1.055, 2.4));
@@ -50,7 +53,7 @@ float3 ToSrgb(float3 color) {
 }
 
 float4 OutputColor(float3 color, bool isRim = false, bool isFood = false) {
-    const float percent = (100 + (isRim ? frame.rimBrightnessOffset : frame.brightnessOffset)) / 100.0;
+    const float percent = isRim ? 1.0 : (100 + frame.brightnessOffset) / 100.0;
     // HDR colors are pre-scaled by hdrSceneScale, so their calibrated base gain
     // restores the reference white level. SDR uses a separate display-referred
     // calibration to match the HDR reference without its extra headroom.
@@ -102,13 +105,18 @@ uint Loop(uint count, uint fps) {
     return (frame.timeMs % (count * 1000)) * fps / 1000 % count;
 }
 
-float3 Apple(float2 p, float3 bg, bool onBoard, inout bool isFood) {
+float3 Apple(float2 p, float3 bg, bool onBoard, inout bool isFood, uint level = RED) {
     if (any(abs(p) >= cellSize * 0.5)) return bg;
     uint row = onBoard && frame.timeMs % 3000 >= 2250 ? 8 : 7;
     uint2 pos = Tile(row, row == 8 ? Loop(12, 16) : Loop(12, 12), p);
     float4 art = sprites.Load(int3(pos, 0));
     if (!art.a) return bg;
     isFood = onBoard;
+    // Keep the original stem, leaf and glint on all six varieties.
+    if (level != RED && art.r > art.g && art.b > art.g * 0.75) {
+        float shade = art.r * 0.76 + art.g * 0.24;
+        art.rgb = lerp(appleColors[level] * shade, 1.0, saturate(art.g - 0.32));
+    }
     float specular = materials.Load(int3(pos, 0)).b;
     float3 color = onBoard ? Palette(art.rgb, lerp(880, peakNits, specular)) : Ui(art.rgb, 480);
     return lerp(bg, color, art.a);
@@ -121,17 +129,23 @@ bool Connected(int2 xy, uint age) {
     bool samePath = kind == 0 ? otherKind == 0 :
         (otherKind == SKIN_CELL || otherKind == ROTTEN_CELL) &&
         (other & SKIN_ID_MASK) == (age & SKIN_ID_MASK);
-    return other && samePath && abs(int(other & 255u) - int(age & 255u)) == 1;
+    uint mask = kind == 0 ? 0xffffffffu : SKIN_AGE_MASK;
+    return other && samePath && abs(int(other & mask) - int(age & mask)) == 1;
 }
 
-uint BodyRow(uint cell, uint value, inout float2 local) {
+uint CurrentLinks(uint cell, uint value) {
     int2 xy = int2(cell % COLS, cell / COLS);
-    bool right = Connected(xy + int2(1, 0), value);
-    bool left = Connected(xy - int2(1, 0), value);
-    bool down = Connected(xy + int2(0, 1), value);
-    bool up = Connected(xy - int2(0, 1), value);
-    bool skinEnd = (value & CELL_KIND_MASK) != 0 && uint(right) + uint(left) + uint(down) + uint(up) <= 1;
-    if ((value & 255u) == 1 || skinEnd) {
+    return (uint(Connected(xy + int2(1, 0), value)) << RIGHT) |
+           (uint(Connected(xy + int2(0, 1), value)) << DOWN) |
+           (uint(Connected(xy - int2(1, 0), value)) << LEFT) |
+           (uint(Connected(xy - int2(0, 1), value)) << UP);
+}
+
+uint BodyRow(uint links, bool tail, inout float2 local) {
+    bool right = (links & (1u << RIGHT)) != 0;
+    bool left = (links & (1u << LEFT)) != 0;
+    bool down = (links & (1u << DOWN)) != 0;
+    if (tail) {
         if (!left && !right) local = local.yx;
         if (!right && !down) local.x = -local.x;
         return 6;
@@ -165,7 +179,7 @@ float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, f
     } else {
         // Only consecutive ages touch, including at a tight U-turn.
         index = (Loop(8, 12) + game[0].length - age) % 8;
-        row = BodyRow(cell, age, local);
+        row = BodyRow(CurrentLinks(cell, age), age == 1, local);
     }
     uint2 pos = Tile(row, index, local);
     float4 art = sprites.Load(int3(pos, 0));
@@ -183,42 +197,141 @@ float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, f
     return lerp(bg, Palette(color, lerp(white, 700, max(mask.g, mask.b))), art.a);
 }
 
-float3 Skin(uint cell, uint value, float2 local, float3 bg) {
-    uint row = BodyRow(cell, value, local);
+// Anchor the mottling to board pixels so it crosses joints without crawling.
+float ShellNoise(uint2 p, uint seed) {
+    uint h = p.x * 0x9e3779b9u ^ p.y * 0x85ebca6bu ^ seed;
+    h ^= h >> 16;
+    h *= 0x7feb352du;
+    h ^= h >> 15;
+    return (h & 255u) / 255.0;
+}
+
+// Distance inward from a torn edge. Opposing faces have different notches.
+float TornEdge(float2 local, uint broken) {
+    float depth = cellSize;
+    for (uint dir = 0; dir < 4; ++dir) {
+        if (!(broken & (1u << dir))) continue;
+        float2 q = dir & 1 ? local.yx : local;
+        if (dir >= LEFT) q.x = -q.x;
+        uint band = uint((q.y + cellSize * 0.5) / 2);
+        float notch = floor(ShellNoise(uint2(band, dir), 27u) * 4);
+        depth = min(depth, cellSize * 0.5 - q.x - 3 - notch);
+    }
+    return depth;
+}
+
+float3 Skin(uint cell, uint value, float2 local, float3 bg, inout bool isFood) {
+    float2 upright = local;
+    uint original = (value & SKIN_LINK_MASK) >> LINK_SHIFT;
+    uint broken = original & ~CurrentLinks(cell, value);
+    uint row = BodyRow(original, countbits(original) == 1, local);
+    float depth = broken ? TornEdge(upright, broken) : cellSize;
+    if (depth < 0) return bg;
     uint2 pos = Tile(row, 0, local);
     float4 art = sprites.Load(int3(pos, 0));
     if (!art.a) return bg;
-    bool rotten = (value & CELL_KIND_MASK) == ROTTEN_CELL;
-    float4 mask = materials.Load(int3(pos, 0));
     float shade = dot(art.rgb, float3(0.25, 0.55, 0.20));
-    float3 tint = rotten ? float3(0.58, 0.88, 0.22) : float3(0.92, 0.66, 0.34);
-    float grain = frac(sin(dot(float2(pos), float2(12.9898, 78.233))) * 43758.5453);
-    // A hollow amber shell blocks movement; green, broken flakes are edible.
-    float coverage = rotten ? (grain > 0.28 ? 0.9 : 0.2) : lerp(0.3, 1.0, mask.r);
-    float3 color = tint * lerp(0.4, 1.0, shade);
-    return lerp(bg, Palette(color, rotten ? 300 : 360), art.a * coverage);
+    if ((value & CELL_KIND_MASK) == ROTTEN_CELL) {
+        // Match the white apple material while retaining scales and torn edges.
+        isFood = true;
+        float grain = ShellNoise(pos / 4, cell);
+        float pearl = saturate(0.22 + 0.76 * shade + 0.12 * (grain - 0.5));
+        if (grain < 0.09) pearl *= 0.66;
+        if (depth < 2) pearl = 1;
+        else if (depth < 4) pearl *= 0.38;
+        return Palette(appleColors[WHITE] * pearl, lerp(880, peakNits, step(0.95, pearl)));
+    }
+
+    const float3 sulfur = float3(1.0, 0.94, 0.055);
+    const float3 tar = float3(0.072, 0.066, 0.085);
+    uint2 pixel = uint2((float2(cell % COLS, cell / COLS) + 0.5) * cellSize + upright);
+    uint seed = value & SKIN_ID_MASK;
+    float speck = ShellNoise(pixel / 2, seed);
+    float patch = ShellNoise(pixel / 7, seed) * 0.6 + speck * 0.4;
+    float3 color = patch > 0.70 ? sulfur : patch > 0.55 ? float3(0.59, 0.55, 0.12) :
+                   patch > 0.32 ? float3(0.33, 0.32, 0.29) : tar;
+    color *= 0.46 + 0.60 * shade;
+    if (shade < 0.2) color = float3(0.54, 0.50, 0.18);
+    if (materials.Load(int3(pos, 0)).r > 0) color = sulfur * (0.38 + 0.48 * speck);
+
+    // Keep the skull upright even on vertical runs and bends.
+    if ((value & SKIN_AGE_MASK) % 3 == 2 && row != 6) {
+        static const uint skull[9] = {0x07c, 0x0fe, 0x1ff, 0x199, 0x199, 0x1ef, 0x0fe, 0x054, 0x054};
+        int2 q = int2(floor(upright / 2 + 4.5));
+        if (all(q >= -1) && all(q <= 9)) {
+            color = tar;
+            if (all(q >= 0) && all(q < 9))
+                if (skull[q.y] & (1u << q.x)) color = sulfur;
+        }
+    }
+    if (depth < 2) color = sulfur;
+    else if (depth < 4) color = tar;
+    return lerp(bg, Palette(color, 420), art.a);
+}
+
+// Extend the halo along intact edible links, stopping at bites and solid skin.
+float SkinDistanceSquared(int2 xy, uint source, float2 delta) {
+    float d2 = dot(delta, delta);
+    uint links = (source & SKIN_LINK_MASK) >> LINK_SHIFT;
+    for (uint axis = 0; axis < 2; ++axis) {
+        uint dir = axis + (delta[axis] < 0 ? 2u : 0u);
+        if (!(links & (1u << dir))) continue;
+        int2 next = xy;
+        next[axis] += delta[axis] < 0 ? -1 : 1;
+        if (any(next < 0) || any(next >= int2(COLS, ROWS))) continue;
+        uint neighbor = cells[next.y * COLS + next.x];
+        if ((neighbor & (CELL_KIND_MASK | SKIN_ID_MASK)) != (source & (CELL_KIND_MASK | SKIN_ID_MASK)) ||
+            abs(int(neighbor & SKIN_AGE_MASK) - int(source & SKIN_AGE_MASK)) != 1) continue;
+        float2 offset = delta;
+        offset[axis] = max(abs(delta[axis]) - cellSize * 0.5, 0);
+        d2 = min(d2, dot(offset, offset));
+    }
+    return d2;
+}
+
+float HaloFalloff(float d2) {
+    return exp2(-d2 / 960) * (1 - smoothstep(6400, 8100, d2));
 }
 
 float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inout bool isRim, inout bool isFood) {
     uint2 xy = uint2(p / cellSize);
     uint cell = xy.y * COLS + xy.x;
     float2 local = p - (float2(xy) + 0.5) * cellSize;
-    // Only nearby apples contribute a visible halo, regardless of apple count.
-    float falloff = 0;
-    for (int dy = -2; dy <= 2; ++dy) {
-        for (int dx = -2; dx <= 2; ++dx) {
-            int2 other = int2(xy) + int2(dx, dy);
-            if (any(other < 0) || any(other >= int2(COLS, ROWS))) continue;
-            if (cells[other.y * COLS + other.x] != APPLE_CELL) continue;
-            float2 toFood = p - (float2(other) + 0.5) * cellSize;
-            falloff += exp2(-dot(toFood, toFood) / 960);
+    // Scale the sampling area with the radius and taper before its boundary.
+    float radius = (100 + frame.glowOffset) * 0.01;
+    if (radius > 0) {
+        float3 glow = 0;
+        float nearestSkin = 8100;
+        float haloNits = 65 + 85 * pulse;
+        int reach = int(ceil(2.5 * radius - 0.5));
+        float scale = 1.0 / (radius * radius);
+        for (int dy = -reach; dy <= reach; ++dy) {
+            for (int dx = -reach; dx <= reach; ++dx) {
+                int2 other = int2(xy) + int2(dx, dy);
+                if (any(other < 0) || any(other >= int2(COLS, ROWS))) continue;
+                uint source = cells[other.y * COLS + other.x];
+                uint kind = source & CELL_KIND_MASK;
+                if (kind != APPLE_CELL && kind != ROTTEN_CELL) continue;
+                float2 toFood = local - float2(dx, dy) * cellSize;
+                // A whole shell contributes at most one white halo per pixel.
+                if (kind == ROTTEN_CELL)
+                    nearestSkin = min(nearestSkin, SkinDistanceSquared(other, source, toFood) * scale);
+                else
+                    glow += Palette(appleColors[source & 7u], haloNits) * HaloFalloff(dot(toFood, toFood) * scale);
+            }
         }
+        glow += Palette(appleColors[WHITE], haloNits) * HaloFalloff(nearestSkin);
+        bg += glow * (frame.hdr == HDR_ON ? 1 : 0.9 + 0.4 * pulse);
     }
-    if (frame.hdr == HDR_ON) bg += Palette(coral, 65 + 85 * pulse) * falloff;
-    else bg += sdrGlowColor * ((0.9 + 0.4 * pulse) * falloff);
     uint value = cells[cell], kind = value & CELL_KIND_MASK;
-    if (kind == APPLE_CELL) return Apple(local, bg, true, isFood);
-    if (kind == SKIN_CELL || kind == ROTTEN_CELL) bg = Skin(cell, value, local, bg);
+    if (kind == TREE_CELL) {
+        uint center = game[0].treeCenter;
+        float2 offset = p - (float2(center % COLS, center / COLS) + 0.5) * cellSize;
+        float4 art = sprites.Load(int3(Tile(13, Loop(16, 8), offset / 3), 0));
+        return lerp(bg, Palette(art.rgb, 420), art.a);
+    }
+    if (kind == APPLE_CELL) return Apple(local, bg, true, isFood, value & 7u);
+    if (kind == SKIN_CELL || kind == ROTTEN_CELL) bg = Skin(cell, value, local, bg, isFood);
     else if (value) bg = Segment(game, cell, value, local, bg, isRim);
     uint sinceEat = frame.timeMs - game[0].eatenMs;
     if (cell == game[0].eatenCell && sinceEat < 500) {
@@ -243,7 +356,7 @@ static const uint titleLabel[] = {'S','N','A','K','E'};
 static const uint scoreLabel[] = {'S','C','O','R','E'};
 static const uint bestLabel[] = {'B','E','S','T'};
 static const uint sceneLabel[] = {'S','C','E','N','E'};
-static const uint rimLabel[] = {'S','N','A','K','E',' ','R','I','M'};
+static const uint glowLabel[] = {'A','P','P','L','E',' ','G','L','O','W'};
 static const uint volumeLabel[] = {'V','O','L','U','M','E'};
 static const uint speedLabel[] = {'S','P','E','E','D'};
 static const uint musicLabel[] = {'M','U','S','I','C'};
@@ -274,24 +387,24 @@ float3 PlaySlider(float2 p, float3 bg, uint kind) {
     return SliderTrack(p, bg, accent, SLIDER_HALF * (2 * position - 1));
 }
 
-float3 BrightnessSlider(float2 p, float3 bg, bool rim) {
-    p -= float2(rim ? RIM_SLIDER_X : SCENE_SLIDER_X, SLIDER_Y);
-    float3 accent = rim ? gold : mint;
-    uint value = 100 + (rim ? frame.rimBrightnessOffset : frame.brightnessOffset);
+float3 DisplaySlider(float2 p, float3 bg, bool glow) {
+    p -= float2(glow ? GLOW_SLIDER_X : SCENE_SLIDER_X, SLIDER_Y);
+    float3 accent = glow ? gold : mint;
+    uint value = 100 + (glow ? frame.glowOffset : frame.brightnessOffset);
     const uint percent[] = {value >= 1000 ? '1' : ' ', value >= 100 ? '0' + value / 100 % 10 : ' ',
-                            '0' + value / 10 % 10, '0' + value % 10, '%'};
+                            value >= 10 ? '0' + value / 10 % 10 : ' ', '0' + value % 10, '%'};
     float2 label = p + float2(SLIDER_HALF, 24);
-    if (rim ? Text(label, 2, rimLabel) : Text(label, 2, sceneLabel)) return Ui(muted);
+    if (glow ? Text(label, 2, glowLabel) : Text(label, 2, sceneLabel)) return Ui(muted);
     if (Text(p + float2(58 - SLIDER_HALF, 24), 2, percent)) return Ui(accent, 300);
 
-    return SliderTrack(p, bg, accent, SLIDER_HALF * log10(value / 100.0));
+    return SliderTrack(p, bg, accent, SLIDER_HALF * (glow ? (float(value) - 100) / 100 : log10(value / 100.0)));
 }
 
 float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
     bool ignoredFood = false;
     if (p.y >= SLIDER_Y - 24) {
-        if (abs(p.x - SCENE_SLIDER_X) < SLIDER_HALF + 10) return BrightnessSlider(p, bg, false);
-        if (abs(p.x - RIM_SLIDER_X) < SLIDER_HALF + 10) return BrightnessSlider(p, bg, true);
+        if (abs(p.x - SCENE_SLIDER_X) < SLIDER_HALF + 10) return DisplaySlider(p, bg, false);
+        if (abs(p.x - GLOW_SLIDER_X) < SLIDER_HALF + 10) return DisplaySlider(p, bg, true);
         if (abs(p.x - VOLUME_SLIDER_X) < SLIDER_HALF + 10) return PlaySlider(p, bg, 0);
         if (abs(p.x - MUSIC_SLIDER_X) < SLIDER_HALF + 10) return PlaySlider(p, bg, 2);
         if (abs(p.x - SPEED_SLIDER_X) < SLIDER_HALF + 10) return PlaySlider(p, bg, 1);
@@ -305,12 +418,16 @@ float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
     if (Text(p - float2(396, 15), 2, lengthLabel) || Text(p - float2(556, 15), 2, applesLabel) ||
         Text(p - float2(716, 15), 2, bonusLabel)) return Ui(muted);
     uint length = game[0].length, apples = game[0].appleCount;
-    const uint lengthInfo[] = {'0' + length / 10, '0' + length % 10, '/', '2', '5'};
+    uint goal = ShedLength(game[0].shedCount);
+    const uint lengthInfo[] = {'0' + length / 10 % 10,
+        '0' + length % 10, '/', '0' + goal / 10 % 10, '0' + goal % 10};
+    const uint longInfo[] = {length >= 100 ? '0' + length / 100 : ' ', '0' + length / 10 % 10,
+        '0' + length % 10, '/', '0' + goal / 100, '0' + goal / 10 % 10, '0' + goal % 10};
     const uint appleInfo[] = {'0' + apples / 100 % 10, '0' + apples / 10 % 10, '0' + apples % 10};
-    const uint redInfo[] = {'0' + game[0].redEaten % 3, '/', '3'};
-    if (Text(p - float2(396, 37), 3, lengthInfo)) return Ui(mint);
+    const uint bonusInfo[] = {'0' + game[0].whiteEaten % 3, '/', '3'};
+    if (goal >= 100 ? Text(p - float2(396, 37), 3, longInfo) : Text(p - float2(396, 37), 3, lengthInfo)) return Ui(mint);
     if (Text(p - float2(556, 37), 3, appleInfo)) return Ui(coral);
-    if (Text(p - float2(716, 37), 3, redInfo)) return Ui(gold);
+    if (Text(p - float2(716, 37), 3, bonusInfo)) return Ui(gold);
     if (Text(p - float2(944, 9), 2, scoreLabel)) return Ui(muted);
     if (Text(p - float2(1160, 9), 2, bestLabel)) return Ui(muted);
     if (Number(p - float2(944, 31), game[0].score)) return Ui(cream, 250);
@@ -319,71 +436,99 @@ float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
     return Apple(p - float2(908, 34), bg, false, ignoredFood);
 }
 
-static const uint keysLabel[] = {'W','A','S','D'};
-static const uint moveLabel[] = {'M','O','V','E'};
-static const uint spaceLabel[] = {'S','P','A','C','E'};
-static const uint pauseLabel[] = {'P','A','U','S','E'};
-static const uint resetKey[] = {'R'};
-static const uint resetLabel[] = {'R','E','S','E','T'};
-static const uint fullscreenKey[] = {'F'};
-static const uint fullscreenLabel[] = {'F','U','L','L','S','C','R','E','E','N'};
-static const uint windowLabel[] = {'W','I','N','D','O','W','E','D'};
-static const uint vsyncKey[] = {'V'};
-static const uint vsyncLabel[] = {'V','S','Y','N','C'};
-static const uint hdrKey[] = {'H'};
-static const uint hdrLabel[] = {'H','D','R'};
-static const uint unavailableLabel[] = {'N','/','A'};
 static const uint onLabel[] = {'O','N'};
 static const uint offLabel[] = {'O','F','F'};
-static const uint escLabel[] = {'E','S','C'};
-static const uint exitLabel[] = {'E','X','I','T'};
-static const uint fpsLabel[] = {'F','P','S'};
-static const uint copiedLabel[] = {'C','O','P','I','E','D'};
-static const uint failedLabel[] = {'C','O','P','Y',' ','F','A','I','L','E','D'};
-static const uint jxrSavedLabel[] = {'J','X','R',' ','S','A','V','E','D'};
-static const uint pngSavedLabel[] = {'P','N','G',' ','S','A','V','E','D'};
-static const uint saveFailedLabel[] = {'S','A','V','E',' ','F','A','I','L','E','D'};
-static const uint skinRuleLabel[] = {'S','K','I','N',':',' ','A','M','B','E','R',' ','B','L','O','C','K','S',',',' ',
-                                   'G','R','E','E','N',' ','F','E','E','D','S'};
+static const uint unavailableLabel[] = {'N','/','A'};
 
 float3 Footer(float2 p, float3 bg) {
-    if (Text(p - float2(46, 722), 2, skinRuleLabel)) return Ui(gold);
-    const uint soundLabel[] = {'M',' ','S','O','U','N','D',' ', 'O',
-                               frame.soundOff ? 'F' : 'N', frame.soundOff ? 'F' : ' '};
-    if (Text(p - float2(960, 722), 2, soundLabel)) return Ui(frame.soundOff ? muted : mint);
-    if (frame.fps && p.x >= 1128) {
-        if (Text(p - float2(1128, 722), 2, fpsLabel)) return Ui(muted);
-        uint fps = min(frame.fps, 99999u);
-        const uint digits[] = {'0' + fps / 10000, '0' + fps / 1000 % 10, '0' + fps / 100 % 10,
-                               '0' + fps / 10 % 10, '0' + fps % 10};
-        uint skip = fps < 10 ? 4 : fps < 100 ? 3 : fps < 1000 ? 2 : fps < 10000 ? 1 : 0;
-        if (p.x >= 1174 && Text(p - float2(1174 - 12 * skip, 722), 2, digits)) return Ui(mint, 260);
+    // Paint over the original fixed keycaps on the canvas.
+    if (p.y < 710) return bg;
+    bg = Ui(float3(0.026, 0.049, 0.077));
+    uint hit = FooterHit(int(p.x), int(p.y));
+    if (!hit) {
+        const uint fpsLabel[] = {'F','P','S'};
+        if (Text(p - float2(1140, 724), 2, fpsLabel)) return Ui(muted);
+        uint fps = min(frame.fps, 9999u);
+        const uint digits[] = {fps >= 1000 ? '0' + fps / 1000 : ' ', fps >= 100 ? '0' + fps / 100 % 10 : ' ',
+                               fps >= 10 ? '0' + fps / 10 % 10 : ' ', '0' + fps % 10};
+        if (Text(p - float2(1190, 724), 2, digits)) return Ui(mint);
+        float2 status = p - float2(888, 766);
+        const uint saveError[] = {'S','A','V','E',' ','F','A','I','L','E','D'};
+        const uint copied[] = {'C','O','P','I','E','D'};
+        const uint failed[] = {'C','O','P','Y',' ','F','A','I','L','E','D'};
+        const uint png[] = {'P','N','G',' ','S','A','V','E','D'};
+        const uint jxr[] = {'J','X','R',' ','S','A','V','E','D'};
+        if (frame.saveError || (frame.captureStatus & SAVE_FAILED)) {
+            if (Text(status, 2, saveError)) return Ui(coral);
+        } else if (frame.captureStatus) {
+            if ((frame.captureStatus & COPY_FAILED) && Text(status, 2, failed)) return Ui(coral);
+            if ((frame.captureStatus & COPY_OK) && Text(status, 2, copied)) return Ui(mint);
+            if (!(frame.captureStatus & COPY_FAILED) && (frame.captureStatus & PNG_SAVED) && Text(status - float2(94, 0), 2, png)) return Ui(mint);
+            if (!(frame.captureStatus & COPY_FAILED) && (frame.captureStatus & JXR_SAVED) && Text(status - float2(94, 0), 2, jxr)) return Ui(mint);
+        }
+        return bg;
     }
-    if ((frame.captureStatus & COPY_OK) && Text(p - float2(740, 722), 2, copiedLabel)) return Ui(mint);
-    if ((frame.captureStatus & COPY_FAILED) && Text(p - float2(710, 722), 2, failedLabel)) return Ui(coral);
-    if ((frame.captureStatus & JXR_SAVED) && Text(p - float2(540, 722), 2, jxrSavedLabel)) return Ui(mint);
-    if ((frame.captureStatus & PNG_SAVED) && Text(p - float2(540, 722), 2, pngSavedLabel)) return Ui(mint);
-    if ((frame.captureStatus & SAVE_FAILED) && Text(p - float2(528, 722), 2, saveFailedLabel)) return Ui(coral);
-    p.y -= 766;
-    if (Text(p + float2(-49, 7), 2, keysLabel) || Text(p + float2(-279, 7), 2, spaceLabel) ||
-        Text(p + float2(-469, 7), 2, resetKey) || Text(p + float2(-611, 7), 2, fullscreenKey) ||
-        Text(p + float2(-801, 7), 2, vsyncKey) || Text(p + float2(-985, 7), 2, hdrKey) ||
-        Text(p + float2(-1143, 7), 2, escLabel)) return Ui(cream);
-    if (Text(p - float2(176, -7), 2, moveLabel) || Text(p - float2(354, -7), 2, pauseLabel) ||
-        Text(p - float2(496, -7), 2, resetLabel) || Text(p - float2(828, -7), 2, vsyncLabel) ||
-        Text(p - float2(1012, -7), 2, hdrLabel) || Text(p - float2(1194, -7), 2, exitLabel))
-        return Ui(muted);
-    float2 mode = p - float2(638, -7);
-    if (frame.fullscreenWidth ? Text(mode, 2, windowLabel) : Text(mode, 2, fullscreenLabel))
-        return Ui(muted);
-    float2 status = p - float2(894, -7);
-    if (frame.vsyncOff ? Text(status, 2, offLabel) : Text(status, 2, onLabel))
-        return Ui(frame.vsyncOff ? gold : mint, 260);
-    status = p - float2(1054, -7);
-    if (frame.hdr == HDR_UNAVAILABLE) {
-        if (Text(status, 2, unavailableLabel)) return Ui(muted);
-    } else if (frame.hdr == HDR_ON ? Text(status, 2, onLabel) : Text(status, 2, offLabel)) {
-        return Ui(frame.hdr == HDR_ON ? mint : gold, 300);
+    uint i = hit - 1;
+    float2 q = p - float2(KEY_X[i], FooterTop(i));
+    bool hot = frame.hover == hit;
+    float width = i == 5 ? 122 : i == 8 ? 74 : i == 13 ? 50 : 28;
+    if (hot) bg = Ui(float3(0.07, 0.27, 0.29), 280);
+    if (q.x < width && q.y >= 2 && q.y < 32) {
+        float edge = min(min(q.x, width - q.x), min(q.y - 2, 32 - q.y));
+        if (edge < 1.5) return Ui(hot ? mint : muted * 0.76);
+        bg = Ui(hot ? float3(0.12, 0.43, 0.40) : float3(0.08, 0.14, 0.19));
+        const uint letters[] = {'A','W','S','D','C',' ','M','P',' ','R','F','V','H',' '};
+        const uint back[] = {'B','A','C','K','S','P','A','C','E'};
+        const uint space[] = {'S','P','A','C','E'};
+        const uint esc[] = {'E','S','C'};
+        float2 k = q - float2(8, 10);
+        if (i == 5 ? Text(k, 2, back) : i == 8 ? Text(k, 2, space) : i == 13 ? Text(k, 2, esc) :
+            (all(k >= 0) && k.x < 12 && k.y < 14 && Glyph(letters[i], uint2(k / 2)))) return Ui(cream);
+        return bg;
+    }
+    float2 label = q - float2(width + 8, 10);
+    if (i < 4) {
+        float2 d = label - float2(9, 7);
+        if (i == 1 || i == 2) d = d.yx;
+        if (i == 0 || i == 1) d.x = -d.x;
+        if ((abs(d.y) < 1.5 && abs(d.x) < 8) ||
+            (d.x >= 0 && abs(abs(d.y) + d.x - 7) < 2)) return Ui(hot ? cream : mint);
+        return bg;
+    }
+    const uint safe[] = {'S','A','F','E'};
+    const uint undo[] = {'U','N','D','O'};
+    const uint sound[] = {'S','O','U','N','D'};
+    const uint shot[] = {'S','H','O','T'};
+    const uint pause[] = {'P','A','U','S','E'};
+    const uint start[] = {'S','T','A','R','T'};
+    const uint retry[] = {'R','E','T','R','Y'};
+    const uint resume[] = {'R','E','S','U','M','E'};
+    const uint reset[] = {'R','E','S','E','T'};
+    const uint full[] = {'F','U','L','L','S','C','R','E','E','N'};
+    const uint window[] = {'W','I','N','D','O','W','E','D'};
+    const uint vsync[] = {'V','S','Y','N','C'};
+    const uint hdr[] = {'H','D','R'};
+    const uint exitLabel[] = {'E','X','I','T'};
+    uint mode = game[0].mode;
+    bool visible = i == 4 ? Text(label, 2, safe) : i == 5 ? Text(label, 2, undo) :
+        i == 6 ? Text(label, 2, sound) : i == 7 ? Text(label, 2, shot) :
+        i == 8 ? (mode == PLAYING ? Text(label, 2, pause) : mode == READY ? Text(label, 2, start) :
+                  mode == PAUSED ? Text(label, 2, resume) : Text(label, 2, retry)) :
+        i == 9 ? Text(label, 2, reset) : i == 10 ? (frame.fullscreenWidth ? Text(label, 2, window) : Text(label, 2, full)) :
+        i == 11 ? Text(label, 2, vsync) : i == 12 ? Text(label, 2, hdr) : Text(label, 2, exitLabel);
+    if (visible) return Ui(hot ? cream : muted);
+    if (i == 5) {
+        uint n = game[0].undoCount;
+        const uint count[] = {'0' + n / 1000, '0' + n / 100 % 10, '0' + n / 10 % 10, '0' + n % 10};
+        if (Text(label - float2(64, 0), 2, count)) return Ui(n ? mint : muted);
+    }
+    if (i == 4 || i == 6 || i == 11 || i == 12) {
+        bool enabled = i == 4 ? game[0].safety != 0 : i == 6 ? !frame.soundOff :
+                       i == 11 ? !frame.vsyncOff : frame.hdr == HDR_ON;
+        label.x -= i == 4 ? 60 : i == 12 ? 48 : 72;
+        if (i == 12 && frame.hdr == HDR_UNAVAILABLE) {
+            if (Text(label, 2, unavailableLabel)) return Ui(muted);
+        } else if (enabled ? Text(label, 2, onLabel) : Text(label, 2, offLabel)) return Ui(enabled ? mint : gold);
     }
     return bg;
 }
@@ -434,6 +579,44 @@ float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout 
     return Palette(panel.rgb);
 }
 
+bool ScoreText(float2 p, uint points) {
+    // The embedded font has digits but no plus sign.
+    if (p.x < 18) {
+        float2 d = abs(p - float2(7.5, 10.5));
+        return max(d.x, d.y) < 7.5 && min(d.x, d.y) < 1.5;
+    }
+    const uint digits[] = {'0' + points / 10, '0' + points % 10};
+    return Text(p - float2(points < 10 ? 0 : 18, 0), 3, digits);
+}
+
+float4 ScoreEffects(float2 p, float3 bg, bool isRim, bool isFood) {
+    uint cursor = game[0].popupCursor;
+    [loop] for (uint i = 0; i < min(cursor, POPUP_COUNT); ++i) {
+        ScorePopup pop = game[0].popups[(cursor - 1 - i) % POPUP_COUNT];
+        uint age = frame.timeMs - pop.timeMs;
+        if (age >= POPUP_MS) break;
+        float t = float(age) / POPUP_MS;
+        uint points = 1u << pop.level;
+        float2 center = (float2(pop.cell % COLS, pop.cell / COLS) + 0.5) * cellSize;
+        float width = points < 10 ? 33 : 51;
+        float2 start = float2(clamp(center.x - width * 0.5, 2, boardSize.x - width - 2),
+                              max(center.y - 23, 13));
+        start.y -= min(60, start.y - 2) * t * (2 - t);
+        float2 q = p - round(start);
+        if (any(q < -2) || any(q >= float2(width + 2, 23))) continue;
+        bool fill = ScoreText(q, points);
+        bool border = ScoreText(q + float2(2, 0), points) || ScoreText(q - float2(2, 0), points) ||
+                      ScoreText(q + float2(0, 2), points) || ScoreText(q - float2(0, 2), points);
+        if (fill || border) {
+            float alpha = 1 - smoothstep(0.18, 1.0, t);
+            float3 inkColor = fill ? Palette(appleColors[pop.level], 960) : Palette(ink, 40);
+            // Blend after exposure to avoid changing the underlying snake rim.
+            return lerp(OutputColor(bg, isRim, isFood), OutputColor(inkColor, false, true), alpha);
+        }
+    }
+    return OutputColor(bg, isRim, isFood);
+}
+
 float4 DrawGame(float4 position : SV_Position) : SV_Target {
     // The transition in Gpu::submit makes the header and grid writes visible.
     float2 p = position.xy;
@@ -454,6 +637,8 @@ float4 DrawGame(float4 position : SV_Position) : SV_Target {
     if (all(abs(center) < boardSize * 0.5)) {
         color = Board(game, p - origin, Palette(art, 160), pulse, isRim, isFood);
         uint mode = game[0].mode;
+        if (mode == PLAYING && game[0].popupCursor)
+            return ScoreEffects(p - origin, color, isRim, isFood);
         if (mode != PLAYING) color = Overlay(center, mode, game[0].head, pulse, color, isRim, isFood);
     } else {
         color = Ui(art);
