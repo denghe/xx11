@@ -152,7 +152,7 @@ class Progress {
 
     void stopMotion() {
         auto& g = current.state.header;
-        g.elapsedUnits = g.moving = g.blocked = g.soundEvents = 0;
+        g.elapsedUnits = g.moving = g.turnState = g.soundEvents = 0;
         g.popupCursor = g.eatenMs = g.lostMs = 0;
         g.eatenCell = CELL_COUNT;
         g.undoCount = uint(history.size());

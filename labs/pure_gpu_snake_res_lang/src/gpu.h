@@ -29,6 +29,7 @@ struct Snapshot {
 
 class Gpu {
 public:
+    static constexpr uint bufferCount = 2;
     Gpu(HWND window, bool validate);
     ~Gpu();
     Gpu(const Gpu&) = delete;
@@ -105,7 +106,6 @@ private:
         ComPtr<ID3D12Resource> soundReadback;
         bool soundPending = false;
     };
-    static constexpr uint bufferCount = 2;
     Slot slots[bufferCount];
     void collectSoundEvents(Slot& slot);
 };

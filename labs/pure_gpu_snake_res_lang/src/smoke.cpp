@@ -908,6 +908,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     require(game.mode == PLAYING && game.head == pausedSafe.header.head - COLS &&
             (game.soundEvents & SOUND_RESUME), "Safety move did not resume and step");
     auto manual = fixture(INITIAL_LENGTH, 0);
+    manual.header.safety = 1;
     load(manual);
     auto hold = [&](uint direction, uint actions = 0) {
         Frame frame{50, NONE, actions, 0, clock += 50};
@@ -930,6 +931,47 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     require(game.head == manual.header.head + 2 - COLS, "Manual turn failed");
     gpu.takeSoundEvents();
     std::puts("Manual movement passed (idle, hold, speed, release, reverse, turn).");
+
+    auto beforeQuickTurn = shot.state;
+    Frame quick{1, RIGHT, 0, 0, ++clock};
+    quick.heldDirection = RIGHT + 1;
+    gpu.submit(quick, &shot);
+    require(game.head == manual.header.head + 3 - COLS && !game.elapsedUnits, "Safety turn waited for the hold interval");
+    hold(RIGHT);
+    require(game.head == manual.header.head + 3 - COLS && game.elapsedUnits == 7500, "Safety hold did not restart its timer");
+    gpu.takeSoundEvents();
+    load(beforeQuickTurn);
+    hold(NONE, ACTION_SAFETY);
+    hold(NONE);
+    require(!game.safety && game.head == manual.header.head + 2 - 2 * COLS, "Automatic movement after disabling safety");
+    Frame tap{50, RIGHT, 0, 0, clock += 50};
+    tap.speedOffset = 50;
+    gpu.submit(tap, &shot);
+    hold(NONE);
+    require(game.direction == RIGHT && game.head == manual.header.head + 3 - 2 * COLS, "Short turn was lost");
+    hold(LEFT);
+    hold(LEFT);
+    require(game.head == manual.header.head + 4 - 2 * COLS, "Reverse stopped automatic movement");
+    hold(NONE, ACTION_SAFETY);
+    require(game.safety && !game.moving, "Safety did not restore manual movement");
+    gpu.takeSoundEvents();
+
+    auto rapid = fixture(INITIAL_LENGTH, 0);
+    rapid.header.moving = 1;
+    load(rapid);
+    for (uint key : {UP, UP, DOWN, LEFT, UP}) {
+        Frame press{0, key, 0, 0, clock};
+        gpu.submit(press, &shot);
+    }
+    uint expected = rapid.header.head;
+    for (uint turn : {UP, LEFT, UP}) {
+        hold(NONE);
+        hold(NONE);
+        expected -= turn == UP ? COLS : 1;
+        require(game.head == expected && game.direction == turn, "Rapid turns were dropped or reordered");
+    }
+    require(!game.turnState, "A duplicate or reverse press occupied a turn slot");
+    gpu.takeSoundEvents();
 
     for (uint obstacle : {SKIN_CELL | (2u << DECAY_SHIFT) | 1u, 5u, 0u}) {
         auto danger = fixture(INITIAL_LENGTH, 0);
@@ -1638,11 +1680,10 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     require(!game.safety && !game.undoCount, "New games should default to safety off");
     advance(1, NONE, ACTION_SPACE);
     require(game.soundEvents == SOUND_START && gpu.takeSoundEvents().events == SOUND_START, "Start sound missing");
-    advance(1, RIGHT);
+    advance(2);
+    require(game.soundEvents == SOUND_MOVE && gpu.takeSoundEvents().events == SOUND_MOVE, "Automatic step sound missing");
     require(game.mode == PLAYING && game.head == cell(17, 7) && shot.state.cells[cell(9, 9)] == 0,
-            "First tick or reverse rejection");
-    require(game.soundEvents == SOUND_MOVE && gpu.takeSoundEvents().events == SOUND_MOVE,
-            "Moving or rejecting a reverse produced the wrong sound");
+            "First automatic tick");
     advance(9);
     require(game.treeSteps == 4 && game.appleCount == 1, "Premature tree drop");
     advance(3);

@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <filesystem>
 #include <future>
 #include <stdexcept>
@@ -442,6 +443,29 @@ struct FrameRate {
     }
 };
 
+struct TurnBuffer {
+    std::deque<uint> pending;
+    uint queued = 0;
+
+    void observe(const Game& game) {
+        queued = game.mode == PLAYING && !game.safety ? game.turnState & TURN_COUNT_MASK : 0;
+    }
+
+    void prepare(Frame& frame) {
+        if (frame.actions & (ACTION_RESET | ACTION_BLUR | ACTION_SPACE | ACTION_UNDO | ACTION_SAFETY)) {
+            pending.clear();
+            queued = 0;
+        }
+        if (frame.direction < NONE) pending.push_back(frame.direction);
+        frame.direction = NONE;
+        // Reserve one slot per frame whose readback may still be in flight.
+        if (!pending.empty() && queued + Gpu::bufferCount < TURN_CAPACITY) {
+            frame.direction = pending.front();
+            pending.pop_front();
+        }
+    }
+};
+
 static void play(HWND window, Gpu& gpu, int show) {
     using namespace std::chrono;
     const auto start = steady_clock::now();
@@ -459,11 +483,13 @@ static void play(HWND window, Gpu& gpu, int show) {
     audio.startMusic();
     gpu.enableSoundEvents();
     Progress progress(settingsPath.empty() ? std::filesystem::path{} : settingsPath.parent_path() / "progress.mdb");
+    TurnBuffer turns;
     std::vector<GameState> completed;
     auto saveProgress = [&](bool sync) {
         gpu.drainProgress(completed, sync);
         for (const auto& state : completed) progress.observe(state);
         if (!completed.empty()) {
+            turns.observe(completed.back().header);
             panelOpen = completed.back().header.mode == PAUSED;
             if (!panelOpen && draggedOffset) finishDrag(window);
         }
@@ -532,6 +558,8 @@ static void play(HWND window, Gpu& gpu, int show) {
             saveProgress(true);
             if (progress.undo()) gpu.restoreState(progress.state());
         }
+        if (backspaceHeld || mouseUndoHeld || rewind) frame.actions |= ACTION_UNDO;
+        turns.prepare(frame);
         input.direction = NONE;
         input.actions = 0;
         gpu.submit(frame);
@@ -862,6 +890,7 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     // Drive a safe path through the window callback and the movement shader.
     Snapshot controls;
     gpu.submit({0, NONE, ACTION_INIT}, &controls);
+    gpu.submit({0, NONE, ACTION_SAFETY}, &controls);
     uint head = controls.state.header.head;
     auto tap = [&](WPARAM key, int offset) {
         windowProc(window, WM_KEYDOWN, key, 0);
@@ -879,6 +908,57 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     tap('S', COLS);
     tap('A', -1);
     std::puts("WASD passed (window input, GPU movement, release, IME isolation).");
+    // Queue more turns than the shader can hold before advancing the clock.
+    GameState path{};
+    head = 13 * COLS + 12;
+    path.header.mode = PLAYING;
+    path.header.head = head;
+    path.header.direction = RIGHT;
+    path.header.moving = 1;
+    path.header.length = INITIAL_LENGTH;
+    path.header.appleCount = 1;
+    path.cells[0] = APPLE_CELL;
+    for (uint i = 0; i < INITIAL_LENGTH; ++i) path.cells[head - i] = INITIAL_LENGTH - i;
+    gpu.restoreState(path);
+    TurnBuffer turns;
+    auto submitTurn = [&](Frame frame) {
+        turns.prepare(frame);
+        gpu.submit(frame, &controls);
+        turns.observe(controls.state.header);
+    };
+    for (uint i = 0; i < 20; ++i) {
+        WPARAM key = i % 2 ? VK_RIGHT : 'W';
+        windowProc(window, WM_KEYDOWN, key, 0);
+        windowProc(window, WM_KEYUP, key, 0);
+        submitTurn({0, input.direction});
+        input.direction = NONE;
+    }
+    for (uint i = 0; i < 20; ++i) {
+        Frame tick{50, NONE};
+        tick.speedOffset = SPEED_MAX - 100;
+        submitTurn(tick);
+        head = i % 2 ? head + 1 : head - COLS;
+        if (controls.state.header.head != head) throw std::runtime_error("Rapid key sequence lost a turn");
+    }
+    if (!turns.pending.empty() || turns.queued) throw std::runtime_error("Extra turns after rapid key sequence");
+    std::puts("Rapid turns passed (20 taps before the first tick, keyboard callback and GPU queue).");
+
+    path.header.safety = 1;
+    head = path.header.head;
+    gpu.restoreState(path);
+    for (WPARAM key : std::array<WPARAM, 6>{'W', 'W', VK_RIGHT, VK_UP, 'D', 'D'}) {
+        windowProc(window, WM_KEYDOWN, key, 0);
+        Frame pressFrame{0, input.direction};
+        input.direction = NONE;
+        windowProc(window, WM_KEYUP, key, 0);
+        submitTurn(pressFrame);
+        head = key == 'W' || key == VK_UP ? head - COLS : head + 1;
+        if (controls.state.header.head != head) throw std::runtime_error("Safety dropped a rapid tap");
+    }
+    submitTurn({50, NONE});
+    if (controls.state.header.head != head || controls.state.header.moving)
+        throw std::runtime_error("Safety kept moving after rapid taps");
+    std::puts("Rapid safety taps passed (six steps with zero elapsed time, release to stop).");
     RECT before{}, after{};
     MONITORINFO monitor{sizeof(MONITORINFO)};
     if (!GetWindowRect(window, &before) ||

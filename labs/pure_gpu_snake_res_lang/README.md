@@ -120,7 +120,7 @@ Python nor Pillow is required to build or play.
 | Input | Effect |
 | --- | --- |
 | Space | Start, pause, resume or retry |
-| Arrows or WASD | Hold to move, release to stop |
+| Arrows or WASD | Steer while moving automatically. With safety on, hold to move and release to stop. |
 | C | Toggle safety. A new profile starts with safety off. |
 | Backspace | Tap to undo one move. Hold the key or pause panel button to keep rewinding at the current Speed setting. |
 | R | Reset to the ready screen and keep the session best |
@@ -152,7 +152,7 @@ the board at playing brightness. Release to restore the panel while staying
 paused. Dragging scene brightness or either apple glow slider keeps the panel visible and
 removes the pause dimming from the exposed board until release.
 Each key and its label share a clickable area that lights up on hover.
-Hold a direction button to keep moving. The FPS counter on the right shows
+Direction buttons work like the arrow keys. The FPS counter on the right shows
 frames presented per second. It updates
 every 250 ms and restarts sampling after the window is minimized.
 
@@ -261,9 +261,15 @@ travel for quiet music levels. The midpoint selects 13%; Music volume still star
 at 20%. Displayed and saved percentages remain the actual playback gain,
 so existing settings keep their volume. The Speed track in the center
 uses a **0.10x to 3.00x** range, starting at 2.00x.
-Pressing a direction takes one immediate
-step. Holding it continues at the selected speed. Releasing all directions
-stops movement, including the tree and skin clocks. Safety checks walls, the live body,
+With safety off, the snake advances automatically at the selected speed
+during play. Rapid taps are queued in order, one turn per step. For example, while
+moving right, tap Up then Left to turn up on the next step and left on
+the following step. Repeated and opposite directions are ignored relative
+to the last queued turn. Releasing all keys keeps the snake moving forward.
+With safety on, each valid press takes one immediate step, even when
+tapping the same direction faster than the selected speed. Holding a key
+continues at the selected speed after the last press. Releasing all directions stops movement,
+including the tree and skin clocks. Safety checks walls, the live body,
 solid skin and the tree before committing a move. A blocked direction
 sounds once until released or changed. A blocked move consumes no history,
 leaves the board unchanged and does not advance decay or fruit production.

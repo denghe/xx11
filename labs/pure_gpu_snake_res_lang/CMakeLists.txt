@@ -68,6 +68,8 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 )
 
 if(MSVC)
+	# Older CMake caches can include /W3. Keep the override local to this lab.
+	string(REGEX REPLACE "(^|[ \t])[-/]W[0-4]([ \t]|$)" "\\1" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 	target_compile_options(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/utf-8;/Zc:preprocessor;/W4>")
 	if(SNAKE_PCH)
 		target_precompile_headers(${PROJECT_NAME} PRIVATE

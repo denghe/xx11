@@ -102,6 +102,7 @@ static const int BRIGHTNESS_MIN = 10, BRIGHTNESS_MAX = 1000;
 // HDR calibration for the adjustable scene and fixed snake rim.
 static const int BASE_SCENE_PERCENT = 219, BASE_RIM_PERCENT = 20;
 static const uint READY = 0, PLAYING = 1, PAUSED = 2, LOST = 3, WON = 4;
+static const uint TURN_CAPACITY = 14, TURN_COUNT_MASK = 15;
 static const uint RIGHT = 0, DOWN = 1, LEFT = 2, UP = 3, NONE = 4;
 static const uint ACTION_INIT = 1, ACTION_RESET = 2, ACTION_SPACE = 4, ACTION_BLUR = 8;
 static const uint ACTION_SAFETY = 64, ACTION_UNDO = 128;
@@ -221,7 +222,9 @@ struct Game {
     uint shedCount;
     uint treeCenter;
     uint treeSteps;
-    uint blocked;
+    // Safety stores the blocked key. Automatic play packs a 4-bit count
+    // followed by 2-bit directions in arrival order, oldest first.
+    uint turnState;
     uint moving;
     uint popupCursor;
     ScorePopup popups[POPUP_COUNT];

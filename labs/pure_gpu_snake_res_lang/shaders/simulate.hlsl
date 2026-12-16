@@ -50,7 +50,7 @@ void Decide(RWStructuredBuffer<Game> game) {
     if (init) game[0].safety = 0;
     if (frame.actions & ACTION_SAFETY) {
         game[0].safety ^= 1;
-        game[0].blocked = 0;
+        game[0].turnState = 0;
     }
     uint mode = init ? READY : game[0].mode;
     bool retry = (mode == WON || mode == LOST) && space && !blur;
@@ -73,7 +73,7 @@ void Decide(RWStructuredBuffer<Game> game) {
         game[0].score = 0;
         game[0].elapsedUnits = 0;
         game[0].undoCount = 0;
-        game[0].blocked = 0;
+        game[0].turnState = 0;
         game[0].eatenCell = CELL_COUNT;
         game[0].eatenMs = 0;
         game[0].lostMs = 0;
@@ -84,6 +84,7 @@ void Decide(RWStructuredBuffer<Game> game) {
         return;
     }
 
+    if (!game[0].safety && (blur || space || (frame.actions & ACTION_UNDO))) game[0].turnState = 0;
     if (blur) {
         if (mode == PLAYING) {
             game[0].mode = PAUSED;
@@ -97,7 +98,6 @@ void Decide(RWStructuredBuffer<Game> game) {
         mode = PAUSED;
         EmitSound(SOUND_PAUSE, game[0].head);
     } else if (mode == PAUSED && (space || resumeMove)) {
-        if (resumeMove) game[0].moving = 0;
         mode = PLAYING;
         EmitSound(SOUND_RESUME, game[0].head);
     } else if (mode == READY && (space || frame.direction != NONE)) {
@@ -105,22 +105,52 @@ void Decide(RWStructuredBuffer<Game> game) {
         EmitSound(SOUND_START, game[0].head);
     }
     game[0].mode = mode;
-    if (mode != PLAYING) return;
+    if (mode != PLAYING || (frame.actions & ACTION_UNDO)) return;
 
     uint held = frame.heldDirection;
-    if (held != game[0].blocked) game[0].blocked = 0;
-    if (!held || held == game[0].blocked || held - 1 == (game[0].direction ^ 2u)) {
-        game[0].moving = 0;
-        game[0].elapsedUnits = 0;
-        return;
+    uint direction = game[0].direction;
+    uint reverse = direction ^ 2u;
+    if (game[0].safety) {
+        // Each press starts a new step even if the key was already released
+        // or the previous hold interval has not finished.
+        if (frame.direction < NONE) {
+            held = frame.direction + 1;
+            game[0].moving = 0;
+            game[0].turnState = 0;
+        }
+        if (held != game[0].turnState) game[0].turnState = 0;
+        if (!held || held == game[0].turnState || held - 1 == reverse) {
+            game[0].moving = 0;
+            game[0].elapsedUnits = 0;
+            return;
+        }
+        direction = held - 1;
+    } else {
+        uint turns = game[0].turnState >> 4;
+        uint count = game[0].turnState & TURN_COUNT_MASK;
+        uint last = count ? (turns >> (2 * (count - 1))) & 3u : direction;
+        // Only perpendicular presses add a turn. A held key must not
+        // reappear as a new turn after a later key has been released.
+        if (frame.direction < NONE && ((frame.direction ^ last) & 1u) && count < TURN_CAPACITY) {
+            turns |= frame.direction << (2 * count);
+            game[0].turnState = (turns << 4) | (count + 1);
+        }
+        if (game[0].turnState) direction = turns & 3u;
+        else if (!game[0].moving && frame.direction == NONE && held && held - 1 != reverse)
+            direction = held - 1;
     }
-    uint direction = held - 1;
     uint period = MOVE_PERIOD_UNITS;
-    uint elapsed = game[0].moving ? game[0].elapsedUnits + MovementUnits(frame.deltaMs, frame.speedOffset) : period;
+    bool immediate = !game[0].moving && (held || game[0].turnState || frame.direction < NONE);
+    if (!immediate && !frame.deltaMs) return;
+    uint elapsed = !immediate ? game[0].elapsedUnits + MovementUnits(frame.deltaMs, frame.speedOffset) : period;
     game[0].moving = 1;
     bool tick = elapsed >= period;
     game[0].elapsedUnits = tick ? elapsed - period : elapsed;
     if (!tick) return;
+    if (!game[0].safety && game[0].turnState) {
+        uint count = game[0].turnState & TURN_COUNT_MASK;
+        game[0].turnState = ((game[0].turnState >> 6) << 4) | (count - 1);
+    }
 
     uint head = game[0].head;
     int2 next = int2(head % COLS, head / COLS) + offsets[direction];
@@ -136,7 +166,7 @@ void Decide(RWStructuredBuffer<Game> game) {
     if (wall || liveBody || solidSkin || kind == TREE_CELL) {
         if (game[0].safety) {
             // Latch until the player releases or changes the rejected direction.
-            game[0].blocked = held;
+            game[0].turnState = held;
             game[0].moving = 0;
             game[0].elapsedUnits = 0;
             game[0].soundEvents = 0;
