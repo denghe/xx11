@@ -39,6 +39,9 @@ public:
     void benchmark();
 
 private:
+    friend void smokeTest(Gpu& gpu, bool capture);
+    // Deterministic smoke fixtures only; interactive play never uploads a board.
+    void restoreTestState(const GameState& fixture);
     void createDevice(bool validate);
     void createSwapChain(HWND window);
     void updateOutput(const Frame& frame);

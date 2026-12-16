@@ -9,8 +9,8 @@ RWStructuredBuffer<uint> cells : register(u1);
 // dispatches and resource barriers between phases.
 groupshared uint oldAge[CELL_COUNT];
 groupshared uint operation, newHead, newLength;
-groupshared uint foodSeed, winner;
-static const uint HOLD = 0, RESET = 1, MOVE = 2, GROW = 3;
+groupshared uint foodSeed, winner, spawnNeeded, skinId;
+static const uint HOLD = 0, RESET = 1, MOVE = 2, GROW = 3, SHED = 4;
 
 // The initial path bends twice. Each cell can derive its own position along
 // the path without a CPU upload or a list of segment coordinates.
@@ -27,6 +27,7 @@ uint InitialAge(uint cell) {
 // so the other lanes never have to read its in-flight UAV writes.
 void Decide(RWStructuredBuffer<Game> game) {
     operation = HOLD;
+    spawnNeeded = 0;
     bool init = (frame.actions & ACTION_INIT) != 0;
     bool reset = (frame.actions & ACTION_RESET) != 0;
     bool space = (frame.actions & ACTION_SPACE) != 0;
@@ -41,8 +42,8 @@ void Decide(RWStructuredBuffer<Game> game) {
         game[0].mode = retry && !reset ? PLAYING : READY;
         game[0].head = 7 * COLS + START_X;
         game[0].direction = RIGHT;
-        game[0].length = 10;
-        game[0].food = 7 * COLS + START_X + 5;
+        game[0].length = INITIAL_LENGTH;
+        game[0].appleCount = 1;
         game[0].score = 0;
         game[0].elapsedMs = 0;
         game[0].turn1 = NONE;
@@ -50,6 +51,8 @@ void Decide(RWStructuredBuffer<Game> game) {
         game[0].eatenCell = CELL_COUNT;
         game[0].eatenMs = 0;
         game[0].lostMs = 0;
+        game[0].redEaten = 0;
+        game[0].shedCount = 0;
         operation = RESET;
         return;
     }
@@ -99,17 +102,29 @@ void Decide(RWStructuredBuffer<Game> game) {
         return;
     }
     newHead = next.y * COLS + next.x;
-    // The tail (age 1) vacates its cell on a normal move. Food only occupies
-    // empty cells, so moving into the tail can never coincide with growth.
-    if (oldAge[newHead] > 1) {
+    uint destination = oldAge[newHead];
+    uint kind = destination & CELL_KIND_MASK;
+    uint remaining = (destination >> 8) & 255u;
+    // Apply the coming movement's decay before collision, so the first rotten
+    // segment is edible on the same step that its countdown expires.
+    bool solidSkin = kind == SKIN_CELL && remaining > 1;
+    bool liveBody = kind == 0 && destination > 1;
+    if (liveBody || solidSkin) {
         game[0].mode = LOST;
         game[0].lostMs = frame.timeMs;
         return;
     }
 
-    bool eat = newHead == game[0].food;
+    bool redApple = kind == APPLE_CELL;
+    bool eat = redApple || kind == ROTTEN_CELL || (kind == SKIN_CELL && remaining <= 1);
     operation = eat ? GROW : MOVE;
     newLength = game[0].length + uint(eat);
+    if (newLength >= SHED_LENGTH) {
+        operation = SHED;
+        newLength = INITIAL_LENGTH;
+        game[0].shedCount += 1;
+        skinId = (game[0].shedCount << 16) & SKIN_ID_MASK;
+    }
     game[0].head = newHead;
     game[0].direction = direction;
     game[0].length = newLength;
@@ -119,6 +134,14 @@ void Decide(RWStructuredBuffer<Game> game) {
         uint score = game[0].score + 1;
         game[0].score = score;
         game[0].best = max(score, game[0].best);
+        if (redApple) {
+            game[0].redEaten += 1;
+            game[0].appleCount -= 1;
+        }
+    }
+    uint target = min(1 + game[0].redEaten / 3, CELL_COUNT);
+    spawnNeeded = target - game[0].appleCount;
+    if (spawnNeeded) {
         foodSeed = game[0].seed * 1664525u + 1013904223u;
         game[0].seed = foodSeed;
         winner = 0xffffffffu;
@@ -147,23 +170,49 @@ void Simulate(uint cell : SV_GroupIndex) {
     GroupMemoryBarrierWithGroupSync();
 
     if (operation == RESET) {
-        cells[cell] = InitialAge(cell);
-    } else if (operation == MOVE || operation == GROW) {
+        cells[cell] = cell == 7 * COLS + START_X + 5 ? APPLE_CELL : InitialAge(cell);
+    } else if (operation == MOVE || operation == GROW || operation == SHED) {
         // On a normal tick each age counts down, erasing the tail. Keeping
         // every age unchanged for one tick adds a segment without shifting.
         uint age = oldAge[cell];
-        if (operation == MOVE && age > 0) --age;
+        uint kind = age & CELL_KIND_MASK;
+        if (kind == SKIN_CELL) {
+            uint remaining = (age >> 8) & 255u;
+            age = remaining > 1 ? age - 256u : ROTTEN_CELL | (age & (SKIN_ID_MASK | 255u));
+        } else if (kind == 0 && age > 0) {
+            if (operation == MOVE) --age;
+            else if (operation == SHED) {
+                uint discarded = SHED_LENGTH - INITIAL_LENGTH;
+                age = age <= discarded ? SKIN_CELL | skinId | ((SKIN_DELAY + age) << 8) | age
+                                       : age - discarded;
+            }
+        }
         if (cell == newHead) age = newLength;
         cells[cell] = age;
-        if (operation == GROW && age == 0) InterlockedMin(winner, FoodKey(cell));
+        oldAge[cell] = age;
     }
 
-    // The atomic resolves contention, the barrier waits for all candidates.
-    // Even the last free cell wins in one pass. No candidate means a full board.
+    // Refill eaten apples and add one permanent slot per three red apples.
+    // A crowded board can defer a slot until a later movement frees a cell.
     GroupMemoryBarrierWithGroupSync();
-    if (cell == 0 && operation == GROW) {
-        bool full = winner == 0xffffffffu;
-        game[0].food = full ? CELL_COUNT : (winner & 1023u);
-        if (full) game[0].mode = WON;
+    while (spawnNeeded > 0) {
+        if (oldAge[cell] == 0) InterlockedMin(winner, FoodKey(cell));
+        GroupMemoryBarrierWithGroupSync();
+        bool found = winner != 0xffffffffu;
+        if (found && cell == (winner & 1023u)) {
+            cells[cell] = APPLE_CELL;
+            oldAge[cell] = APPLE_CELL;
+        }
+        GroupMemoryBarrierWithGroupSync();
+        if (cell == 0) {
+            if (found) {
+                game[0].appleCount += 1;
+                --spawnNeeded;
+                foodSeed = foodSeed * 1664525u + 1013904223u;
+                game[0].seed = foodSeed;
+                winner = 0xffffffffu;
+            } else spawnNeeded = 0;
+        }
+        GroupMemoryBarrierWithGroupSync();
     }
 }

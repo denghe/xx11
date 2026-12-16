@@ -12,6 +12,12 @@ using uint = std::uint32_t;
 static const uint COLS = 33, ROWS = 16, CELL_COUNT = COLS * ROWS;
 static const uint CANVAS_W = 1280, CANVAS_H = 800;
 static const uint CELL_SIZE = 36, START_X = COLS / 2;
+static const uint INITIAL_LENGTH = 10, SHED_LENGTH = 25, SKIN_DELAY = 20;
+// Live cells store their age directly. Skin packs a segment age in bits 0..7,
+// a movement countdown in bits 8..15, and a shed ID in bits 16..27.
+static const uint CELL_KIND_MASK = 0xf0000000u, APPLE_CELL = 0x10000000u;
+static const uint SKIN_CELL = 0x20000000u, ROTTEN_CELL = 0x30000000u;
+static const uint SKIN_ID_MASK = 0x0fff0000u;
 // Each half of a track is logarithmic, with its default at the midpoint.
 static const int SLIDER_X = 668, SLIDER_HALF = 148;
 static const int SCENE_SLIDER_Y = 42, RIM_SLIDER_Y = 94;
@@ -54,7 +60,7 @@ struct Game {
     uint head;
     uint direction;
     uint length;
-    uint food;
+    uint appleCount;
     uint score;
     uint best;
     uint seed;
@@ -64,18 +70,20 @@ struct Game {
     uint eatenCell;
     uint eatenMs;
     uint lostMs;
+    uint redEaten;
+    uint shedCount;
 };
 
 #ifdef __cplusplus
 // The grid follows the header in the same GPU buffer and CPU readback.
 struct GameState {
     Game header;
-    uint cells[CELL_COUNT]; // 0 = empty, 1 = tail, length = head
+    uint cells[CELL_COUNT]; // Empty, live age, apple, solid skin or edible skin.
 };
 
 static_assert(sizeof(Frame) == 13 * sizeof(uint));
-static_assert(sizeof(Game) == 14 * sizeof(uint));
-static_assert(sizeof(GameState) == (14 + CELL_COUNT) * sizeof(uint));
+static_assert(sizeof(Game) == 16 * sizeof(uint));
+static_assert(sizeof(GameState) == (16 + CELL_COUNT) * sizeof(uint));
 } // namespace snake
 #else
 ConstantBuffer<Frame> frame : register(b0);

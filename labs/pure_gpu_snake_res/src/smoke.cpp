@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <stdexcept>
 
 namespace snake {
@@ -244,6 +245,178 @@ static void checkImage(const Snapshot& shot, const char* path, bool capture) {
     require(file.good(), "Could not save frame capture");
 }
 
+static void checkBoard(const GameState& state) {
+    uint apples = 0, live = 0;
+    bool ages[SHED_LENGTH]{};
+    for (auto value : state.cells) {
+        const uint kind = value & CELL_KIND_MASK;
+        if (value && kind == 0) {
+            require(value < SHED_LENGTH && !ages[value], "Invalid or duplicate live segment age");
+            ages[value] = true;
+            ++live;
+        } else if (kind == APPLE_CELL) ++apples;
+        else require(!value || kind == SKIN_CELL || kind == ROTTEN_CELL, "Unknown cell kind");
+    }
+    require(live == state.header.length && state.cells[state.header.head] == live,
+            "Live length disagrees with the grid");
+    require(apples == state.header.appleCount, "Apple count disagrees with the grid");
+}
+
+static void checkRules(Gpu& gpu, bool capture, const std::function<void(const GameState&)>& restore) {
+    Snapshot shot{};
+    const auto& game = shot.state.header;
+    uint clock = 100000;
+    auto load = [&](const GameState& state) {
+        restore(state);
+        gpu.submit({0, NONE, 0, 0, clock}, &shot);
+    };
+    auto step = [&](uint direction = NONE) {
+        uint remaining = 150 - std::min(game.score, 20u) * 4 - game.elapsedMs;
+        while (remaining) {
+            const uint delta = std::min(remaining, 50u);
+            clock += delta;
+            remaining -= delta;
+            gpu.submit({delta, direction, 0, 0, clock}, remaining ? nullptr : &shot);
+            direction = NONE;
+        }
+        checkBoard(shot.state);
+    };
+    auto fixture = [](uint length, uint red) -> GameState {
+        GameState state{};
+        auto& g = state.header;
+        g.mode = PLAYING;
+        g.head = 8 * COLS + 24;
+        g.direction = RIGHT;
+        g.length = length;
+        g.appleCount = 1 + red / 3;
+        g.score = g.best = g.redEaten = red;
+        g.seed = 1234;
+        g.turn1 = g.turn2 = NONE;
+        g.eatenCell = CELL_COUNT;
+        for (uint age = 1; age <= length; ++age) state.cells[g.head - length + age] = age;
+        for (uint i = 0; i < g.appleCount; ++i) state.cells[i] = APPLE_CELL;
+        return state;
+    };
+    auto feed = [&](GameState state) {
+        state.cells[0] = 0;
+        state.cells[state.header.head + 1] = APPLE_CELL;
+        load(state);
+        step();
+    };
+    auto countKind = [&](uint kind) {
+        return std::count_if(std::begin(shot.state.cells), std::end(shot.state.cells),
+                             [&](uint value) { return (value & CELL_KIND_MASK) == kind; });
+    };
+
+    for (uint red : {0u, 1u, 2u, 4u, 5u, 8u}) {
+        feed(fixture(INITIAL_LENGTH, red));
+        require(game.mode == PLAYING && game.redEaten == red + 1 &&
+                game.appleCount == 1 + (red + 1) / 3 && game.length == INITIAL_LENGTH + 1,
+                "Every third red apple must add a permanent apple");
+    }
+    checkImage(shot, "apples.ppm", capture);
+    std::puts("Apple rules passed (replacement, third, sixth and ninth red apples, free cells).");
+
+    feed(fixture(SHED_LENGTH - 2, 13));
+    require(game.length == SHED_LENGTH - 1 && !game.shedCount && !countKind(SKIN_CELL),
+            "Shedding happened before length 25");
+    feed(fixture(SHED_LENGTH - 1, 14));
+    require(game.mode == PLAYING && game.length == INITIAL_LENGTH && game.shedCount == 1 &&
+            game.redEaten == 15 && game.score == 15 && game.appleCount == 6 &&
+            countKind(SKIN_CELL) == SHED_LENGTH - INITIAL_LENGTH && !countKind(ROTTEN_CELL),
+            "Length 25 must shed 15 segments and retain the leading 10");
+    for (uint x = 1; x <= SHED_LENGTH - INITIAL_LENGTH; ++x) {
+        const uint value = shot.state.cells[8 * COLS + x];
+        require((value & CELL_KIND_MASK) == SKIN_CELL && (value & 255) == x &&
+                ((value >> 8) & 255) == SKIN_DELAY + x, "Wrong shed geometry or decay order");
+    }
+    for (uint age = 1; age <= INITIAL_LENGTH; ++age)
+        require(shot.state.cells[8 * COLS + 15 + age] == age, "Shedding moved the retained body");
+    checkImage(shot, "shed.ppm", capture);
+    GameState shed = shot.state;
+    // Keep the decay route independent of random apple positions.
+    for (auto& value : shed.cells) if (value == APPLE_CELL) value = 0;
+    for (uint i = 0; i < shed.header.appleCount; ++i) shed.cells[i] = APPLE_CELL;
+    load(shed);
+    gpu.submit({50, NONE, ACTION_SPACE, 0, clock + 5000}, &shot);
+    require(game.mode == PAUSED, "Cannot pause after shedding");
+    for (uint i = 0; i < 4; ++i) gpu.submit({50, NONE, 0, 0, clock + 10000}, &shot);
+    require(std::equal(std::begin(shed.cells), std::end(shed.cells), std::begin(shot.state.cells)),
+            "Paused frames must not decay skin");
+    load(shed);
+    gpu.submit({0, NONE, 0, 0, clock + 20000}, &shot);
+    require(std::equal(std::begin(shed.cells), std::end(shed.cells), std::begin(shot.state.cells)),
+            "Animation time must not decay skin");
+    for (uint i = 0; i < 7; ++i) step();
+    for (uint i = 0; i < 4; ++i) step(DOWN);
+    for (uint i = 0; i < 9; ++i) step(LEFT);
+    require(game.mode == PLAYING && countKind(SKIN_CELL) == 15 && !countKind(ROTTEN_CELL),
+            "Skin must stay solid for the first 20 movements");
+    step();
+    require(countKind(SKIN_CELL) == 14 && countKind(ROTTEN_CELL) == 1 &&
+            (shot.state.cells[8 * COLS + 1] & CELL_KIND_MASK) == ROTTEN_CELL,
+            "The tail must start rotting after 20 movements");
+    step();
+    require(countKind(SKIN_CELL) == 13 && countKind(ROTTEN_CELL) == 2,
+            "Exactly one additional segment must rot per movement");
+    for (uint i = 0; i < 13; ++i) step();
+    require(game.mode == PLAYING && !countKind(SKIN_CELL) && countKind(ROTTEN_CELL) == 15,
+            "Every shed segment must eventually become edible");
+    checkImage(shot, "rotten.ppm", capture);
+    std::puts("Shedding passed (25 to 10, retained path, 20-step delay, gradual decay, pause).");
+
+    for (uint value : {SKIN_CELL | (2u << 8) | 1u, SKIN_CELL | (1u << 8) | 1u, ROTTEN_CELL | 1u}) {
+        auto state = fixture(INITIAL_LENGTH, 2);
+        state.cells[state.header.head + 1] = value;
+        state.header.shedCount = 1;
+        load(state);
+        step();
+        if (((value >> 8) & 255) == 2) {
+            require(game.mode == LOST && game.length == INITIAL_LENGTH && game.score == 2 &&
+                    shot.state.cells[state.header.head + 1] == value && game.lostMs == clock,
+                    "Solid skin must be a fatal obstacle");
+        } else {
+            require(game.mode == PLAYING && game.length == INITIAL_LENGTH + 1 && game.score == 3 &&
+                    game.redEaten == 2 && game.appleCount == 1 && !countKind(SKIN_CELL) &&
+                    !countKind(ROTTEN_CELL) && game.eatenCell == game.head && game.eatenMs == clock,
+                    "Edible skin must grow the snake without increasing the red apple count");
+        }
+    }
+    auto repeated = fixture(SHED_LENGTH - 1, 2);
+    repeated.cells[repeated.header.head + 1] = ROTTEN_CELL | 1u;
+    repeated.cells[10 * COLS + 30] = SKIN_CELL | (1u << 16) | (30u << 8) | 2u;
+    repeated.header.shedCount = 1;
+    load(repeated);
+    step();
+    require(game.length == INITIAL_LENGTH && game.shedCount == 2 && game.redEaten == 2 &&
+            game.appleCount == 1 && countKind(SKIN_CELL) == 16 &&
+            (shot.state.cells[8 * COLS + 1] & SKIN_ID_MASK) == (2u << 16) &&
+            shot.state.cells[10 * COLS + 30] == (SKIN_CELL | (1u << 16) | (29u << 8) | 2u),
+            "Eating skin must support repeated shedding and preserve earlier skins");
+    gpu.submit({0, NONE, ACTION_RESET, 0, clock}, &shot);
+    checkBoard(shot.state);
+    require(game.mode == READY && game.length == INITIAL_LENGTH && game.appleCount == 1 &&
+            !game.redEaten && !game.shedCount && !game.score && game.best == 3 &&
+            !countKind(SKIN_CELL) && !countKind(ROTTEN_CELL), "Reset must clear all new rule state");
+
+    auto crowded = fixture(INITIAL_LENGTH, 0);
+    for (auto& value : crowded.cells) if (!value) value = APPLE_CELL;
+    crowded.header.appleCount = CELL_COUNT - INITIAL_LENGTH;
+    crowded.header.redEaten = crowded.header.score = crowded.header.best = 3 * (CELL_COUNT - 1);
+    load(crowded);
+    step();
+    require(game.mode == PLAYING && game.appleCount == CELL_COUNT - INITIAL_LENGTH - 1,
+            "A full board must defer extra apples without overwriting occupied cells");
+    crowded.cells[crowded.header.head + 1] = 0;
+    --crowded.header.appleCount;
+    load(crowded);
+    step();
+    require(game.mode == PLAYING && game.appleCount == CELL_COUNT - INITIAL_LENGTH &&
+            shot.state.cells[crowded.header.head - INITIAL_LENGTH + 1] == APPLE_CELL,
+            "Deferred apples must use a newly vacated tail cell");
+    std::puts("Skin collisions and eating passed (solid, ripe boundary, red count, repeat shed, reset, full board).");
+}
+
 void smokeTest(Gpu& gpu, bool capture) {
     require(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)), "Cannot initialize WIC");
     struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
@@ -332,7 +505,8 @@ void smokeTest(Gpu& gpu, bool capture) {
     std::puts("Sprite animation passed (head, body, tail, apple).");
     advance(1, NONE, ACTION_CHECK_DISPLAY);
     require(game.mode == READY && game.head == cell(16, 7) && game.length == 10 &&
-            shot.state.cells[cell(9, 9)] == 1 && game.food == cell(21, 7), "Initial state");
+            shot.state.cells[cell(9, 9)] == 1 && game.appleCount == 1 &&
+            shot.state.cells[cell(21, 7)] == APPLE_CELL, "Initial state");
     checkImage(shot, "ready.ppm", capture);
     // Sample the first row of the F and both digits in the "FPS 20" readout.
     const auto* footer = shot.rgba.data() + 778 * CANVAS_W;
@@ -352,7 +526,9 @@ void smokeTest(Gpu& gpu, bool capture) {
     require(game.head == cell(21, 7) && game.length == 11 && game.score == 1 && game.best == 1,
             "Eating and scoring");
     require(game.eatenCell == game.head && game.eatenMs == timeMs, "Missing eating animation event");
-    require(game.food < CELL_COUNT && !shot.state.cells[game.food], "Food must respawn on a free cell");
+    require(game.redEaten == 1 && game.appleCount == 1 &&
+            std::count(std::begin(shot.state.cells), std::end(shot.state.cells), APPLE_CELL) == 1,
+            "Food must respawn on a free cell");
     checkImage(shot, "playing.ppm", capture);
 
     advance(5, NONE, ACTION_SPACE);
@@ -396,6 +572,7 @@ void smokeTest(Gpu& gpu, bool capture) {
     advance(3);
     require(game.mode == LOST && game.head == cell(COLS - 1, 7), "Right wall collision");
     std::puts("GPU smoke passed (rendering, movement, growth, pause, restart, collisions).");
+    checkRules(gpu, capture, [&](const GameState& fixture) { gpu.restoreTestState(fixture); });
 }
 
 } // namespace snake

@@ -481,6 +481,27 @@ void Gpu::submit(Frame frame, Snapshot* snapshot) {
     readback->Unmap(0, &noWrites);
 }
 
+void Gpu::restoreTestState(const GameState& fixture) {
+    wait(submitted);
+    auto upload = buffer(device.Get(), sizeof(GameState), D3D12_HEAP_TYPE_UPLOAD,
+                         D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE);
+    void* bytes = nullptr;
+    D3D12_RANGE noReads{0, 0};
+    check(upload->Map(0, &noReads, &bytes));
+    std::memcpy(bytes, &fixture, sizeof(fixture));
+    upload->Unmap(0, nullptr);
+    Slot& slot = slots[swapChain->GetCurrentBackBufferIndex()];
+    check(slot.allocator->Reset());
+    check(commands->Reset(slot.allocator.Get(), nullptr));
+    commands->CopyBufferRegion(state.Get(), 0, upload.Get(), 0, sizeof(fixture));
+    check(commands->Close());
+    ID3D12CommandList* lists[] = {commands.Get()};
+    queue->ExecuteCommandLists(1, lists);
+    check(queue->Signal(fence.Get(), ++submitted));
+    slot.done = submitted;
+    wait(submitted);
+}
+
 void Gpu::benchmark() {
     constexpr uint batch = 256, rounds = 10;
     UINT64 frequency = 0;

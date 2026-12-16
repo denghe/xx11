@@ -139,6 +139,27 @@ about 492 nits in HDR. High settings can exceed the display's peak
 brightness. In SDR, the sliders scale the calibrated look. Values clip
 only when a slider is pushed above the calibrated range.
 
+## Apples and shedding
+
+The snake starts at length 10 with one red apple on the board. Eaten red
+apples are replaced. Every third red apple adds another permanent apple,
+so the board holds two after three meals, three after six, and so on.
+Apples only spawn in empty cells. If the board is crowded, missing apples
+wait for a later move to free space.
+
+Reaching length 25 sheds the trailing 15 segments in place and keeps the
+leading 10, including the head. The amber shell is an obstacle: touching
+an intact segment ends the game. Each shell stays intact for 20 successful
+movements. Starting with movement 21, one segment per movement rots from
+its tail end and turns into edible green flakes. Paused frames and animation
+time do not advance decay. Different shells decay independently.
+
+Eating a rotten segment removes it, adds one segment and one point, and can
+trigger another shed. It does not advance the red apple bonus. Rotten
+segments remain until eaten. The footer shows current length, apple count,
+and progress toward the next extra apple. Reset and retry clear all shells
+and restore one apple while preserving the session best.
+
 ## Capture an image
 
 For an HDR capture, check for **HDR ON** in the footer. Place the pointer
@@ -198,8 +219,8 @@ windowProc -> play -> Frame (13 x 32 bits) -> root constants at b0
    time between frames.
    Each frame contributes at most 50 ms, below the shortest 70 ms tick.
    A long stall therefore slows the game instead of skipping several cells.
-2. **Binding.** `Gpu::createState` creates one 2,168-byte buffer. The 56-byte
-   header and the 528 cell ages each have a UAV and a matching SRV.
+2. **Binding.** `Gpu::createState` creates one 2,176-byte buffer. The 64-byte
+   header and the 528 tagged cells each have a UAV and a matching SRV.
    `Gpu::createPipelines` declares one descriptor table with a two-descriptor
    UAV range and a seven-descriptor SRV range. Bind the heap, set the root
    signature, then bind the table for each stage. The compute shader uses
@@ -227,7 +248,7 @@ Start with Space and keep moving right. The head starts at `(16, 7)` and the
 apple at `(21, 7)`. After five 150 ms ticks, the score becomes 1, the length
 becomes 11 and the next tick takes 146 ms.
 
-Each cell stores its remaining lifetime in ticks. Consider a three-segment
+Each live cell stores its remaining lifetime in ticks. Consider a three-segment
 snake moving right. The two outcomes below start from the same four cells.
 
 | Situation | Tail side | Middle | Old head | Destination |
@@ -237,9 +258,18 @@ snake moving right. The two outcomes below start from the same four cells.
 | Eating an apple | 1 | 2 | 3 | 4 |
 
 On an ordinary move the old tail vacates its cell. This is why `Decide`
-tests `oldAge[newHead] > 1`. On growth, every occupied cell keeps its age.
+rejects live ages above 1. On growth, every live cell keeps its age.
 Each remaining empty cell proposes a hash with its index in the low ten
-bits. `InterlockedMin` picks one proposal. If none arrive, the board is full.
+bits. `InterlockedMin` picks one proposal for each missing apple. If none
+arrive, remaining apples wait for space instead of replacing occupied cells.
+
+The upper four bits of a cell distinguish apples, solid skin and rotten skin
+from live ages. Skin keeps its original segment age in bits 0..7, its decay
+countdown in bits 8..15, and a shell ID in bits 16..27. Shedding remaps the
+leading live ages to 1..10 and tags the other 15 cells as skin. Solid skin
+counts down once per movement, including moves that eat food. A countdown
+of one becomes edible on the upcoming move, before collision is decided.
+Rendering connects consecutive ages only within the same live snake or shell.
 
 Three different synchronization mechanisms appear in this example.
 
@@ -251,7 +281,7 @@ Three different synchronization mechanisms appear in this example.
 
 For a larger board, check two independent limits. A structured element
 can occupy at most 2,048 bytes. Separate views keep the header stride at
-56 bytes and the grid stride at 4 bytes. A group can contain at most 1,024 threads. To synchronize
+64 bytes and the grid stride at 4 bytes. A group can contain at most 1,024 threads. To synchronize
 multiple groups, split the phases into dispatches with resource barriers.
 
 ## Verify the GPU output
@@ -277,9 +307,15 @@ The smoke test skips Windows
 cursor capture and leaves the clipboard untouched. It then runs 50 ms frames
 in SDR for consistent captures. At checkpoints, `recordReadback` copies the rendered image and
 game buffer into a readback allocation. The CPU waits for the fence before
-mapping it. The optional `--capture` flag writes `ready.ppm`, `playing.ppm`,
-`paused.ppm` and `lost.ppm` in the launcher's working directory beside the
-executable. The test enables the D3D12 debug layer when available.
+mapping it. Additional fixtures upload deterministic boards only during the
+smoke test, then exercise the actual compute shader. They check the third,
+sixth and ninth red apple bonuses, the 25-to-10 shed, the 20-movement delay,
+gradual decay, solid and edible collisions, repeated sheds, pause, reset and
+apple placement on a full board. The interactive loop never uploads a board.
+The optional `--capture` flag writes `ready.ppm`, `playing.ppm`, `paused.ppm`,
+`lost.ppm`, `apples.ppm`, `shed.ppm` and `rotten.ppm` in the launcher's working
+directory beside the executable. The test enables the D3D12 debug layer
+when available.
 
 
 ## Reproduce the GPU comparison
@@ -306,6 +342,8 @@ the first apple and a turn. Each case discards two warmup replays and
 measures ten more, with one read of timestamp results per batch.
 
 ### Release measurements on AMD Radeon RX 9070
+
+These historical measurements predate the multiple apples and shedding rules.
 
 Five runs per version, alternating the launch order in each pair. The table
 shows the median of five per-run medians and the median of five per-run

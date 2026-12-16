@@ -117,7 +117,31 @@ float3 Apple(float2 p, float3 bg, bool onBoard, inout bool isFood) {
 bool Connected(int2 xy, uint age) {
     if (any(xy < 0) || any(xy >= int2(COLS, ROWS))) return false;
     uint other = cells[xy.y * COLS + xy.x];
-    return other && abs(int(other) - int(age)) == 1;
+    uint kind = age & CELL_KIND_MASK, otherKind = other & CELL_KIND_MASK;
+    bool samePath = kind == 0 ? otherKind == 0 :
+        (otherKind == SKIN_CELL || otherKind == ROTTEN_CELL) &&
+        (other & SKIN_ID_MASK) == (age & SKIN_ID_MASK);
+    return other && samePath && abs(int(other & 255u) - int(age & 255u)) == 1;
+}
+
+uint BodyRow(uint cell, uint value, inout float2 local) {
+    int2 xy = int2(cell % COLS, cell / COLS);
+    bool right = Connected(xy + int2(1, 0), value);
+    bool left = Connected(xy - int2(1, 0), value);
+    bool down = Connected(xy + int2(0, 1), value);
+    bool up = Connected(xy - int2(0, 1), value);
+    bool skinEnd = (value & CELL_KIND_MASK) != 0 && uint(right) + uint(left) + uint(down) + uint(up) <= 1;
+    if ((value & 255u) == 1 || skinEnd) {
+        if (!left && !right) local = local.yx;
+        if (!right && !down) local.x = -local.x;
+        return 6;
+    }
+    if (left == right) {
+        if (!left) local = local.yx;
+        return 4;
+    }
+    // Prelit turns keep the rim above the snake across mirrors.
+    return down ? (left ? 10 : 5) : (left ? 12 : 11);
 }
 
 float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, float3 bg, inout bool isRim) {
@@ -140,22 +164,8 @@ float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, f
         }
     } else {
         // Only consecutive ages touch, including at a tight U-turn.
-        int2 xy = int2(cell % COLS, cell / COLS);
-        bool right = Connected(xy + int2(1, 0), age);
-        bool left = Connected(xy - int2(1, 0), age);
-        bool down = Connected(xy + int2(0, 1), age);
         index = (Loop(8, 12) + game[0].length - age) % 8;
-        if (age == 1) {
-            row = 6;
-            if (!left && !right) local = local.yx;
-            if (!right && !down) local.x = -local.x;
-        } else if (left == right) {
-            row = 4;
-            if (!left) local = local.yx;
-        } else {
-            // Prelit turns keep the rim above the snake across mirrors.
-            row = down ? (left ? 10 : 5) : (left ? 12 : 11);
-        }
+        row = BodyRow(cell, age, local);
     }
     uint2 pos = Tile(row, index, local);
     float4 art = sprites.Load(int3(pos, 0));
@@ -173,22 +183,43 @@ float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, f
     return lerp(bg, Palette(color, lerp(white, 700, max(mask.g, mask.b))), art.a);
 }
 
+float3 Skin(uint cell, uint value, float2 local, float3 bg) {
+    uint row = BodyRow(cell, value, local);
+    uint2 pos = Tile(row, 0, local);
+    float4 art = sprites.Load(int3(pos, 0));
+    if (!art.a) return bg;
+    bool rotten = (value & CELL_KIND_MASK) == ROTTEN_CELL;
+    float4 mask = materials.Load(int3(pos, 0));
+    float shade = dot(art.rgb, float3(0.25, 0.55, 0.20));
+    float3 tint = rotten ? float3(0.58, 0.88, 0.22) : float3(0.92, 0.66, 0.34);
+    float grain = frac(sin(dot(float2(pos), float2(12.9898, 78.233))) * 43758.5453);
+    // A hollow amber shell blocks movement; green, broken flakes are edible.
+    float coverage = rotten ? (grain > 0.28 ? 0.9 : 0.2) : lerp(0.3, 1.0, mask.r);
+    float3 color = tint * lerp(0.4, 1.0, shade);
+    return lerp(bg, Palette(color, rotten ? 300 : 360), art.a * coverage);
+}
+
 float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inout bool isRim, inout bool isFood) {
     uint2 xy = uint2(p / cellSize);
     uint cell = xy.y * COLS + xy.x;
     float2 local = p - (float2(xy) + 0.5) * cellSize;
-    uint food = game[0].food;
-    if (food < CELL_COUNT) {
-        float2 toFood = p - (float2(food % COLS, food / COLS) + 0.5) * cellSize;
-        float falloff = exp2(-dot(toFood, toFood) / 960);
-        if (frame.hdr == HDR_ON)
-            bg += Palette(coral, 65 + 85 * pulse) * falloff;
-        else
-            bg += sdrGlowColor * ((0.9 + 0.4 * pulse) * falloff);
+    // Only nearby apples contribute a visible halo, regardless of apple count.
+    float falloff = 0;
+    for (int dy = -2; dy <= 2; ++dy) {
+        for (int dx = -2; dx <= 2; ++dx) {
+            int2 other = int2(xy) + int2(dx, dy);
+            if (any(other < 0) || any(other >= int2(COLS, ROWS))) continue;
+            if (cells[other.y * COLS + other.x] != APPLE_CELL) continue;
+            float2 toFood = p - (float2(other) + 0.5) * cellSize;
+            falloff += exp2(-dot(toFood, toFood) / 960);
+        }
     }
-    if (cell == food) return Apple(local, bg, true, isFood);
-    uint age = cells[cell];
-    if (age) bg = Segment(game, cell, age, local, bg, isRim);
+    if (frame.hdr == HDR_ON) bg += Palette(coral, 65 + 85 * pulse) * falloff;
+    else bg += sdrGlowColor * ((0.9 + 0.4 * pulse) * falloff);
+    uint value = cells[cell], kind = value & CELL_KIND_MASK;
+    if (kind == APPLE_CELL) return Apple(local, bg, true, isFood);
+    if (kind == SKIN_CELL || kind == ROTTEN_CELL) bg = Skin(cell, value, local, bg);
+    else if (value) bg = Segment(game, cell, value, local, bg, isRim);
     uint sinceEat = frame.timeMs - game[0].eatenMs;
     if (cell == game[0].eatenCell && sinceEat < 500) {
         uint2 pos = Tile(9, sinceEat * 24 / 1000, local);
@@ -272,8 +303,20 @@ static const uint failedLabel[] = {'C','O','P','Y',' ','F','A','I','L','E','D'};
 static const uint jxrSavedLabel[] = {'J','X','R',' ','S','A','V','E','D'};
 static const uint pngSavedLabel[] = {'P','N','G',' ','S','A','V','E','D'};
 static const uint saveFailedLabel[] = {'S','A','V','E',' ','F','A','I','L','E','D'};
+static const uint skinRuleLabel[] = {'S','K','I','N',':',' ','A','M','B','E','R',' ','B','L','O','C','K','S',',',' ',
+                                   'G','R','E','E','N',' ','F','E','E','D','S'};
 
 float3 Footer(float2 p, float3 bg) {
+    const uint lengthInfo[] = {'L','E','N','G','T','H',' ', '0' + game[0].length / 10,
+                              '0' + game[0].length % 10, '/', '2', '5'};
+    uint apples = game[0].appleCount;
+    const uint appleInfo[] = {'A','P','P','L','E','S',' ', '0' + apples / 100 % 10,
+                             '0' + apples / 10 % 10, '0' + apples % 10};
+    const uint redInfo[] = {'B','O','N','U','S',' ', '0' + game[0].redEaten % 3, '/', '3'};
+    if (Text(p - float2(46, 716), 2, lengthInfo)) return Ui(mint);
+    if (Text(p - float2(228, 716), 2, appleInfo)) return Ui(coral);
+    if (Text(p - float2(386, 716), 2, redInfo)) return Ui(muted);
+    if (Text(p - float2(662, 716), 2, skinRuleLabel)) return Ui(gold);
     if (frame.fps && p.y >= 778 && p.x < 146) {
         if (Text(p - float2(40, 778), 2, fpsLabel)) return Ui(muted);
         uint fps = min(frame.fps, 99999u);
