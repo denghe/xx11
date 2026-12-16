@@ -47,7 +47,7 @@ void Decide(RWStructuredBuffer<Game> game) {
     bool reset = (frame.actions & ACTION_RESET) != 0;
     bool space = (frame.actions & ACTION_SPACE) != 0;
     bool blur = (frame.actions & ACTION_BLUR) != 0;
-    if (init) game[0].safety = 1;
+    if (init) game[0].safety = 0;
     if (frame.actions & ACTION_SAFETY) {
         game[0].safety ^= 1;
         game[0].blocked = 0;
@@ -91,10 +91,13 @@ void Decide(RWStructuredBuffer<Game> game) {
         }
         return;
     }
+    // A held key from before the pause cannot dismiss the panel.
+    bool resumeMove = game[0].safety && frame.direction < NONE && frame.direction != (game[0].direction ^ 2u);
     if (mode == PLAYING && space) {
         mode = PAUSED;
         EmitSound(SOUND_PAUSE, game[0].head);
-    } else if (mode == PAUSED && space) {
+    } else if (mode == PAUSED && (space || resumeMove)) {
+        if (resumeMove) game[0].moving = 0;
         mode = PLAYING;
         EmitSound(SOUND_RESUME, game[0].head);
     } else if (mode == READY && (space || frame.direction != NONE)) {

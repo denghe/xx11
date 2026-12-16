@@ -71,7 +71,7 @@ from the embedded `snake.ico`, which also supplies the EXE's file icon.
 | [canvas.png](resources/canvas.png) | 1280 x 800 | t4 | Board, frame, mascot, crown, keys and arrows |
 | [ui.png](resources/ui.png) | 512 x 256 | t5 | Status panel, tracks, thumbs and play glyph |
 | [font.png](resources/font.png) | 96 x 48 | t6 | ASCII glyphs in 16 columns of 6 x 8 cells |
-| Generated glyph atlas | 2560 x 2652 | t7 | DirectWrite glyphs and lookup rows |
+| Generated glyph atlas | 2560 x 2658 | t7 | DirectWrite glyphs and lookup rows |
 | Generated distance atlas | 1920 x 1920 | t8 | Signed sprite distances |
 | [snake.ico](resources/snake.ico) | Multi-size | Win32 | Window and taskbar icon |
 
@@ -121,32 +121,35 @@ Python nor Pillow is required to build or play.
 | --- | --- |
 | Space | Start, pause, resume or retry |
 | Arrows or WASD | Hold to move, release to stop |
-| C | Toggle safety. A new profile starts with safety on. |
+| C | Toggle safety. A new profile starts with safety off. |
 | Backspace | Tap to undo one move. Hold the key or pause panel button to keep rewinding at the current Speed setting. |
 | R | Reset to the ready screen and keep the session best |
 | F | Toggle borderless fullscreen on the current monitor and restore the previous window |
 | V | Toggle VSync (on by default). The pause panel shows the current setting. |
 | H | Toggle HDR output for the game (on by default when available). The pause panel shows On, Off or N/A. |
 | M | Mute or unmute music and sound effects together. The pause panel shows Sound On or Off. |
+| Restore slider defaults | Apply and save all nine slider defaults while paused. Game progress, language and toggles stay unchanged. |
 | Brightness slider | Adjust the board, interface and all game elements except the snake's upper highlights. |
-| Apple glow slider | Adjust the radius of both halos and reflected light from apples and edible skin. |
-| Effects volume slider | Adjust sound effects from 0% to 100%. Changes apply while dragging and are saved on release. |
-| Music volume slider | Adjust background music from 0% to 100%; the first 80% of the track covers 0% to 20% for fine adjustment. The default is 40%. |
+| Apple glow radius slider | Adjust the radius of both halos and reflected light from apples and edible skin. |
+| Apple glow brightness slider | Adjust the intensity of the same halos and reflected light. |
+| Effects volume slider | Adjust sound effects from 0% to 200%. Changes apply while dragging and are saved on release. |
+| Music volume slider | Adjust background music from 0% to 100%; the first 80% of the track covers 0% to 20% for fine adjustment. The default is 20%. |
 | Speed slider | Adjust movement from 0.10x to 3.00x. Changes apply while dragging and are saved on release. |
-| Preview level slider | Preview levels 10 through 100 in single-level steps. The default is level 10. |
-| Prism speed slider | Set the flow rate from 0.00x (freeze the current colors) to 2.00x. The default is 1.00x. |
+| Preview level slider | Preview levels 10 through 100 in single-level steps. The default is level 100. |
+| Prism speed slider | Set the flow rate from 0.00x (freeze the current colors) to 4.00x. The default is 2.00x. |
 | Snake glow slider | Set the halo brightness from 0% to 200% starting at level 9. This also controls reflected light from level 10. The default is 100%. |
 | P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
 | Esc | Exit |
 | Loss of focus | Pause an active game |
 
 Press Space during play to open the pause panel. The left column contains all
-eight sliders. The right column contains safety, undo, sound, screenshot,
+nine sliders. The right column contains safety, undo, sound, screenshot,
 reset, fullscreen, VSync and HDR. Keyboard shortcuts remain active during
-play. Click the resume prompt or press Space to close the panel.
+play. Click the resume prompt or press Space to continue. With safety on,
+a fresh press of a valid movement key also resumes play and takes one step.
 Holding Backspace or the undo button temporarily hides the panel and shows
 the board at playing brightness. Release to restore the panel while staying
-paused. Dragging the scene brightness slider keeps the panel visible and
+paused. Dragging scene brightness or either apple glow slider keeps the panel visible and
 removes the pause dimming from the exposed board until release.
 Each key and its label share a clickable area that lights up on hover.
 Hold a direction button to keep moving. The FPS counter on the right shows
@@ -158,10 +161,21 @@ FP16 scRGB, the game starts in HDR. It falls back to RGBA8 SDR on other
 displays and remembers your H key preference across monitors for the session.
 The game leaves system display settings unchanged.
 
+Seven sliders place their defaults at the center. Apple glow radius, apple
+glow brightness and movement speed scale linearly on each side of the center.
+Music keeps its fine adjustment range and the preview level uses the full
+track from level 10 to 100. A triangle below each track marks its default.
+Dragging within five logical pixels snaps the slider to that value.
+Clicking or adjusting Effects volume previews the white apple sound at
+the current gain, at most once every 220 ms. Mute and zero volume suppress
+the preview.
+
 Brightness adjusts brightness in linear light from **10% to 1000%** on a
 logarithmic scale. The snake rim stays at its calibrated brightness.
-Apple glow controls the halo radius for apples and edible skin on a linear **0% to 200%**
-scale. At 0% the halos disappear. The default extends the falloff to 72
+Apple glow radius and brightness independently control the halos and reflected
+light from apples and edible skin. Both span **0% to 200%**
+with defaults of 71% radius and 17% brightness. Setting either to 0% hides the halos. Brightness leaves
+the surface colors intact. At 100% radius the falloff extends to 72
 canvas pixels outside the contour. At 200% it reaches 144 pixels.
 HDR board apples retain their 1.6x material gain. Edible skin keeps its
 pearl shading when paused.
@@ -231,21 +245,22 @@ not tint apple pickups, solid skin or the HUD. Prism speed controls the
 moving colors. Snake glow scales both the reflected light and the
 contour halo. The halo retains its level-dependent width and brightness.
 
-The game writes `ScenePercent` and `AppleGlowPercent` to
-`%LOCALAPPDATA%\PureGpuSnakeResLang\settings.ini` only when a drag or click ends
-with a changed value. Starting the game or releasing the thumb at its
+The game writes `ScenePercent`, `AppleGlowPercent` (radius) and
+`AppleGlowBrightnessPercent` in the Display section of
+`%LOCALAPPDATA%\PureGpuSnakeResLang\settings.ini` when a drag or click changes a value or
+when the player restores slider defaults. Starting the game or releasing the thumb at its
 original position leaves the file untouched. The next launch restores
-both percentages. The game converts older `Brightness` values to relative
+all three percentages. The game converts older `Brightness` values to relative
 scene percentages and ignores legacy rim settings.
 
-The Effects volume track uses a linear **0% to 100%** range and starts
+The Effects volume track uses a linear **0% to 200%** range and starts
 at 100%, preserving the original sound effect level. Music volume uses a nonlinear
 **0% to 100%** range: the first **80%** of the track covers **0% to 20%**,
 and the remaining **20%** covers **20% to 100%**. This reserves most of the
 travel for quiet music levels. The midpoint selects 13%; Music volume still starts
-at 40%. Displayed and saved percentages remain the actual playback gain,
+at 20%. Displayed and saved percentages remain the actual playback gain,
 so existing settings keep their volume. The Speed track in the center
-uses a linear **0.10x to 3.00x** range in 0.01x increments, starting at 1.00x.
+uses a **0.10x to 3.00x** range, starting at 2.00x.
 Pressing a direction takes one immediate
 step. Holding it continues at the selected speed. Releasing all directions
 stops movement, including the tree and skin clocks. Safety checks walls, the live body,
@@ -264,7 +279,7 @@ thumb, losing mouse capture or closing the game saves `Audio/VolumePercent`,
 `Audio/MusicPercent` and `Game/SpeedPercent` in the same settings file. Each
 changed slider writes only its own value. The next launch restores both
 volumes and speed; reset and retry retain them. Missing or invalid settings
-use 100% effect volume, 40% music volume and 1.00x speed. Clicking an unchanged
+use 100% effect volume, 20% music volume and 2.00x speed. Clicking an unchanged
 thumb or starting the game does not write settings.
 
 At 100%, the HDR scene uses 21.9% of the original material luminance.
@@ -282,10 +297,11 @@ Existing 33 by 16 boards and undo records load with an empty seventeenth
 row at the bottom. Each record is verified with its original checksum
 before conversion. New writes use the expanded board layout.
 
-The game resumes from `%LOCALAPPDATA%\PureGpuSnakeResLang\progress.mdb` on
+The game loads progress from `%LOCALAPPDATA%\PureGpuSnakeResLang\progress.mdb` on
 launch. Each move, pause, safety change, reset and undo updates the file.
-Resuming clears held input and transient effects. A paused game stays
-paused. Press Space to resume or R to begin a new round.
+Loading clears held input and transient effects and preserves the saved
+safety setting. Active and paused games open with the pause panel visible.
+Ready and finished rounds keep their respective prompts. Press R to reset.
 
 Backspace restores the previous board, score, growth, shell timers, tree
 and random seed. The best score and current safety setting survive undo.
@@ -327,7 +343,7 @@ ten-segment snake at the selected level. The preview has its own animation
 clock and uses the same speed, brightness and radius calculations as the
 live snake. The settings file remembers `Display/PreviewLevel` independently
 of game progress and undo history. At the default slider settings,
-level 10 takes ten seconds per color cycle and has 10% of the original
+level 10 takes five seconds per color cycle and has 10% of the original
 halo brightness and outward radius. Each level starting at 11 adds 10%
 of the level 10 values to speed, brightness and base halo width. From
 level 11 onward, the renderer triples the area outside the body for that
@@ -490,7 +506,7 @@ Start at `Gpu::submit` in [src/gpu.cpp](src/gpu.cpp). Keep
 the same definitions of `Frame` and `Game`.
 
 ```text
-windowProc -> play -> Frame (27 x 32 bits) -> root constants at b0
+windowProc -> play -> Frame (28 x 32 bits) -> root constants at b0
                                              |
                        Dispatch(1, 1, 1) -> Simulate
                                              | write via u0 and u1 (UAV)
@@ -503,7 +519,7 @@ windowProc -> play -> Frame (27 x 32 bits) -> root constants at b0
 
 1. **Input.** [src/main.cpp](src/main.cpp) sends a direction, action bits,
    elapsed milliseconds, a seed, a visual clock, fullscreen dimensions,
-   VSync, scene brightness and apple glow offsets, capture status, FPS, mute status,
+   VSync, scene brightness, apple glow radius and brightness offsets, capture status, FPS, mute status,
    effect volume, music volume, speed, hover, save status, the held direction, language, pause preview, prism speed, snake glow, preview level and separate game and preview phases. The GPU submission
    code fills in the active HDR status.
    The shader accumulates
@@ -619,7 +635,7 @@ gradual decay, solid and edible collisions, repeated sheds, pause, reset and
 apple placement on a full board. The tests also exercise safety blocks, progressive shedding, autosave recovery and the 1,000-step history boundary.
 Speed tests cover the full multiplier range, submillisecond accumulation,
 fixed intervals after eating, manual turns, pause, collision and shedding at 3.00x.
-The display tests exercise the footer, pause panel and all eight sliders, including exact setting reloads,
+The display tests exercise the footer, pause panel and all nine sliders, including exact setting reloads,
 limits, unchanged thumb clicks, delayed saving and dragging across other tracks.
 The two audio tracks also verify that adjusting music preserves the effect volume.
 The optional `--capture` flag writes `ready.ppm`, `playing.ppm`, `paused.ppm`,

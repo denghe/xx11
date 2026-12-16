@@ -47,7 +47,7 @@ public:
 #endif
 
 private:
-    friend void smokeTest(Gpu& gpu, bool capture);
+    friend void smokeTest(Gpu& gpu, bool capture, Frame defaults);
 #ifdef SNAKE_RES_BASELINE
     void restoreState(const GameState& state);
 #endif
@@ -110,6 +110,6 @@ private:
     void collectSoundEvents(Slot& slot);
 };
 
-void smokeTest(Gpu& gpu, bool capture);
+void smokeTest(Gpu& gpu, bool capture, Frame defaults);
 
 } // namespace snake

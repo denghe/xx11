@@ -54,9 +54,9 @@ static const uint DECAY_SHIFT = 14, DECAY_MASK = 1023u << DECAY_SHIFT, ID_SHIFT 
 static const uint SKIN_ID_MASK = 31u << ID_SHIFT;
 inline uint Decay(uint value) { return (value & DECAY_MASK) >> DECAY_SHIFT; }
 // Brightness is logarithmic; music reserves most of its track for quiet levels.
-static const int SLIDER_X = 450, SLIDER_HALF = 144, DEFAULT_MUSIC_VOLUME = 40;
-static const int SCENE_Y = 291, GLOW_Y = 340, SPEED_Y = 389, VOLUME_Y = 438, MUSIC_Y = 487;
-static const int PREVIEW_Y = 536, FLOW_Y = 585, AURA_Y = 634, EFFECT_MAX = 200;
+static const int SLIDER_X = 450, SLIDER_HALF = 144, DEFAULT_MUSIC_VOLUME = 20;
+static const int SCENE_Y = 287, GLOW_Y = 331, GLOW_POWER_Y = 375, SPEED_Y = 419, VOLUME_Y = 463;
+static const int MUSIC_Y = 507, PREVIEW_Y = 551, FLOW_Y = 595, AURA_Y = 639, EFFECT_MAX = 200;
 static const int PREVIEW_MIN = 10, PREVIEW_MAX = 100;
 inline uint PreviewLevel(int offset) { return uint(PREVIEW_MIN + offset); }
 // A tenth of baseline speed is one step, including fractional slider settings.
@@ -83,6 +83,18 @@ inline float MusicSliderPosition(float percent) {
 inline float MusicSliderVolume(float position) {
     return position <= MUSIC_FINE_TRACK ? position / MUSIC_FINE_TRACK * MUSIC_FINE_MAX :
         MUSIC_FINE_MAX + (position - MUSIC_FINE_TRACK) / (1 - MUSIC_FINE_TRACK) * (VOLUME_MAX - MUSIC_FINE_MAX);
+}
+
+static const int DEFAULT_RADIUS = 71, DEFAULT_GLOW_POWER = 17, DEFAULT_SPEED = 200;
+static const int DEFAULT_FLOW = 200, FLOW_MAX = 400, EFFECTS_VOLUME_MAX = 200;
+
+// Normalized distance from the default, with a separate range on each side.
+inline float CenteredPosition(float value, float low, float center, float high) {
+    return (value - center) / (value < center ? center - low : high - center);
+}
+
+inline float CenteredValue(float position, float low, float center, float high) {
+    return center + position * (position < 0 ? center - low : high - center);
 }
 
 static const int GLOW_MIN = 0, GLOW_MAX = 200;
@@ -122,8 +134,8 @@ static const uint KEY_X[FOOTER_COUNT] = {48, 124, 200, 276, 680, 680, 680, 680,
                                           536, 680, 680, 680, 680, 1128};
 static const uint KEY_WIDTH[FOOTER_COUNT] = {60, 60, 60, 60, 300, 300, 300, 300,
                                               176, 300, 300, 300, 300, 112};
-static const uint KEY_Y[FOOTER_COUNT] = {737, 737, 737, 737, 260, 308, 356, 404,
-                                          737, 452, 500, 548, 596, 737};
+static const uint KEY_Y[FOOTER_COUNT] = {737, 737, 737, 737, 256, 300, 344, 388,
+                                          737, 432, 476, 520, 564, 737};
 static const uint LANG_EN = 0, LANG_ZH = 1;
 static const uint FLAG_CN = FOOTER_COUNT + 1, FLAG_US = FOOTER_COUNT + 2;
 static const int CN_X = 387, US_X = 481, FLAG_Y = 61;
@@ -135,11 +147,16 @@ inline uint FlagHit(int x, int y) {
     if (x >= US_X - w && x < US_X + w) return FLAG_US;
     return 0;
 }
-static const uint SPACE_HIT = 9;
+static const uint SPACE_HIT = 9, DEFAULTS_HIT = FOOTER_COUNT + 3;
+static const int DEFAULTS_X = 830, DEFAULTS_Y = 625;
+inline bool DefaultsHit(int x, int y) {
+    return x >= DEFAULTS_X - 150 && x < DEFAULTS_X + 150 && y >= DEFAULTS_Y - 17 && y < DEFAULTS_Y + 17;
+}
 inline bool ResumeHit(int x, int y) {
     return x >= 724 && x < 980 && y >= 188 && y < 228;
 }
 inline uint KeyHit(int x, int y, bool paused) {
+    if (paused && DefaultsHit(x, y)) return DEFAULTS_HIT;
     if (paused && ResumeHit(x, y)) return SPACE_HIT;
     for (uint i = 0; i < FOOTER_COUNT; ++i) {
         int top = int(KEY_Y[i]);
@@ -164,7 +181,8 @@ struct Frame {
     uint vsyncOff;
     uint hdr;
     int brightnessOffset; // Percentage points relative to 100%.
-    int glowOffset;
+    int glowOffset; // Food halo radius.
+    int glowPowerOffset; // Food halo and reflection brightness.
     uint captureStatus;
     uint fps;
     uint soundOff;
@@ -226,7 +244,7 @@ struct SoundEvents {
 
 static_assert(MAX_FRAME_MS * SPEED_MAX <= MOVE_PERIOD_MS * 100);
 static_assert(CELL_COUNT - 9 - INITIAL_LENGTH <= SKIN_AGE_MASK);
-static_assert(sizeof(Frame) == 27 * sizeof(uint));
+static_assert(sizeof(Frame) == 28 * sizeof(uint));
 static_assert(sizeof(Game) == (22 + 3 * POPUP_COUNT + SOUND_COLUMNS) * sizeof(uint));
 static_assert(sizeof(GameState) == (22 + 3 * POPUP_COUNT + SOUND_COLUMNS + CELL_COUNT) * sizeof(uint));
 } // namespace snake

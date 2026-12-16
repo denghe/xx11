@@ -113,6 +113,8 @@ class Progress {
             current = root;
             loaded = true;
             stopMotion();
+            // Show the controls before resuming an unfinished game.
+            if (current.state.header.mode == PLAYING) current.state.header.mode = PAUSED;
             return true;
         }
         return false;

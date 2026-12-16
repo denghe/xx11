@@ -169,7 +169,7 @@ static GameState haloScene() {
     return scene;
 }
 
-static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture,
+static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
                      const std::function<void(const GameState&)>& restore) {
     using DirectX::PackedVector::XMConvertHalfToFloat;
     require(shot.rgba16f.size() == CANVAS_W * CANVAS_H * 4, "Expected an FP16 HDR image");
@@ -323,6 +323,19 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture,
         require(std::abs(skinHalo - appleHalo) < 1 && (radius ? skinHalo > 5 : skinHalo < 1),
                 "HDR edible skin halo diverged from white apple");
     }
+    float priorApple = 0, priorShell = 0;
+    for (int power : {0, 100, 200}) {
+        Frame sample{0, NONE, 0, 0, 1000};
+        sample.glowPowerOffset = power - 100;
+        gpu.submit(sample, &shot);
+        const uint x = BOARD_X + 6 * CELL_SIZE + CELL_SIZE / 2;
+        const uint y = BOARD_Y + 12 * CELL_SIZE + CELL_SIZE / 2 - 24;
+        float skin = nits(x, y), apple = nits(x + 8 * CELL_SIZE, y);
+        require(skin > priorShell && apple > priorApple && (power || (skin < 1 && apple < 1)),
+                "Shared HDR halo brightness did not respond independently of radius");
+        priorShell = skin;
+        priorApple = apple;
+    }
     // The initial path has both a horizontal run and two right-angle bends.
     auto prism = original;
     prism.header.shedCount = 99;
@@ -374,8 +387,9 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture,
     // Screenshot tools can take focus. Verify that the header stays bright
     // even when the game dims the playfield in response.
     gpu.submit({0, NONE, ACTION_SPACE});
-    gpu.submit({0, NONE, ACTION_BLUR}, &shot);
-    for (int y : {SCENE_Y, GLOW_Y, FLOW_Y, AURA_Y}) {
+    defaults.actions = ACTION_BLUR;
+    gpu.submit(defaults, &shot);
+    for (int y : {SCENE_Y, GLOW_Y, GLOW_POWER_Y, SPEED_Y, VOLUME_Y, FLOW_Y, AURA_Y}) {
         require(nits(SLIDER_X, y) < 2 && nits(SLIDER_X - 5, y) > 100 && nits(SLIDER_X + 5, y) > 100,
                 "Default display setting did not center the slider thumb");
     }
@@ -578,9 +592,23 @@ static void checkProgress(Gpu& gpu, bool capture) {
             "The first apple was not saved");
 
     require(progress.load() && progress.state().header.undoCount == 5 &&
-            progress.state().header.safety && !progress.state().header.moving &&
+            progress.state().header.mode == PAUSED && !progress.state().header.safety && !progress.state().header.moving &&
             !std::memcmp(progress.state().cells, frames.back().cells, sizeof(GameState::cells)),
             "Restored board or history differs");
+    gpu.restoreState(progress.state());
+    Snapshot restored{};
+    gpu.submit({0, NONE, ACTION_CHECK_DISPLAY}, &restored);
+    require(restored.state.header.mode == PAUSED && restored.state.header.score == 1 &&
+            !restored.state.header.soundEvents, "Restored game should wait at the pause panel");
+    checkImage(restored, "restored.ppm", capture);
+    gpu.submit(forward, &restored);
+    require(restored.state.header.mode == PAUSED && restored.state.header.head == frames.back().header.head,
+            "A move dismissed the panel with safety disabled");
+    gpu.submit({0, NONE, ACTION_SPACE}, &restored);
+    require(restored.state.header.mode == PLAYING, "Space did not resume the restored game");
+    progress.observe(restored.state);
+    std::vector<GameState> framesAfterResume;
+    gpu.drainProgress(framesAfterResume, true);
     require(progress.undo() && progress.state().header.undoCount == 4 && !progress.state().header.score &&
             progress.state().header.best == 1 && progress.state().header.treeSteps == 4, "Cannot undo an apple");
     gpu.restoreState(progress.state());
@@ -607,11 +635,13 @@ static void checkProgress(Gpu& gpu, bool capture) {
     GameState before = frames[1], after = frames[2];
     before.header.shedCount = 5;
     after.header.shedCount = 6;
+    after.header.safety = 1;
     after.header.popupCursor = 1;
     progress.observe(frames[0]);
     progress.observe(before);
     progress.observe(after);
-    require(progress.load() && SnakeLevel(progress.state().header.shedCount) == 7 &&
+    require(progress.load() && progress.state().header.safety, "Save lost enabled safety");
+    require(SnakeLevel(progress.state().header.shedCount) == 7 &&
             !progress.state().header.popupCursor && progress.undo() &&
             SnakeLevel(progress.state().header.shedCount) == 6 && !progress.state().header.popupCursor,
             "Save or rewind failed to restore the evolution level");
@@ -863,6 +893,20 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
                 "SDR reflection failed to follow the prism or leaked onto distant tiles or fruit");
     }
     std::puts("SDR prism reflections passed (tiles, leaves, edible skin, isolated fruit and falloff).");
+    auto pausedSafe = fixture(INITIAL_LENGTH, 0);
+    pausedSafe.header.mode = PAUSED;
+    pausedSafe.header.safety = 1;
+    load(pausedSafe);
+    Frame resumeKey{0, NONE, 0, 0, clock};
+    resumeKey.language = LANG_ZH;
+    resumeKey.heldDirection = UP + 1;
+    gpu.submit(resumeKey, &shot);
+    require(game.mode == PAUSED, "A stale held direction resumed play");
+    checkImage(shot, "safe-zh.ppm", capture);
+    resumeKey.direction = UP;
+    gpu.submit(resumeKey, &shot);
+    require(game.mode == PLAYING && game.head == pausedSafe.header.head - COLS &&
+            (game.soundEvents & SOUND_RESUME), "Safety move did not resume and step");
     auto manual = fixture(INITIAL_LENGTH, 0);
     load(manual);
     auto hold = [&](uint direction, uint actions = 0) {
@@ -1193,9 +1237,10 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         const uint links = (i > 1 ? 1u << LEFT : 0) | (i < 15 ? 1u << RIGHT : 0);
         shell.cells[8 * COLS + i] = ROTTEN_CELL | (links << LINK_SHIFT) | i;
     }
-    auto sampleHalo = [&](int radius, const char* name) {
+    auto sampleHalo = [&](int radius, const char* name, int power = 100) {
         Frame frame{0, NONE, 0, 0, 0};
         frame.glowOffset = radius - 100;
+        frame.glowPowerOffset = power - 100;
         gpu.submit(frame, &shot);
         if (name && capture) checkImage(shot, name, true);
         return shot.rgba.at(380 * CANVAS_W + 352) & 255;
@@ -1229,13 +1274,22 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     }
     bend.cells[middle] = ROTTEN_CELL | (((1u << LEFT) | (1u << DOWN)) << LINK_SHIFT) | 5;
     load(bend);
+    const uint haloPixel = (BOARD_Y + 8 * CELL_SIZE + CELL_SIZE / 2 - 24) * CANVAS_W
+                         + BOARD_X + 6 * CELL_SIZE + CELL_SIZE / 2;
+    int lastSkin = -1, lastApple = -1;
+    for (int power : {0, 100, 200}) {
+        sampleHalo(100, nullptr, power);
+        const int skin = shot.rgba[haloPixel] & 255;
+        const int apple = shot.rgba[haloPixel + 7 * CELL_SIZE] & 255;
+        require(skin > lastSkin && apple > lastApple, "SDR food halo brightness did not increase");
+        lastSkin = skin;
+        lastApple = apple;
+    }
     for (int radius : {100, 200}) {
         sampleHalo(radius, radius == 100 ? "skin-bend.ppm" : "skin-bend-wide.ppm");
         // Compare equal offsets from a straight section and a white apple.
-        const uint row = BOARD_Y + 8 * CELL_SIZE + CELL_SIZE / 2 - 24;
-        const uint x = BOARD_X + 6 * CELL_SIZE + CELL_SIZE / 2;
-        const int skin = shot.rgba[row * CANVAS_W + x] & 255;
-        const int fruitHalo = shot.rgba[row * CANVAS_W + x + 7 * CELL_SIZE] & 255;
+        const int skin = shot.rgba[haloPixel] & 255;
+        const int fruitHalo = shot.rgba[haloPixel + 7 * CELL_SIZE] & 255;
         std::printf("SDR skin and apple halos at %d%%: %d, %d\n", radius, skin, fruitHalo);
         require(std::abs(skin - fruitHalo) <= 4, "Skin halo no longer matches white apple");
     }
@@ -1442,7 +1496,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     std::puts("Speed passed (fixed interval after eating, 0.10x to 3.00x, manual turns, pause, collisions, shedding).");
 }
 
-void smokeTest(Gpu& gpu, bool capture) {
+void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     require(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)), "Cannot initialize WIC");
     struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
     checkSdrClipboard();
@@ -1472,7 +1526,7 @@ void smokeTest(Gpu& gpu, bool capture) {
     require(!game.soundEvents && !gpu.takeSoundEvents().events, "Startup should not play a game event");
     require(gpu.hdrStatus() != HDR_OFF, "HDR should start enabled when supported");
     if (gpu.hdrStatus() == HDR_ON) {
-        checkHdr(gpu, shot, capture, [&](const GameState& state) { gpu.restoreState(state); });
+        checkHdr(gpu, shot, capture, defaults, [&](const GameState& state) { gpu.restoreState(state); });
         gpu.submit({0, NONE, ACTION_RESET | ACTION_TOGGLE_HDR});
         require(gpu.hdrStatus() == HDR_OFF, "Cannot switch to SDR for captures");
     }
@@ -1581,8 +1635,8 @@ void smokeTest(Gpu& gpu, bool capture) {
     if (capture) checkSavedPng(shot);
 
     gpu.takeSoundEvents();
-    require(game.safety && !game.undoCount, "Expected safety by default");
-    advance(1, NONE, ACTION_SPACE | ACTION_SAFETY);
+    require(!game.safety && !game.undoCount, "New games should default to safety off");
+    advance(1, NONE, ACTION_SPACE);
     require(game.soundEvents == SOUND_START && gpu.takeSoundEvents().events == SOUND_START, "Start sound missing");
     advance(1, RIGHT);
     require(game.mode == PLAYING && game.head == cell(17, 7) && shot.state.cells[cell(9, 9)] == 0,
@@ -1618,6 +1672,16 @@ void smokeTest(Gpu& gpu, bool capture) {
     require(game.mode == PAUSED && game.head == cell(21, 7) && game.undoCount == history,
             "Language switch changed paused progress");
     checkImage(shot, "paused-zh.ppm", capture);
+    if (capture) {
+        defaults.language = LANG_EN;
+        gpu.submit(defaults, &shot);
+        checkImage(shot, "defaults-en.ppm", true);
+        defaults.language = LANG_ZH;
+        defaults.hover = DEFAULTS_HIT;
+        gpu.submit(defaults, &shot);
+        checkImage(shot, "defaults-zh.ppm", true);
+        gpu.submit(localized, &shot);
+    }
     Frame preview = localized;
     uint previewPixel = 208 * CANVAS_W + 596;
     uint previewColor = shot.rgba[previewPixel];

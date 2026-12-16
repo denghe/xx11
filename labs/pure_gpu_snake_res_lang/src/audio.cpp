@@ -259,7 +259,7 @@ void Audio::setMuted(bool muted) {
 }
 
 void Audio::setVolume(uint percent) {
-    percent = std::min(percent, uint(VOLUME_MAX));
+    percent = std::min(percent, uint(EFFECTS_VOLUME_MAX));
     if (percent == impl->volume) return;
     impl->volume = percent;
     if (impl->effectsBus && FAILED(impl->effectsBus->SetVolume(percent / 100.0f))) {
@@ -398,14 +398,14 @@ void smokeAudio() {
         audio.impl->musicVoice->GetVolume(&musicGain);
         require(std::abs(musicGain - DEFAULT_MUSIC_VOLUME / 100.0f) < .001f,
                 "Initial music gain differs from the slider default");
-        for (uint percent : {0u, 35u, 100u, 200u}) {
+        for (uint percent : {0u, 35u, 200u, 250u, 100u}) {
             audio.setVolume(percent);
             audio.impl->master->GetVolume(&volume);
             audio.impl->effectsBus->GetVolume(&effectsGain);
             audio.impl->musicVoice->GetVolume(&musicGain);
-            require(volume == 0 && audio.impl->volume == std::min(percent, 100u),
+            require(volume == 0 && audio.impl->volume == std::min(percent, uint(EFFECTS_VOLUME_MAX)),
                     "Volume range or silent test isolation failed");
-            require(std::abs(effectsGain - std::min(percent, 100u) / 100.0f) < .001f &&
+            require(std::abs(effectsGain - std::min(percent, uint(EFFECTS_VOLUME_MAX)) / 100.0f) < .001f &&
                     std::abs(musicGain - DEFAULT_MUSIC_VOLUME / 100.0f) < .001f,
                     "Effects volume changed music gain");
             if (!percent) {

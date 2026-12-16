@@ -525,7 +525,8 @@ float3 BoardGlow(uint cell, float2 local, float pulse, out float3 fruitLight, ou
         }
     }
     // Coverage approaches one continuously. Shells share the unused portion.
-    float breath = 0.84 + 0.16 * pulse;
+    float foodGain = (100 + frame.glowPowerOffset) * 0.01;
+    float breath = (0.84 + 0.16 * pulse) * foodGain;
     fruitLight *= (1 - transmission) * breath / max(1e-8, lampWeight);
     shellLight = LampFalloff(skin) * breath * transmission;
     float white = FoodLight(skin, WHITE);
@@ -537,7 +538,7 @@ float3 BoardGlow(uint cell, float2 local, float pulse, out float3 fruitLight, ou
     float gain = frame.hdr == HDR_ON ?
         ((65 + 85 * pulse) * hdrSceneScale / scRGBUnit) / (1 + 1.38 * energy) :
         (0.34 + 0.08 * pulse) / (1 + 1.65 * energy);
-    float3 glow = colors * gain;
+    float3 glow = colors * (gain * foodGain);
     if (prism.weight > 0) glow += PrismGlow(prism, width, pulse, level);
     return glow;
 }
@@ -626,11 +627,15 @@ float3 ValueText(float3 tint) {
     return ToSrgb(light * gain);
 }
 
-float3 SliderTrack(float2 p, float3 bg, float3 accent, float thumb) {
+float3 SliderTrack(float2 p, float3 bg, float3 accent, float thumb, float mark) {
+    // Keep the default marker visible even when the thumb is on top of it.
+    float dx = abs(p.x - round(mark));
+    if (p.y >= 10 && p.y < 14 && dx <= p.y - 9)
+        return Ui(round(thumb) == round(mark) ? cream : accent, 280);
     float4 knob = Control(p - float2(round(thumb), 0) + float2(8, 10), uint2(300, 176), uint2(16, 20));
     if (knob.a) return knob.r < 0.5 ? Palette(knob.rgb) : Ui(cream, 280);
     float2 uv = float2((p.x + SLIDER_HALF) * 148 / SLIDER_HALF, p.y + 3);
-    float4 track = Control(uv, uint2(0, 176), uint2(296, 13));
+    float4 track = Control(uv, uint2(0, 176), uint2(296, 6));
     if (track.a) return Ui(p.x < thumb && p.y < 3 ? accent : muted * 0.48, 260);
     return bg;
 }
@@ -644,30 +649,37 @@ float3 PlaySlider(float2 p, float3 bg, uint kind) {
     const uint percent[] = {value >= 100 ? '0' + value / 100 : ' ', value >= 10 ? '0' + value / 10 % 10 : ' ',
                             '0' + value % 10, '%'};
     const uint multiplier[] = {'0' + value / 100, '.', '0' + value / 10 % 10, '0' + value % 10, 'x'};
-    float2 label = p + float2(SLIDER_HALF, 31);
-    float alpha = Caption(label - float2(0, 7), speed ? TXT_SPEED : music ? TXT_MUSIC : flow ? TXT_FLOW : aura ? TXT_AURA : TXT_VOLUME, 22, 182);
+    float2 label = p + float2(SLIDER_HALF, 28);
+    float alpha = Caption(label - float2(0, 7), speed ? TXT_SPEED : music ? TXT_MUSIC : flow ? TXT_FLOW : aura ? TXT_AURA : TXT_VOLUME, 20, 182);
     if (alpha > 0) return lerp(bg, Ui(cream), alpha);
-    float a = (speed || flow) ? DynamicText(p - float2(SLIDER_HALF - 60, -24), 21, multiplier) :
-                      DynamicText(p - float2(SLIDER_HALF - 48, -24), 21, percent);
+    float a = (speed || flow) ? DynamicText(p - float2(SLIDER_HALF - 60, -21), 21, multiplier) :
+                      DynamicText(p - float2(SLIDER_HALF - 48, -21), 21, percent);
     if (a > 0) return lerp(bg, ValueText(accent), a);
-    float minimum = speed ? SPEED_MIN : VOLUME_MIN, maximum = speed ? SPEED_MAX : (flow || aura) ? EFFECT_MAX : VOLUME_MAX;
-    float position = music ? MusicSliderPosition(float(value)) : (value - minimum) / (maximum - minimum);
-    return SliderTrack(p, bg, accent, SLIDER_HALF * (2 * position - 1));
+    float position = music ? 2 * MusicSliderPosition(float(value)) - 1 :
+        speed ? CenteredPosition(value, SPEED_MIN, DEFAULT_SPEED, SPEED_MAX) :
+        flow ? CenteredPosition(value, 0, DEFAULT_FLOW, FLOW_MAX) :
+        CenteredPosition(value, 0, 100, aura ? EFFECT_MAX : EFFECTS_VOLUME_MAX);
+    float mark = music ? SLIDER_HALF * (2 * MusicSliderPosition(DEFAULT_MUSIC_VOLUME) - 1) : 0;
+    return SliderTrack(p, bg, accent, SLIDER_HALF * position, mark);
 }
 
-float3 DisplaySlider(float2 p, float3 bg, bool glow) {
-    p -= float2(SLIDER_X, glow ? GLOW_Y : SCENE_Y);
-    float3 accent = glow ? gold : mint;
-    uint value = 100 + (glow ? frame.glowOffset : frame.brightnessOffset);
+float3 DisplaySlider(float2 p, float3 bg, uint labelId) {
+    bool scene = labelId == TXT_SCENE;
+    bool radius = labelId == TXT_GLOW;
+    p -= float2(SLIDER_X, scene ? SCENE_Y : radius ? GLOW_Y : GLOW_POWER_Y);
+    float3 accent = scene ? mint : gold;
+    uint value = 100 + (scene ? frame.brightnessOffset : radius ? frame.glowOffset : frame.glowPowerOffset);
     const uint percent[] = {value >= 1000 ? '1' : ' ', value >= 100 ? '0' + value / 100 % 10 : ' ',
                             value >= 10 ? '0' + value / 10 % 10 : ' ', '0' + value % 10, '%'};
-    float2 label = p + float2(SLIDER_HALF, 31);
-    float alpha = Caption(label - float2(0, 7), glow ? TXT_GLOW : TXT_SCENE, 22, 182);
+    float2 label = p + float2(SLIDER_HALF, 28);
+    float alpha = Caption(label - float2(0, 7), labelId, 20, 215);
     if (alpha > 0) return lerp(bg, Ui(cream), alpha);
-    float a = DynamicText(p - float2(SLIDER_HALF - 60, -24), 21, percent);
+    float a = DynamicText(p - float2(SLIDER_HALF - 60, -21), 21, percent);
     if (a > 0) return lerp(bg, ValueText(accent), a);
 
-    return SliderTrack(p, bg, accent, SLIDER_HALF * (glow ? (float(value) - 100) / 100 : log10(value / 100.0)));
+    float position = scene ? log10(value / 100.0) :
+        CenteredPosition(value, GLOW_MIN, radius ? DEFAULT_RADIUS : DEFAULT_GLOW_POWER, GLOW_MAX);
+    return SliderTrack(p, bg, accent, SLIDER_HALF * position, 0);
 }
 
 // One to three digits cover every reachable shedding threshold on this board.
@@ -684,13 +696,13 @@ float LevelText(float2 p, uint level, float em) {
 float3 PreviewSlider(float2 p, float3 bg) {
     p -= float2(SLIDER_X, PREVIEW_Y);
     uint level = PreviewLevel(frame.previewOffset);
-    float label = Caption(p + float2(SLIDER_HALF, 24), TXT_PREVIEW, 22, 182);
+    float label = Caption(p + float2(SLIDER_HALF, 21), TXT_PREVIEW, 20, 182);
     if (label > 0) return lerp(bg, Ui(cream), label);
     float3 accent = float3(0.80, 0.57, 0.98);
-    float value = LevelText(p - float2(SLIDER_HALF - (level < 100 ? 52 : 64), -24), level, 21);
+    float value = LevelText(p - float2(SLIDER_HALF - (level < 100 ? 52 : 64), -21), level, 21);
     if (value > 0) return lerp(bg, ValueText(accent), value);
     float position = float(frame.previewOffset) / (PREVIEW_MAX - PREVIEW_MIN);
-    return SliderTrack(p, bg, accent, SLIDER_HALF * (2 * position - 1));
+    return SliderTrack(p, bg, accent, SLIDER_HALF * (2 * position - 1), SLIDER_HALF);
 }
 
 float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
@@ -851,35 +863,43 @@ float3 PausePanel(float2 p, float3 board, float pulse, inout bool isRim, inout b
         float a = Caption(p - float2(344, 208), TXT_PAUSED, 34, 220);
         if (frame.hover == SPACE_HIT && ResumeHit(int(p.x), int(p.y)))
             bg = Ui(float3(0.07, 0.27, 0.29), 280);
-        float b = Caption(p - float2(852, 208), TXT_CONTINUE, 22, 248, true);
+        float b = Caption(p - float2(852, 208), game[0].safety ? TXT_SAFE_CONTINUE : TXT_CONTINUE, 22, 248, true);
         return lerp(lerp(bg, Ui(mint), a), Ui(cream), b);
     }
     if (p.y < 246 || (abs(p.x - 640) < 1 && p.y < 632 && p.y > 260))
         return Ui(float3(0.14, 0.26, 0.32));
     if (p.x < 640) {
-        if (p.y < SCENE_Y + 12) return DisplaySlider(p, bg, false);
-        if (p.y < GLOW_Y + 12) return DisplaySlider(p, bg, true);
-        if (p.y < SPEED_Y + 12) return PlaySlider(p, bg, 1);
-        if (p.y < VOLUME_Y + 12) return PlaySlider(p, bg, 0);
-        if (p.y < MUSIC_Y + 12) return PlaySlider(p, bg, 2);
-        if (p.y < PREVIEW_Y + 12) return PreviewSlider(p, bg);
-        return PlaySlider(p, bg, p.y < FLOW_Y + 12 ? 3 : 4);
+        if (p.y < SCENE_Y + 14) return DisplaySlider(p, bg, TXT_SCENE);
+        if (p.y < GLOW_Y + 14) return DisplaySlider(p, bg, TXT_GLOW);
+        if (p.y < GLOW_POWER_Y + 14) return DisplaySlider(p, bg, TXT_GLOW_POWER);
+        if (p.y < SPEED_Y + 14) return PlaySlider(p, bg, 1);
+        if (p.y < VOLUME_Y + 14) return PlaySlider(p, bg, 0);
+        if (p.y < MUSIC_Y + 14) return PlaySlider(p, bg, 2);
+        if (p.y < PREVIEW_Y + 14) return PreviewSlider(p, bg);
+        return PlaySlider(p, bg, p.y < FLOW_Y + 14 ? 3 : 4);
     }
     uint hit = KeyHit(int(p.x), int(p.y), true);
+    if (hit == DEFAULTS_HIT) {
+        float2 q = p - float2(DEFAULTS_X, DEFAULTS_Y);
+        bool focus = frame.hover == hit;
+        if (abs(q.x) >= 149 || abs(q.y) >= 16) return Ui(mint * (focus ? 1 : 0.48));
+        float3 fill = Ui(focus ? float3(0.07, 0.27, 0.29) : float3(0.055, 0.14, 0.18));
+        return lerp(fill, Ui(focus ? cream : mint), Caption(q, TXT_DEFAULTS, 21, 280, true));
+    }
     return hit ? KeyControl(p, hit, bg) : bg;
 }
 
 float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout bool isRim, inout bool isFood) {
     if (mode == READY) {
         p.y -= 155;
-        float a = Caption(p - float2(15, 0), TXT_PROMPT, 32, 312, true);
+        float a = Caption(p - float2(15, 0), TXT_PROMPT, 32, 380, true);
         if (a > 0) {
             isRim = false;
             isFood = false;
             return lerp(board, Ui(cream), a);
         }
         // A pulsing play glyph marks the start prompt.
-        if (Control(p + float2(frame.language == LANG_ZH ? 113 : 172, 12), uint2(320, 176), uint2(18, 24)).a) {
+        if (Control(p + float2(frame.language == LANG_ZH ? 164 : 199, 12), uint2(320, 176), uint2(18, 24)).a) {
             isRim = false;
             isFood = false;
             return Palette(lerp(mint, lime, pulse), 340 + 160 * pulse);
