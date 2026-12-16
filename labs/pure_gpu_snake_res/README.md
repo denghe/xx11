@@ -1,0 +1,326 @@
+# Pure GPU Snake Res
+
+Follow the first apple from a key press to a pixel. The CPU owns the window,
+collects input, measures time and submits commands. The GPU owns the board,
+movement clock, turns, collisions, growth, food placement and scores. The
+interactive loop never reads the board back.
+
+The initial client area is 1280 × 800 and scales down on smaller desktops.
+The board has 33 columns and 16 rows of 36-pixel squares. The outer frame
+leaves 40 pixels on each side.
+
+## Build and play
+
+Use Windows, CMake 4+, a C++23 compiler, a recent Windows SDK and DXC. The
+program selects a hardware adapter with D3D feature level 12_0 or newer and
+Shader Model 6.0 or newer.
+
+From the repository root, build the lab independently with these commands.
+
+```powershell
+cmake -S labs/pure_gpu_snake_res -B build/snake-res
+cmake --build build/snake-res --config Release --target labs_pure_gpu_snake_res
+```
+
+In CLion, open this directory directly or select `labs_pure_gpu_snake_res` in the
+root project with `XX_BUILD_LABS=ON`. The lab has its own DX12 setup and
+does not use the engine's `XX_DX_VERSION` setting or headers.
+
+If DXC is missing from the search path, pass `-DSNAKE_DXC=C:/path/to/dxc.exe`
+when configuring. [CMakeLists.txt](CMakeLists.txt) compiles HLSL 2021 to
+`cs_6_0`, `vs_6_0` and `ps_6_0`. DXC writes byte arrays into generated
+headers. The EXE embeds the three shaders. Distribute it with the adjacent
+`snake_res/` directory. The build copies the files in [resources](resources)
+on each build if they changed. Running the EXE uses its own directory to
+locate assets, independent of the working directory.
+
+## External art
+
+WIC decodes five images at startup. One GPU copy batch populates RGBA8
+textures (about 12.42 MiB of texels before allocation alignment). The CPU
+releases staging memory after that batch. The window loads both icon sizes
+from `snake.ico` at startup. The EXE has no embedded icon.
+
+| File | Dimensions | Binding | Use |
+| --- | --- | --- | --- |
+| [sprites.png](resources/sprites.png) | 1024 x 1024 | t2 | Straight-alpha sprite colors |
+| [materials.png](resources/materials.png) | 1024 x 1024 | t3 | Aligned material channels |
+| [canvas.png](resources/canvas.png) | 1280 x 800 | t4 | Board, frame, mascot, crown, keys and arrows |
+| [ui.png](resources/ui.png) | 512 x 256 | t5 | Status panel, tracks, thumbs and play glyph |
+| [font.png](resources/font.png) | 96 x 48 | t6 | ASCII glyphs in 16 columns of 6 x 8 cells |
+| [snake.ico](resources/snake.ico) | Multi-size | Win32 | Window and taskbar icon |
+
+Replace files in `resources/` and rebuild, or edit the deployed files in
+`snake_res/` and restart for a temporary override. Keep the dimensions.
+For the font, the upper-left 5 x 7 pixels of each cell hold the visible
+glyph, selected by ASCII code. The shader reads the red channel.
+The UI uses alpha for coverage and brightness to separate accents from ink.
+
+Each sprite slot is 64 x 64 pixels, sampled with integer loads. Rows and
+frames start at zero. Pixels outside occupied cells only need the background
+and lighting on the board. A small set of timestamps and the previous food
+position in the game header drive one-shot effects. The animation clock runs
+independently of movement, including while paused.
+
+| Row | Animation | Frames | Frames/s |
+| ---: | --- | ---: | ---: |
+| 0 | Idle head | 8 | 8 |
+| 1 | Moving head | 8 | 12 |
+| 2 | Eating | 8 | 20 |
+| 3 | Defeat, hold last frame | 16 | 16 |
+| 4 | Straight segment | 8 | 12 |
+| 5 | Right and down bend | 8 | 12 |
+| 6 | Tail pointing toward its right neighbor | 8 | 12 |
+| 7 | Apple bob | 12 | 12 |
+| 8 | Apple glint | 12 | 16 |
+| 9 | Eaten apple sparks | 12 | 24 |
+| 10, 11, 12 | Left/down, right/up, left/up bends | 8 each | 12 |
+
+The material channels are red for rim, green for emission, blue for specular
+highlights and alpha for snake tint weight. Preserve RGB even when alpha is
+zero. A nonzero red value selects the independent rim exposure. Color images
+contain sRGB values, and the existing shader handles linear-light gains.
+The apple halo and color gradients remain dynamic. Adjacent ages select
+connected segments, so a U-turn keeps neighboring lanes separate.
+
+The 124 frames and UI are reproducible with Python 3 and Pillow. Running
+`python labs/pure_gpu_snake_res/tools/art.py` overwrites the two atlases,
+canvas and UI in the source directory. Back up custom paint first. The font
+is an independent bitmap converted from the original lab's glyphs. Neither
+Python nor Pillow is required to build or play.
+
+## Controls
+
+| Input | Effect |
+| --- | --- |
+| Space | Start, pause, resume or retry |
+| Arrows or WASD | Start or queue up to two turns |
+| R | Reset to the ready screen and keep the session best |
+| F | Toggle borderless fullscreen on the current monitor and restore the previous window |
+| V | Toggle VSync (on by default). The footer shows the current setting. |
+| H | Toggle HDR output for the game (on by default when available). The footer shows ON, OFF or N/A. |
+| SCENE slider | Adjust the board, interface and all game elements except the snake's upper highlights. |
+| SNAKE RIM slider | Adjust only the upper highlights on the snake's head and body. |
+| P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
+| Esc | Exit |
+| Loss of focus | Pause an active game |
+
+The lower-left FPS counter shows frames presented per second. It updates
+every 250 ms and restarts sampling after the window is minimized.
+
+When Windows HDR is active on the current monitor and DXGI supports linear
+FP16 scRGB, the game starts in HDR. It falls back to RGBA8 SDR on other
+displays and remembers your H key preference across monitors for the session.
+The game leaves system display settings unchanged.
+
+Click or drag either track above the board. Both sliders adjust brightness
+independently in linear light in HDR and SDR. Each track ranges from **10%**
+to **1000%** on a logarithmic scale. Both sliders start at **100%** in the
+center. In HDR, 100% preserves the calibrated scene and rim brightness
+formerly shown as 219% and 20%. In SDR, 100% uses the calibrated
+display-referred look with 0.32 scene exposure with a 1.08 contrast curve,
+0.80 for the snake rim, and 0.54 for the apple. Click the center to
+restore either default.
+
+The game writes `ScenePercent` and `RimPercent` to
+`%LOCALAPPDATA%\PureGpuSnakeRes\settings.ini` only when a drag or click ends
+with a changed value. Starting the game or releasing the thumb at its
+original position leaves the file untouched. The next launch restores
+both percentages. Older `Brightness` and `RimBrightness` settings are
+converted to relative percentages within the slider range.
+
+At 100%, the HDR scene uses 21.9% of the original material luminance.
+The header and footer use a separate 2x UI gain in HDR. SDR applies the
+scene calibration to the chrome instead, so it tracks the HDR reference
+without clipping to white. The snake's upper rim uses a 0.6x multiplier
+with no luminance cap. With the initial slider settings, the apple
+reflection reaches 219 nits and the snake head's upper highlight reaches
+about 492 nits in HDR. High settings can exceed the display's peak
+brightness. In SDR, the sliders scale the calibrated look. Values clip
+only when a slider is pushed above the calibrated range.
+
+## Capture an image
+
+For an HDR capture, check for **HDR ON** in the footer. Place the pointer
+inside the game and press **P**. Keep the pointer there until
+**COPIED** appears under the HDR control. **COPY FAILED** indicates a
+capture or clipboard error. The game ignores key repeats and additional
+requests while a capture is running.
+
+**P** offers matching 8-bit sRGB images in PNG and Windows bitmap (CF_DIB)
+formats. HDR captures use tone mapping for both. This keeps chat attachments
+in color even when an editor discards PNG color metadata. The original
+16-bit image is also available as the custom clipboard format
+`Pure GPU Snake HDR PNG` in HDR mode.
+
+The same key press saves a file in the executable directory. With HDR on,
+the game writes the FP16 scRGB pixels as a lossless JPEG XR image.
+With HDR off or unavailable, it saves the exact sRGB PNG from the clipboard.
+The filename starts with the executable name without its extension, followed
+by a local timestamp with milliseconds, for example `labs_pure_gpu_snake_res_20261215-192548-860.jxr`.
+A numeric suffix prevents overwriting an existing capture. Open the file in
+HDR + WCG Image Viewer. The footer shows **JXR SAVED**, **PNG SAVED** or
+**SAVE FAILED** alongside the clipboard result.
+
+[src/capture.cpp](src/capture.cpp) uses Windows Graphics Capture on the
+game window with cursor capture enabled. This requires Windows 10 version
+2004 or later. Windows may briefly outline the window during capture.
+The worker crops the title bar and frame. For the HDR clipboard PNG it
+converts FP16 scRGB to BT.2020 with the ST 2084 transfer function and
+encodes 16 bits per channel. PQ clips at 10,000 nits per channel. Use the
+FP16 JPEG XR file to preserve captured values above that range.
+In SDR mode it captures BGRA8 and writes a regular 8-bit PNG. The pointer
+must be visible inside the client area to appear in the image.
+
+## Trace one frame
+
+Start at `Gpu::submit` in [src/gpu.cpp](src/gpu.cpp). Keep
+[shaders/game.h](shaders/game.h) open alongside it. C++ and HLSL compile
+the same definitions of `Frame` and `Game`.
+
+```text
+windowProc -> play -> Frame (13 x 32 bits) -> root constants at b0
+                                             |
+                       Dispatch(1, 1, 1) -> Simulate
+                                             | write via u0 and u1 (UAV)
+                                         Header and grid in GPU memory
+                                             | transition UAV -> pixel SRV
+                       DrawInstanced(3)  -> DrawGame reads t0 through t6
+                                             |
+                                      back buffer -> Present -> fence
+```
+
+1. **Input.** [src/main.cpp](src/main.cpp) sends a direction, action bits,
+   elapsed milliseconds, a seed, a visual clock, fullscreen dimensions,
+   VSync, scene and rim brightness offsets, capture status and FPS. The GPU submission
+   code fills in the active HDR status.
+   Holding a key does not repeatedly enqueue turns. The shader accumulates
+   time between frames.
+   Each frame contributes at most 50 ms, below the shortest 70 ms tick.
+   A long stall therefore slows the game instead of skipping several cells.
+2. **Binding.** `Gpu::createState` creates one 2,168-byte buffer. The 56-byte
+   header and the 528 cell ages each have a UAV and a matching SRV.
+   `Gpu::createPipelines` declares one descriptor table with a two-descriptor
+   UAV range and a seven-descriptor SRV range. Bind the heap, set the root
+   signature, then bind the table for each stage. The compute shader uses
+   `u0` and `u1`. The pixel shader reads `t0` through `t6`. The compute and
+   graphics stages each need their own root bindings.
+3. **Simulation.** [shaders/simulate.hlsl](shaders/simulate.hlsl) launches
+   one group of 528 threads. Each thread owns the cell whose index is
+   `y * 33 + x`. Thread zero decides the next move. All threads update their
+   cells from a shared snapshot. See the example below.
+4. **Drawing.** A resource transition makes the compute writes visible to
+   the pixel shader. In [shaders/render.hlsl](shaders/render.hlsl),
+   `Fullscreen` derives three vertices from `SV_VertexID`. `DrawGame` uses
+   pixel coordinates to find a cell, draw its shape and connect consecutive
+   ages. The score uses the same GPU state and a small
+   [bitmap font](resources/font.png). In fullscreen, the shader centers the
+   1280 × 800 canvas and scales both axes equally to keep the cells square.
+5. **Presentation.** The texture returns to `PRESENT`. The game buffer decays
+   to `COMMON` after the command batch completes and promotes to UAV on its
+   next compute access. A fence signaled after `Present` protects allocator
+   reuse and final shutdown. Each back buffer has its own allocator.
+
+## Trace the first apple
+
+Start with Space and keep moving right. The head starts at `(16, 7)` and the
+apple at `(21, 7)`. After five 150 ms ticks, the score becomes 1, the length
+becomes 11 and the next tick takes 146 ms.
+
+Each cell stores its remaining lifetime in ticks. Consider a three-segment
+snake moving right. The two outcomes below start from the same four cells.
+
+| Situation | Tail side | Middle | Old head | Destination |
+| --- | ---: | ---: | ---: | ---: |
+| Before | 1 | 2 | 3 | 0 |
+| Ordinary move | 0 | 1 | 2 | 3 |
+| Eating an apple | 1 | 2 | 3 | 4 |
+
+On an ordinary move the old tail vacates its cell. This is why `Decide`
+tests `oldAge[newHead] > 1`. On growth, every occupied cell keeps its age.
+Each remaining empty cell proposes a hash with its index in the low ten
+bits. `InterlockedMin` picks one proposal. If none arrive, the board is full.
+
+Three different synchronization mechanisms appear in this example.
+
+| Mechanism | What it guarantees |
+| --- | --- |
+| `GroupMemoryBarrierWithGroupSync` | All threads in the group finish a shared-memory phase before the next begins. Even paused threads must reach each barrier. |
+| UAV to pixel SRV transition | The draw can read the writes from this dispatch on the same command queue. |
+| Queue fence | The CPU can safely reuse a command allocator or inspect completed test copies. |
+
+For a larger board, check two independent limits. A structured element
+can occupy at most 2,048 bytes. Separate views keep the header stride at
+56 bytes and the grid stride at 4 bytes. A group can contain at most 1,024 threads. To synchronize
+multiple groups, split the phases into dispatches with resource barriers.
+
+## Verify the GPU output
+
+From the repository root with the Visual Studio build above, run the
+deterministic smoke test on a private desktop. With Ninja, omit the
+`Release/` directory from the executable path for a single-config build.
+
+```powershell
+python tests/phys/run_silent.py --exe build/snake-res/Release/labs_pure_gpu_snake_res.exe --log build/snake-res/smoke.log --timeout 30 -- --smoke --capture
+```
+
+[src/smoke.cpp](src/smoke.cpp) checks animation, event timing and independent brightness scaling in SDR and, when
+available, HDR. It verifies the HDR PNG encoder with known FP16 samples.
+The display test exercises slider callbacks in windowed and fullscreen modes
+and verifies old and new settings using a temporary file.
+With HDR enabled, `--capture` writes the initial GPU readback to
+`hdr-ready.png` and a timestamped JXR file.
+The test decodes the JXR and compares every FP16 component to the original.
+In the SDR pass, `--capture` saves a timestamped PNG and checks that its
+bytes match the clipboard PNG.
+The smoke test skips Windows
+cursor capture and leaves the clipboard untouched. It then runs 50 ms frames
+in SDR for consistent captures. At checkpoints, `recordReadback` copies the rendered image and
+game buffer into a readback allocation. The CPU waits for the fence before
+mapping it. The optional `--capture` flag writes `ready.ppm`, `playing.ppm`,
+`paused.ppm` and `lost.ppm` in the launcher's working directory beside the
+executable. The test enables the D3D12 debug layer when available.
+
+
+## Reproduce the GPU comparison
+
+Build the resource version above. Configure a second build with
+`SNAKE_RES_BASELINE=ON` to use the original sibling lab's unmodified HLSL
+and shared game layout with the same D3D12 submission and query code.
+That build only runs the benchmark. Use these commands from the repository root.
+
+```powershell
+cmake -S labs/pure_gpu_snake_res -B build/snake-res-base -DSNAKE_RES_BASELINE=ON
+cmake --build build/snake-res-base --config Release --target labs_pure_gpu_snake_res
+python tests/phys/run_silent.py --exe build/snake-res-base/Release/labs_pure_gpu_snake_res_baseline.exe --log build/snake-res-base/bench.log --timeout 45 -- --benchmark
+python tests/phys/run_silent.py --exe build/snake-res/Release/labs_pure_gpu_snake_res.exe --log build/snake-res/bench.log --timeout 45 -- --benchmark
+```
+
+D3D12 timestamps bracket the dispatch, resource transitions and fullscreen
+draw through the return to PRESENT. The interval excludes startup, PNG
+decoding, initial uploads, query resolution, CPU work and DXGI Present.
+VSync is off. The hidden window keeps its size while the back buffers switch
+between the fixed canvas and 3840 x 2160. HDR runs only on a compatible
+display. Each 256-frame replay uses an 8 ms simulation step, seed 1234,
+the first apple and a turn. Each case discards two warmup replays and
+measures ten more, with one read of timestamp results per batch.
+
+### Release measurements on AMD Radeon RX 9070
+
+Five runs per version, alternating the launch order in each pair. The table
+shows the median of five per-run medians and the median of five per-run
+95th percentiles, in microseconds. Each run has 2,560 measured frames per
+case. Negative changes mean less GPU time.
+
+| Output | Original median | Resource median | Change | Original p95 | Resource p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1280 x 800 HDR | 38.40 | 27.88 | -27.4% | 39.28 | 28.48 |
+| 1280 x 800 SDR | 36.76 | 31.56 | -14.1% | 39.40 | 32.16 |
+| 3840 x 2160 HDR | 177.88 | 157.68 | -11.4% | 208.96 | 168.92 |
+| 3840 x 2160 SDR | 199.96 | 209.76 | +4.9% | 244.20 | 222.04 |
+
+This compares the entire visual change, including the font, UI and
+background, on a short snake of 10 to 11 segments. The 4K SDR run medians
+overlap (195.64 to 210.40 vs. 201.40 to 216.60 microseconds). GPU clocks
+and background activity can affect the result. These measurements do not
+predict presented FPS, startup time or performance on a full board.
