@@ -38,6 +38,12 @@ static const int SLIDER_Y = 100, SLIDER_HALF = 104;
 static const int SCENE_SLIDER_X = 152, GLOW_SLIDER_X = 396, SPEED_SLIDER_X = 640;
 static const int VOLUME_SLIDER_X = 884, MUSIC_SLIDER_X = 1128, DEFAULT_MUSIC_VOLUME = 40;
 static const int VOLUME_MIN = 0, VOLUME_MAX = 100, SPEED_MIN = 10, SPEED_MAX = 300;
+static const uint MOVE_PERIOD_UNITS = MOVE_PERIOD_MS * 100;
+inline uint MovementUnits(uint deltaMs, int speedOffset) {
+    int percent = 100 + speedOffset;
+    percent = percent < SPEED_MIN ? SPEED_MIN : percent > SPEED_MAX ? SPEED_MAX : percent;
+    return (deltaMs < MAX_FRAME_MS ? deltaMs : MAX_FRAME_MS) * uint(percent);
+}
 static const float MUSIC_FINE_MAX = 20.0f, MUSIC_FINE_TRACK = 0.8f;
 
 // Share forward and inverse music mappings between mouse input and drawing.

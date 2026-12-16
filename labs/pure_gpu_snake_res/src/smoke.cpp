@@ -743,8 +743,8 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
             "Every shed segment must eventually become edible");
     checkImage(shot, "rotten.ppm", capture);
     const uint pearl = shot.rgba.at(434 * CANVAS_W + 316);
-    require((pearl & 255) > 75 && (pearl & 255) == ((pearl >> 8) & 255) &&
-            (pearl & 255) == ((pearl >> 16) & 255), "Edible skin must be white");
+    require(std::abs(int(pearl & 255) - 80) <= 2 && (pearl & 255) == ((pearl >> 8) & 255) &&
+            (pearl & 255) == ((pearl >> 16) & 255), "Edible skin must match the paused white reference");
     std::puts("Shedding passed (25 to 10, retained path, 20-step delay, gradual decay, pause).");
 
     // Bite through the middle of a real decayed shell, then inspect both faces.
@@ -772,7 +772,8 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
             for (int across = -7; across <= 7; ++across) {
                 int x = cx + along * dx + across * dy;
                 int y = cy + along * dy + across * dx;
-                if (((shot.rgba[y * CANVAS_W + x] >> 8) & 255) > 120) ++count;
+                const uint pixel = shot.rgba[y * CANVAS_W + x];
+                if ((pixel & 255) > 80 && (pixel & 255) == ((pixel >> 16) & 255)) ++count;
             }
         return count;
     };
@@ -804,6 +805,11 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     require(std::abs(int(joint) - int(normal)) <= 3, "Skin halo dipped at a joint");
     const uint wide = sampleHalo(200, "skin-glow-max.ppm");
     require(off < normal && normal < wide, "Edible skin ignored the glow radius");
+    const uint playingSkin = shot.rgba.at(434 * CANVAS_W + 316);
+    gpu.submit({0, NONE, ACTION_SPACE}, &shot);
+    checkImage(shot, "skin-paused.ppm", capture);
+    require(game.mode == PAUSED && shot.rgba.at(434 * CANVAS_W + 316) == playingSkin,
+            "Edible skin brightness changed on pause");
     auto single = fixture(INITIAL_LENGTH, 0);
     single.cells[middle] = shell.cells[middle];
     load(single);

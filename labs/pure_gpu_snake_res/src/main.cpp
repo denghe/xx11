@@ -3,6 +3,7 @@
 #include "capture.h"
 #include "audio.h"
 #include "resource.h"
+#include <imm.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <windowsx.h>
@@ -196,6 +197,21 @@ static constexpr WPARAM footerKeys[FOOTER_COUNT] = {
     'A', 'W', 'S', 'D', 'C', VK_BACK, 'M', 'P', VK_SPACE, 'R', 'F', 'V', 'H', VK_ESCAPE
 };
 static uint mouseDirection = 0;
+static bool backspaceHeld = false, mouseUndoHeld = false;
+
+// Use the movement clock instead of the operating system's keyboard repeat rate.
+static bool undoDue(const Frame& frame) {
+    static uint elapsed = 0;
+    if (frame.actions & ACTION_UNDO) {
+        elapsed = 0;
+        return true;
+    }
+    if (!backspaceHeld && !mouseUndoHeld) return false;
+    elapsed += MovementUnits(frame.deltaMs, frame.speedOffset);
+    if (elapsed < MOVE_PERIOD_UNITS) return false;
+    elapsed -= MOVE_PERIOD_UNITS;
+    return true;
+}
 
 static uint footerAt(HWND window, LPARAM position) {
     RECT client{};
@@ -229,9 +245,11 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
     switch (msg) {
     case WM_KEYDOWN:
         if (flags & (1LL << 30)) return 0;
+        if (key == VK_BACK) backspaceHeld = true;
         activate(hwnd, key);
         return 0;
     case WM_KEYUP:
+        if (key == VK_BACK) backspaceHeld = false;
         updateDirection(key, false);
         return 0;
     case WM_LBUTTONDOWN:
@@ -243,7 +261,13 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
                 input.direction = uint(std::find(std::begin(moveKeys), std::end(moveKeys), hotkey) -
                                        std::begin(moveKeys)) % 4;
                 mouseDirection = input.direction + 1;
-            } else activate(hwnd, hotkey);
+            } else {
+                if (hotkey == VK_BACK) {
+                    SetCapture(hwnd);
+                    mouseUndoHeld = GetCapture() == hwnd;
+                }
+                activate(hwnd, hotkey);
+            }
         } else adjustSlider(hwnd, flags, true);
         return 0;
     case WM_MOUSEMOVE: {
@@ -257,7 +281,8 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
         input.hover = 0;
         return 0;
     case WM_LBUTTONUP:
-        if (mouseDirection) {
+        if (mouseDirection || mouseUndoHeld) {
+            mouseUndoHeld = false;
             mouseDirection = 0;
             if (GetCapture() == hwnd) ReleaseCapture();
         }
@@ -266,6 +291,7 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
         return 0;
     case WM_CAPTURECHANGED:
     case WM_CANCELMODE:
+        mouseUndoHeld = false;
         mouseDirection = 0;
         finishDrag(hwnd);
         break;
@@ -275,6 +301,8 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
         break;
     case WM_KILLFOCUS:
         finishDrag(hwnd);
+        backspaceHeld = mouseUndoHeld = false;
+        input.actions &= ~ACTION_UNDO;
         mouseDirection = input.hover = 0;
         heldCount = 0;
         input.heldDirection = 0;
@@ -315,6 +343,8 @@ static HWND createWindow(HINSTANCE instance) {
                                   CW_USEDEFAULT, CW_USEDEFAULT, rect.right - rect.left,
                                   rect.bottom - rect.top, nullptr, nullptr, instance, nullptr);
     if (!window) throw std::runtime_error("Could not create game window");
+    // This window only accepts game controls. Keep letter keys out of IME composition.
+    ImmAssociateContext(window, nullptr);
     return window;
 }
 
@@ -404,14 +434,14 @@ static void play(HWND window, Gpu& gpu, int show) {
         Frame frame = input;
         frame.fps = rate.fps;
         if (mouseDirection) frame.heldDirection = mouseDirection;
-        if (frame.actions & ACTION_UNDO) {
+        const bool rewind = undoDue(frame);
+        if (rewind || backspaceHeld || mouseUndoHeld) {
+            frame.direction = NONE;
+            frame.heldDirection = 0;
+        }
+        if (rewind && ((frame.actions & ACTION_UNDO) || progress.state().header.undoCount)) {
             saveProgress(true);
-            if (progress.undo()) {
-                gpu.restoreState(progress.state());
-                heldCount = 0;
-                mouseDirection = input.heldDirection = frame.heldDirection = 0;
-                frame.direction = NONE;
-            }
+            if (progress.undo()) gpu.restoreState(progress.state());
         }
         input.direction = NONE;
         input.actions = 0;
@@ -597,9 +627,13 @@ static void smokeFooter(HWND window) {
     mouse(WM_LBUTTONUP, 330, 730);
     if (input.actions & ACTION_SAFETY) throw std::runtime_error("Safety keycap click failed");
     mouse(WM_LBUTTONDOWN, 660, 730);
-    mouse(WM_LBUTTONUP, 660, 730);
-    if (!(input.actions & ACTION_UNDO)) throw std::runtime_error("Undo label click failed");
+    if (!undoDue(input)) throw std::runtime_error("Undo label click failed");
     input.actions &= ~ACTION_UNDO;
+    Frame fast{50, NONE};
+    fast.speedOffset = 200;
+    if (!undoDue(fast)) throw std::runtime_error("Held undo button failed at 3x");
+    mouse(WM_LBUTTONUP, 330, 730);
+    if (undoDue(fast)) throw std::runtime_error("Undo continued after releasing outside the button");
     mouse(WM_LBUTTONDOWN, 280, 730);
     if (mouseDirection != RIGHT + 1) throw std::runtime_error("Mouse direction failed");
     mouse(WM_LBUTTONUP, 280, 730);
@@ -635,9 +669,23 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     press('C');
     windowProc(window, WM_KEYDOWN, 'G', 0);
     if (input.actions || input.direction != NONE) throw std::runtime_error("Unexpected G binding");
-    windowProc(window, WM_KEYDOWN, VK_BACK, 0);
-    if (input.actions != ACTION_UNDO) throw std::runtime_error("Backspace binding failed");
-    input.actions = 0;
+    for (int percent : {10, 77, 100, 300}) {
+        windowProc(window, WM_KEYDOWN, VK_BACK, 0);
+        if (!undoDue(input)) throw std::runtime_error("Backspace did not undo immediately");
+        input.actions = 0;
+        Frame held{17, NONE};
+        held.speedOffset = percent - 100;
+        uint repeats = 0;
+        for (uint ms = 17; ms <= 3400; ms += 17) {
+            windowProc(window, WM_KEYDOWN, VK_BACK, 1LL << 30);
+            if (input.actions || (repeats += undoDue(held)) != ms * percent / MOVE_PERIOD_UNITS)
+                throw std::runtime_error("Backspace repeat diverged from the movement clock");
+        }
+        windowProc(window, WM_KEYUP, VK_BACK, 0);
+        held.speedOffset = 200;
+        held.deltaMs = 50;
+        if (undoDue(held)) throw std::runtime_error("Backspace release failed");
+    }
     windowProc(window, WM_KEYDOWN, 'D', 0);
     windowProc(window, WM_KEYDOWN, VK_UP, 0);
     windowProc(window, WM_KEYUP, VK_UP, 0);
@@ -645,6 +693,30 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     windowProc(window, WM_KEYUP, 'D', 0);
     if (input.heldDirection) throw std::runtime_error("Held direction stuck");
     input.direction = NONE;
+    if (HIMC context = ImmGetContext(window)) {
+        ImmReleaseContext(window, context);
+        throw std::runtime_error("Game window still accepts IME composition");
+    }
+    // Drive a safe path through the window callback and the movement shader.
+    Snapshot controls;
+    gpu.submit({0, NONE, ACTION_INIT}, &controls);
+    uint head = controls.state.header.head;
+    auto tap = [&](WPARAM key, int offset) {
+        windowProc(window, WM_KEYDOWN, key, 0);
+        gpu.submit(input, &controls);
+        head += offset;
+        if (controls.state.header.head != head) throw std::runtime_error("WASD movement failed");
+        input.direction = NONE;
+        windowProc(window, WM_KEYUP, key, 0);
+        gpu.submit(input, &controls);
+        if (controls.state.header.moving || input.heldDirection) throw std::runtime_error("WASD release failed");
+    };
+    tap('W', -int(COLS));
+    tap('D', 1);
+    tap('S', COLS);
+    tap('S', COLS);
+    tap('A', -1);
+    std::puts("WASD passed (window input, GPU movement, release, IME isolation).");
     RECT before{}, after{};
     MONITORINFO monitor{sizeof(MONITORINFO)};
     if (!GetWindowRect(window, &before) ||

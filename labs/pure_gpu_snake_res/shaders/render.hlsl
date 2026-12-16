@@ -39,6 +39,7 @@ static const float sdrSceneGain = 0.32;
 static const float sdrSceneGamma = 1.08;
 static const float sdrRimGain = 0.80;
 static const float sdrFoodGain = 0.54;
+static const float edibleSkinGain = 0.80;
 static const float3 appleColors[6] = {
     float3(1, 1, 1), float3(0.40, 1, 0.16), float3(0.19, 0.61, 1),
     float3(0.76, 0.33, 1), float3(1, 0.56, 0.09), float3(1, 0.16, 0.22)
@@ -220,7 +221,11 @@ float TornEdge(float2 local, uint broken) {
     return depth;
 }
 
-float3 Skin(uint cell, uint value, float2 local, float3 bg, inout bool isFood) {
+float PauseScale() {
+    return frame.hdr == HDR_ON ? 0.32 : 0.72;
+}
+
+float3 Skin(uint cell, uint value, float2 local, float3 bg, float skinScale) {
     float2 upright = local;
     uint original = (value & SKIN_LINK_MASK) >> LINK_SHIFT;
     uint broken = original & ~CurrentLinks(cell, value);
@@ -232,14 +237,13 @@ float3 Skin(uint cell, uint value, float2 local, float3 bg, inout bool isFood) {
     if (!art.a) return bg;
     float shade = dot(art.rgb, float3(0.25, 0.55, 0.20));
     if ((value & CELL_KIND_MASK) == ROTTEN_CELL) {
-        // Match the white apple material while retaining scales and torn edges.
-        isFood = true;
+        // Use scene exposure just as the pause overlay does.
         float grain = ShellNoise(pos / 4, cell);
         float pearl = saturate(0.22 + 0.76 * shade + 0.12 * (grain - 0.5));
         if (grain < 0.09) pearl *= 0.66;
         if (depth < 2) pearl = 1;
         else if (depth < 4) pearl *= 0.38;
-        return Palette(appleColors[WHITE] * pearl, lerp(880, peakNits, step(0.95, pearl)));
+        return Palette(appleColors[WHITE] * pearl, lerp(880, peakNits, step(0.95, pearl)), edibleSkinGain) * skinScale;
     }
 
     const float3 sulfur = float3(1.0, 0.94, 0.055);
@@ -297,6 +301,9 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
     uint2 xy = uint2(p / cellSize);
     uint cell = xy.y * COLS + xy.x;
     float2 local = p - (float2(xy) + 0.5) * cellSize;
+    // The status overlay already dims the board in all other modes.
+    uint mode = game[0].mode;
+    float skinScale = mode == PLAYING || mode == READY ? PauseScale() : 1.0;
     // Scale the sampling area with the radius and taper before its boundary.
     float radius = (100 + frame.glowOffset) * 0.01;
     if (radius > 0) {
@@ -320,7 +327,7 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
                     glow += Palette(appleColors[source & 7u], haloNits) * HaloFalloff(dot(toFood, toFood) * scale);
             }
         }
-        glow += Palette(appleColors[WHITE], haloNits) * HaloFalloff(nearestSkin);
+        glow += Palette(appleColors[WHITE], haloNits, edibleSkinGain) * skinScale * HaloFalloff(nearestSkin);
         bg += glow * (frame.hdr == HDR_ON ? 1 : 0.9 + 0.4 * pulse);
     }
     uint value = cells[cell], kind = value & CELL_KIND_MASK;
@@ -331,7 +338,7 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
         return lerp(bg, Palette(art.rgb, 420), art.a);
     }
     if (kind == APPLE_CELL) return Apple(local, bg, true, isFood, value & 7u);
-    if (kind == SKIN_CELL || kind == ROTTEN_CELL) bg = Skin(cell, value, local, bg, isFood);
+    if (kind == SKIN_CELL || kind == ROTTEN_CELL) bg = Skin(cell, value, local, bg, skinScale);
     else if (value) bg = Segment(game, cell, value, local, bg, isRim);
     uint sinceEat = frame.timeMs - game[0].eatenMs;
     if (cell == game[0].eatenCell && sinceEat < 500) {
@@ -565,7 +572,7 @@ float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout 
     if (!panel.a) {
         isRim = false;
         isFood = false;
-        return board * (frame.hdr == HDR_ON ? 0.32 : 0.72);
+        return board * PauseScale();
     }
     isRim = false;
     isFood = false;

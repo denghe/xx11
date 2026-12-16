@@ -111,9 +111,8 @@ void Decide(RWStructuredBuffer<Game> game) {
         return;
     }
     uint direction = held - 1;
-    uint period = MOVE_PERIOD_MS * 100;
-    uint speed = uint(clamp(100 + frame.speedOffset, SPEED_MIN, SPEED_MAX));
-    uint elapsed = game[0].moving ? game[0].elapsedUnits + min(frame.deltaMs, MAX_FRAME_MS) * speed : period;
+    uint period = MOVE_PERIOD_UNITS;
+    uint elapsed = game[0].moving ? game[0].elapsedUnits + MovementUnits(frame.deltaMs, frame.speedOffset) : period;
     game[0].moving = 1;
     bool tick = elapsed >= period;
     game[0].elapsedUnits = tick ? elapsed - period : elapsed;

@@ -45,7 +45,7 @@ else()
         enable_language(C)
         add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../lmdb" lmdb)
     endif()
-    target_link_libraries(${PROJECT_NAME} PRIVATE xaudio2 lmdb)
+    target_link_libraries(${PROJECT_NAME} PRIVATE xaudio2 lmdb imm32)
     set(assets resources/sprites.png resources/materials.png resources/canvas.png
         resources/ui.png resources/font.png resources/snake.ico)
     target_sources(${PROJECT_NAME} PRIVATE resources/snake.rc resources/resource.h ${assets})

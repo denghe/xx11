@@ -98,7 +98,7 @@ Python nor Pillow is required to build or play.
 | Space | Start, pause, resume or retry |
 | Arrows or WASD | Hold to move, release to stop |
 | C | Toggle safety. A new profile starts with safety on. |
-| Backspace | Undo one movement. The footer shows how many steps are available. |
+| Backspace | Tap to undo one move. Hold the key or footer button to keep rewinding at the current SPEED setting. |
 | R | Reset to the ready screen and keep the session best |
 | F | Toggle borderless fullscreen on the current monitor and restore the previous window |
 | V | Toggle VSync (on by default). The footer shows the current setting. |
@@ -128,7 +128,8 @@ logarithmic scale. The snake rim stays at its calibrated brightness.
 APPLE GLOW controls the halo radius for apples and edible skin on a linear **0% to 200%**
 scale. At 0% the halos disappear. At 100% the radius matches the original
 glow, and at 200% it doubles. Both tracks default to 100% in the center.
-Edible skin shares the white apple glow. Only the nearest edible segment
+Edible skin and its halo use the paused board's brightness during play.
+Pausing applies no further dimming to the skin. Only the nearest edible segment
 contributes at each pixel, so long runs stay evenly lit. The halo follows
 connected segments and stops extending at gaps and solid skin.
 
