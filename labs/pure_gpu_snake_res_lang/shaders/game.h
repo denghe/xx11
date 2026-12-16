@@ -15,15 +15,32 @@ static const uint CELL_SIZE = 36, START_X = COLS / 2;
 static const uint BOARD_X = (CANVAS_W - COLS * CELL_SIZE) / 2;
 static const uint BOARD_Y = 416 - ROWS * CELL_SIZE / 2, BOARD_BORDER = 6;
 static const uint FOOTER_Y = BOARD_Y + ROWS * CELL_SIZE + BOARD_BORDER;
+// A tile has a one-pixel grid near the contour and a coarser outer skirt.
+static const uint FIELD_TILE = 160, FIELD_COLS = 12, FIELD_SIZE = FIELD_TILE * FIELD_COLS;
+static const uint FIELD_TAIL = 40, FIELD_BODY = 48, FIELD_APPLE = 53, FIELD_SKIN = 77;
+static const uint FIELD_REACH = 4, FIELD_STRIDE = 1 + (2 * FIELD_REACH + 1) * (2 * FIELD_REACH + 1);
+inline uint SkinField(uint links, uint broken) {
+    uint first = links & (~links + 1u);
+    return FIELD_SKIN + 4 * links + uint((broken & first) != 0) + 2 * uint((broken & ~first) != 0);
+}
+inline uint ShellHash(uint x, uint y, uint seed) {
+    uint h = x * 0x9e3779b9u ^ y * 0x85ebca6bu ^ seed;
+    h ^= h >> 16;
+    h *= 0x7feb352du;
+    h ^= h >> 15;
+    return h & 255u;
+}
 static const uint MOVE_PERIOD_MS = 150, MAX_FRAME_MS = 50;
 static const uint INITIAL_LENGTH = 10, SHED_LENGTH = 25, SKIN_DELAY = 20;
 static const uint HISTORY_LIMIT = 1000;
 inline uint ShedLength(uint sheds) { return SHED_LENGTH + 5 * sheds; }
-// Skin stores 9 bits of age, 4 links, 10 countdown bits and a 5-bit shell ID.
+// Skin stores 10 bits of age, 4 links, 10 countdown bits and a 5-bit shell ID.
 static const uint CELL_KIND_MASK = 0xe0000000u, APPLE_CELL = 0x20000000u;
 static const uint SKIN_CELL = 0x40000000u, ROTTEN_CELL = 0x60000000u;
 static const uint TREE_CELL = 0x80000000u;
 static const uint WHITE = 0, GREEN = 1, BLUE = 2, PURPLE = 3, ORANGE = 4, RED = 5;
+static const uint EVOLUTION_MS = 800;
+inline uint SnakeLevel(uint sheds) { return sheds + 1; }
 static const uint GREEN_APPLE = APPLE_CELL | GREEN;
 static const uint POPUP_COUNT = 24, POPUP_MS = 720;
 struct ScorePopup {
@@ -38,7 +55,16 @@ static const uint SKIN_ID_MASK = 31u << ID_SHIFT;
 inline uint Decay(uint value) { return (value & DECAY_MASK) >> DECAY_SHIFT; }
 // Brightness is logarithmic; music reserves most of its track for quiet levels.
 static const int SLIDER_X = 450, SLIDER_HALF = 144, DEFAULT_MUSIC_VOLUME = 40;
-static const int SCENE_Y = 305, GLOW_Y = 380, SPEED_Y = 455, VOLUME_Y = 530, MUSIC_Y = 605;
+static const int SCENE_Y = 291, GLOW_Y = 340, SPEED_Y = 389, VOLUME_Y = 438, MUSIC_Y = 487;
+static const int PREVIEW_Y = 536, FLOW_Y = 585, AURA_Y = 634, EFFECT_MAX = 200;
+static const int PREVIEW_MIN = 10, PREVIEW_MAX = 100;
+inline uint PreviewLevel(int offset) { return uint(PREVIEW_MIN + offset); }
+// A tenth of baseline speed is one step, including fractional slider settings.
+static const uint FLOW_PERIOD = 10000 * 1000;
+inline uint PrismSteps(uint level) { return level > 10 ? level : 10; }
+inline uint AdvanceFlow(uint phase, uint ms, int offset, uint level) {
+    return (phase + ms * uint(100 + offset) * PrismSteps(level)) % FLOW_PERIOD;
+}
 static const int VOLUME_MIN = 0, VOLUME_MAX = 100, SPEED_MIN = 10, SPEED_MAX = 300;
 static const uint MOVE_PERIOD_UNITS = MOVE_PERIOD_MS * 100;
 inline uint MovementUnits(uint deltaMs, int speedOffset) {
@@ -100,7 +126,7 @@ static const uint KEY_Y[FOOTER_COUNT] = {737, 737, 737, 737, 260, 308, 356, 404,
                                           737, 452, 500, 548, 596, 737};
 static const uint LANG_EN = 0, LANG_ZH = 1;
 static const uint FLAG_CN = FOOTER_COUNT + 1, FLAG_US = FOOTER_COUNT + 2;
-static const int CN_X = 471, US_X = 565, FLAG_Y = 61;
+static const int CN_X = 387, US_X = 481, FLAG_Y = 61;
 static const int FLAG_HALF_W = 36, FLAG_HALF_H = 23;
 inline uint FlagHit(int x, int y) {
     if (y < FLAG_Y - FLAG_HALF_H - 5 || y >= FLAG_Y + FLAG_HALF_H + 5) return 0;
@@ -150,6 +176,11 @@ struct Frame {
     uint heldDirection; // Zero when released, otherwise direction plus one.
     uint language;
     uint pauseView;
+    int flowOffset;
+    int auraOffset;
+    uint flowPhase; // Microseconds at the effective speed.
+    uint previewPhase;
+    int previewOffset; // Relative to PREVIEW_MIN, independent of the saved snake.
 };
 
 // The first structured view covers just this header.
@@ -188,18 +219,41 @@ struct GameState {
 };
 
 struct SoundEvents {
+    uint shedLevel = 0;
     uint events = 0;
     float pans[SOUND_COUNT]{};
 };
 
 static_assert(MAX_FRAME_MS * SPEED_MAX <= MOVE_PERIOD_MS * 100);
 static_assert(CELL_COUNT - 9 - INITIAL_LENGTH <= SKIN_AGE_MASK);
-static_assert(sizeof(Frame) == 22 * sizeof(uint));
+static_assert(sizeof(Frame) == 27 * sizeof(uint));
 static_assert(sizeof(Game) == (22 + 3 * POPUP_COUNT + SOUND_COLUMNS) * sizeof(uint));
 static_assert(sizeof(GameState) == (22 + 3 * POPUP_COUNT + SOUND_COLUMNS + CELL_COUNT) * sizeof(uint));
 } // namespace snake
 #else
 ConstantBuffer<Frame> frame : register(b0);
+uint Loop(uint count, uint fps) {
+    return (frame.timeMs % (count * 1000)) * fps / 1000 % count;
+}
+uint AppleFrame() {
+    return frame.timeMs % 3000 >= 2250 ? 12 + Loop(12, 16) : Loop(12, 12);
+}
+uint HeadFrame(uint mode, uint eatenCell, uint eatenMs, uint lostMs) {
+    if (mode == LOST) return 24 + min(frame.timeMs - lostMs, 999u) * 16 / 1000;
+    uint elapsed = frame.timeMs - eatenMs;
+    if (eatenCell < CELL_COUNT && elapsed < 400) return 16 + elapsed / 50;
+    return mode == READY ? Loop(8, 8) : 8 + Loop(8, 12);
+}
+float PrismRadius(uint level, uint count) {
+    float width = 0.18 * PrismSteps(level);
+    if (level >= 11) {
+        // Triple the exterior area of a capsule before overlaps and clipping.
+        float k = 12 + (count - 1) * CELL_SIZE / 3.14159265;
+        float target = 3 * width * (2 * k + width);
+        width = target / (sqrt(k * k + target) + k);
+    }
+    return width;
+}
 #endif
 
 #endif

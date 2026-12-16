@@ -164,8 +164,8 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture,
     std::printf("HDR (nits): board %.2f, head %.1f, head rim %.1f, body rim %.1f, apple %.1f, "
                 "wordmark %.1f, footer %.1f\n",
                 board, head, rim, bodyRim, glint, wordmark, footerKey);
-    require(board > 0.39f && board < 0.44f && head > 93 && head < 94 &&
-            std::abs(rim - 492) < 1 && std::abs(bodyRim - 393) < 1 &&
+    require(board > 0.39f && board < 0.44f && head > 93 && head < 95 &&
+            std::abs(rim - 494) < 2 && std::abs(bodyRim - 394) < 2 &&
             std::abs(glint - 350.4f) < 0.2f && wordmark > 82 && wordmark < 83 &&
             footerKey > 82 && footerKey < 83, "Unexpected HDR luminance");
 
@@ -253,13 +253,31 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture,
         require(std::abs(skinHalo - appleHalo) < 1 && (radius ? skinHalo > 5 : skinHalo < 1),
                 "HDR edible skin halo diverged from white apple");
     }
+    // The initial path has both a horizontal run and two right-angle bends.
+    auto prism = original;
+    prism.header.shedCount = 99;
+    restore(prism);
+    Frame sweep{0, NONE, 0, 0, 1000};
+    sweep.auraOffset = -100;
+    gpu.submit(sweep, &shot);
+    const float unlit = nits(568, 350), scale = nits(568, 380);
+    sweep.auraOffset = 0;
+    gpu.submit(sweep, &shot);
+    const float halo100 = nits(568, 350);
+    sweep.auraOffset = 100;
+    gpu.submit(sweep, &shot);
+    const float halo200 = nits(568, 350);
+    std::printf("HDR Lv.100 glow (off, default, double): %.2f, %.2f, %.2f nits, scale %.2f\n",
+                unlit, halo100, halo200, scale);
+    require(halo100 > unlit && halo200 > halo100 && halo200 < scale && scale == nits(568, 380),
+            "HDR prism halo did not respect its slider or changed the snake body");
     restore(original);
 
     // Screenshot tools can take focus. Verify that the header stays bright
     // even when the game dims the playfield in response.
     gpu.submit({0, NONE, ACTION_SPACE});
     gpu.submit({0, NONE, ACTION_BLUR}, &shot);
-    for (int y : {SCENE_Y, GLOW_Y}) {
+    for (int y : {SCENE_Y, GLOW_Y, FLOW_Y, AURA_Y}) {
         require(nits(SLIDER_X, y) < 2 && nits(SLIDER_X - 5, y) > 100 && nits(SLIDER_X + 5, y) > 100,
                 "Default display setting did not center the slider thumb");
     }
@@ -487,6 +505,19 @@ static void checkProgress(Gpu& gpu, bool capture) {
             progress.state().header.undoCount == 5, "Save lost the new branch after undo");
     require(progress.undo() && progress.state().header.head == frames[4].header.head, "Undo followed an abandoned branch");
 
+    // A saved transition restores the new level without replaying the flash.
+    GameState before = frames[1], after = frames[2];
+    before.header.shedCount = 5;
+    after.header.shedCount = 6;
+    after.header.popupCursor = 1;
+    progress.observe(frames[0]);
+    progress.observe(before);
+    progress.observe(after);
+    require(progress.load() && SnakeLevel(progress.state().header.shedCount) == 7 &&
+            !progress.state().header.popupCursor && progress.undo() &&
+            SnakeLevel(progress.state().header.shedCount) == 6 && !progress.state().header.popupCursor,
+            "Save or rewind failed to restore the evolution level");
+
     // Reuse two valid boards to exercise wraparound without 1000 presents.
     progress.observe(frames[0]);
     for (uint i = 1; i <= HISTORY_LIMIT + 7; ++i) {
@@ -519,6 +550,8 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         gpu.submit(movement, &shot);
         checkBoard(shot.state);
         const auto sounds = gpu.takeSoundEvents();
+        if (game.soundEvents & SOUND_SHED)
+            require(sounds.shedLevel == SnakeLevel(game.shedCount), "Incorrect evolution sound level");
         require(sounds.events == game.soundEvents,
                 "Asynchronous sound delivery lost, duplicated or invented an event");
         for (uint i = 0; i < SOUND_COUNT; ++i) if (sounds.events & (1u << i))
@@ -574,6 +607,22 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
                 "Dense SDR halos must stay below half the white apple center intensity");
     }
 
+    auto pairGlow = fixture(INITIAL_LENGTH, 0);
+    pairGlow.cells[0] = 0;
+    pairGlow.cells[4 * COLS + 7] = APPLE_CELL | RED;
+    pairGlow.cells[4 * COLS + 8] = APPLE_CELL | BLUE;
+    pairGlow.header.appleCount = 2;
+    load(pairGlow);
+    glowFrame.glowOffset = -100;
+    gpu.submit(glowFrame, &shot);
+    uint offGap = shot.rgba[gapPixel];
+    glowFrame.glowOffset = 0;
+    gpu.submit(glowFrame, &shot);
+    const uint blend = shot.rgba[gapPixel];
+    require((blend & 255) > (offGap & 255) && ((blend >> 16) & 255) > ((offGap >> 16) & 255),
+            "Adjacent apples did not blend both halo colors");
+    checkImage(shot, "mixed-glow.ppm", capture);
+
     auto bottom = fixture(INITIAL_LENGTH, 0);
     bottom.header.safety = 1;
     bottom.header.direction = DOWN;
@@ -588,6 +637,64 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     require(game.head == 16 * COLS + 24 && game.soundEvents == SOUND_BLOCK, "Bottom boundary moved");
     checkImage(shot, "bottom-row.ppm", capture);
 
+    // A settled level is derived entirely from the saved shed count.
+    auto appearance = fixture(INITIAL_LENGTH, 0);
+    const uint sampleX = BOARD_X + 20 * CELL_SIZE + CELL_SIZE / 2;
+    const uint sampleY = BOARD_Y + 8 * CELL_SIZE + CELL_SIZE / 2;
+    std::array<uint, 11> scales{};
+    for (uint level = 1; level <= 11; ++level) {
+        appearance.header.shedCount = level - 1;
+        load(appearance);
+        checkImage(shot, ("evolution-" + std::to_string(level) + ".ppm").c_str(), capture);
+        require(game.score == 0 && game.length == INITIAL_LENGTH && game.head == appearance.header.head &&
+                !game.popupCursor && !game.soundEvents && !std::memcmp(appearance.cells, shot.state.cells, sizeof(appearance.cells)),
+                "Cosmetic level changed the board or replayed the upgrade");
+        scales[level - 1] = shot.rgba[sampleY * CANVAS_W + sampleX];
+    }
+    for (uint i = 1; i < 8; ++i)
+        require(scales[i] != scales[i - 1], "Evolution failed to change scale color");
+    require(scales[9] == scales[10], "Final evolution should persist after level ten");
+    require(AdvanceFlow(1234, 50, -100, 20) == 1234 && AdvanceFlow(0, 50, 100, 10) == 100000 &&
+            AdvanceFlow(0, 50, 0, 11) == 55000 && AdvanceFlow(0, 50, 0, 20) == 100000 &&
+            AdvanceFlow(FLOW_PERIOD - 1000, 2, 0, 10) == 1000, "Prism speed or wrap failed");
+    appearance.header.shedCount = 9;
+    load(appearance);
+    Frame prism{0, NONE, 0, 0, clock};
+    const uint body = sampleY * CANVAS_W + sampleX + 11;
+    const uint halo = (sampleY + 12) * CANVAS_W + sampleX;
+    const uint initialColor = shot.rgba[body];
+    auto haloIntensity = [&] {
+        uint pixel = shot.rgba[halo];
+        return (pixel & 255) + ((pixel >> 8) & 255) + ((pixel >> 16) & 255);
+    };
+    const uint initialHalo = haloIntensity();
+    const uint initialTint = shot.rgba[halo];
+    prism.auraOffset = -100;
+    gpu.submit(prism, &shot);
+    const uint unlitHalo = haloIntensity();
+    prism.auraOffset = 100;
+    gpu.submit(prism, &shot);
+    require(unlitHalo < initialHalo && initialHalo < haloIntensity() && initialColor == shot.rgba[body],
+            "Snake glow must change the halo independently of the scales");
+    prism.auraOffset = 0;
+    prism.flowPhase = FLOW_PERIOD / 2;
+    gpu.submit(prism, &shot);
+    require(initialColor != shot.rgba[body] && initialTint != shot.rgba[halo] &&
+            !std::memcmp(appearance.cells, shot.state.cells, sizeof(appearance.cells)),
+            "Prism flow must recolor the snake and halo without moving the snake");
+    // Probe the enlarged halo at increasing distances, including two cells away.
+    auto probe = [&](uint y) { return shot.rgba[(sampleY + y) * CANVAS_W + sampleX]; };
+    const uint nearEdge = probe(14), midHalo = probe(19), farEdge = probe(29), distant = probe(55);
+    for (uint level : {11u, 20u, 50u, 100u}) {
+        appearance.header.shedCount = level - 1;
+        load(appearance);
+        checkImage(shot, ("evolution-" + std::to_string(level) + ".ppm").c_str(), capture);
+        require(haloIntensity() > initialHalo && shot.rgba[body] == initialColor &&
+                probe(14) != nearEdge && (probe(19) != midHalo) == (level >= 20) &&
+                (probe(29) != farEdge) == (level >= 50) && (probe(55) != distant) == (level >= 100),
+                "Prism glow brightness or radius did not follow level");
+    }
+    std::puts("Prismatic evolution passed (flow, freeze, wrap, independent halo).");
     auto manual = fixture(INITIAL_LENGTH, 0);
     load(manual);
     auto hold = [&](uint direction, uint actions = 0) {
@@ -819,6 +926,21 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         require(shot.state.cells[8 * COLS + 15 + age] == age, "Shedding moved the retained body");
     checkImage(shot, "shed.ppm", capture);
     GameState shed = shot.state;
+    for (uint ms = 40; ms <= EVOLUTION_MS; ms += 40) {
+        if (!capture && ms % 200) continue;
+        gpu.submit({0, NONE, 0, 0, clock + ms}, &shot);
+        checkImage(shot, ("sweep-" + std::to_string(ms) + ".ppm").c_str(), capture);
+        if (ms == 400 || ms == EVOLUTION_MS) {
+            auto hasGreenScales = [&](uint x) {
+                uint pixel = shot.rgba[sampleY * CANVAS_W + BOARD_X + x * CELL_SIZE + CELL_SIZE / 2 + 11];
+                return int((pixel >> 8) & 255) > int((pixel >> 16) & 255) + 40;
+            };
+            require(hasGreenScales(17) && hasGreenScales(23) == (ms == EVOLUTION_MS), "Evolution must sweep from tail to head");
+        }
+        require(game.shedCount == 1 && game.length == INITIAL_LENGTH && game.score == shed.header.score &&
+                game.head == shed.header.head && game.undoCount == shed.header.undoCount,
+                "Level sweep altered progress");
+    }
     // Keep the decay route independent of random apple positions.
     for (auto& value : shed.cells) if (value == APPLE_CELL) value = 0;
     for (uint i = 0; i < shed.header.appleCount; ++i) shed.cells[i] = APPLE_CELL;
@@ -1328,6 +1450,22 @@ void smokeTest(Gpu& gpu, bool capture) {
     require(game.mode == PAUSED && game.head == cell(21, 7) && game.undoCount == history,
             "Language switch changed paused progress");
     checkImage(shot, "paused-zh.ppm", capture);
+    Frame preview = localized;
+    uint previewPixel = 208 * CANVAS_W + 596;
+    uint previewColor = shot.rgba[previewPixel];
+    const uint previewHalo = 224 * CANVAS_W + 596;
+    const uint baseHalo = shot.rgba[previewHalo];
+    const uint actualSheds = game.shedCount;
+    preview.previewOffset = PREVIEW_MAX - PREVIEW_MIN;
+    gpu.submit(preview, &shot);
+    require(shot.rgba[previewHalo] != baseHalo && game.shedCount == actualSheds &&
+            game.mode == PAUSED && game.undoCount == history, "Level preview changed progress or failed to expand");
+    checkImage(shot, "preview-100.ppm", capture);
+    preview.previewPhase = FLOW_PERIOD / 2;
+    gpu.submit(preview, &shot);
+    require(game.mode == PAUSED && game.undoCount == history && shot.rgba[previewPixel] != previewColor,
+            "Prism preview must animate at low levels without advancing the game");
+    gpu.submit(localized, &shot);
     auto peakGreen = [&](int x, int y, int width, int height) {
         uint peak = 0;
         for (int row = y; row < y + height; ++row)

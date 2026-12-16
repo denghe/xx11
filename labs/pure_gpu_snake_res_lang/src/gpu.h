@@ -33,7 +33,7 @@ public:
     void submit(Frame frame, Snapshot* snapshot = nullptr);
     uint hdrStatus() const { return hdr; }
     void checkDiagnostics();
-    void benchmark();
+    void benchmark(bool glow = false);
     void enableSoundEvents();
 #ifndef SNAKE_RES_BASELINE
     SoundEvents takeSoundEvents();
@@ -70,7 +70,7 @@ private:
 #ifdef SNAKE_RES_BASELINE
     static constexpr uint textureCount = 0;
 #else
-    static constexpr uint textureCount = 6;
+    static constexpr uint textureCount = 7;
     ComPtr<ID3D12Resource> textures[textureCount];
 #endif
     ComPtr<ID3D12RootSignature> root;

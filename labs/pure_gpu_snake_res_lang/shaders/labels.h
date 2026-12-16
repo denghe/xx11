@@ -49,6 +49,11 @@ LABEL(36, FPS, "FPS", "帧率")
 LABEL(37, BACKSPACE, "Backspace", "Backspace")
 LABEL(38, SPACE, "Space", "Space")
 LABEL(39, ESC, "Esc", "Esc")
+LABEL(40, LEVEL, "Level", "等级")
+LABEL(41, LV, "Lv.", "Lv.")
+LABEL(42, FLOW, "Prism speed", "幻彩流动速度")
+LABEL(43, AURA, "Snake glow", "蛇身光晕亮度")
+LABEL(44, PREVIEW, "Preview level", "预览等级")
 #undef LABEL
 #ifdef __cplusplus
 };
@@ -57,7 +62,7 @@ LABEL(39, ESC, "Esc", "Esc")
 static const unsigned int GLYPH_SCALE = 4, TILE_UNITS = 40;
 static const unsigned int TILE_PX = TILE_UNITS * GLYPH_SCALE, ATLAS_COLS = 16;
 static const unsigned int ATLAS_WIDTH = TILE_PX * ATLAS_COLS, LOOKUP_Y = TILE_PX * 16;
-static const unsigned int ATLAS_HEIGHT = LOOKUP_Y + 82, ASCII_ROW = ATLAS_HEIGHT - 1;
+static const unsigned int ATLAS_HEIGHT = LOOKUP_Y + 92, ASCII_ROW = ATLAS_HEIGHT - 1;
 #ifdef __cplusplus
 } // namespace snake
 #endif

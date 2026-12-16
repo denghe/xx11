@@ -8,6 +8,8 @@ Texture2D<float4> sprites : register(t2);
 Texture2D<float4> materials : register(t3);
 Texture2D<float4> canvasArt : register(t4);
 Texture2D<float4> controls : register(t5);
+Texture2D<float> fields : register(t8);
+SamplerState glyphSampler : register(s0);
 
 // Three vertices with clip-space positions (-1,1), (3,1), (-1,-3).
 // Clipping the oversized triangle fills the viewport without a diagonal seam.
@@ -102,14 +104,10 @@ uint2 Tile(uint row, uint index, float2 local) {
     return uint2(index, row) * 64 + texel;
 }
 
-uint Loop(uint count, uint fps) {
-    return (frame.timeMs % (count * 1000)) * fps / 1000 % count;
-}
-
 float3 Apple(float2 p, float3 bg, bool onBoard, inout bool isFood, uint level = RED) {
     if (any(abs(p) >= cellSize * 0.5)) return bg;
-    uint row = onBoard && frame.timeMs % 3000 >= 2250 ? 8 : 7;
-    uint2 pos = Tile(row, row == 8 ? Loop(12, 16) : Loop(12, 12), p);
+    uint fruit = onBoard ? AppleFrame() : Loop(12, 12);
+    uint2 pos = Tile(7 + fruit / 12, fruit % 12, p);
     float4 art = sprites.Load(int3(pos, 0));
     if (!art.a) return bg;
     isFood = onBoard;
@@ -160,52 +158,181 @@ uint BodyRow(uint links, bool tail, inout float2 local) {
     return down ? (left ? 10 : 5) : (left ? 12 : 11);
 }
 
-float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, float3 bg, inout bool isRim) {
-    bool head = cell == game[0].head;
+// Every meal after a shed adds one segment and one score popup. The triggering
+// popup stays in the ring for longer than the sweep even at maximum speed.
+uint EvolutionAge() {
+    uint growth = game[0].length - INITIAL_LENGTH;
+    uint cursor = game[0].popupCursor;
+    if (!game[0].shedCount || growth >= POPUP_COUNT || cursor <= growth) return EVOLUTION_MS;
+    return min(frame.timeMs - game[0].popups[(cursor - growth - 1) % POPUP_COUNT].timeMs, EVOLUTION_MS);
+}
+
+// A continuous spectrum travels from tail to head once every fourteen cells.
+float PrismPhase(float path, bool preview = false) {
+    return path / 14.0 - float(preview ? frame.previewPhase : frame.flowPhase) / FLOW_PERIOD;
+}
+
+float3 Prism(float phase) {
+    float3 rgb = saturate(abs(frac(-phase + float3(0, 2.0 / 3, 1.0 / 3)) * 6 - 3) - 1);
+    rgb = rgb * rgb * (3 - 2 * rgb);
+    // Lift blue and violet so the dark side of the crystal stays visible.
+    return lerp(float3(0.16, 0.24, 0.34), 1, rgb) + float3(0, 0.15, 0) * rgb.b * (1 - rgb.g);
+}
+
+float3 LevelInk(uint level, float x) {
+    return level >= 10 ? Prism(PrismPhase(game[0].length) + x / 114) : appleColors[min(level - 1, RED)];
+}
+
+float3 CrystalPaint(uint level, float3 art, bool head, bool rim, float phase, float t) {
+    float3 spectrum = Prism(phase);
+    float3 silver = float3(0.89, 0.96, 1);
+    float3 ruby = float3(1, 0.095, 0.21) * lerp(0.80, 1.0, t);
+    float band = smoothstep(0.10, 0.82, cos(6.2831853 * (2 * phase - float(frame.flowPhase) / FLOW_PERIOD)));
+    float blend = level >= 10 ? 1 : level == 9 ? 0.82 * band : 0;
+    float3 base = lerp(ruby, spectrum, blend);
+    if (rim) return lerp(silver, base, level >= 9 ? 0.28 : 0.12);
+    if (head && level >= 10) base = lerp(spectrum, silver, 0.72);
+    if (!head && art.r > 0.80) {
+        float3 facet = level == 7 ? silver : lerp(Prism(phase + 0.18), silver, 0.24);
+        return lerp(facet, silver, 0.30 * band);
+    }
+    if (!head && art.r > 0.34 && art.g < 0.75) {
+        // Silver bevel below the upper facet of the diamond.
+        return lerp(base, silver, 0.58);
+    }
+    float3 paint = base * art.g;
+    if (art.g > 0.99) paint = lerp(paint, silver, 0.22);
+    return paint;
+}
+
+float3 SnakePaint(uint level, float3 art, bool head, bool rim, float t, float path, float phase) {
+    if (level >= 7) return CrystalPaint(level, art, head, rim, phase, t);
+    uint tier = min(level - 1, RED);
+    float3 base = appleColors[tier];
+    float3 accent = lerp(base, 1, 0.56);
+    if (tier == WHITE) {
+        base = lerp(float3(0.53, 0.87, 0.95), float3(1, 1, 1), t);
+        accent = float3(0.86, 1, 1);
+    } else if (tier == GREEN) {
+        base = lerp(float3(0.05, 0.69, 0.48), base, t);
+    } else if (tier == BLUE) {
+        accent = float3(0.48, 0.96, 1);
+    } else if (tier == PURPLE) {
+        accent = float3(1, 0.57, 0.97);
+    } else if (tier == ORANGE) {
+        base = lerp(float3(0.94, 0.26, 0.05), base, t);
+        accent = gold;
+    } else {
+        base *= lerp(0.78, 1, t);
+        accent = float3(1, 0.40, 0.46);
+    }
+    if (rim) return lerp(accent, 1, 0.52);
+
+    // The atlas uses distinct green shades for the raised diamond and its bevel.
+    float shade = art.g;
+    bool scale = !head && art.r > 0.80;
+    float3 paint = scale ? accent : base;
+    if (level >= 5) {
+        float wave = pow(saturate(0.5 + 0.5 * cos(6.2831853 * (path / 8 - (frame.timeMs % 1600) / 1600.0))), 4);
+        paint = lerp(paint, accent, wave * (level == 5 ? 0.26 : 0.36));
+    }
+    return saturate(paint * shade);
+}
+
+// Interpolate age along the path, including the two perpendicular arms of a turn.
+float PathPosition(uint cell, uint age, float2 local) {
+    int2 xy = int2(cell % COLS, cell / COLS);
+    float position = age;
+    for (uint axis = 0; axis < 2; ++axis) {
+        int2 neighbor = xy;
+        neighbor[axis] += local[axis] < 0 ? -1 : 1;
+        if (any(neighbor < 0) || any(neighbor >= int2(COLS, ROWS))) continue;
+        uint other = cells[neighbor.y * COLS + neighbor.x];
+        if (other && other <= CELL_COUNT && abs(int(other) - int(age)) == 1)
+            position += (int(other) - int(age)) * abs(local[axis]) / cellSize;
+    }
+    return position;
+}
+
+float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, float3 bg, inout bool isRim, bool preview = false) {
+    uint count = preview ? INITIAL_LENGTH : game[0].length;
+    float2 upright = local;
+    bool head = preview ? age == count : cell == game[0].head;
     uint row, index;
-    if (head) {
+    if (preview) {
+        row = head ? 1 : age == 1 ? 6 : 4;
+        index = head ? Loop(8, 12) : (Loop(8, 12) + count - age) % 8;
+    } else if (head) {
         uint dir = game[0].direction;
         if (dir & 1) local = local.yx;
         if (dir >= LEFT) local.x = -local.x;
-        uint sinceEat = frame.timeMs - game[0].eatenMs;
-        if (game[0].mode == LOST) {
-            row = 3;
-            index = min(frame.timeMs - game[0].lostMs, 999u) * 16 / 1000;
-        } else if (game[0].eatenCell < CELL_COUNT && sinceEat < 400) {
-            row = 2;
-            index = sinceEat / 50;
-        } else {
-            row = game[0].mode == READY ? 0 : 1;
-            index = Loop(8, row == 0 ? 8 : 12);
-        }
+        uint headFrame = HeadFrame(game[0].mode, game[0].eatenCell, game[0].eatenMs, game[0].lostMs);
+        row = min(headFrame / 8, 3u);
+        index = headFrame - 8 * row;
     } else {
         // Only consecutive ages touch, including at a tight U-turn.
-        index = (Loop(8, 12) + game[0].length - age) % 8;
+        index = (Loop(8, 12) + count - age) % 8;
         row = BodyRow(CurrentLinks(cell, age), age == 1, local);
     }
     uint2 pos = Tile(row, index, local);
     float4 art = sprites.Load(int3(pos, 0));
     if (!art.a) return bg;
     float4 mask = materials.Load(int3(pos, 0));
-    float t = float(age) / game[0].length;
-    float3 tint = lerp(float3(0.15, 0.87, 1.55), float3(1, 1, 1), t);
-    float3 color = saturate(art.rgb * lerp(1.0, tint, mask.a));
+    float t = float(age) / count;
+    uint level = preview ? PreviewLevel(frame.previewOffset) : SnakeLevel(game[0].shedCount);
+    uint elapsed = preview ? EVOLUTION_MS : EvolutionAge();
+    float path = preview ? clamp(age + local.x / cellSize, 1.0, float(count)) :
+                 level >= 5 || elapsed < EVOLUTION_MS ? PathPosition(cell, age, upright) : age;
+    float phase = PrismPhase(path, preview);
+    float3 color = art.rgb;
+    float flash = 0;
+    if (mask.a > 0 || mask.r > 0) {
+        color = SnakePaint(level, art.rgb, head, mask.r > 0, t, path, phase);
+        if (elapsed < EVOLUTION_MS) {
+            float front = 1.24 * elapsed / EVOLUTION_MS - 0.12;
+            float distance = front - (path - 1.0) / (count - 1.0);
+            float3 prior = SnakePaint(level - 1, art.rgb, head, mask.r > 0, t, path, phase);
+            color = lerp(prior, color, smoothstep(-0.06, 0.06, distance));
+            flash = 1 - smoothstep(0, 0.12, abs(distance));
+            color = lerp(color, cream, flash * 0.88);
+        }
+    }
+    if (level >= 7) {
+        float reveal = elapsed == EVOLUTION_MS ? 1 : smoothstep(0, 0.12,
+            1.24 * elapsed / EVOLUTION_MS - (path - 1) / (count - 1.0));
+        if (head && level >= 10) {
+            // Local coordinates already follow the head through every turn.
+            float2 gem = local + float2(5, 0);
+            float d = abs(gem.x) + 1.2 * abs(gem.y);
+            if (d < 5) {
+                float3 jewel = d > 3.6 ? cream : Prism(phase + gem.x * 0.05);
+                color = lerp(color, gem.y < 0 ? lerp(jewel, 1, 0.28) : jewel, reveal);
+                flash = max(flash, reveal);
+            }
+        } else if (!head && age > 1) {
+            float2 facet = row == 4 ? float2(16, 16) :
+                float2(row == 10 || row == 12 ? 11 : 20, row == 11 || row == 12 ? 11 : 20);
+            float2 d = abs(float2(pos % 64) / 2 - facet + float2(0, 2));
+            float gleam = pow(saturate(cos(6.2831853 * PrismPhase(age, preview))), 32) * reveal;
+            if (min(d.x, d.y) < 0.8 && max(d.x, d.y) < 5 * gleam) {
+                color = lerp(color, 1, gleam);
+                flash = max(flash, gleam);
+            }
+        }
+    }
     if (mask.r > 0) {
         isRim = true;
-        float white = head ? 940 : lerp(680, 800, t);
+        float white = head ? 850 : lerp(580, 690, t);
         return lerp(bg, PaletteAtWhite(color, white * snakeRimScale * mask.r), art.a);
     }
-    float white = head ? 500 : lerp(300, 410, t);
+    float white = head ? 430 : lerp(300, 410, t);
+    white = lerp(white, 960, flash);
     return lerp(bg, Palette(color, lerp(white, 700, max(mask.g, mask.b))), art.a);
 }
 
 // Anchor the mottling to board pixels so it crosses joints without crawling.
 float ShellNoise(uint2 p, uint seed) {
-    uint h = p.x * 0x9e3779b9u ^ p.y * 0x85ebca6bu ^ seed;
-    h ^= h >> 16;
-    h *= 0x7feb352du;
-    h ^= h >> 15;
-    return (h & 255u) / 255.0;
+    return ShellHash(p.x, p.y, seed) / 255.0;
 }
 
 // Distance inward from a torn edge. Opposing faces have different notches.
@@ -274,41 +401,99 @@ float3 Skin(uint cell, uint value, float2 local, float3 bg, float skinScale) {
     return lerp(bg, Palette(color, 420), art.a);
 }
 
-// Sample the edible path on both sides of each axis so a bend has no sharp seam.
-float4 SkinDistances(int2 xy, uint source, float2 delta, float spread) {
-    float4 x = delta.x + float4(-spread, spread, 0, 0);
-    float4 y = delta.y + float4(0, 0, -spread, spread);
-    float4 d2 = x * x + y * y;
-    uint links = (source & SKIN_LINK_MASK) >> LINK_SHIFT;
-    for (uint dir = 0; dir < 4; ++dir) {
-        if (!(links & (1u << dir))) continue;
-        uint axis = dir & 1;
-        int signDir = dir < LEFT ? 1 : -1;
-        int2 next = xy;
-        next[axis] += signDir;
-        if (any(next < 0) || any(next >= int2(COLS, ROWS))) continue;
-        uint neighbor = cells[next.y * COLS + next.x];
-        if ((neighbor & (CELL_KIND_MASK | SKIN_ID_MASK)) != (source & (CELL_KIND_MASK | SKIN_ID_MASK)) ||
-            abs(int(neighbor & SKIN_AGE_MASK) - int(source & SKIN_AGE_MASK)) != 1) continue;
-        float4 along = (axis ? y : x) * signDir;
-        float4 across = axis ? x : y;
-        along -= clamp(along, 0, cellSize * 0.5);
-        d2 = min(d2, along * along + across * across);
-    }
-    return d2;
+// A tile stores signed canvas-pixel distances in R16_UNORM. Bilinear
+// filtering stays within the padded tile even at maximum spread.
+float FieldDistance(uint slot, float2 delta) {
+    float2 axis = clamp(delta, -32, 32);
+    float2 coord = axis + (delta - axis) / 3;
+    float2 tile = float2(slot % FIELD_COLS, slot / FIELD_COLS);
+    float2 uv = (tile + 0.5) * FIELD_TILE + clamp(coord, -79.5, 79.5);
+    return fields.SampleLevel(glyphSampler, uv / FIELD_SIZE, 0) * (65535.0 / 256) - 20;
 }
 
-float HaloFalloff(float d2) {
-    return exp2(-d2 / 960) * (1 - smoothstep(6400, 8100, d2));
+float3 PrismGlow(float distance, float width, float path, float pulse, uint level, bool preview) {
+    float gain = PrismSteps(level) * 0.01;
+    float u = saturate(distance / width);
+    float a = 0.70 * (1 - smoothstep(0, 1, u)) + 0.30 * exp2(-6 * u) * (1 - u);
+    float strength = (100 + frame.auraOffset) * 0.01 * gain;
+    float3 tint = Prism(PrismPhase(path, preview));
+    if (level == 9) {
+        tint = lerp(appleColors[RED], tint, 0.42);
+        strength *= 0.60;
+    }
+    return Palette(tint, 135) * a * strength * (0.17 + 0.04 * pulse);
 }
 
-float3 FoodGlow(float3 glow, float haloNits, float pulse) {
-    float peak = max(glow.r, max(glow.g, glow.b));
-    if (frame.hdr == HDR_ON) {
-        float haloWhite = haloNits * hdrSceneScale / scRGBUnit;
-        return glow / (1 + 0.7 * peak / haloWhite);
+// Edge, inner light and soft skirt share one radius control. Tier accents
+// stay near the contour and do not enlarge the outer footprint.
+float FoodLight(float d, uint tier) {
+    float edge = 1 - smoothstep(0, 2, d);
+    float inner = 1 - smoothstep(0, 12, d);
+    float outer = exp2(-d * d / 580) * (1 - smoothstep(50, 72, d));
+    float accent = 1 + 0.06 * tier;
+    if (tier == RED) accent += 0.09 * (1 + sin((frame.timeMs % 4000) * 0.0015707963));
+    return 0.72 * outer + (0.14 * inner + 0.25 * edge) * accent;
+}
+
+float3 BoardGlow(uint cell, float2 local, float pulse) {
+    uint base = CELL_COUNT + cell * FIELD_STRIDE;
+    uint count = cells[base];
+    if (!count) return 0;
+    uint level = SnakeLevel(game[0].shedCount);
+    float width = PrismRadius(level, game[0].length);
+    float nearest = width, skin = 80, nextSkin = 80;
+    float scale = 100.0 / max(1, 100 + frame.glowOffset);
+    float3 colors = 0;
+    float weight = 0, peak = 0;
+    uint best = 0;
+    float2 bestDelta = 0;
+    for (uint i = 1; i <= count; ++i) {
+        uint item = cells[base + i];
+        uint slot = (item >> 8) & 255;
+        float2 delta = local - (float2(item & 15, (item >> 4) & 15) - 8) * cellSize;
+        uint payload = item >> 18;
+        if (slot < FIELD_APPLE) {
+            uint dir = (item >> 16) & 3;
+            float2 q = dir & 1 ? delta.yx : delta;
+            if (dir >= LEFT) q.x = -q.x;
+            float d = FieldDistance(slot, q);
+            if (d < nearest) {
+                nearest = d;
+                best = item;
+                bestDelta = delta;
+            }
+        } else {
+            float d = max(0, FieldDistance(slot, delta)) * scale;
+            if (slot >= FIELD_SKIN) {
+                nextSkin = min(nextSkin, max(skin, d));
+                skin = min(skin, d);
+            } else {
+                float light = FoodLight(d, payload);
+                float w = light * light;
+                colors += appleColors[payload] * w;
+                weight += w;
+                peak = max(peak, light);
+            }
+        }
     }
-    return glow * ((0.34 + 0.08 * pulse) / (1 + peak));
+    // Union the white shell before blending colors. Peak intensity is
+    // independent of how many sources occupy the same neighborhood.
+    // Round the bisector at inside corners without summing segment intensities.
+    float overlap = saturate(1 - (nextSkin - skin) / 6);
+    float white = FoodLight(max(0, skin - 1.5 * overlap * overlap), WHITE);
+    colors += white * white;
+    weight += white * white;
+    peak = max(peak, white);
+    float3 tint = colors / max(weight, 1e-8);
+    float3 glow = frame.hdr == HDR_ON ?
+        Palette(tint, 65 + 85 * pulse) * (peak / (1 + 0.70 * peak)) :
+        tint * ((0.34 + 0.08 * pulse) * peak / (1 + peak));
+    if (best) {
+        int other = int(cell) + int(best & 15) - 8 + (int((best >> 4) & 15) - 8) * int(COLS);
+        float path = PathPosition(other, best >> 18, clamp(bestDelta, -cellSize * 0.5, cellSize * 0.5));
+        glow += PrismGlow(nearest, width, path, pulse, level, false);
+    }
+    return glow;
 }
 
 float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inout bool isRim, inout bool isFood) {
@@ -319,34 +504,7 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
     uint mode = game[0].mode;
     bool preview = mode == PAUSED && frame.pauseView != PAUSE_NORMAL;
     float skinScale = mode == PLAYING || mode == READY || preview ? PauseScale() : 1.0;
-    // Scale the sampling area with the radius and taper before its boundary.
-    float radius = (100 + frame.glowOffset) * 0.01;
-    if (radius > 0) {
-        float3 glow = 0;
-        float4 nearestSkin = 8100;
-        float haloNits = 65 + 85 * pulse;
-        int reach = int(ceil(2.5 * radius - 0.5));
-        float scale = 1.0 / (radius * radius);
-        for (int dy = -reach; dy <= reach; ++dy) {
-            for (int dx = -reach; dx <= reach; ++dx) {
-                int2 other = int2(xy) + int2(dx, dy);
-                if (any(other < 0) || any(other >= int2(COLS, ROWS))) continue;
-                uint source = cells[other.y * COLS + other.x];
-                uint kind = source & CELL_KIND_MASK;
-                if (kind != APPLE_CELL && kind != ROTTEN_CELL) continue;
-                float2 toFood = local - float2(dx, dy) * cellSize;
-                // A whole shell contributes at most one white halo per pixel.
-                if (kind == ROTTEN_CELL)
-                    nearestSkin = min(nearestSkin, SkinDistances(other, source, toFood, 8 * radius) * scale);
-                else
-                    glow += Palette(appleColors[source & 7u], haloNits) * HaloFalloff(dot(toFood, toFood) * scale);
-            }
-        }
-        float coverage = 0.25 * (HaloFalloff(nearestSkin.x) + HaloFalloff(nearestSkin.y) +
-                                 HaloFalloff(nearestSkin.z) + HaloFalloff(nearestSkin.w));
-        float3 skinGlow = Palette(appleColors[WHITE], haloNits) * coverage;
-        bg += max(FoodGlow(glow, haloNits, pulse), FoodGlow(skinGlow, haloNits, pulse));
-    }
+    bg += BoardGlow(cell, local, pulse);
     uint value = cells[cell], kind = value & CELL_KIND_MASK;
     if (kind == TREE_CELL) {
         uint center = game[0].treeCenter;
@@ -398,20 +556,21 @@ float3 SliderTrack(float2 p, float3 bg, float3 accent, float thumb) {
 }
 
 float3 PlaySlider(float2 p, float3 bg, uint kind) {
-    bool speed = kind == 1, music = kind == 2;
-    p -= float2(SLIDER_X, speed ? SPEED_Y : music ? MUSIC_Y : VOLUME_Y);
-    uint value = music ? DEFAULT_MUSIC_VOLUME + frame.musicOffset : 100 + (speed ? frame.speedOffset : frame.volumeOffset);
-    float3 accent = speed ? gold : music ? coral : mint;
-    const uint percent[] = {value >= 100 ? '1' : ' ', value >= 10 ? '0' + value / 10 % 10 : ' ',
+    bool speed = kind == 1, music = kind == 2, flow = kind == 3, aura = kind == 4;
+    p -= float2(SLIDER_X, speed ? SPEED_Y : music ? MUSIC_Y : flow ? FLOW_Y : aura ? AURA_Y : VOLUME_Y);
+    uint value = music ? DEFAULT_MUSIC_VOLUME + frame.musicOffset :
+                 100 + (speed ? frame.speedOffset : flow ? frame.flowOffset : aura ? frame.auraOffset : frame.volumeOffset);
+    float3 accent = speed ? gold : music ? coral : flow ? float3(0.70, 0.53, 1) : aura ? float3(0.42, 0.80, 1) : mint;
+    const uint percent[] = {value >= 100 ? '0' + value / 100 : ' ', value >= 10 ? '0' + value / 10 % 10 : ' ',
                             '0' + value % 10, '%'};
     const uint multiplier[] = {'0' + value / 100, '.', '0' + value / 10 % 10, '0' + value % 10, 'x'};
-    float2 label = p + float2(SLIDER_HALF, 35);
-    float alpha = Caption(label - float2(0, 7), speed ? TXT_SPEED : music ? TXT_MUSIC : TXT_VOLUME, 22, 182);
+    float2 label = p + float2(SLIDER_HALF, 31);
+    float alpha = Caption(label - float2(0, 7), speed ? TXT_SPEED : music ? TXT_MUSIC : flow ? TXT_FLOW : aura ? TXT_AURA : TXT_VOLUME, 22, 182);
     if (alpha > 0) return lerp(bg, Ui(cream), alpha);
-    float a = speed ? DynamicText(p - float2(SLIDER_HALF - 60, -28), 21, multiplier) :
-                      DynamicText(p - float2(SLIDER_HALF - 48, -28), 21, percent);
+    float a = (speed || flow) ? DynamicText(p - float2(SLIDER_HALF - 60, -24), 21, multiplier) :
+                      DynamicText(p - float2(SLIDER_HALF - 48, -24), 21, percent);
     if (a > 0) return lerp(bg, ValueText(accent), a);
-    float minimum = speed ? SPEED_MIN : VOLUME_MIN, maximum = speed ? SPEED_MAX : VOLUME_MAX;
+    float minimum = speed ? SPEED_MIN : VOLUME_MIN, maximum = speed ? SPEED_MAX : (flow || aura) ? EFFECT_MAX : VOLUME_MAX;
     float position = music ? MusicSliderPosition(float(value)) : (value - minimum) / (maximum - minimum);
     return SliderTrack(p, bg, accent, SLIDER_HALF * (2 * position - 1));
 }
@@ -422,13 +581,36 @@ float3 DisplaySlider(float2 p, float3 bg, bool glow) {
     uint value = 100 + (glow ? frame.glowOffset : frame.brightnessOffset);
     const uint percent[] = {value >= 1000 ? '1' : ' ', value >= 100 ? '0' + value / 100 % 10 : ' ',
                             value >= 10 ? '0' + value / 10 % 10 : ' ', '0' + value % 10, '%'};
-    float2 label = p + float2(SLIDER_HALF, 35);
+    float2 label = p + float2(SLIDER_HALF, 31);
     float alpha = Caption(label - float2(0, 7), glow ? TXT_GLOW : TXT_SCENE, 22, 182);
     if (alpha > 0) return lerp(bg, Ui(cream), alpha);
-    float a = DynamicText(p - float2(SLIDER_HALF - 60, -28), 21, percent);
+    float a = DynamicText(p - float2(SLIDER_HALF - 60, -24), 21, percent);
     if (a > 0) return lerp(bg, ValueText(accent), a);
 
     return SliderTrack(p, bg, accent, SLIDER_HALF * (glow ? (float(value) - 100) / 100 : log10(value / 100.0)));
+}
+
+// One to three digits cover every reachable shedding threshold on this board.
+float LevelText(float2 p, uint level, float em) {
+    float a = Caption(p, TXT_LV, em, em * 1.4);
+    p.x -= em * 1.3;
+    const uint one[] = {'0' + level % 10};
+    const uint two[] = {'0' + level / 10 % 10, one[0]};
+    const uint three[] = {'0' + level / 100 % 10, two[0], two[1]};
+    return max(a, level < 10 ? DynamicText(p, em, one) :
+                  level < 100 ? DynamicText(p, em, two) : DynamicText(p, em, three));
+}
+
+float3 PreviewSlider(float2 p, float3 bg) {
+    p -= float2(SLIDER_X, PREVIEW_Y);
+    uint level = PreviewLevel(frame.previewOffset);
+    float label = Caption(p + float2(SLIDER_HALF, 24), TXT_PREVIEW, 22, 182);
+    if (label > 0) return lerp(bg, Ui(cream), label);
+    float3 accent = float3(0.80, 0.57, 0.98);
+    float value = LevelText(p - float2(SLIDER_HALF - (level < 100 ? 52 : 64), -24), level, 21);
+    if (value > 0) return lerp(bg, ValueText(accent), value);
+    float position = float(frame.previewOffset) / (PREVIEW_MAX - PREVIEW_MIN);
+    return SliderTrack(p, bg, accent, SLIDER_HALF * (2 * position - 1));
 }
 
 float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
@@ -438,10 +620,16 @@ float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
     p.y -= 25;
     if (LogoText(p - float2(108, 21), 4, gpuLabel)) return Ui(mint, 300);
     if (LogoText(p - float2(190, 21), 4, titleLabel)) return Ui(cream);
-    float alpha = Caption(p - float2(678, 14), TXT_LENGTH, 22, 152)
+    float alpha = Caption(p - float2(558, 14), TXT_LEVEL, 22, 110)
+                + Caption(p - float2(678, 14), TXT_LENGTH, 22, 152)
                 + Caption(p - float2(944, 14), TXT_SCORE, 22, 110)
                 + Caption(p - float2(1160, 14), TXT_BEST, 22, 110);
     if (alpha > 0) return lerp(bg, Ui(cream), alpha);
+    if (p.x >= 558 && p.x < 670) {
+        uint level = SnakeLevel(game[0].shedCount);
+        float a = LevelText(p - float2(558, 52), level, 32);
+        return lerp(bg, Ui(lerp(LevelInk(level, p.x - 558), cream, 0.16), 340), a);
+    }
     uint length = game[0].length;
     uint goal = ShedLength(game[0].shedCount);
     const uint lengthInfo[] = {'0' + length / 10 % 10,
@@ -544,7 +732,30 @@ float3 Footer(float2 p, float3 bg) {
     return bg;
 }
 
-float3 PausePanel(float2 p, float3 board, inout bool isRim, inout bool isFood) {
+float3 PrismPreview(float2 p, float3 bg, float pulse, inout bool isRim) {
+    // Fit the same ten animated atlas tiles used immediately after a shed.
+    p *= cellSize / 20.0;
+    float halfSpan = (INITIAL_LENGTH - 1) * cellSize * 0.5;
+    float x = clamp(p.x, -halfSpan, halfSpan);
+    float path = (x + halfSpan) / cellSize + 1;
+    uint level = PreviewLevel(frame.previewOffset);
+    float width = PrismRadius(level, INITIAL_LENGTH);
+    float nearest = width;
+    for (uint j = 0; j < INITIAL_LENGTH; ++j) {
+        uint slot = j == 0 ? FIELD_TAIL + (Loop(8, 12) + INITIAL_LENGTH - 1) % 8 :
+                    j == INITIAL_LENGTH - 1 ? 8 + Loop(8, 12) : FIELD_BODY;
+        float2 delta = p + float2(halfSpan - j * cellSize, 0);
+        if (abs(delta.x) < width + cellSize * 0.5)
+            nearest = min(nearest, FieldDistance(slot, delta));
+    }
+    bg += PrismGlow(nearest, width, path, pulse, level, true);
+    if (abs(p.x) >= halfSpan + cellSize * 0.5 || abs(p.y) >= cellSize * 0.5) return bg;
+    uint age = uint(path + 0.5);
+    p.x += halfSpan - (age - 1) * cellSize;
+    return Segment(game, 0, age, p, bg, isRim, true);
+}
+
+float3 PausePanel(float2 p, float3 board, float pulse, inout bool isRim, inout bool isFood) {
     float2 d = abs(p - float2(640, 416)) - float2(364, 228);
     float edge = length(max(d, 0)) + min(max(d.x, d.y), 0) - 16;
     if (edge > 0 && frame.pauseView == PAUSE_BRIGHTNESS) return board;
@@ -556,6 +767,7 @@ float3 PausePanel(float2 p, float3 board, inout bool isRim, inout bool isFood) {
     if (p.y < 244) {
         if (p.x >= 300 && p.x < 326 && abs(p.y - 208) < 15)
             if (p.x < 309 || p.x >= 317) return Ui(mint);
+        if (abs(p.x - 596) < 120) return PrismPreview(p - float2(596, 208), bg, pulse, isRim);
         float a = Caption(p - float2(344, 208), TXT_PAUSED, 34, 220);
         if (frame.hover == SPACE_HIT && ResumeHit(int(p.x), int(p.y)))
             bg = Ui(float3(0.07, 0.27, 0.29), 280);
@@ -565,10 +777,13 @@ float3 PausePanel(float2 p, float3 board, inout bool isRim, inout bool isFood) {
     if (p.y < 246 || (abs(p.x - 640) < 1 && p.y < 632 && p.y > 260))
         return Ui(float3(0.14, 0.26, 0.32));
     if (p.x < 640) {
-        if (p.y < SCENE_Y + 25) return DisplaySlider(p, bg, false);
-        if (p.y < GLOW_Y + 25) return DisplaySlider(p, bg, true);
-        if (p.y < SPEED_Y + 25) return PlaySlider(p, bg, 1);
-        return PlaySlider(p, bg, p.y < VOLUME_Y + 25 ? 0 : 2);
+        if (p.y < SCENE_Y + 12) return DisplaySlider(p, bg, false);
+        if (p.y < GLOW_Y + 12) return DisplaySlider(p, bg, true);
+        if (p.y < SPEED_Y + 12) return PlaySlider(p, bg, 1);
+        if (p.y < VOLUME_Y + 12) return PlaySlider(p, bg, 0);
+        if (p.y < MUSIC_Y + 12) return PlaySlider(p, bg, 2);
+        if (p.y < PREVIEW_Y + 12) return PreviewSlider(p, bg);
+        return PlaySlider(p, bg, p.y < FLOW_Y + 12 ? 3 : 4);
     }
     uint hit = KeyHit(int(p.x), int(p.y), true);
     return hit ? KeyControl(p, hit, bg) : bg;
@@ -594,7 +809,7 @@ float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout 
 
     if (mode == PAUSED) {
         if (frame.pauseView == PAUSE_REWIND) return board;
-        return PausePanel(p + origin + boardSize * 0.5, board, isRim, isFood);
+        return PausePanel(p + origin + boardSize * 0.5, board, pulse, isRim, isFood);
     }
 
     // Keep the result panel across the board from the head.
@@ -621,6 +836,26 @@ float ScoreText(float2 p, uint points) {
     const uint longScore[] = {'+', '0' + points / 10, '0' + points % 10};
     p.y -= 11;
     return points < 10 ? DynamicText(p, 32, shortScore) : DynamicText(p, 32, longScore);
+}
+
+float4 EvolutionPopup(float2 p, uint elapsed, float4 bg) {
+    uint level = SnakeLevel(game[0].shedCount);
+    float t = float(elapsed) / EVOLUTION_MS;
+    float2 head = (float2(game[0].head % COLS, game[0].head / COLS) + 0.5) * cellSize;
+    float width = level < 10 ? 84 : level < 100 ? 100 : 116;
+    float2 center = float2(clamp(head.x, width * 0.5 + 2, boardSize.x - width * 0.5 - 2),
+                           head.y + (head.y < 146 ? 1 : -1) * (54 + 60 * t * (2 - t)));
+    float2 q = p - round(center);
+    if (abs(q.x) > width * 0.5 || abs(q.y) > 18) return bg;
+    float3 accent = LevelInk(level, q.x + width * 0.5);
+    float2 arrow = q - float2(width * 0.5 - 15, 0);
+    float arrowInk = (abs(arrow.x) < 1.6 && abs(arrow.y) < 9) ||
+                     (abs(arrow.x) < 8 && abs(arrow.y + 8 - abs(arrow.x)) < 2) ? 1 : 0;
+    float a = max(arrowInk, LevelText(q + float2(width * 0.5 - 7, 0), level, 26));
+    float3 color = lerp(Palette(ink, 40), Palette(accent, 960), a);
+    float fade = 1 - smoothstep(0.58, 1, t);
+    float edge = min(width * 0.5 - abs(q.x), 18 - abs(q.y));
+    return lerp(bg, OutputColor(color, false, true), fade * saturate(edge) * lerp(0.82, 1, a));
 }
 
 float4 ScoreEffects(float2 p, float3 bg, bool isRim, bool isFood) {
@@ -674,8 +909,12 @@ float4 DrawGame(float4 position : SV_Position) : SV_Target {
     if (all(abs(center) < boardSize * 0.5)) {
         color = Board(game, p - origin, Palette(art, 160), pulse, isRim, isFood);
         uint mode = game[0].mode;
-        if (mode == PLAYING && game[0].popupCursor)
-            return ScoreEffects(p - origin, color, isRim, isFood);
+        if (mode == PLAYING && game[0].popupCursor) {
+            float4 result = ScoreEffects(p - origin, color, isRim, isFood);
+            uint elapsed = EvolutionAge();
+            if (elapsed < EVOLUTION_MS) result = EvolutionPopup(p - origin, elapsed, result);
+            return result;
+        }
         if (mode != PLAYING) color = Overlay(center, mode, game[0].head, pulse, color, isRim, isFood);
     } else {
         color = Ui(art);

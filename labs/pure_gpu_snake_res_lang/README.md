@@ -59,8 +59,8 @@ resources and relink the EXE.
 ## Embedded art
 
 WIC decodes five images directly from embedded resource memory at startup.
-One GPU copy batch populates RGBA8
-textures (about 12.42 MiB of texels before allocation alignment). The CPU
+One GPU copy batch uploads the five RGBA8 textures (12.42 MiB), the R8 glyph
+atlas and the R16_UNORM distance fields (7.03 MiB) before allocation alignment. The CPU
 releases staging memory after that batch. The window loads both icon sizes
 from the embedded `snake.ico`, which also supplies the EXE's file icon.
 
@@ -71,6 +71,8 @@ from the embedded `snake.ico`, which also supplies the EXE's file icon.
 | [canvas.png](resources/canvas.png) | 1280 x 800 | t4 | Board, frame, mascot, crown, keys and arrows |
 | [ui.png](resources/ui.png) | 512 x 256 | t5 | Status panel, tracks, thumbs and play glyph |
 | [font.png](resources/font.png) | 96 x 48 | t6 | ASCII glyphs in 16 columns of 6 x 8 cells |
+| Generated glyph atlas | 2560 x 2652 | t7 | DirectWrite glyphs and lookup rows |
+| Generated distance atlas | 1920 x 1920 | t8 | Signed sprite distances |
 | [snake.ico](resources/snake.ico) | Multi-size | Win32 | Window and taskbar icon |
 
 Replace files in `resources/` and rebuild to update the embedded art.
@@ -131,12 +133,15 @@ Python nor Pillow is required to build or play.
 | Effects volume slider | Adjust sound effects from 0% to 100%. Changes apply while dragging and are saved on release. |
 | Music volume slider | Adjust background music from 0% to 100%; the first 80% of the track covers 0% to 20% for fine adjustment. The default is 40%. |
 | Speed slider | Adjust movement from 0.10x to 3.00x. Changes apply while dragging and are saved on release. |
+| Preview level slider | Preview levels 10 through 100 in single-level steps. The default is level 10. |
+| Prism speed slider | Set the flow rate from 0.00x (freeze the current colors) to 2.00x. The default is 1.00x. |
+| Snake glow slider | Set the level 9 and higher halo brightness from 0% to 200%. The default is 100%. |
 | P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
 | Esc | Exit |
 | Loss of focus | Pause an active game |
 
 Press Space during play to open the pause panel. The left column contains all
-five sliders. The right column contains safety, undo, sound, screenshot,
+eight sliders. The right column contains safety, undo, sound, screenshot,
 reset, fullscreen, VSync and HDR. Keyboard shortcuts remain active during
 play. Click the resume prompt or press Space to close the panel.
 Holding Backspace or the undo button temporarily hides the panel and shows
@@ -156,14 +161,26 @@ The game leaves system display settings unchanged.
 Brightness adjusts brightness in linear light from **10% to 1000%** on a
 logarithmic scale. The snake rim stays at its calibrated brightness.
 Apple glow controls the halo radius for apples and edible skin on a linear **0% to 200%**
-scale. At 0% the halos disappear. At 100% the radius matches the original
-glow, and at 200% it doubles. Both tracks default to 100% in the center.
-HDR board apples use a 1.6x material gain. Overlapping halos compress
-together to keep the fruit distinct at both default and maximum radius.
-Edible skin keeps its pearl shading when paused. Its halo uses the white
-apple's falloff, pulse and brightness curve. Four nearby samples each use
-the nearest edible path, smoothing inside corners without adding the light
-of adjacent segments. The path stops at gaps and solid skin.
+scale. At 0% the halos disappear. The default extends the falloff to 72
+canvas pixels outside the contour. At 200% it reaches 144 pixels.
+HDR board apples retain their 1.6x material gain. Edible skin keeps its
+pearl shading when paused.
+
+At startup, [fields.cpp](src/fields.cpp) uses the sprite alpha masks to
+compute signed Euclidean distances. Each 160 x 160 tile samples at one
+canvas pixel near the silhouette and three pixels in the outer skirt.
+The tiles cover apple animation frames, live head and tail frames, turns,
+straight segments and torn skin variants. The skin cuts and the rendered
+art use the same hash. Straight and corner body frames share silhouettes.
+
+After each simulation step the GPU bins nearby emitters per cell. The
+pixel shader composes the local fields for the current pose, including
+the pause preview. Apples use a two-pixel edge, a twelve-pixel inner glow
+and a soft skirt. Higher tiers emphasize the inner light. Hue blends
+across neighboring apples while the strongest contribution controls
+brightness. Edible skin uses the white apple curve over the union of
+its fields. The live snake uses the nearest contour and its path color.
+SDR bounds the encoded glow separately from HDR's linear scRGB response.
 
 The game writes `ScenePercent` and `AppleGlowPercent` to
 `%LOCALAPPDATA%\PureGpuSnakeResLang\settings.ini` only when a drag or click ends
@@ -207,7 +224,7 @@ scene calibration to the chrome instead, so it tracks the HDR reference
 without clipping to white. The snake's upper rim uses a 0.6x multiplier
 with no luminance cap. With the initial slider settings, the apple
 reflection reaches 350 nits and the snake head's upper highlight reaches
-about 492 nits in HDR. High settings can exceed the display's peak
+about 494 nits in HDR. High settings can exceed the display's peak
 brightness. In SDR, the scene slider scales the calibrated look. High values can clip highlights.
 
 ## Autosave and undo
@@ -241,6 +258,40 @@ When the new database is empty, the game imports a valid legacy
 intact. The adjacent `progress.mdb-lock` is managed by LMDB. Close the
 game before copying the database for backup. Smoke tests use disposable
 databases and simulate aborted transactions and damaged records.
+
+## Snake evolution
+
+Each shed raises the displayed level by one. The level is the saved shed
+count plus one. Rewinding restores the corresponding appearance. Levels
+do not affect points, movement, shedding thresholds or collision rules.
+
+The first six levels use pearl white, emerald green, ice blue, violet,
+orange and crimson. Level 7 adds silver crystal scales to the crimson
+body. At level 8 the scales shift through the spectrum. At level 9
+iridescent bands travel over the red base with a subtle halo. From level
+10 onward the full body and halo cycle through the spectrum, with a pearl
+head, a forehead jewel and matching colors on the level label and popup.
+The spectrum repeats every 14 cells along the body, including bends.
+
+The pause panel uses the live head, body and tail sprites to preview a
+ten-segment snake at the selected level. The preview has its own animation
+clock and uses the same speed, brightness and radius calculations as the
+live snake. The settings file remembers `Display/PreviewLevel` independently
+of game progress and undo history. At the default slider settings,
+level 10 takes ten seconds per color cycle and has 10% of the original
+halo brightness and outward radius. Each level starting at 11 adds 10%
+of the level 10 values to speed, brightness and base halo width. From
+level 11 onward, the renderer triples the area outside the body for that
+base width, accounting for the straight sides and rounded ends. Nearby
+turns share one halo and the board clips it at the edges.
+The two sliders multiply the flow speed and brightness independently.
+The animation runs independently of movement and
+continues during pause. The settings file stores `Display/PrismSpeedPercent`
+and `Display/SnakeGlowPercent` separately from movement speed and apple glow.
+
+A light band sweeps from tail to head over 800 ms after each shed.
+The popup follows the head, and the shed cue rises a semitone per level
+through level 10. Neither effect interrupts movement.
 
 ## Apples and shedding
 
@@ -282,7 +333,7 @@ time do not advance decay. Different shells decay independently.
 
 Eating a rotten segment gives the same floating white `+1` as a white apple,
 grows the snake by one segment and can trigger another shed. It does not advance the white apple bonus. Rotten
-segments remain until eaten or converted by the tree. The header shows length, the next shedding threshold, score and best score. Reset and retry clear all shells
+segments remain until eaten or converted by the tree. The header shows level, length, the next shedding threshold, score and best score. Reset and retry clear all shells
 and restore one apple while preserving the session best.
 
 ## Music and sound effects
@@ -390,13 +441,13 @@ Start at `Gpu::submit` in [src/gpu.cpp](src/gpu.cpp). Keep
 the same definitions of `Frame` and `Game`.
 
 ```text
-windowProc -> play -> Frame (22 x 32 bits) -> root constants at b0
+windowProc -> play -> Frame (27 x 32 bits) -> root constants at b0
                                              |
                        Dispatch(1, 1, 1) -> Simulate
                                              | write via u0 and u1 (UAV)
                                          Header and grid in GPU memory
                                              | transition UAV -> pixel SRV
-                       DrawInstanced(3)  -> DrawGame reads t0 through t7
+                       DrawInstanced(3)  -> DrawGame reads t0 through t8
                                              |
                                       back buffer -> Present -> fence
 ```
@@ -404,7 +455,7 @@ windowProc -> play -> Frame (22 x 32 bits) -> root constants at b0
 1. **Input.** [src/main.cpp](src/main.cpp) sends a direction, action bits,
    elapsed milliseconds, a seed, a visual clock, fullscreen dimensions,
    VSync, scene brightness and apple glow offsets, capture status, FPS, mute status,
-   effect volume, music volume, speed, hover, save status, the held direction, language and pause preview. The GPU submission
+   effect volume, music volume, speed, hover, save status, the held direction, language, pause preview, prism speed, snake glow, preview level and separate game and preview phases. The GPU submission
    code fills in the active HDR status.
    The shader accumulates
    time between frames.
@@ -414,12 +465,14 @@ windowProc -> play -> Frame (22 x 32 bits) -> root constants at b0
    At 3.00x a capped 50 ms frame advances the clock by 150 ms, so each frame
    needs at most one movement tick. Sprite animation uses the independent
    visual clock.
-2. **Binding.** `Gpu::createState` creates one 2,672-byte buffer. The 428-byte
+2. **Binding.** `Gpu::createState` creates one buffer with a 2,672-byte saved prefix. The 428-byte
    header and the 561 tagged cells each have a UAV and a matching SRV.
+   The grid views also cover 561 temporary lists of 82 words after the
+   prefix. Only the prefix participates in readback, undo and autosave.
    `Gpu::createPipelines` declares one descriptor table with a two-descriptor
-   UAV range and an eight-descriptor SRV range. Bind the heap, set the root
+   UAV range and a nine-descriptor SRV range. Bind the heap, set the root
    signature, then bind the table for each stage. The compute shader uses
-   `u0` and `u1`. The pixel shader reads `t0` through `t7`. The compute and
+   `u0` and `u1`. The pixel shader reads `t0` through `t8`. The compute and
    graphics stages each need their own root bindings.
 3. **Simulation.** [shaders/simulate.hlsl](shaders/simulate.hlsl) launches
    one group of 561 threads. Each thread owns the cell whose index is
@@ -517,7 +570,7 @@ gradual decay, solid and edible collisions, repeated sheds, pause, reset and
 apple placement on a full board. The tests also exercise safety blocks, progressive shedding, autosave recovery and the 1,000-step history boundary.
 Speed tests cover the full multiplier range, submillisecond accumulation,
 fixed intervals after eating, manual turns, pause, collision and shedding at 3.00x.
-The display tests exercise the footer, pause panel and all five sliders, including exact setting reloads,
+The display tests exercise the footer, pause panel and all eight sliders, including exact setting reloads,
 limits, unchanged thumb clicks, delayed saving and dragging across other tracks.
 The two audio tracks also verify that adjusting music preserves the effect volume.
 The optional `--capture` flag writes `ready.ppm`, `playing.ppm`, `paused.ppm`,
@@ -525,6 +578,41 @@ The optional `--capture` flag writes `ready.ppm`, `playing.ppm`, `paused.ppm`,
 directory beside the executable. The test enables the D3D12 debug layer
 when available.
 
+
+## Distance field GPU comparison
+
+Run the Release build on an isolated desktop from the repository root.
+
+```powershell
+python tests/phys/run_silent.py --exe build/snake-lang/Release/labs_pure_gpu_snake_res_lang.exe --log build/snake-lang/glow.log --timeout 90 -- --benchmark-glow
+```
+
+On 2026-12-16 the same harness ran on an AMD Radeon RX 9070 with the
+previous center-based halos and the new distance fields. Five paired
+runs alternated launch order. Each case discarded two warmup batches
+then recorded six batches of 128 frames per run. Values below are the
+medians of the five per-run medians and P95s, in microseconds. Timestamps
+cover simulation, emitter binning where present, transitions and drawing.
+They exclude startup atlas generation, CPU work and Present.
+
+The play replay uses seed 1234, 8 ms steps and held right input. The mixed
+fixture holds a folded 90-segment level 50 snake, 88 edible segments and
+104 apples across all tiers, with a 24 ms animation step. Both use default
+glow controls. GPU clocks and other workloads can affect absolute results.
+
+| Scene | Mode | Resolution | Old median | SDF median | Change | Old P95 | SDF P95 |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| play | HDR | 1280x800 | 90.68 | 47.12 | -48.0% | 95.04 | 51.76 |
+| mixed | HDR | 1280x800 | 203.32 | 135.76 | -33.2% | 219.36 | 150.40 |
+| play | HDR | 3840x2160 | 412.84 | 228.12 | -44.7% | 469.04 | 249.72 |
+| mixed | HDR | 3840x2160 | 728.88 | 496.84 | -31.8% | 774.60 | 594.80 |
+| play | SDR | 1280x800 | 45.64 | 30.60 | -33.0% | 47.44 | 34.40 |
+| mixed | SDR | 1280x800 | 114.04 | 101.36 | -11.1% | 116.28 | 106.56 |
+| play | SDR | 3840x2160 | 303.48 | 213.96 | -29.5% | 332.80 | 228.64 |
+| mixed | SDR | 3840x2160 | 714.40 | 494.56 | -30.8% | 725.44 | 562.12 |
+
+The distance atlas and per-cell lists add about 7.21 MiB of GPU storage
+before allocation alignment. Saves and per-frame readbacks keep the same size.
 
 ## Reproduce the GPU comparison
 

@@ -236,7 +236,7 @@ def interface():
     draw.rounded_rectangle((64,16,84,31), 5, "#ceff5c")
     draw.rectangle((76,19,79,22), INK)
     draw.rectangle((83,26,91,28), RED)
-    for x in (404, 842, 1056):
+    for x in (328, 842, 1056):
         draw.line((x,17,x,54), "#323c41", 2)
     draw.polygon([(1101,24),(1110,33),(1118,20),(1126,33),(1135,24),(1132,44),(1104,44)], GOLD)
     draw.rectangle((1104,46,1132,49), GOLD)

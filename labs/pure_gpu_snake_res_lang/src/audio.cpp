@@ -315,7 +315,11 @@ void Audio::play(const SoundEvents& sounds) {
             buffer.AudioBytes = static_cast<UINT32>(samples.size() * sizeof(samples[0]));
             buffer.pAudioData = reinterpret_cast<const BYTE*>(samples.data());
             const auto gains = panGains(sounds.pans[i]);
-            if (FAILED(voice->SetOutputMatrix(impl->effectsBus, 1, 2, gains.data())) ||
+            // Raise the shed flourish a semitone per evolution. Reset pooled voices on every play.
+            const float ratio = (1u << i) == SOUND_SHED ?
+                std::exp2(float(std::clamp(sounds.shedLevel, 2u, 10u) - 2) / 12.0f) : 1.0f;
+            if (FAILED(voice->SetFrequencyRatio(ratio)) ||
+                FAILED(voice->SetOutputMatrix(impl->effectsBus, 1, 2, gains.data())) ||
                 FAILED(voice->SubmitSourceBuffer(&buffer)) || FAILED(voice->Start())) {
                 std::fputs("Sound playback failed; disabling audio.\n", stderr);
                 impl->release();
@@ -430,6 +434,19 @@ void smokeAudio() {
             require(std::abs(matrix[0] - expected[0]) < .001f &&
                     std::abs(matrix[1] - expected[1]) < .001f,
                     "Source voice did not apply or reset its stereo pan");
+            audio.setMuted(true);
+            audio.setMuted(false);
+        }
+        float shedPitch = 0;
+        for (uint level = 2; level <= 10; ++level) {
+            SoundEvents evolution;
+            evolution.events = SOUND_SHED;
+            evolution.shedLevel = level;
+            audio.play(evolution);
+            float pitch = 0;
+            audio.impl->voices[0]->GetFrequencyRatio(&pitch);
+            require(pitch > shedPitch, "Evolution pitch did not increase");
+            shedPitch = pitch;
             audio.setMuted(true);
             audio.setMuted(false);
         }

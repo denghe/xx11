@@ -311,6 +311,70 @@ void UpdateCell(uint cell) {
     if (cell == 0 && skinSoundCell < CELL_COUNT) EmitSound(SOUND_RIPEN, skinSoundCell);
 }
 
+// Store one compact description per emitter. Local offsets occupy the low
+// byte in each tile list, followed by field ID, orientation and age or tier.
+uint Emitter(uint cell, uint value, uint level) {
+    uint kind = value & CELL_KIND_MASK;
+    if (!value) return 0;
+    if (kind == APPLE_CELL)
+        return ((FIELD_APPLE + AppleFrame()) << 8) | ((value & 7) << 18);
+    if (kind != ROTTEN_CELL && (kind != 0 || level < 9 || frame.auraOffset == -100)) return 0;
+    if (cell == game[0].head) {
+        uint slot = HeadFrame(game[0].mode, game[0].eatenCell, game[0].eatenMs, game[0].lostMs);
+        return (slot << 8) | (game[0].direction << 16) | (value << 18);
+    }
+    uint links = 0;
+    int2 xy = int2(cell % COLS, cell / COLS);
+    for (uint dir = 0; dir < 4; ++dir) {
+        int2 p = xy + offsets[dir];
+        if (any(p < 0) || any(p >= int2(COLS, ROWS))) continue;
+        uint other = oldAge[p.y * COLS + p.x];
+        if (!other || (other & (CELL_KIND_MASK | SKIN_ID_MASK)) != (value & (CELL_KIND_MASK | SKIN_ID_MASK))) continue;
+        if (abs(int(other & SKIN_AGE_MASK) - int(value & SKIN_AGE_MASK)) == 1) links |= 1u << dir;
+    }
+    if (kind == ROTTEN_CELL) {
+        uint original = (value & SKIN_LINK_MASK) >> LINK_SHIFT;
+        return SkinField(original, original & ~links) << 8;
+    }
+    uint slot = FIELD_BODY, dir = RIGHT;
+    if (value == 1) {
+        slot = FIELD_TAIL + (Loop(8, 12) + game[0].length - 1) % 8;
+        dir = firstbitlow(links) & 3;
+    } else if (links == 10) dir = DOWN;
+    else if (links != 5) slot += links == 3 ? 1 : links == 6 ? 2 : links == 9 ? 3 : 4;
+    return (slot << 8) | (dir << 16) | (value << 18);
+}
+
+// Build a bounded list per destination cell. The pixel shader only needs
+// to sample fields whose padded rectangles actually reach that cell.
+void BinFields(uint cell) {
+    DeviceMemoryBarrierWithGroupSync();
+    oldAge[cell] = cells[cell];
+    GroupMemoryBarrierWithGroupSync();
+    uint level = SnakeLevel(game[0].shedCount);
+    uint emitter = Emitter(cell, oldAge[cell], level);
+    GroupMemoryBarrierWithGroupSync();
+    oldAge[cell] = emitter;
+    GroupMemoryBarrierWithGroupSync();
+    int food = int(ceil(2.0 * (100 + frame.glowOffset) / 100));
+    int live = level >= 9 && frame.auraOffset > -100 ? int(ceil(PrismRadius(level, game[0].length) / CELL_SIZE)) : 0;
+    int reach = min(int(FIELD_REACH), max(food, live));
+    int2 xy = int2(cell % COLS, cell / COLS);
+    uint base = CELL_COUNT + cell * FIELD_STRIDE;
+    uint count = 0;
+    for (int y = max(-reach, -xy.y); y <= min(reach, int(ROWS) - 1 - xy.y); ++y) {
+        for (int x = max(-reach, -xy.x); x <= min(reach, int(COLS) - 1 - xy.x); ++x) {
+            uint item = oldAge[int(cell) + y * int(COLS) + x];
+            if (!item) continue;
+            int limit = ((item >> 8) & 255) < FIELD_APPLE ? live : food;
+            if (!limit || max(abs(x), abs(y)) > limit) continue;
+            ++count;
+            cells[base + count] = item | uint(x + 8) | (uint(y + 8) << 4);
+        }
+    }
+    cells[base] = count;
+}
+
 [numthreads(CELL_COUNT, 1, 1)]
 void Simulate(uint cell : SV_GroupIndex) {
     if ((frame.actions & ACTION_INIT) == 0) oldAge[cell] = cells[cell];
@@ -318,4 +382,5 @@ void Simulate(uint cell : SV_GroupIndex) {
     if (cell == 0) Decide(game);
     GroupMemoryBarrierWithGroupSync();
     UpdateCell(cell);
+    BinFields(cell);
 }

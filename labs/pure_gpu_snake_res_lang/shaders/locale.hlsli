@@ -6,7 +6,7 @@ uint Lookup(uint x, uint row) {
     return uint(round(atlas.Load(int3(x, row, 0)) * 255));
 }
 
-SamplerState glyphSampler : register(s0);
+
 
 // Average a 4x4 grid over the output pixel. Keep glyph IDs and offsets unfiltered.
 float TileAlpha(uint slot, float2 local, float unitsPerPixel) {

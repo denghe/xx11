@@ -117,16 +117,18 @@ std::filesystem::path executablePath() {
 }
 
 void buildAtlas(BYTE* pixels, unsigned pitch);
+void buildFields(const BYTE* sprites, BYTE* pixels, uint pitch);
 
 void Gpu::uploadTextures() {
-    // t7 is generated at startup. WIC supplies t2..t6 as RGBA, including the independent
+    // t7 and t8 are generated at startup. WIC supplies t2..t6 as RGBA, including the independent
     // material channels in texels where the tint weight (alpha) is zero.
     struct Asset { int id; const char* name; uint w, h; };
     constexpr Asset files[] = {
         {IDR_SPRITES, "sprites.png", 1024, 1024}, {IDR_MATERIALS, "materials.png", 1024, 1024},
         {IDR_CANVAS, "canvas.png", CANVAS_W, CANVAS_H}, {IDR_UI, "ui.png", 512, 256},
         {IDR_FONT, "font.png", 96, 48},
-        {0, "DirectWrite atlas", ATLAS_WIDTH, ATLAS_HEIGHT}
+        {0, "DirectWrite atlas", ATLAS_WIDTH, ATLAS_HEIGHT},
+        {0, "Sprite distance fields", FIELD_SIZE, FIELD_SIZE}
     };
     static_assert(std::size(files) == textureCount);
     check(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
@@ -137,6 +139,7 @@ void Gpu::uploadTextures() {
     auto handle = views->GetCPUDescriptorHandleForHeapStart();
     const auto step = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     handle.ptr += (CELLS_SRV + 1) * step;
+    std::vector<BYTE> sprites;
     const auto module = GetModuleHandleW(nullptr);
     for (uint i = 0; i < textureCount; ++i, handle.ptr += step) {
         const auto [id, name, w, h] = files[i];
@@ -168,7 +171,7 @@ void Gpu::uploadTextures() {
         desc.Height = h;
         desc.DepthOrArraySize = desc.MipLevels = 1;
         desc.SampleDesc.Count = 1;
-        desc.Format = id ? sdrFormat : DXGI_FORMAT_R8_UNORM;
+        desc.Format = id ? sdrFormat : i == textureCount - 1 ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM;
         auto& texture = textures[i];
         check(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST,
                                                nullptr, IID_PPV_ARGS(&texture)));
@@ -183,7 +186,13 @@ void Gpu::uploadTextures() {
         const D3D12_RANGE noReads{};
         check(src.pResource->Map(0, &noReads, &pixels));
         HRESULT decoded = S_OK;
-        if (id) decoded = rgba->CopyPixels(nullptr, pitch, pitch * h, static_cast<BYTE*>(pixels));
+        if (id == IDR_SPRITES) {
+            sprites.resize(w * h * 4);
+            decoded = rgba->CopyPixels(nullptr, w * 4, uint(sprites.size()), sprites.data());
+            for (uint y = 0; y < h; ++y)
+                std::memcpy(static_cast<BYTE*>(pixels) + y * pitch, sprites.data() + y * w * 4, w * 4);
+        } else if (id) decoded = rgba->CopyPixels(nullptr, pitch, pitch * h, static_cast<BYTE*>(pixels));
+        else if (desc.Format == DXGI_FORMAT_R16_UNORM) buildFields(sprites.data(), static_cast<BYTE*>(pixels), pitch);
         else buildAtlas(static_cast<BYTE*>(pixels), pitch);
         src.pResource->Unmap(0, nullptr);
         if (FAILED(decoded)) throw std::runtime_error(std::format("Invalid pixels in embedded {}", name));
@@ -292,7 +301,14 @@ void Gpu::createState() {
     // DEFAULT memory stays on the GPU, with no per-frame upload of Game.
     // Buffers start in COMMON. First access in each ExecuteCommandLists batch
     // implicitly promotes this one to UAV, and it decays to COMMON at completion.
-    state = buffer(device.Get(), sizeof(GameState), D3D12_HEAP_TYPE_DEFAULT,
+    // Per-cell emitter lists live past the saved prefix and never enter readbacks.
+    constexpr uint extraWords =
+#ifdef SNAKE_RES_BASELINE
+        0;
+#else
+        CELL_COUNT * FIELD_STRIDE;
+#endif
+    state = buffer(device.Get(), sizeof(GameState) + extraWords * sizeof(uint), D3D12_HEAP_TYPE_DEFAULT,
                    D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     check(state->SetName(L"Snake game state"));
     D3D12_DESCRIPTOR_HEAP_DESC heap{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 4 + textureCount,
@@ -321,7 +337,7 @@ void Gpu::createState() {
     device->CreateShaderResourceView(state.Get(), &srv, at(STATE_SRV));
 
     uav.Buffer.FirstElement = srv.Buffer.FirstElement = offsetof(GameState, cells) / sizeof(uint);
-    uav.Buffer.NumElements = srv.Buffer.NumElements = CELL_COUNT;
+    uav.Buffer.NumElements = srv.Buffer.NumElements = CELL_COUNT + extraWords;
     uav.Buffer.StructureByteStride = srv.Buffer.StructureByteStride = sizeof(uint);
     device->CreateUnorderedAccessView(state.Get(), nullptr, &uav, at(CELLS_UAV));
     device->CreateShaderResourceView(state.Get(), &srv, at(CELLS_SRV));
@@ -567,6 +583,7 @@ void Gpu::collectSoundEvents(Slot& slot) {
     pendingSounds.events |= header.soundEvents;
     for (uint i = 0; i < SOUND_COUNT; ++i) {
         if ((header.soundEvents & (1u << i)) && slot.done >= pendingSoundTimes[i]) {
+            if ((1u << i) == SOUND_SHED) pendingSounds.shedLevel = SnakeLevel(header.shedCount);
             pendingSounds.pans[i] = 2.0f * std::min(header.soundColumns[SoundColumn(i)], COLS - 1) / (COLS - 1) - 1.0f;
             pendingSoundTimes[i] = slot.done;
         }
@@ -601,24 +618,55 @@ SoundEvents Gpu::takeSoundEvents() {
 }
 #endif
 
-void Gpu::benchmark() {
-    constexpr uint batch = 256, rounds = 10;
+void Gpu::benchmark(bool glow) {
+    const uint batch = glow ? 128 : 256, rounds = glow ? 6 : 10;
     UINT64 frequency = 0;
     check(queue->GetTimestampFrequency(&frequency));
     D3D12_QUERY_HEAP_DESC desc{D3D12_QUERY_HEAP_TYPE_TIMESTAMP, 2 * batch};
     check(device->CreateQueryHeap(&desc, IID_PPV_ARGS(&timestamps)));
     timings = buffer(device.Get(), 2 * batch * sizeof(UINT64), D3D12_HEAP_TYPE_READBACK,
                      D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE);
-    auto measure = [&](uint w, uint h, bool toggleHdr) {
+    auto measure = [&](uint w, uint h, bool toggleHdr, bool mixed = false) {
+#ifndef SNAKE_RES_BASELINE
+        if (mixed) {
+            // A folded level-50 snake, four edible strips and all six apple colors.
+            GameState scene{};
+            auto& g = scene.header;
+            g.mode = PLAYING;
+            g.shedCount = 49;
+            g.direction = RIGHT;
+            g.eatenCell = CELL_COUNT;
+            for (uint row = 0; row < 5; ++row)
+                for (uint i = 0; i < 18; ++i) {
+                    g.head = (6 + row) * COLS + 7 + (row % 2 ? 17 - i : i);
+                    scene.cells[g.head] = ++g.length;
+                }
+            for (uint row : {3u, 4u, 12u, 13u})
+                for (uint x = 5; x <= 26; ++x) {
+                    uint links = (x > 5 ? 1u << LEFT : 0) | (x < 26 ? 1u << RIGHT : 0);
+                    scene.cells[row * COLS + x] = ROTTEN_CELL | (row << ID_SHIFT) | (links << LINK_SHIFT) | (x - 4);
+                }
+            for (uint i = 0; i < CELL_COUNT; ++i)
+                if (!scene.cells[i] && (i * 73 % 17 < 4 || (i < 3 * COLS && i % COLS < 6))) {
+                    scene.cells[i] = APPLE_CELL | (i % 6);
+                    ++g.appleCount;
+                }
+            restoreState(scene);
+        }
+#endif
         std::vector<double> us;
         for (uint round = 0; round < rounds + 2; ++round) {
             queryIndex = 0;
-            // Replay the same two seconds, including movement, growth and a turn.
+            // Each round replays the same interval at a fixed timestep.
             for (uint i = 0; i < batch; ++i) {
                 Frame frame{8, i == 160 ? DOWN : NONE, i == 0 ? ACTION_INIT : i == 1 ? ACTION_SPACE : 0,
                             1234, i * 8};
 #ifndef SNAKE_RES_BASELINE
                 frame.heldDirection = 1 + (i >= 160 ? DOWN : RIGHT);
+                if (mixed) {
+                    frame = Frame{8, NONE, 0, 0, i * 24};
+                    frame.flowPhase = AdvanceFlow(0, frame.timeMs, 0, 50);
+                }
 #endif
                 if (toggleHdr && !round && !i) frame.actions |= ACTION_TOGGLE_HDR;
                 frame.fullscreenWidth = w;
@@ -638,15 +686,20 @@ void Gpu::benchmark() {
             timings->Unmap(0, &noWrites);
         }
         std::sort(us.begin(), us.end());
+        if (glow) std::printf("%s ", mixed ? "mixed" : "play");
         std::printf("%s %ux%u samples=%zu GPU_us median=%.3f p95=%.3f\n",
                     hdr == HDR_ON ? "HDR" : "SDR", width, height, us.size(),
                     us[us.size()/2], us[us.size()*95/100]);
     };
-    measure(0, 0, false);
-    measure(3840, 2160, false);
-    if (hdr == HDR_ON) {
-        measure(0, 0, true);
+    auto run = [&](bool toggle) {
+        measure(0, 0, toggle);
+        if (glow) measure(0, 0, false, true);
         measure(3840, 2160, false);
+        if (glow) measure(3840, 2160, false, true);
+    };
+    run(false);
+    if (hdr == HDR_ON) {
+        run(true);
     }
     timings.Reset();
     timestamps.Reset();

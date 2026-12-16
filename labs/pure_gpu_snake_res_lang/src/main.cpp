@@ -59,7 +59,7 @@ struct Slider {
     const wchar_t* key;
     SliderScale scale;
 };
-static const std::array<Slider, 5> sliders{{
+static const std::array<Slider, 8> sliders{{
     {SLIDER_X, SCENE_Y, SLIDER_HALF, BRIGHTNESS_MIN, BRIGHTNESS_MAX, 100, &Frame::brightnessOffset,
      L"Display", L"ScenePercent", SliderScale::Logarithmic},
     {SLIDER_X, GLOW_Y, SLIDER_HALF, GLOW_MIN, GLOW_MAX, 100, &Frame::glowOffset,
@@ -69,7 +69,13 @@ static const std::array<Slider, 5> sliders{{
     {SLIDER_X, SPEED_Y, SLIDER_HALF, SPEED_MIN, SPEED_MAX, 100, &Frame::speedOffset,
      L"Game", L"SpeedPercent", SliderScale::Linear},
     {SLIDER_X, MUSIC_Y, SLIDER_HALF, VOLUME_MIN, VOLUME_MAX, DEFAULT_MUSIC_VOLUME, &Frame::musicOffset,
-     L"Audio", L"MusicPercent", SliderScale::Music}
+     L"Audio", L"MusicPercent", SliderScale::Music},
+    {SLIDER_X, FLOW_Y, SLIDER_HALF, 0, EFFECT_MAX, 100, &Frame::flowOffset,
+     L"Display", L"PrismSpeedPercent", SliderScale::Linear},
+    {SLIDER_X, AURA_Y, SLIDER_HALF, 0, EFFECT_MAX, 100, &Frame::auraOffset,
+     L"Display", L"SnakeGlowPercent", SliderScale::Linear},
+    {SLIDER_X, PREVIEW_Y, SLIDER_HALF, PREVIEW_MIN, PREVIEW_MAX, PREVIEW_MIN, &Frame::previewOffset,
+     L"Display", L"PreviewLevel", SliderScale::Linear}
 }};
 
 static int thumbPosition(const Slider& slider, int offset) {
@@ -458,6 +464,10 @@ static void play(HWND window, Gpu& gpu, int show) {
         // across frames. The shader owns the fixed-tick accumulator.
         input.timeMs = static_cast<uint>(duration_cast<milliseconds>(steady_clock::now() - start).count());
         input.deltaMs = std::min(input.timeMs - previous, MAX_FRAME_MS);
+        const uint level = SnakeLevel(progress.state().header.shedCount);
+        input.flowPhase = AdvanceFlow(input.flowPhase, input.deltaMs, input.flowOffset, level);
+        input.previewPhase = AdvanceFlow(input.previewPhase, input.deltaMs, input.flowOffset,
+                                         PreviewLevel(input.previewOffset));
         previous = input.timeMs;
         if (steady_clock::now() >= hideStatus || captureRequested) input.captureStatus = 0;
         const auto request = captureRequested;
@@ -813,9 +823,12 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     WritePrivateProfileStringW(L"Audio", L"VolumePercent", L"-1", temp);
     WritePrivateProfileStringW(L"Game", L"SpeedPercent", L"301", temp);
     WritePrivateProfileStringW(L"Audio", L"MusicPercent", L"101", temp);
+    WritePrivateProfileStringW(L"Display", L"PrismSpeedPercent", L"201", temp);
+    WritePrivateProfileStringW(L"Display", L"SnakeGlowPercent", L"-1", temp);
+    WritePrivateProfileStringW(L"Display", L"PreviewLevel", L"101", temp);
     Frame invalid{};
     loadPlaySettings(invalid);
-    if (invalid.volumeOffset || invalid.speedOffset || invalid.musicOffset)
+    if (invalid.volumeOffset || invalid.speedOffset || invalid.musicOffset || invalid.flowOffset || invalid.auraOffset || invalid.previewOffset)
         throw std::runtime_error("Invalid volume or speed setting was accepted");
     if (!DeleteFileW(temp)) throw std::runtime_error("Cannot clear invalid settings fixture");
     if (input.brightnessOffset || input.glowOffset || std::filesystem::exists(settingsPath))
@@ -838,7 +851,7 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     smokeFooter(window);
     std::puts("Language selection passed (system, flags, settings, window and fullscreen).");
     std::puts("Footer controls passed (keyboard, clicks, hover, release, fullscreen).");
-    std::puts("Five sliders passed (window, fullscreen, bounds, mouse capture, legacy settings, independent music/effects, save and reload).");
+    std::puts("Eight sliders passed (window, fullscreen, bounds, mouse capture, legacy settings, independent music/effects, save and reload).");
     press('H');
     if (gpu.hdrStatus() != initialHdr) throw std::runtime_error("Restoring SDR failed");
     press('F');
@@ -860,13 +873,14 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
 } // namespace snake
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
-    bool smoke = false, capture = false, benchmark = false;
+    bool smoke = false, capture = false, benchmark = false, glowBenchmark = false;
     int count = 0;
     auto args = CommandLineToArgvW(GetCommandLineW(), &count);
     for (int i = 1; args && i < count; ++i) {
         std::wstring_view option(args[i]);
         if (option == L"--smoke") smoke = true;
         if (option == L"--benchmark") benchmark = true;
+        if (option == L"--benchmark-glow") benchmark = glowBenchmark = true;
         if (option == L"--capture") capture = true;
     }
     LocalFree(args);
@@ -878,7 +892,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         HWND window = snake::createWindow(instance);
         {
             snake::Gpu gpu(window, smoke);
-            if (benchmark) gpu.benchmark();
+            if (benchmark) gpu.benchmark(glowBenchmark);
             else if (smoke) {
                 snake::smokeAudio();
                 snake::smokeTest(gpu, capture);
