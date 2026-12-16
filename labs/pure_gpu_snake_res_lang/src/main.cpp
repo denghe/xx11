@@ -237,7 +237,7 @@ static uint controlAt(HWND window, LPARAM position) {
     if (input.fullscreenWidth) sx = sy = std::min(sx, sy);
     int x = int((GET_X_LPARAM(position) - client.right * 0.5) / sx + CANVAS_W * 0.5);
     int y = int((GET_Y_LPARAM(position) - client.bottom * 0.5) / sy + CANVAS_H * 0.5);
-    return y < 128 ? FlagHit(x, y) : KeyHit(x, y, panelOpen && pauseView() != PAUSE_REWIND);
+    return y < int(BOARD_Y) ? FlagHit(x, y) : KeyHit(x, y, panelOpen && pauseView() != PAUSE_REWIND);
 }
 
 static void activate(HWND hwnd, WPARAM key) {

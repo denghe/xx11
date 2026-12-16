@@ -9,17 +9,20 @@ namespace snake {
 using uint = std::uint32_t;
 #endif
 
-static const uint COLS = 33, ROWS = 16, CELL_COUNT = COLS * ROWS;
+static const uint COLS = 33, ROWS = 17, CELL_COUNT = COLS * ROWS;
 static const uint CANVAS_W = 1280, CANVAS_H = 800;
 static const uint CELL_SIZE = 36, START_X = COLS / 2;
+static const uint BOARD_X = (CANVAS_W - COLS * CELL_SIZE) / 2;
+static const uint BOARD_Y = 416 - ROWS * CELL_SIZE / 2, BOARD_BORDER = 6;
+static const uint FOOTER_Y = BOARD_Y + ROWS * CELL_SIZE + BOARD_BORDER;
 static const uint MOVE_PERIOD_MS = 150, MAX_FRAME_MS = 50;
 static const uint INITIAL_LENGTH = 10, SHED_LENGTH = 25, SKIN_DELAY = 20;
 static const uint HISTORY_LIMIT = 1000;
 inline uint ShedLength(uint sheds) { return SHED_LENGTH + 5 * sheds; }
 // Skin stores 9 bits of age, 4 links, 10 countdown bits and a 5-bit shell ID.
-static const uint CELL_KIND_MASK = 0xf0000000u, APPLE_CELL = 0x10000000u;
-static const uint SKIN_CELL = 0x20000000u, ROTTEN_CELL = 0x30000000u;
-static const uint TREE_CELL = 0x40000000u;
+static const uint CELL_KIND_MASK = 0xe0000000u, APPLE_CELL = 0x20000000u;
+static const uint SKIN_CELL = 0x40000000u, ROTTEN_CELL = 0x60000000u;
+static const uint TREE_CELL = 0x80000000u;
 static const uint WHITE = 0, GREEN = 1, BLUE = 2, PURPLE = 3, ORANGE = 4, RED = 5;
 static const uint GREEN_APPLE = APPLE_CELL | GREEN;
 static const uint POPUP_COUNT = 24, POPUP_MS = 720;
@@ -29,8 +32,8 @@ struct ScorePopup {
     uint timeMs;
 };
 static const uint TREE_PERIOD = 5, TREE_RADIUS = 1, FRUIT_RADIUS = TREE_RADIUS + 2;
-static const uint SKIN_AGE_MASK = 511u, LINK_SHIFT = 9, SKIN_LINK_MASK = 15u << LINK_SHIFT;
-static const uint DECAY_SHIFT = 13, DECAY_MASK = 1023u << DECAY_SHIFT, ID_SHIFT = 23;
+static const uint SKIN_AGE_MASK = 1023u, LINK_SHIFT = 10, SKIN_LINK_MASK = 15u << LINK_SHIFT;
+static const uint DECAY_SHIFT = 14, DECAY_MASK = 1023u << DECAY_SHIFT, ID_SHIFT = 24;
 static const uint SKIN_ID_MASK = 31u << ID_SHIFT;
 inline uint Decay(uint value) { return (value & DECAY_MASK) >> DECAY_SHIFT; }
 // Brightness is logarithmic; music reserves most of its track for quiet levels.
@@ -114,7 +117,7 @@ inline uint KeyHit(int x, int y, bool paused) {
     if (paused && ResumeHit(x, y)) return SPACE_HIT;
     for (uint i = 0; i < FOOTER_COUNT; ++i) {
         int top = int(KEY_Y[i]);
-        if (top < 710 && !paused) continue;
+        if (top < int(FOOTER_Y) && !paused) continue;
         if (x >= int(KEY_X[i]) && x < int(KEY_X[i] + KEY_WIDTH[i]) && y >= top && y < top + 34)
             return i + 1;
     }

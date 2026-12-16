@@ -17,7 +17,7 @@ float4 Fullscreen(uint id : SV_VertexID) : SV_Position {
 
 static const float cellSize = CELL_SIZE;
 static const float2 boardSize = float2(COLS, ROWS) * cellSize;
-static const float2 origin = float2((CANVAS_W - boardSize.x) * 0.5, 128);
+static const float2 origin = float2(BOARD_X, BOARD_Y);
 static const float3 mint = float3(0.39, 1.00, 0.76);
 static const float3 lime = float3(0.81, 1.00, 0.36);
 static const float3 cream = float3(0.94, 0.98, 0.91);
@@ -39,7 +39,7 @@ static const float sdrSceneGain = 0.32;
 static const float sdrSceneGamma = 1.08;
 static const float sdrRimGain = 0.80;
 static const float sdrFoodGain = 0.54;
-static const float edibleSkinGain = 0.80;
+static const float edibleSkinGain = 1.0;
 static const float3 appleColors[6] = {
     float3(1, 1, 1), float3(0.40, 1, 0.16), float3(0.19, 0.61, 1),
     float3(0.76, 0.33, 1), float3(1, 0.56, 0.09), float3(1, 0.16, 0.22)
@@ -274,28 +274,41 @@ float3 Skin(uint cell, uint value, float2 local, float3 bg, float skinScale) {
     return lerp(bg, Palette(color, 420), art.a);
 }
 
-// Extend the halo along intact edible links, stopping at bites and solid skin.
-float SkinDistanceSquared(int2 xy, uint source, float2 delta) {
-    float d2 = dot(delta, delta);
+// Sample the edible path on both sides of each axis so a bend has no sharp seam.
+float4 SkinDistances(int2 xy, uint source, float2 delta, float spread) {
+    float4 x = delta.x + float4(-spread, spread, 0, 0);
+    float4 y = delta.y + float4(0, 0, -spread, spread);
+    float4 d2 = x * x + y * y;
     uint links = (source & SKIN_LINK_MASK) >> LINK_SHIFT;
-    for (uint axis = 0; axis < 2; ++axis) {
-        uint dir = axis + (delta[axis] < 0 ? 2u : 0u);
+    for (uint dir = 0; dir < 4; ++dir) {
         if (!(links & (1u << dir))) continue;
+        uint axis = dir & 1;
+        int signDir = dir < LEFT ? 1 : -1;
         int2 next = xy;
-        next[axis] += delta[axis] < 0 ? -1 : 1;
+        next[axis] += signDir;
         if (any(next < 0) || any(next >= int2(COLS, ROWS))) continue;
         uint neighbor = cells[next.y * COLS + next.x];
         if ((neighbor & (CELL_KIND_MASK | SKIN_ID_MASK)) != (source & (CELL_KIND_MASK | SKIN_ID_MASK)) ||
             abs(int(neighbor & SKIN_AGE_MASK) - int(source & SKIN_AGE_MASK)) != 1) continue;
-        float2 offset = delta;
-        offset[axis] = max(abs(delta[axis]) - cellSize * 0.5, 0);
-        d2 = min(d2, dot(offset, offset));
+        float4 along = (axis ? y : x) * signDir;
+        float4 across = axis ? x : y;
+        along -= clamp(along, 0, cellSize * 0.5);
+        d2 = min(d2, along * along + across * across);
     }
     return d2;
 }
 
 float HaloFalloff(float d2) {
     return exp2(-d2 / 960) * (1 - smoothstep(6400, 8100, d2));
+}
+
+float3 FoodGlow(float3 glow, float haloNits, float pulse) {
+    float peak = max(glow.r, max(glow.g, glow.b));
+    if (frame.hdr == HDR_ON) {
+        float haloWhite = haloNits * hdrSceneScale / scRGBUnit;
+        return glow / (1 + 0.7 * peak / haloWhite);
+    }
+    return glow * ((0.34 + 0.08 * pulse) / (1 + peak));
 }
 
 float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inout bool isRim, inout bool isFood) {
@@ -310,7 +323,7 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
     float radius = (100 + frame.glowOffset) * 0.01;
     if (radius > 0) {
         float3 glow = 0;
-        float nearestSkin = 8100;
+        float4 nearestSkin = 8100;
         float haloNits = 65 + 85 * pulse;
         int reach = int(ceil(2.5 * radius - 0.5));
         float scale = 1.0 / (radius * radius);
@@ -324,23 +337,15 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
                 float2 toFood = local - float2(dx, dy) * cellSize;
                 // A whole shell contributes at most one white halo per pixel.
                 if (kind == ROTTEN_CELL)
-                    nearestSkin = min(nearestSkin, SkinDistanceSquared(other, source, toFood) * scale);
+                    nearestSkin = min(nearestSkin, SkinDistances(other, source, toFood, 8 * radius) * scale);
                 else
                     glow += Palette(appleColors[source & 7u], haloNits) * HaloFalloff(dot(toFood, toFood) * scale);
             }
         }
-        float3 skinGlow = Palette(appleColors[WHITE], haloNits, edibleSkinGain) * skinScale * HaloFalloff(nearestSkin);
-        // Compress overlapping halos by a shared factor to preserve their hue.
-        float peak = max(glow.r, max(glow.g, glow.b));
-        if (frame.hdr == HDR_ON) {
-            // Normalize against a single pulsing white halo in linear scRGB.
-            float haloWhite = haloNits * hdrSceneScale / scRGBUnit;
-            glow /= 1 + 0.7 * peak / haloWhite;
-        } else {
-            glow *= (0.34 + 0.08 * pulse) / (1 + peak);
-            skinGlow *= 0.9 + 0.4 * pulse;
-        }
-        bg += max(glow, skinGlow);
+        float coverage = 0.25 * (HaloFalloff(nearestSkin.x) + HaloFalloff(nearestSkin.y) +
+                                 HaloFalloff(nearestSkin.z) + HaloFalloff(nearestSkin.w));
+        float3 skinGlow = Palette(appleColors[WHITE], haloNits) * coverage;
+        bg += max(FoodGlow(glow, haloNits, pulse), FoodGlow(skinGlow, haloNits, pulse));
     }
     uint value = cells[cell], kind = value & CELL_KIND_MASK;
     if (kind == TREE_CELL) {
@@ -513,7 +518,7 @@ float3 KeyControl(float2 p, uint hit, float3 bg) {
 }
 
 float3 Footer(float2 p, float3 bg) {
-    if (p.y < 710) return bg;
+    if (p.y < FOOTER_Y) return bg;
     bg = Ui(float3(0.026, 0.049, 0.077));
     uint hit = KeyHit(int(p.x), int(p.y), false);
     if (hit) return KeyControl(p, hit, bg);
@@ -663,7 +668,7 @@ float4 DrawGame(float4 position : SV_Position) : SV_Target {
     bool isFood = false;
     // Center the existing wordmark and crown in the taller header.
     float2 artPos = p;
-    if (p.y < 122) artPos.y = max(0, p.y - 25);
+    if (p.y < BOARD_Y - BOARD_BORDER) artPos.y = max(0, p.y - 25);
     float3 art = canvasArt.Load(int3(uint2(artPos), 0)).rgb;
     float3 color;
     if (all(abs(center) < boardSize * 0.5)) {

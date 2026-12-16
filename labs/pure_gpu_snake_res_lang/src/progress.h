@@ -12,31 +12,63 @@
 
 namespace snake {
 
-// Preserve the original progress.bin layout for one-way migration.
-struct ProgressRecord {
-    uint version = 0x534e0001;
+struct LegacyBoard {
+    Game header;
+    uint cells[33 * 16];
+};
+
+template<class Board, uint Version>
+struct SavedBoard {
+    uint version = Version;
     uint serial = 0;
     uint next = 0;
-    GameState state{};
+    Board state{};
     uint checksum = 0;
 
     uint digest() const {
         const auto* bytes = reinterpret_cast<const unsigned char*>(this);
         uint hash = 2166136261u;
-        for (size_t i = 0; i < offsetof(ProgressRecord, checksum); ++i)
+        for (size_t i = 0; i < offsetof(SavedBoard, checksum); ++i)
             hash = (hash ^ bytes[i]) * 16777619u;
         return hash;
     }
 
     bool valid() const {
         const auto& g = state.header;
-        return version == 0x534e0001 && checksum == digest() &&
+        constexpr size_t count = sizeof(Board::cells) / sizeof(uint);
+        return version == Version && checksum == digest() &&
                next <= HISTORY_LIMIT && g.undoCount <= HISTORY_LIMIT && g.mode <= WON &&
-               g.head < CELL_COUNT && g.direction < NONE && g.length <= CELL_COUNT &&
-               g.treeCenter < CELL_COUNT && g.safety <= 1;
+               g.head < count && g.direction < NONE && g.length <= count &&
+               g.treeCenter < count && g.safety <= 1;
     }
 };
-static_assert(sizeof(ProgressRecord) == 2556);
+using LegacyRecord = SavedBoard<LegacyBoard, 0x534e0001>;
+using ProgressRecord = SavedBoard<GameState, 0x534e0002>;
+static_assert(sizeof(LegacyRecord) == 2556 && sizeof(ProgressRecord) == 2688);
+
+// A checkpoint can reference both old and new slots while the undo ring turns over.
+inline bool decodeRecord(const void* bytes, size_t size, ProgressRecord& record) {
+    if (size == sizeof(record)) {
+        std::memcpy(&record, bytes, size);
+        return record.valid();
+    }
+    if (size != sizeof(LegacyRecord)) return false;
+    LegacyRecord old;
+    std::memcpy(&old, bytes, size);
+    if (!old.valid()) return false;
+    record = {};
+    record.serial = old.serial;
+    record.next = old.next;
+    record.state.header = old.state.header;
+    record.state.header.eatenCell = CELL_COUNT;
+    // Preserve live ages. Insert a tenth skin age bit below the links and tags.
+    for (size_t i = 0; i < sizeof(old.state.cells) / sizeof(uint); ++i) {
+        uint v = old.state.cells[i];
+        record.state.cells[i] = v < 0x10000000u ? v : (v & 511u) | ((v & ~511u) << 1);
+    }
+    record.checksum = record.digest();
+    return true;
+}
 
 // The default LMDB flags retain synchronous data and metadata commits.
 class Progress {
@@ -64,7 +96,7 @@ class Progress {
     bool recover(Read read) {
         ProgressRecord roots[2];
         bool valid[2]{};
-        for (uint i = 0; i < 2; ++i) valid[i] = read(i, roots[i]) && roots[i].valid();
+        for (uint i = 0; i < 2; ++i) valid[i] = read(i, roots[i]);
         uint newest = valid[1] && (!valid[0] || roots[1].serial > roots[0].serial) ? 1 : 0;
         for (uint index : {newest, 1u - newest}) {
             if (!valid[index]) continue;
@@ -73,7 +105,7 @@ class Progress {
             for (uint i = 1; i <= root.state.header.undoCount; ++i) {
                 ProgressRecord past;
                 uint slot = (root.next + capacity - i) % capacity;
-                if (!read(2 + slot, past) || !past.valid()) break;
+                if (!read(2 + slot, past)) break;
                 prior.push_front(past.state);
             }
             if (prior.size() != root.state.header.undoCount) continue;
@@ -155,9 +187,7 @@ public:
         if (stats.ms_entries) {
             if (!recover([&](uint slot, ProgressRecord& record) {
                 MDB_val key{sizeof(slot), &slot}, data{};
-                if (mdb_get(txn.get(), db, &key, &data) || data.mv_size != sizeof(record)) return false;
-                std::memcpy(&record, data.mv_data, sizeof(record));
-                return true;
+                return !mdb_get(txn.get(), db, &key, &data) && decodeRecord(data.mv_data, data.mv_size, record);
             })) return false;
             writable = true;
             failed = false;
@@ -170,8 +200,9 @@ public:
             std::ifstream file(legacy, std::ios::binary);
             if (!file || !recover([&](uint slot, ProgressRecord& record) {
                 file.clear();
-                file.seekg(slot * sizeof(record));
-                return bool(file.read(reinterpret_cast<char*>(&record), sizeof(record)));
+                LegacyRecord old;
+                file.seekg(slot * sizeof(old));
+                return file.read(reinterpret_cast<char*>(&old), sizeof(old)) && decodeRecord(&old, sizeof(old), record);
             })) return false;
             writable = true;
             failed = !commit(history.size());

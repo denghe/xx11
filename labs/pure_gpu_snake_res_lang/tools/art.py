@@ -215,16 +215,20 @@ def interface():
     for y in range(800):
         t = 1-y/800
         draw.line((0,y,1279,y), tuple(round(v+t*k) for v,k in zip((9,16,26),(3,6,9))))
-    draw.rounded_rectangle((40,122,1239,709), 9, "#34565f", "#526275", 2)
-    draw.rounded_rectangle((43,125,1236,706), 6, INK, "#2e8874")
-    for x in range(1188):
-        for y in range(576):
-            k = 1 - 0.72*((x/1188-0.5)**2+(y/576-0.5)**2)
-            check = (x//36 + y//36) % 2
-            dot = 20 if x%36 in (0,35) and y%36 in (0,35) else 0
-            canvas.putpixel((46+x,128+y), tuple(round(v*k+a*check)+dot for v,a in zip((16,30,42),(2,3,4))))
-    for x in (42, 1232):
-        for y in (124, 702):
+    cell = 36
+    w, h = 33 * cell, 17 * cell
+    left, top = (canvas.width - w) // 2, 416 - h // 2
+    right, bottom = left+w, top+h
+    draw.rounded_rectangle((left-6,top-6,right+5,bottom+5), 9, "#34565f", "#526275", 2)
+    draw.rounded_rectangle((left-3,top-3,right+2,bottom+2), 6, INK, "#2e8874")
+    for x in range(w):
+        for y in range(h):
+            k = 1 - 0.72*((x/w-0.5)**2+(y/h-0.5)**2)
+            check = (x//cell + y//cell) % 2
+            dot = 20 if x%cell in (0,cell-1) and y%cell in (0,cell-1) else 0
+            canvas.putpixel((left+x,top+y), tuple(round(v*k+a*check)+dot for v,a in zip((16,30,42),(2,3,4))))
+    for x in (left-4, right-2):
+        for y in (top-4, bottom-2):
             draw.rectangle((x,y,x+5,y+3), MINT)
     # The wordmark mascot and crown are part of the fixed chrome.
     draw.line([(80,27),(52,27),(52,38),(76,38),(76,51),(48,51)], "#319b7d", 8, joint="curve")

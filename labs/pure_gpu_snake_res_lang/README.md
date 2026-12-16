@@ -5,7 +5,7 @@ collects input, measures time and submits commands. The GPU owns the board,
 movement clock, turns, collisions, growth, food placement and scores. Each completed GPU state reaches the CPU for sound, autosave and undo.
 
 The initial client area is 1280 × 800 and scales down on smaller desktops.
-The board has 33 columns and 16 rows of 36-pixel squares. The outer frame
+The board has 33 columns and 17 rows of 36-pixel squares. The outer frame
 leaves 40 pixels on each side.
 
 ## Language
@@ -160,10 +160,10 @@ scale. At 0% the halos disappear. At 100% the radius matches the original
 glow, and at 200% it doubles. Both tracks default to 100% in the center.
 HDR board apples use a 1.6x material gain. Overlapping halos compress
 together to keep the fruit distinct at both default and maximum radius.
-Edible skin and its halo use the paused board's brightness during play.
-Pausing applies no further dimming to the skin. Only the nearest edible segment
-contributes at each pixel, so long runs stay evenly lit. The halo follows
-connected segments and stops extending at gaps and solid skin.
+Edible skin keeps its pearl shading when paused. Its halo uses the white
+apple's falloff, pulse and brightness curve. Four nearby samples each use
+the nearest edible path, smoothing inside corners without adding the light
+of adjacent segments. The path stops at gaps and solid skin.
 
 The game writes `ScenePercent` and `AppleGlowPercent` to
 `%LOCALAPPDATA%\PureGpuSnakeResLang\settings.ini` only when a drag or click ends
@@ -211,6 +211,10 @@ about 492 nits in HDR. High settings can exceed the display's peak
 brightness. In SDR, the scene slider scales the calibrated look. High values can clip highlights.
 
 ## Autosave and undo
+
+Existing 33 by 16 boards and undo records load with an empty seventeenth
+row at the bottom. Each record is verified with its original checksum
+before conversion. New writes use the expanded board layout.
 
 The game resumes from `%LOCALAPPDATA%\PureGpuSnakeResLang\progress.mdb` on
 launch. Each move, pause, safety change, reset and undo updates the file.
@@ -410,15 +414,15 @@ windowProc -> play -> Frame (22 x 32 bits) -> root constants at b0
    At 3.00x a capped 50 ms frame advances the clock by 150 ms, so each frame
    needs at most one movement tick. Sprite animation uses the independent
    visual clock.
-2. **Binding.** `Gpu::createState` creates one 2,540-byte buffer. The 428-byte
-   header and the 528 tagged cells each have a UAV and a matching SRV.
+2. **Binding.** `Gpu::createState` creates one 2,672-byte buffer. The 428-byte
+   header and the 561 tagged cells each have a UAV and a matching SRV.
    `Gpu::createPipelines` declares one descriptor table with a two-descriptor
    UAV range and an eight-descriptor SRV range. Bind the heap, set the root
    signature, then bind the table for each stage. The compute shader uses
    `u0` and `u1`. The pixel shader reads `t0` through `t7`. The compute and
    graphics stages each need their own root bindings.
 3. **Simulation.** [shaders/simulate.hlsl](shaders/simulate.hlsl) launches
-   one group of 528 threads. Each thread owns the cell whose index is
+   one group of 561 threads. Each thread owns the cell whose index is
    `y * 33 + x`. Thread zero decides the next move. All threads update their
    cells from a shared snapshot. See the example below.
 4. **Drawing.** A resource transition makes the compute writes visible to
@@ -459,10 +463,10 @@ Each eligible cell proposes a hash with its index in the low ten bits.
 followed by the replacement and any bonus. A placement with no candidates
 expires immediately.
 
-The upper four bits of a cell distinguish trees, apples, solid skin and rotten
+The upper three bits of a cell distinguish trees, apples, solid skin and rotten
 skin from live ages. The low three bits of each apple store its level from 0 to 5.
-Skin stores age in bits 0..8, original neighbor directions in bits 9..12, its
-decay countdown in bits 13..22, and a shell ID in bits 23..27. Shedding remaps
+Skin stores age in bits 0..9, original neighbor directions in bits 10..13, its
+decay countdown in bits 14..23, and a shell ID in bits 24..28. Shedding remaps
 the leading live ages to 1..10 and tags the trailing cells as skin. Solid skin
 counts down once per movement, including moves that eat food. A countdown
 of one becomes edible on the upcoming move, before collision is decided.

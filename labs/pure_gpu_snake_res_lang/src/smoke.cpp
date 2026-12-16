@@ -151,8 +151,8 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture,
                      0.0722f * XMConvertHalfToFloat(rgb[2]));
     };
     // Check the independently lit rims and the dimmed scene.
-    const float board = nits(622, 420), head = nits(640, 398);
-    const float rim = nits(636, 384), bodyRim = nits(604, 388), glint = nits(814, 396);
+    const float board = nits(622, 402), head = nits(640, 380);
+    const float rim = nits(636, 366), bodyRim = nits(604, 370), glint = nits(814, 378);
     // The wordmark and the footer keycap text apply the 2x UI gain to paper white.
     auto keyPeak = [&]() {
         float peak = 0;
@@ -172,7 +172,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture,
     auto image = encodeScreenshot(shot.rgba16f.data(), CANVAS_W, CANVAS_H, CANVAS_W * 8, true, capture);
     checkSdrPng(image);
     auto frame = decodePng(image.hdrPng, GUID_WICPixelFormat48bppRGB);
-    WICRect rect{814, 396, 1, 1};
+    WICRect rect{814, 378, 1, 1};
     UINT16 pixel[3]{};
     require(SUCCEEDED(frame->CopyPixels(&rect, sizeof(pixel), sizeof(pixel), reinterpret_cast<BYTE*>(pixel))) &&
             std::abs(pixel[0] - 41838) <= 4 && pixel[0] == pixel[1] && pixel[1] == pixel[2],
@@ -185,7 +185,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture,
         require(file.good(), "Cannot write HDR PNG");
     } else require(image.savedFile.empty(), "Unexpected JXR without --capture");
 
-    const float halo = nits(866, 398);
+    const float halo = nits(866, 380);
     auto checkGains = [&](int scenePercent, int glowPercent) {
         Frame adjusted{0, NONE};
         adjusted.brightnessOffset = scenePercent - 100;
@@ -194,16 +194,16 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture,
         auto scaled = [](float sample, float base, int percent) {
             return std::abs(sample / (base * percent / 100.0f) - 1) < 0.002f;
         };
-        require(scaled(nits(622, 420), board, scenePercent) && scaled(nits(640, 398), head, scenePercent) &&
-                scaled(nits(814, 396), glint, scenePercent) && scaled(nits(198, 48), wordmark, scenePercent) &&
+        require(scaled(nits(622, 402), board, scenePercent) && scaled(nits(640, 380), head, scenePercent) &&
+                scaled(nits(814, 378), glint, scenePercent) && scaled(nits(198, 48), wordmark, scenePercent) &&
                 scaled(keyPeak(), footerKey, scenePercent), "Incorrect HDR scene brightness");
-        require(scaled(nits(636, 384), rim, 100) && scaled(nits(604, 388), bodyRim, 100),
+        require(scaled(nits(636, 366), rim, 100) && scaled(nits(604, 370), bodyRim, 100),
                 "Incorrect HDR snake rim brightness");
         if (scenePercent == 100 && glowPercent != 100)
-            require(glowPercent == 0 ? nits(866, 398) < halo : nits(866, 398) > halo,
+            require(glowPercent == 0 ? nits(866, 380) < halo : nits(866, 380) > halo,
                     "HDR apple halo radius did not change");
         std::printf("HDR scene %d%%, apple glow %d%% (nits): rim %.1f, apple %.1f\n",
-                    scenePercent, glowPercent, nits(636, 384), nits(814, 396));
+                    scenePercent, glowPercent, nits(636, 366), nits(814, 378));
     };
     const float corner = nits(130, 400);
     checkGains(BRIGHTNESS_MIN, 100);
@@ -227,14 +227,31 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture,
         sample.glowOffset = radius - 100;
         gpu.submit(sample, &shot);
         for (uint level = WHITE; level <= RED; ++level) {
-            const uint x = 46 + (level * 5 + 2) * CELL_SIZE + CELL_SIZE / 2;
-            const uint y = 128 + 2 * CELL_SIZE + CELL_SIZE / 2;
+            const uint x = BOARD_X + (level * 5 + 2) * CELL_SIZE + CELL_SIZE / 2;
+            const uint y = BOARD_Y + 2 * CELL_SIZE + CELL_SIZE / 2;
             const float fruit = nits(x, y), gap = nits(x + CELL_SIZE / 2, y);
             if (!radius) centers[level] = fruit;
             require(fruit == centers[level] && fruit > gap * 4,
                     "HDR glow must leave the apple body unchanged and at least four times brighter than the gap");
             std::printf("HDR cluster %d%% level %u: fruit %.1f, gap %.1f nits\n", radius, level, fruit, gap);
         }
+    }
+    auto skinPair = original;
+    const uint skinCell = 12 * COLS + 6;
+    skinPair.cells[skinCell] = ROTTEN_CELL | 1u;
+    skinPair.cells[skinCell + 8] = APPLE_CELL;
+    ++skinPair.header.appleCount;
+    restore(skinPair);
+    for (int radius : {0, 100, 200}) {
+        Frame sample{0, NONE, 0, 0, 1000};
+        sample.glowOffset = radius - 100;
+        gpu.submit(sample, &shot);
+        const uint x = BOARD_X + 6 * CELL_SIZE + CELL_SIZE / 2;
+        const uint y = BOARD_Y + 12 * CELL_SIZE + CELL_SIZE / 2 - 24;
+        float skinHalo = nits(x, y), appleHalo = nits(x + 8 * CELL_SIZE, y);
+        std::printf("HDR skin and apple halos at %d%%: %.1f, %.1f nits\n", radius, skinHalo, appleHalo);
+        require(std::abs(skinHalo - appleHalo) < 1 && (radius ? skinHalo > 5 : skinHalo < 1),
+                "HDR edible skin halo diverged from white apple");
     }
     restore(original);
 
@@ -307,7 +324,7 @@ static void checkBoard(const GameState& state) {
 }
 
 // Change only disposable test records through the public LMDB API.
-static void damageTestRecord(const std::filesystem::path& path, uint slot, bool commit) {
+static void editTestRecord(const std::filesystem::path& path, uint slot, bool commit, LegacyRecord* old = nullptr) {
     MDB_env* raw = nullptr;
     require(!mdb_env_create(&raw), "Cannot create recovery test environment");
     std::unique_ptr<MDB_env, decltype(&mdb_env_close)> env(raw, mdb_env_close);
@@ -320,11 +337,15 @@ static void damageTestRecord(const std::filesystem::path& path, uint slot, bool 
     MDB_dbi db{};
     MDB_val key{sizeof(slot), &slot}, data{};
     require(!mdb_dbi_open(handle, nullptr, 0, &db) && !mdb_get(handle, db, &key, &data) &&
-            data.mv_size == sizeof(ProgressRecord), "Missing test checkpoint or history slot");
-    ProgressRecord damaged;
-    std::memcpy(&damaged, data.mv_data, sizeof(damaged));
-    damaged.checksum ^= 1;
-    data.mv_data = &damaged;
+            (data.mv_size == sizeof(ProgressRecord) || data.mv_size == sizeof(LegacyRecord)), "Missing test checkpoint or history slot");
+    std::array<unsigned char, sizeof(ProgressRecord)> damaged{};
+    std::memcpy(damaged.data(), data.mv_data, data.mv_size);
+    if (old) {
+        data = {sizeof(*old), old};
+    } else {
+        damaged[data.mv_size - 1] ^= 1;
+        data.mv_data = damaged.data();
+    }
     require(!mdb_put(handle, db, &key, &data, 0), "Cannot stage test record");
     if (commit) require(!mdb_txn_commit(txn.release()), "Cannot commit test record");
 }
@@ -332,11 +353,21 @@ static void damageTestRecord(const std::filesystem::path& path, uint slot, bool 
 static void checkRecovery(const std::filesystem::path& database, const std::filesystem::path& legacy,
                           const std::vector<GameState>& frames) {
     // Simulate a legacy file with a valid board and one undo step.
-    ProgressRecord records[3]{};
-    records[0].state = frames[1];
+    LegacyRecord records[3]{};
+    auto legacyBoard = [](const GameState& state) {
+        LegacyBoard board{};
+        board.header = state.header;
+        for (uint i = 0; i < 33 * 16; ++i) {
+            uint v = state.cells[i];
+            board.cells[i] = v & CELL_KIND_MASK ? (v & 511u) | ((v & ~1023u) >> 1) : v;
+        }
+        return board;
+    };
+    records[0].state = legacyBoard(frames[1]);
     records[0].next = 1;
     records[0].serial = 2;
-    records[1].state = records[2].state = frames[0];
+    records[1].state = records[2].state = legacyBoard(frames[0]);
+    records[2].state.cells[0] = 0x20000000u | (7u << 23) | (42u << 13) | (3u << 9) | 22u;
     records[1].serial = 1;
     for (auto& record : records) record.checksum = record.digest();
     {
@@ -348,34 +379,45 @@ static void checkRecovery(const std::filesystem::path& database, const std::file
         Progress imported(database);
         require(imported.load() && !imported.error() && imported.state().header.undoCount == 1 &&
                 imported.state().header.head == frames[1].header.head, "Legacy import failed");
+        require(imported.state().cells[CELL_COUNT - 1] == 0 &&
+                imported.state().cells[7 * COLS + 21] == APPLE_CELL &&
+                imported.state().cells[imported.state().header.treeCenter] == TREE_CELL,
+                "Legacy board lost fruit, tree or empty bottom row");
         imported.observe(frames[2]);
         require(!imported.error(), "Cannot commit second move after import");
     }
-    ProgressRecord original[3]{};
+    LegacyRecord original[3]{};
     std::ifstream(legacy, std::ios::binary).read(reinterpret_cast<char*>(original), sizeof(original));
     require(!std::memcmp(original, records, sizeof(records)), "Import modified the old save");
 
+    // Recreate a mixed ring after one move in the expanded game.
+    editTestRecord(database, 2, true, &records[2]);
+    records[0].serial = 3;
+    records[0].checksum = records[0].digest();
+    editTestRecord(database, 1, true, &records[0]);
     // Slot 3 belongs only to the latest move. An abort must preserve it.
-    damageTestRecord(database, 3, false);
+    editTestRecord(database, 3, false);
     {
         Progress intact(database);
         require(intact.load() && intact.state().header.undoCount == 2 &&
                 intact.state().header.head == frames[2].header.head, "Aborted write became visible");
     }
-    damageTestRecord(database, 3, true);
+    editTestRecord(database, 3, true);
     {
         Progress fallback(database);
         require(fallback.load() && fallback.state().header.head == frames[1].header.head &&
                 fallback.state().header.undoCount == 1 && fallback.undo() &&
-                fallback.state().header.head == frames[0].header.head, "Incomplete history was accepted");
+                fallback.state().header.head == frames[0].header.head &&
+                fallback.state().cells[0] == (SKIN_CELL | (7u << ID_SHIFT) | (42u << DECAY_SHIFT) |
+                                               (3u << LINK_SHIFT) | 22u), "Incomplete history was accepted");
     }
-    damageTestRecord(database, 0, true);
+    editTestRecord(database, 0, true);
     {
         Progress previous(database);
         require(previous.load() && previous.state().header.head == frames[1].header.head,
                 "Did not recover from a damaged checkpoint");
     }
-    damageTestRecord(database, 1, true);
+    editTestRecord(database, 1, true);
     {
         Progress rejected(database);
         require(!rejected.load() && rejected.error(), "Damaged database silently reused stale legacy data");
@@ -519,8 +561,8 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     Frame glowFrame{0, NONE, 0, 0, 1000};
     glowFrame.glowOffset = -100;
     gpu.submit(glowFrame, &shot);
-    const uint applePixel = (128 + 4 * CELL_SIZE + 18) * CANVAS_W + 46 + 7 * CELL_SIZE + 18;
-    const uint gapPixel = applePixel + 18;
+    const uint applePixel = (BOARD_Y + 4 * CELL_SIZE + CELL_SIZE / 2) * CANVAS_W + BOARD_X + 7 * CELL_SIZE + CELL_SIZE / 2;
+    const uint gapPixel = applePixel + CELL_SIZE / 2;
     const uint fruit = shot.rgba[applePixel], dark = shot.rgba[gapPixel] & 255;
     for (int offset : {0, 100}) {
         glowFrame.glowOffset = offset;
@@ -531,6 +573,20 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         require(shot.rgba[applePixel] == fruit && gap > dark && gap * 2 < (fruit & 255),
                 "Dense SDR halos must stay below half the white apple center intensity");
     }
+
+    auto bottom = fixture(INITIAL_LENGTH, 0);
+    bottom.header.safety = 1;
+    bottom.header.direction = DOWN;
+    bottom.header.head = 15 * COLS + 24;
+    for (uint& value : bottom.cells) if (value <= INITIAL_LENGTH) value = 0;
+    for (uint age = 1; age <= INITIAL_LENGTH; ++age)
+        bottom.cells[bottom.header.head - (INITIAL_LENGTH - age) * COLS] = age;
+    load(bottom);
+    step(DOWN);
+    require(game.head == 16 * COLS + 24 && game.mode == PLAYING, "New bottom row is inaccessible");
+    step(DOWN);
+    require(game.head == 16 * COLS + 24 && game.soundEvents == SOUND_BLOCK, "Bottom boundary moved");
+    checkImage(shot, "bottom-row.ppm", capture);
 
     auto manual = fixture(INITIAL_LENGTH, 0);
     load(manual);
@@ -690,16 +746,16 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     for (uint level = WHITE; level <= RED; ++level)
         preview.header.popups[level] = {4 * COLS + 9 + 3 * level, level, clock};
     load(preview);
-    const uint plusX = 46 + 9 * CELL_SIZE + 18 - 9;
+    const uint plusX = BOARD_X + 9 * CELL_SIZE + CELL_SIZE / 2 - 9;
     auto plus = [&](uint y) { return shot.rgba.at(y * CANVAS_W + plusX) & 255; };
-    require(plus(277) > 160, "Missing white score at the pickup");
+    require(plus(259) > 160, "Missing white score at the pickup");
     gpu.submit({0, NONE, 0, 0, clock + 240}, &shot);
     checkImage(shot, "points.ppm", capture);
-    require(plus(244) > 150, "Score did not rise");
+    require(plus(226) > 150, "Score did not rise");
     gpu.submit({0, NONE, 0, 0, clock + 540}, &shot);
-    const uint dim = plus(221);
+    const uint dim = plus(203);
     gpu.submit({0, NONE, 0, 0, clock + POPUP_MS}, &shot);
-    require(dim > plus(221) + 10 && dim < 100, "Score did not fade and expire");
+    require(dim > plus(203) + 10 && dim < 100, "Score did not fade and expire");
     std::puts("Six apple scores, floating text, overlapping pickups and refills passed.");
 
     // Pause at each board extreme and its center to exercise the GPU-to-audio
@@ -798,9 +854,9 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     require(game.mode == PLAYING && !countKind(SKIN_CELL) && countKind(ROTTEN_CELL) == 15,
             "Every shed segment must eventually become edible");
     checkImage(shot, "rotten.ppm", capture);
-    const uint pearl = shot.rgba.at(434 * CANVAS_W + 316);
-    require(std::abs(int(pearl & 255) - 80) <= 2 && (pearl & 255) == ((pearl >> 8) & 255) &&
-            (pearl & 255) == ((pearl >> 16) & 255), "Edible skin must match the paused white reference");
+    const uint pearl = shot.rgba.at(416 * CANVAS_W + 316);
+    require(std::abs(int(pearl & 255) - 89) <= 2 && (pearl & 255) == ((pearl >> 8) & 255) &&
+            (pearl & 255) == ((pearl >> 16) & 255), "Unexpected edible skin brightness or tint");
     std::puts("Shedding passed (25 to 10, retained path, 20-step delay, gradual decay, pause).");
 
     // Bite through the middle of a real decayed shell, then inspect both faces.
@@ -822,7 +878,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     checkImage(shot, "torn.ppm", capture);
     auto edgePixels = [&](uint cell, int dx, int dy) {
         int cx = int((CANVAS_W - COLS * CELL_SIZE) / 2 + (cell % COLS) * CELL_SIZE + CELL_SIZE / 2);
-        int cy = int(128 + (cell / COLS) * CELL_SIZE + CELL_SIZE / 2);
+        int cy = int(BOARD_Y + (cell / COLS) * CELL_SIZE + CELL_SIZE / 2);
         uint count = 0;
         for (int along = 11; along <= 16; ++along)
             for (int across = -7; across <= 7; ++across) {
@@ -852,19 +908,19 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         frame.glowOffset = radius - 100;
         gpu.submit(frame, &shot);
         if (name && capture) checkImage(shot, name, true);
-        return shot.rgba.at(398 * CANVAS_W + 352) & 255;
+        return shot.rgba.at(380 * CANVAS_W + 352) & 255;
     };
     load(shell);
     const uint off = sampleHalo(0, "skin-glow-off.ppm");
     const uint normal = sampleHalo(100, "skin-glow.ppm");
-    const uint joint = shot.rgba.at(398 * CANVAS_W + 370) & 255;
+    const uint joint = shot.rgba.at(380 * CANVAS_W + 370) & 255;
     require(std::abs(int(joint) - int(normal)) <= 3, "Skin halo dipped at a joint");
     const uint wide = sampleHalo(200, "skin-glow-max.ppm");
     require(off < normal && normal < wide, "Edible skin ignored the glow radius");
-    const uint playingSkin = shot.rgba.at(434 * CANVAS_W + 172);
+    const uint playingSkin = shot.rgba.at(416 * CANVAS_W + 172);
     gpu.submit({0, NONE, ACTION_SPACE}, &shot);
     checkImage(shot, "skin-paused.ppm", capture);
-    require(game.mode == PAUSED && shot.rgba.at(434 * CANVAS_W + 172) == playingSkin,
+    require(game.mode == PAUSED && shot.rgba.at(416 * CANVAS_W + 172) == playingSkin,
             "Edible skin brightness changed on pause");
     auto single = fixture(INITIAL_LENGTH, 0);
     single.cells[middle] = shell.cells[middle];
@@ -872,6 +928,27 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     require(std::abs(int(sampleHalo(100, "skin-single.ppm")) - int(normal)) <= 1 &&
             std::abs(int(sampleHalo(200, nullptr)) - int(wide)) <= 1,
             "Adjacent skin halos accumulated brightness");
+    auto bend = fixture(INITIAL_LENGTH, 0);
+    bend.cells[0] = 0;
+    bend.cells[middle + 5] = APPLE_CELL;
+    for (uint i = 1; i <= 4; ++i) {
+        uint across = (1u << RIGHT) | (i == 4 ? 0u : 1u << LEFT);
+        uint down = (1u << UP) | (i == 4 ? 0u : 1u << DOWN);
+        bend.cells[middle - i] = ROTTEN_CELL | (across << LINK_SHIFT) | (5 - i);
+        bend.cells[middle + i * COLS] = ROTTEN_CELL | (down << LINK_SHIFT) | (5 + i);
+    }
+    bend.cells[middle] = ROTTEN_CELL | (((1u << LEFT) | (1u << DOWN)) << LINK_SHIFT) | 5;
+    load(bend);
+    for (int radius : {100, 200}) {
+        sampleHalo(radius, radius == 100 ? "skin-bend.ppm" : "skin-bend-wide.ppm");
+        // Compare equal offsets from a straight section and a white apple.
+        const uint row = BOARD_Y + 8 * CELL_SIZE + CELL_SIZE / 2 - 24;
+        const uint x = BOARD_X + 6 * CELL_SIZE + CELL_SIZE / 2;
+        const int skin = shot.rgba[row * CANVAS_W + x] & 255;
+        const int fruitHalo = shot.rgba[row * CANVAS_W + x + 7 * CELL_SIZE] & 255;
+        std::printf("SDR skin and apple halos at %d%%: %d, %d\n", radius, skin, fruitHalo);
+        require(std::abs(skin - fruitHalo) <= 4, "Skin halo no longer matches white apple");
+    }
     single.cells[middle] = SKIN_CELL | (10u << DECAY_SHIFT) | (shell.cells[middle] & (SKIN_LINK_MASK | SKIN_AGE_MASK));
     load(single);
     require(sampleHalo(200, nullptr) == off, "Solid skin emitted a food halo");
@@ -929,7 +1006,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
             !countKind(SKIN_CELL) && !countKind(ROTTEN_CELL), "Reset must clear all new rule state");
 
     // Exercise ages and decay values beyond eight bits on a serpentine path.
-    for (uint goal : {35u, 275u}) {
+    for (uint goal : {35u, 275u, 540u}) {
         auto large = fixture(INITIAL_LENGTH, 0);
         std::fill(std::begin(large.cells), std::end(large.cells), 0u);
         large.header.shedCount = (goal - SHED_LENGTH) / 5;
@@ -950,7 +1027,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
                 countKind(SKIN_CELL) == discarded && (last & SKIN_AGE_MASK) == discarded &&
                 Decay(last) == SKIN_DELAY + discarded, "Progressive shed truncated age or countdown");
     }
-    std::puts("Progressive shedding passed (25, 30, 35, 275).");
+    std::puts("Progressive shedding passed (25, 30, 35, 275, 540).");
 
     // The last shed segment turns from above into the retained horizontal body.
     auto bent = fixture(SHED_LENGTH - 1, 0);
@@ -1114,8 +1191,8 @@ void smokeTest(Gpu& gpu, bool capture) {
         Frame adjusted{0, NONE};
         adjusted.brightnessOffset = percent - 100;
         gpu.submit(adjusted, &shot);
-        const uint green = (shot.rgba.at(420 * CANVAS_W + 622) >> 8) & 255;
-        const uint rim = shot.rgba.at(384 * CANVAS_W + 636);
+        const uint green = (shot.rgba.at(402 * CANVAS_W + 622) >> 8) & 255;
+        const uint rim = shot.rgba.at(366 * CANVAS_W + 636);
         if (!previous) fixedRim = rim;
         require(green > previous && rim == fixedRim, "SDR scene slider failed to isolate the rim");
         previous = green;
@@ -1125,26 +1202,26 @@ void smokeTest(Gpu& gpu, bool capture) {
     // turned the snake rim dark.
     Frame neutral{0, NONE};
     gpu.submit(neutral, &shot);
-    const uint neutralBoard = shot.rgba.at(420 * CANVAS_W + 622);
-    const uint neutralRim = shot.rgba.at(384 * CANVAS_W + 636);
+    const uint neutralBoard = shot.rgba.at(402 * CANVAS_W + 622);
+    const uint neutralRim = shot.rgba.at(366 * CANVAS_W + 636);
     const uint neutralWordmark = shot.rgba.at(68 * CANVAS_W + 278);
     const uint neutralFooter = shot.rgba.at(754 * CANVAS_W + 214);
-    const uint neutralApple = shot.rgba.at(396 * CANVAS_W + 822);
+    const uint neutralApple = shot.rgba.at(378 * CANVAS_W + 822);
     require(((neutralBoard >> 8) & 255) < 40, "SDR scene is washed out at 100%");
     require((neutralRim & 255) > 180, "SDR snake rim is too dark at 100%");
     require((neutralWordmark & 0x00ffffff) != 0x00ffffff, "SDR chrome clips to white");
     require(((neutralFooter >> 8) & 255) < 230, "SDR footer text clips to white");
     require((neutralApple & 255) > 150 && ((neutralApple >> 8) & 255) > 150,
             "SDR apple highlight is too dark");
-    const uint halo = shot.rgba.at(398 * CANVAS_W + 866) & 255;
+    const uint halo = shot.rgba.at(380 * CANVAS_W + 866) & 255;
     for (int radius : {GLOW_MIN, GLOW_MAX}) {
         Frame glow{0, NONE};
         glow.glowOffset = radius - 100;
         gpu.submit(glow, &shot);
-        const uint changed = shot.rgba.at(398 * CANVAS_W + 866) & 255;
+        const uint changed = shot.rgba.at(380 * CANVAS_W + 866) & 255;
         require((radius == 0 ? changed < halo : changed > halo) &&
-                shot.rgba.at(396 * CANVAS_W + 822) == neutralApple &&
-                shot.rgba.at(384 * CANVAS_W + 636) == neutralRim,
+                shot.rgba.at(378 * CANVAS_W + 822) == neutralApple &&
+                shot.rgba.at(366 * CANVAS_W + 636) == neutralRim,
                 "SDR halo radius or isolation failed");
         checkImage(shot, radius == 0 ? "glow-off.ppm" : "glow-max.ppm", capture);
     }
@@ -1157,8 +1234,8 @@ void smokeTest(Gpu& gpu, bool capture) {
     gpu.submit(animated, &shot);
     auto changes = [&](uint cx, uint cy, bool whiteOnly = false) {
         uint count = 0;
-        for (uint y = cy-18; y < cy+18; ++y) {
-            for (uint x = cx-18; x < cx+18; ++x) {
+        for (uint y = cy-CELL_SIZE/2; y < cy+CELL_SIZE/2; ++y) {
+            for (uint x = cx-CELL_SIZE/2; x < cx+CELL_SIZE/2; ++x) {
                 uint pos = y * CANVAS_W + x;
                 if (whiteOnly && ((still[pos] >> 8) & 255) < 170) continue;
                 count += still[pos] != shot.rgba[pos];
@@ -1166,12 +1243,12 @@ void smokeTest(Gpu& gpu, bool capture) {
         }
         return count;
     };
-    require(game.mode == READY && changes(640, 398) > 50 && changes(820, 398, true) > 1 &&
-            changes(604, 398) > 0 && changes(388, 470) > 10, "Stationary atlas animation failed");
+    require(game.mode == READY && changes(640, 380) > 50 && changes(820, 380, true) > 1 &&
+            changes(604, 380) > 0 && changes(388, 452) > 10, "Stationary atlas animation failed");
     require(still[68 * CANVAS_W + 278] == shot.rgba[68 * CANVAS_W + 278],
             "Unexpected change to the font during animation");
     const uint treeX = (CANVAS_W - COLS * CELL_SIZE) / 2 + (game.treeCenter % COLS) * CELL_SIZE + CELL_SIZE / 2;
-    const uint treeY = 128 + (game.treeCenter / COLS) * CELL_SIZE + CELL_SIZE / 2;
+    const uint treeY = BOARD_Y + (game.treeCenter / COLS) * CELL_SIZE + CELL_SIZE / 2;
     require(changes(treeX, treeY - CELL_SIZE / 2) > 100, "Tree canopy did not sway");
     std::puts("Sprite animation passed (head, body, tail, apple, tree canopy).");
     advance(1, NONE, ACTION_CHECK_DISPLAY);
@@ -1201,16 +1278,16 @@ void smokeTest(Gpu& gpu, bool capture) {
     require(game.mode == READY && !changedArea(108, 46, 306, 74) &&
             changedArea(CN_X - 41, 33, US_X + 41, 89) > 80, "Language switch changed logo or missed flag selection");
     gpu.submit({0, NONE}, &shot);
-    require(!changedArea(0, 0, CANVAS_W, 110) && !changedArea(0, 715, 1024, CANVAS_H) &&
-            !changedArea(1128, 715, CANVAS_W, CANVAS_H),
+    require(!changedArea(0, 0, CANVAS_W, 110) && !changedArea(0, FOOTER_Y, 1024, CANVAS_H) &&
+            !changedArea(1128, FOOTER_Y, CANVAS_W, CANVAS_H),
             "English labels failed to restore after switching languages");
     require(KeyHit(690, 277, true) == 5 && KeyHit(768, 277, true) == 5 && KeyHit(932, 325, true) == 6 &&
             !KeyHit(768, 277, false),
             "Footer key or label hit testing failed");
     const auto* row = shot.rgba.data() + CANVAS_W * (CANVAS_H / 2);
-    for (uint x = 0; x < 40; ++x)
+    for (uint x = 0; x < BOARD_X - BOARD_BORDER; ++x)
         require(row[x] == row[0] && row[CANVAS_W - 1 - x] == row[0], "Unexpected side margin");
-    require(row[40] != row[0] && row[CANVAS_W - 41] == row[40], "Expected two 40-pixel margins");
+    require(row[BOARD_X - BOARD_BORDER] != row[0] && row[CANVAS_W - 1 - (BOARD_X - BOARD_BORDER)] == row[BOARD_X - BOARD_BORDER], "Expected symmetric board borders");
     if (capture) checkSavedPng(shot);
 
     gpu.takeSoundEvents();
