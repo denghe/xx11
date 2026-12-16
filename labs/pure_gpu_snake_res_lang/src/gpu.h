@@ -13,6 +13,9 @@ namespace snake {
 
 using Microsoft::WRL::ComPtr;
 
+#ifndef SNAKE_RES_BASELINE
+GameState lightingScene();
+#endif
 bool verifyTestDesktop();
 std::filesystem::path executablePath();
 

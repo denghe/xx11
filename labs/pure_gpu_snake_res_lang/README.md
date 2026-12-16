@@ -135,7 +135,7 @@ Python nor Pillow is required to build or play.
 | Speed slider | Adjust movement from 0.10x to 3.00x. Changes apply while dragging and are saved on release. |
 | Preview level slider | Preview levels 10 through 100 in single-level steps. The default is level 10. |
 | Prism speed slider | Set the flow rate from 0.00x (freeze the current colors) to 2.00x. The default is 1.00x. |
-| Snake glow slider | Set the level 9 and higher halo brightness from 0% to 200%. The default is 100%. |
+| Snake glow slider | Set the halo brightness from 0% to 200% starting at level 9. This also controls reflected light from level 10. The default is 100%. |
 | P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
 | Esc | Exit |
 | Loss of focus | Pause an active game |
@@ -181,6 +181,23 @@ across neighboring apples while the strongest contribution controls
 brightness. Edible skin uses the white apple curve over the union of
 its fields. The live snake uses the nearest contour and its path color.
 SDR bounds the encoded glow separately from HDR's linear scRGB response.
+
+### Reflected prism light
+
+Starting at level 10, each live segment emits its current spectrum color.
+The compute shader gathers light within two cells on each axis while it
+bins distance fields. It normalizes overlapping contributions to limit
+the brightness in tight coils. Each list header packs its count into the
+low byte and the local RGB sample into the three remaining bytes. This
+uses 6,732 bytes of additional group shared memory and no new texture,
+dispatch, readback or saved state.
+
+The pixel shader interpolates those samples across the board. Tile
+contrast, foliage color and pearl grain determine how much light is
+reflected. SDR and HDR have separate response scales. The light does
+not tint apple pickups, solid skin or the HUD. Prism speed controls the
+moving colors. Snake glow scales both the reflected light and the
+contour halo. The halo retains its level-dependent width and brightness.
 
 The game writes `ScenePercent` and `AppleGlowPercent` to
 `%LOCALAPPDATA%\PureGpuSnakeResLang\settings.ini` only when a drag or click ends
@@ -578,6 +595,36 @@ The optional `--capture` flag writes `ready.ppm`, `playing.ppm`, `paused.ppm`,
 directory beside the executable. The test enables the D3D12 debug layer
 when available.
 
+
+## Reflected light GPU comparison
+
+The Release `--benchmark-glow` replay includes three scenes. The play
+case starts at level 1, where the effect is inactive. The mixed case uses
+the folded level 50 snake described below. The light case places a
+16-segment level 50 snake beside a tree, ten edible segments and one red
+apple. Both level 50 scenes use the same animated phase in both builds.
+
+On the RX 9070, six pairs alternated launch order using the same scene
+fixtures and distance fields. Each run discarded two 128-frame warmups,
+then timed 768 frames per case with D3D12 timestamps, excluding Present.
+The table gives medians of per-run medians and P95s in microseconds.
+The SDR timings fluctuate between launches, especially at 1280 x 800.
+Lower medians in those cases do not establish a speedup.
+
+| Scene | Mode | Resolution | Before | With light | Change | Before P95 | With light P95 |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| play | HDR | 1280x800 | 42.82 | 44.70 | +4.4% | 47.06 | 48.94 |
+| mixed | HDR | 1280x800 | 135.58 | 146.20 | +7.8% | 140.42 | 151.44 |
+| light | HDR | 1280x800 | 51.32 | 61.64 | +20.1% | 52.14 | 62.48 |
+| play | HDR | 3840x2160 | 228.26 | 227.74 | -0.2% | 251.28 | 249.90 |
+| mixed | HDR | 3840x2160 | 521.84 | 523.54 | +0.3% | 613.34 | 615.34 |
+| light | HDR | 3840x2160 | 164.94 | 181.12 | +9.8% | 169.36 | 185.06 |
+| play | SDR | 1280x800 | 32.44 | 28.82 | -11.2% | 36.20 | 31.72 |
+| mixed | SDR | 1280x800 | 109.94 | 99.00 | -10.0% | 115.56 | 104.40 |
+| light | SDR | 1280x800 | 49.14 | 49.88 | +1.5% | 50.64 | 52.74 |
+| play | SDR | 3840x2160 | 235.34 | 224.34 | -4.7% | 252.92 | 240.86 |
+| mixed | SDR | 3840x2160 | 489.84 | 513.62 | +4.9% | 569.12 | 587.38 |
+| light | SDR | 3840x2160 | 168.70 | 190.60 | +13.0% | 173.02 | 194.74 |
 
 ## Distance field GPU comparison
 

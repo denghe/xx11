@@ -232,6 +232,18 @@ static_assert(sizeof(GameState) == (22 + 3 * POPUP_COUNT + SOUND_COLUMNS + CELL_
 } // namespace snake
 #else
 ConstantBuffer<Frame> frame : register(b0);
+// A continuous spectrum travels from tail to head once every fourteen cells.
+float PrismPhase(float path, bool preview = false) {
+    return path / 14.0 - float(preview ? frame.previewPhase : frame.flowPhase) / FLOW_PERIOD;
+}
+
+float3 Prism(float phase) {
+    float3 rgb = saturate(abs(frac(-phase + float3(0, 2.0 / 3, 1.0 / 3)) * 6 - 3) - 1);
+    rgb = rgb * rgb * (3 - 2 * rgb);
+    // Lift blue and violet so the dark side of the crystal stays visible.
+    return lerp(float3(0.16, 0.24, 0.34), 1, rgb) + float3(0, 0.15, 0) * rgb.b * (1 - rgb.g);
+}
+
 uint Loop(uint count, uint fps) {
     return (frame.timeMs % (count * 1000)) * fps / 1000 % count;
 }

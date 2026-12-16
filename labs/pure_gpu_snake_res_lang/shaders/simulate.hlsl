@@ -8,6 +8,7 @@ RWStructuredBuffer<uint> cells : register(u1);
 // all cells here. A larger board split across groups would need separate
 // dispatches and resource barriers between phases.
 groupshared uint oldAge[CELL_COUNT];
+groupshared float3 radiance[CELL_COUNT];
 groupshared uint treeCenter, dropFruit, upgraded;
 groupshared uint operation, newHead, newLength, discarded;
 groupshared uint foodSeed, winner, spawnNeeded, skinId, skinSoundCell;
@@ -352,27 +353,46 @@ void BinFields(uint cell) {
     oldAge[cell] = cells[cell];
     GroupMemoryBarrierWithGroupSync();
     uint level = SnakeLevel(game[0].shedCount);
-    uint emitter = Emitter(cell, oldAge[cell], level);
+    bool illuminate = level >= 10 && frame.auraOffset > -100;
+    uint value = oldAge[cell];
+    uint emitter = Emitter(cell, value, level);
+    if (illuminate && value && value <= CELL_COUNT) {
+        float3 tint = Prism(PrismPhase(value));
+        radiance[cell] = tint * tint;
+    }
     GroupMemoryBarrierWithGroupSync();
     oldAge[cell] = emitter;
     GroupMemoryBarrierWithGroupSync();
     int food = int(ceil(2.0 * (100 + frame.glowOffset) / 100));
     int live = level >= 9 && frame.auraOffset > -100 ? int(ceil(PrismRadius(level, game[0].length) / CELL_SIZE)) : 0;
     int reach = min(int(FIELD_REACH), max(food, live));
+    if (illuminate) reach = max(reach, 2);
+    float3 light = 0;
+    float weight = 0;
     int2 xy = int2(cell % COLS, cell / COLS);
     uint base = CELL_COUNT + cell * FIELD_STRIDE;
     uint count = 0;
     for (int y = max(-reach, -xy.y); y <= min(reach, int(ROWS) - 1 - xy.y); ++y) {
         for (int x = max(-reach, -xy.x); x <= min(reach, int(COLS) - 1 - xy.x); ++x) {
-            uint item = oldAge[int(cell) + y * int(COLS) + x];
+            int source = int(cell) + y * int(COLS) + x;
+            uint item = oldAge[source];
             if (!item) continue;
-            int limit = ((item >> 8) & 255) < FIELD_APPLE ? live : food;
+            bool snake = ((item >> 8) & 255) < FIELD_APPLE;
+            // Gather broad reflected light separately from the narrow contour halo.
+            if (illuminate && snake) {
+                float w = saturate(1 - (x * x + y * y) / 8.0);
+                weight += w * w;
+                light += radiance[source] * (w * w);
+            }
+            int limit = snake ? live : food;
             if (!limit || max(abs(x), abs(y)) > limit) continue;
             ++count;
             cells[base + count] = item | uint(x + 8) | (uint(y + 8) << 4);
         }
     }
-    cells[base] = count;
+    // A bounded response keeps neighboring coils from blowing out the scene.
+    uint3 rgb = uint3(round(light * (255 / (1.5 + weight))));
+    cells[base] = count | (rgb.r << 8) | (rgb.g << 16) | (rgb.b << 24);
 }
 
 [numthreads(CELL_COUNT, 1, 1)]

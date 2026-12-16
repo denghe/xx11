@@ -271,6 +271,22 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture,
                 unlit, halo100, halo200, scale);
     require(halo100 > unlit && halo200 > halo100 && halo200 < scale && scale == nits(568, 380),
             "HDR prism halo did not respect its slider or changed the snake body");
+    restore(lightingScene());
+    Frame lightFrame{0, NONE, 0, 0, 1000};
+    lightFrame.auraOffset = -100;
+    gpu.submit(lightFrame, &shot);
+    auto lightProbes = [&] { return std::array{nits(424, 361), nits(748, 344), nits(640, 452), nits(532, 380)}; };
+    auto dark = lightProbes();
+    for (int gain : {0, 100}) {
+        lightFrame.auraOffset = gain;
+        gpu.submit(lightFrame, &shot);
+        auto lit = lightProbes();
+        for (uint i = 0; i < 3; ++i) {
+            std::printf("HDR reflected light %d%% probe %u: %.2f to %.2f nits\n", gain + 100, i, dark[i], lit[i]);
+            require(lit[i] > dark[i] && lit[i] < 220, "HDR light missing or excessive");
+        }
+        require(lit[3] == dark[3], "Lighting changed apple exposure");
+    }
     restore(original);
 
     // Screenshot tools can take focus. Verify that the header stays bright
@@ -682,19 +698,44 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     require(initialColor != shot.rgba[body] && initialTint != shot.rgba[halo] &&
             !std::memcmp(appearance.cells, shot.state.cells, sizeof(appearance.cells)),
             "Prism flow must recolor the snake and halo without moving the snake");
+    // Compare at the same phase so reflected light stays constant across levels.
+    prism.flowPhase = 0;
+    gpu.submit(prism, &shot);
     // Probe the enlarged halo at increasing distances, including two cells away.
     auto probe = [&](uint y) { return shot.rgba[(sampleY + y) * CANVAS_W + sampleX]; };
-    const uint nearEdge = probe(14), midHalo = probe(19), farEdge = probe(29), distant = probe(55);
+    const uint nearEdge = probe(14), midHalo = probe(19), farEdge = probe(29), distant = probe(54);
     for (uint level : {11u, 20u, 50u, 100u}) {
         appearance.header.shedCount = level - 1;
         load(appearance);
         checkImage(shot, ("evolution-" + std::to_string(level) + ".ppm").c_str(), capture);
         require(haloIntensity() > initialHalo && shot.rgba[body] == initialColor &&
                 probe(14) != nearEdge && (probe(19) != midHalo) == (level >= 20) &&
-                (probe(29) != farEdge) == (level >= 50) && (probe(55) != distant) == (level >= 100),
+                (probe(29) != farEdge) == (level >= 50) && (probe(54) != distant) == (level >= 100),
                 "Prism glow brightness or radius did not follow level");
     }
     std::puts("Prismatic evolution passed (flow, freeze, wrap, independent halo).");
+    load(lightingScene());
+    Frame lightFrame{0, NONE, 0, 0, 1000};
+    gpu.submit(lightFrame, &shot);
+    checkImage(shot, "light-scene.ppm", capture);
+    auto reflection = [&] {
+        auto pixel = [&](uint x, uint y) { return shot.rgba[y * CANVAS_W + x]; };
+        return std::array{pixel(424, 361), pixel(748, 344), pixel(640, 452),
+                          pixel(532, 380), pixel(424, 210)};
+    };
+    const auto lit = reflection();
+    lightFrame.flowPhase = FLOW_PERIOD / 2;
+    gpu.submit(lightFrame, &shot);
+    const auto shifted = reflection();
+    lightFrame.auraOffset = -100;
+    gpu.submit(lightFrame, &shot);
+    const auto darkScene = reflection();
+    for (uint i = 0; i < lit.size(); ++i) {
+        require(i < 3 ? lit[i] != shifted[i] && lit[i] != darkScene[i] :
+                          lit[i] == shifted[i] && lit[i] == darkScene[i],
+                "SDR reflection failed to follow the prism or leaked onto distant tiles or fruit");
+    }
+    std::puts("SDR prism reflections passed (tiles, leaves, edible skin, isolated fruit and falloff).");
     auto manual = fixture(INITIAL_LENGTH, 0);
     load(manual);
     auto hold = [&](uint direction, uint actions = 0) {

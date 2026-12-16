@@ -618,6 +618,33 @@ SoundEvents Gpu::takeSoundEvents() {
 }
 #endif
 
+#ifndef SNAKE_RES_BASELINE
+// Shared by the image checks and GPU timing replay.
+GameState lightingScene() {
+    GameState scene{};
+    auto& g = scene.header;
+    g.mode = PLAYING;
+    g.direction = UP;
+    g.shedCount = 49;
+    g.eatenCell = CELL_COUNT;
+    g.treeCenter = 6 * COLS + 18;
+    for (uint y = 5; y <= 7; ++y)
+        for (uint x = 17; x <= 19; ++x) scene.cells[y * COLS + x] = TREE_CELL;
+    for (uint x = 8; x <= 20; ++x) scene.cells[8 * COLS + x] = ++g.length;
+    for (uint y = 7; y >= 5; --y) {
+        g.head = y * COLS + 20;
+        scene.cells[g.head] = ++g.length;
+    }
+    for (uint x = 10; x <= 19; ++x) {
+        uint links = (x > 10 ? 1u << LEFT : 0) | (x < 19 ? 1u << RIGHT : 0);
+        scene.cells[9 * COLS + x] = ROTTEN_CELL | (links << LINK_SHIFT) | (x - 9);
+    }
+    scene.cells[7 * COLS + 13] = APPLE_CELL | RED;
+    g.appleCount = 1;
+    return scene;
+}
+#endif
+
 void Gpu::benchmark(bool glow) {
     const uint batch = glow ? 128 : 256, rounds = glow ? 6 : 10;
     UINT64 frequency = 0;
@@ -626,9 +653,10 @@ void Gpu::benchmark(bool glow) {
     check(device->CreateQueryHeap(&desc, IID_PPV_ARGS(&timestamps)));
     timings = buffer(device.Get(), 2 * batch * sizeof(UINT64), D3D12_HEAP_TYPE_READBACK,
                      D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE);
-    auto measure = [&](uint w, uint h, bool toggleHdr, bool mixed = false) {
+    auto measure = [&](uint w, uint h, bool toggleHdr, uint sceneIndex = 0) {
 #ifndef SNAKE_RES_BASELINE
-        if (mixed) {
+        if (sceneIndex == 2) restoreState(lightingScene());
+        if (sceneIndex == 1) {
             // A folded level-50 snake, four edible strips and all six apple colors.
             GameState scene{};
             auto& g = scene.header;
@@ -663,7 +691,7 @@ void Gpu::benchmark(bool glow) {
                             1234, i * 8};
 #ifndef SNAKE_RES_BASELINE
                 frame.heldDirection = 1 + (i >= 160 ? DOWN : RIGHT);
-                if (mixed) {
+                if (sceneIndex) {
                     frame = Frame{8, NONE, 0, 0, i * 24};
                     frame.flowPhase = AdvanceFlow(0, frame.timeMs, 0, 50);
                 }
@@ -686,16 +714,16 @@ void Gpu::benchmark(bool glow) {
             timings->Unmap(0, &noWrites);
         }
         std::sort(us.begin(), us.end());
-        if (glow) std::printf("%s ", mixed ? "mixed" : "play");
+        if (glow) std::printf("%s ", sceneIndex == 2 ? "light" : sceneIndex ? "mixed" : "play");
         std::printf("%s %ux%u samples=%zu GPU_us median=%.3f p95=%.3f\n",
                     hdr == HDR_ON ? "HDR" : "SDR", width, height, us.size(),
                     us[us.size()/2], us[us.size()*95/100]);
     };
     auto run = [&](bool toggle) {
         measure(0, 0, toggle);
-        if (glow) measure(0, 0, false, true);
+        if (glow) for (uint i : {1u, 2u}) measure(0, 0, false, i);
         measure(3840, 2160, false);
-        if (glow) measure(3840, 2160, false, true);
+        if (glow) for (uint i : {1u, 2u}) measure(3840, 2160, false, i);
     };
     run(false);
     if (hdr == HDR_ON) {

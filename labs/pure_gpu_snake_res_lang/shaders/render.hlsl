@@ -167,18 +167,6 @@ uint EvolutionAge() {
     return min(frame.timeMs - game[0].popups[(cursor - growth - 1) % POPUP_COUNT].timeMs, EVOLUTION_MS);
 }
 
-// A continuous spectrum travels from tail to head once every fourteen cells.
-float PrismPhase(float path, bool preview = false) {
-    return path / 14.0 - float(preview ? frame.previewPhase : frame.flowPhase) / FLOW_PERIOD;
-}
-
-float3 Prism(float phase) {
-    float3 rgb = saturate(abs(frac(-phase + float3(0, 2.0 / 3, 1.0 / 3)) * 6 - 3) - 1);
-    rgb = rgb * rgb * (3 - 2 * rgb);
-    // Lift blue and violet so the dark side of the crystal stays visible.
-    return lerp(float3(0.16, 0.24, 0.34), 1, rgb) + float3(0, 0.15, 0) * rgb.b * (1 - rgb.g);
-}
-
 float3 LevelInk(uint level, float x) {
     return level >= 10 ? Prism(PrismPhase(game[0].length) + x / 114) : appleColors[min(level - 1, RED)];
 }
@@ -353,7 +341,7 @@ float PauseScale() {
     return frame.hdr == HDR_ON ? 0.32 : 0.72;
 }
 
-float3 Skin(uint cell, uint value, float2 local, float3 bg, float skinScale) {
+float3 Skin(uint cell, uint value, float2 local, float3 bg, float skinScale, float3 light) {
     float2 upright = local;
     uint original = (value & SKIN_LINK_MASK) >> LINK_SHIFT;
     uint broken = original & ~CurrentLinks(cell, value);
@@ -371,7 +359,11 @@ float3 Skin(uint cell, uint value, float2 local, float3 bg, float skinScale) {
         if (grain < 0.09) pearl *= 0.66;
         if (depth < 2) pearl = 1;
         else if (depth < 4) pearl *= 0.38;
-        return Palette(appleColors[WHITE] * pearl, lerp(880, peakNits, step(0.95, pearl)), edibleSkinGain) * skinScale;
+        float3 white = Palette(appleColors[WHITE] * pearl, lerp(880, peakNits, step(0.95, pearl)), edibleSkinGain);
+        // Keep the grain visible and reserve the brightest pearl highlights.
+        float reflectance = pearl * (1 - pearl) * 4;
+        white += light * reflectance * (frame.hdr == HDR_ON ? 0.43 : 0.32);
+        return white * skinScale;
     }
 
     const float3 sulfur = float3(1.0, 0.94, 0.055);
@@ -437,7 +429,7 @@ float FoodLight(float d, uint tier) {
 
 float3 BoardGlow(uint cell, float2 local, float pulse) {
     uint base = CELL_COUNT + cell * FIELD_STRIDE;
-    uint count = cells[base];
+    uint count = cells[base] & 255;
     if (!count) return 0;
     uint level = SnakeLevel(game[0].shedCount);
     float width = PrismRadius(level, game[0].length);
@@ -496,6 +488,22 @@ float3 BoardGlow(uint cell, float2 local, float pulse) {
     return glow;
 }
 
+// The high bytes of each emitter count hold the incident RGB at the cell center.
+float3 LightSample(uint cell) {
+    uint packed = cells[CELL_COUNT + cell * FIELD_STRIDE];
+    return float3((packed >> 8) & 255, (packed >> 16) & 255, packed >> 24);
+}
+
+float3 IncidentLight(uint cell, uint2 xy, float2 local) {
+    if (game[0].shedCount < 9 || frame.auraOffset <= -100) return 0;
+    int2 neighbor = clamp(int2(xy) + int2(sign(local)), int2(0, 0), int2(COLS - 1, ROWS - 1));
+    int dx = neighbor.x - int(xy.x), dy = (neighbor.y - int(xy.y)) * int(COLS);
+    float2 f = abs(local) / cellSize;
+    float3 top = lerp(LightSample(cell), LightSample(cell + dx), f.x);
+    float3 bottom = lerp(LightSample(cell + dy), LightSample(cell + dx + dy), f.x);
+    return lerp(top, bottom, f.y) * ((100 + frame.auraOffset) / 25500.0);
+}
+
 float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inout bool isRim, inout bool isFood) {
     uint2 xy = uint2(p / cellSize);
     uint cell = xy.y * COLS + xy.x;
@@ -504,16 +512,24 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
     uint mode = game[0].mode;
     bool preview = mode == PAUSED && frame.pauseView != PAUSE_NORMAL;
     float skinScale = mode == PLAYING || mode == READY || preview ? PauseScale() : 1.0;
-    bg += BoardGlow(cell, local, pulse);
+    float3 light = IncidentLight(cell, xy, local);
+    // Modulate the existing tile texture instead of washing out the grid.
+    float3 bounce = frame.hdr == HDR_ON ? 0.064 + 1.4 * bg : 0.095 + 0.58 * bg;
+    bg += light * bounce + BoardGlow(cell, local, pulse);
     uint value = cells[cell], kind = value & CELL_KIND_MASK;
     if (kind == TREE_CELL) {
         uint center = game[0].treeCenter;
         float2 offset = p - (float2(center % COLS, center / COLS) + 0.5) * cellSize;
         float4 art = sprites.Load(int3(Tile(13, Loop(16, 8), offset / 3), 0));
-        return lerp(bg, Palette(art.rgb, 420), art.a);
+        float3 tree = Palette(art.rgb, 420);
+        float leaf = saturate(art.g * 1.6 - art.r * 0.8);
+        float rim = smoothstep(22, 48, length(offset));
+        float reflection = (0.18 + 0.82 * leaf) * (0.60 + 0.40 * rim);
+        tree += light * reflection * (frame.hdr == HDR_ON ? 0.32 : 0.48);
+        return lerp(bg, tree, art.a);
     }
     if (kind == APPLE_CELL) return Apple(local, bg, true, isFood, value & 7u);
-    if (kind == SKIN_CELL || kind == ROTTEN_CELL) bg = Skin(cell, value, local, bg, skinScale);
+    if (kind == SKIN_CELL || kind == ROTTEN_CELL) bg = Skin(cell, value, local, bg, skinScale, light);
     else if (value) bg = Segment(game, cell, value, local, bg, isRim);
     uint sinceEat = frame.timeMs - game[0].eatenMs;
     if (cell == game[0].eatenCell && sinceEat < 500) {
