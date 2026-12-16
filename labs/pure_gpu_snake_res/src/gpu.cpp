@@ -464,7 +464,8 @@ void Gpu::submit(Frame frame, Snapshot* snapshot) {
     if (slot.soundReadback) {
         if (!snapshot) transition(commands.Get(), state.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
                                   D3D12_RESOURCE_STATE_COPY_SOURCE);
-        commands->CopyBufferRegion(slot.soundReadback.Get(), 0, state.Get(), offsetof(Game, soundEvents), sizeof(uint));
+        commands->CopyBufferRegion(slot.soundReadback.Get(), 0, state.Get(), offsetof(Game, soundEvents),
+                                  (1 + SOUND_COUNT) * sizeof(uint));
         slot.soundPending = true;
     }
 #endif
@@ -531,7 +532,7 @@ void Gpu::restoreTestState(const GameState& fixture) {
 void Gpu::enableSoundEvents() {
     for (auto& slot : slots) {
         if (!slot.soundReadback) {
-            slot.soundReadback = buffer(device.Get(), sizeof(uint), D3D12_HEAP_TYPE_READBACK,
+            slot.soundReadback = buffer(device.Get(), (1 + SOUND_COUNT) * sizeof(uint), D3D12_HEAP_TYPE_READBACK,
                                         D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE);
             check(slot.soundReadback->SetName(L"Snake sound events"));
         }
@@ -541,22 +542,29 @@ void Gpu::enableSoundEvents() {
 void Gpu::collectSoundEvents(Slot& slot) {
     if (!slot.soundPending) return;
     void* bytes = nullptr;
-    D3D12_RANGE range{0, sizeof(uint)};
+    D3D12_RANGE range{0, (1 + SOUND_COUNT) * sizeof(uint)};
     check(slot.soundReadback->Map(0, &range, &bytes));
-    pendingSounds |= *static_cast<const uint*>(bytes);
+    const auto* words = static_cast<const uint*>(bytes);
+    pendingSounds.events |= words[0];
+    for (uint i = 0; i < SOUND_COUNT; ++i) {
+        if ((words[0] & (1u << i)) && slot.done >= pendingSoundTimes[i]) {
+            pendingSounds.pans[i] = 2.0f * std::min(words[i + 1], COLS - 1) / (COLS - 1) - 1.0f;
+            pendingSoundTimes[i] = slot.done;
+        }
+    }
     D3D12_RANGE noWrites{0, 0};
     slot.soundReadback->Unmap(0, &noWrites);
     slot.soundPending = false;
 }
 
-uint Gpu::takeSoundEvents() {
+SoundEvents Gpu::takeSoundEvents() {
     const auto completed = fence->GetCompletedValue();
     if (completed == UINT64_MAX) check(device->GetDeviceRemovedReason());
     // Poll completed copies only. Reusing a slot drains it after the existing
     // allocator wait, so sound never adds a CPU/GPU fence wait or reads a cell.
     for (auto& slot : slots) if (slot.soundPending && completed >= slot.done) collectSoundEvents(slot);
-    const uint result = pendingSounds;
-    pendingSounds = 0;
+    const auto result = pendingSounds;
+    pendingSounds = {};
     return result;
 }
 #endif

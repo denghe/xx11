@@ -27,29 +27,31 @@ static int grabOffset = 0;
 static int initialOffset = 0;
 static int initialThumb = 0;
 static uint draggedSlider = 0;
+enum class SliderScale { Linear, Logarithmic, Music };
 struct Slider {
     int x, y, half, minimum, maximum, defaultValue;
     int Frame::*offset;
     const wchar_t* section;
     const wchar_t* key;
-    bool logarithmic;
+    SliderScale scale;
 };
 static const std::array<Slider, 5> sliders{{
     {SCENE_SLIDER_X, SLIDER_Y, SLIDER_HALF, BRIGHTNESS_MIN, BRIGHTNESS_MAX, 100, &Frame::brightnessOffset,
-     L"Display", L"ScenePercent", true},
+     L"Display", L"ScenePercent", SliderScale::Logarithmic},
     {RIM_SLIDER_X, SLIDER_Y, SLIDER_HALF, BRIGHTNESS_MIN, BRIGHTNESS_MAX, 100, &Frame::rimBrightnessOffset,
-     L"Display", L"RimPercent", true},
+     L"Display", L"RimPercent", SliderScale::Logarithmic},
     {VOLUME_SLIDER_X, SLIDER_Y, SLIDER_HALF, VOLUME_MIN, VOLUME_MAX, 100, &Frame::volumeOffset,
-     L"Audio", L"VolumePercent", false},
+     L"Audio", L"VolumePercent", SliderScale::Linear},
     {SPEED_SLIDER_X, SLIDER_Y, SLIDER_HALF, SPEED_MIN, SPEED_MAX, 100, &Frame::speedOffset,
-     L"Game", L"SpeedPercent", false},
+     L"Game", L"SpeedPercent", SliderScale::Linear},
     {MUSIC_SLIDER_X, SLIDER_Y, SLIDER_HALF, VOLUME_MIN, VOLUME_MAX, DEFAULT_MUSIC_VOLUME, &Frame::musicOffset,
-     L"Audio", L"MusicPercent", false}
+     L"Audio", L"MusicPercent", SliderScale::Music}
 }};
 
 static int thumbPosition(const Slider& slider, int offset) {
     const double value = slider.defaultValue + offset;
-    return std::lround(slider.half * (slider.logarithmic ? std::log10(value / 100.0) :
+    return std::lround(slider.half * (slider.scale == SliderScale::Music ? 2 * MusicSliderPosition(float(value)) - 1 :
+        slider.scale == SliderScale::Logarithmic ? std::log10(value / 100.0) :
         2 * (value - slider.minimum) / (slider.maximum - slider.minimum) - 1));
 }
 
@@ -134,7 +136,9 @@ static void adjustSlider(HWND window, LPARAM position, bool start) {
     }
     const int step = std::clamp(x - grabOffset, -slider.half, slider.half);
     // A loaded percentage may fall between two pixels on the track.
-    int value = slider.logarithmic ? std::lround(100 * std::pow(10.0, double(step) / slider.half)) :
+    int value = slider.scale == SliderScale::Music ?
+        std::lround(MusicSliderVolume(float(step + slider.half) / (2 * slider.half))) :
+        slider.scale == SliderScale::Logarithmic ? std::lround(100 * std::pow(10.0, double(step) / slider.half)) :
         std::lround(slider.minimum + (step + slider.half) * double(slider.maximum - slider.minimum) / (2 * slider.half));
     *draggedOffset = step == initialThumb ? initialOffset : step == thumbPosition(slider, 0) ? 0 :
         std::clamp(value, slider.minimum, slider.maximum) - slider.defaultValue;
@@ -411,7 +415,8 @@ static void smokeSliders(HWND window) {
             throw std::runtime_error("Volume or speed maximum was not clamped and saved");
         mouse(WM_LBUTTONDOWN, 0, slider.y, slider.x);
         ReleaseCapture();
-        if (draggedOffset || playSaved(i) != (slider.minimum + slider.maximum) / 2)
+        const int midpoint = slider.scale == SliderScale::Music ? 13 : (slider.minimum + slider.maximum) / 2;
+        if (draggedOffset || playSaved(i) != midpoint)
             throw std::runtime_error("Volume or speed capture loss did not save");
         const int exact = i == 3 ? 137 : 37;
         saveSetting(slider.section, slider.key, exact);
@@ -437,6 +442,39 @@ static void smokeSliders(HWND window) {
     mouse(WM_LBUTTONDOWN, musicDefault, SLIDER_Y, MUSIC_SLIDER_X);
     mouse(WM_LBUTTONUP, musicDefault, SLIDER_Y, MUSIC_SLIDER_X);
     if (playSaved(4) != DEFAULT_MUSIC_VOLUME) throw std::runtime_error("Music volume did not restore");
+
+    // Exercise the actual drag path at pixel resolution in both window modes.
+    // Every quiet percentage must be reachable before the 80% track boundary.
+    std::array<bool, 21> quietValues{};
+    int previous = 0;
+    mouse(WM_LBUTTONDOWN, -SLIDER_HALF, SLIDER_Y, MUSIC_SLIDER_X);
+    for (int dx = -SLIDER_HALF; dx <= SLIDER_HALF; ++dx) {
+        mouse(WM_MOUSEMOVE, dx, SLIDER_Y, MUSIC_SLIDER_X);
+        const int value = DEFAULT_MUSIC_VOLUME + input.musicOffset;
+        if (value < previous || input.volumeOffset || playSaved(4) != DEFAULT_MUSIC_VOLUME)
+            throw std::runtime_error("Music fine adjustment reversed, changed effects or saved before release");
+        const float position = float(dx + SLIDER_HALF) / (2 * SLIDER_HALF);
+        if (value <= 20 && position <= .805f) quietValues[value] = true;
+        if (dx == 0 && value != 13)
+            throw std::runtime_error("Music midpoint must select 13 percent");
+        if (dx == 62 && value != 20)
+            throw std::runtime_error("Music fine range must occupy 80 percent of the track");
+        previous = value;
+    }
+    mouse(WM_LBUTTONUP, SLIDER_HALF, SLIDER_Y, MUSIC_SLIDER_X);
+    if (playSaved(4) != 100 || !std::all_of(quietValues.begin(), quietValues.end(), [](bool seen) { return seen; }))
+        throw std::runtime_error("Music fine adjustment skipped a quiet percentage or lost the maximum");
+    for (int percent = 0; percent <= 100; ++percent) {
+        saveSetting(L"Audio", L"MusicPercent", percent);
+        loadPlaySettings(input);
+        const int thumb = thumbPosition(sliders[4], input.musicOffset);
+        mouse(WM_LBUTTONDOWN, thumb, SLIDER_Y, MUSIC_SLIDER_X);
+        mouse(WM_LBUTTONUP, thumb, SLIDER_Y, MUSIC_SLIDER_X);
+        if (playSaved(4) != percent || input.musicOffset != percent - DEFAULT_MUSIC_VOLUME)
+            throw std::runtime_error("Clicking a nonlinear music thumb changed its saved percentage");
+    }
+    mouse(WM_LBUTTONDOWN, musicDefault, SLIDER_Y, MUSIC_SLIDER_X);
+    mouse(WM_LBUTTONUP, musicDefault, SLIDER_Y, MUSIC_SLIDER_X);
 }
 
 static void smokeDisplay(HWND window, Gpu& gpu) {

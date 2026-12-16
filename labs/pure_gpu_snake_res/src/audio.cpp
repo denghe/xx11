@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <initializer_list>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <vector>
@@ -148,6 +149,12 @@ uint selectSounds(uint events) {
     else if (events & SOUND_TURN) events &= ~SOUND_MOVE;
     return events;
 }
+
+std::array<float, 2> panGains(float pan) {
+    pan = std::isfinite(pan) ? std::clamp(pan, -1.0f, 1.0f) : 0.0f;
+    // Equal power keeps a moving mono effect at a consistent stereo energy.
+    return {std::sqrt((1 - pan) * .5f), std::sqrt((1 + pan) * .5f)};
+}
 } // namespace
 
 struct Audio::Impl {
@@ -191,7 +198,7 @@ struct Audio::Impl {
         HRESULT hr = (apartment || com == RPC_E_CHANGED_MODE) ? XAudio2Create(&engine) : com;
         if (SUCCEEDED(hr)) hr = engine->CreateMasteringVoice(&master);
         if (SUCCEEDED(hr)) hr = master->SetVolume(silent ? 0.0f : 0.6f);
-        if (SUCCEEDED(hr)) hr = engine->CreateSubmixVoice(&effectsBus, 1, sampleRate);
+        if (SUCCEEDED(hr)) hr = engine->CreateSubmixVoice(&effectsBus, 2, sampleRate);
         WAVEFORMATEX format{};
         format.wFormatTag = WAVE_FORMAT_PCM;
         format.nChannels = 1;
@@ -266,9 +273,16 @@ void Audio::startMusic() {
     impl->musicQueued = true;
 }
 
-void Audio::play(uint events) {
+void Audio::play(uint events, float pan) {
+    SoundEvents sounds;
+    sounds.events = events;
+    std::fill(std::begin(sounds.pans), std::end(sounds.pans), pan);
+    play(sounds);
+}
+
+void Audio::play(const SoundEvents& sounds) {
     if (!impl->engine || impl->muted || !impl->volume) return;
-    events = selectSounds(events);
+    const uint events = selectSounds(sounds.events);
     for (uint i = 0; i < SOUND_COUNT; ++i) {
         if (!(events & (1u << i))) continue;
         for (auto* voice : impl->voices) {
@@ -280,7 +294,9 @@ void Audio::play(uint events) {
             buffer.Flags = XAUDIO2_END_OF_STREAM;
             buffer.AudioBytes = static_cast<UINT32>(samples.size() * sizeof(samples[0]));
             buffer.pAudioData = reinterpret_cast<const BYTE*>(samples.data());
-            if (FAILED(voice->SubmitSourceBuffer(&buffer)) || FAILED(voice->Start())) {
+            const auto gains = panGains(sounds.pans[i]);
+            if (FAILED(voice->SetOutputMatrix(impl->effectsBus, 1, 2, gains.data())) ||
+                FAILED(voice->SubmitSourceBuffer(&buffer)) || FAILED(voice->Start())) {
                 std::fputs("Sound playback failed; disabling audio.\n", stderr);
                 impl->release();
                 return;
@@ -328,6 +344,16 @@ void smokeAudio() {
             selectSounds(SOUND_LOST | SOUND_MOVE) == SOUND_LOST &&
             selectSounds(SOUND_TURN | SOUND_MOVE) == SOUND_TURN,
             "Overlapping sound priority failed");
+    for (float pan : {-2.0f, -1.0f, -.5f, 0.0f, .5f, 1.0f, 2.0f,
+                      std::numeric_limits<float>::quiet_NaN()}) {
+        const auto gains = panGains(pan);
+        require(std::isfinite(gains[0]) && std::isfinite(gains[1]) &&
+                std::abs(gains[0] * gains[0] + gains[1] * gains[1] - 1) < .001f,
+                "Stereo panning changed the effect energy or produced invalid gains");
+        if (pan <= -1) require(gains[0] == 1 && gains[1] == 0, "Left pan failed");
+        if (pan >= 1) require(gains[0] == 0 && gains[1] == 1, "Right pan failed");
+        if (!pan || !std::isfinite(pan)) require(gains[0] == gains[1], "Centered pan failed");
+    }
     if (audio.impl->engine) {
         float volume = 1;
         audio.impl->master->GetVolume(&volume);
@@ -360,6 +386,37 @@ void smokeAudio() {
                     std::abs(musicGain - std::min(percent, 100u) / 100.0f) < .001f && effectsGain == 1,
                     "Music volume range, effects independence or test isolation failed");
         }
+        // Stop processing so matrix updates are visible synchronously and
+        // short effects cannot finish before their routing is inspected.
+        audio.impl->engine->StopEngine();
+        for (float pan : {-1.0f, 1.0f, 0.0f}) {
+            audio.play(SOUND_APPLE, pan);
+            require(audio.impl->engine != nullptr, "Panned playback disabled audio");
+            float matrix[2]{};
+            audio.impl->voices[0]->GetOutputMatrix(audio.impl->effectsBus, 1, 2, matrix);
+            const auto expected = panGains(pan);
+            require(std::abs(matrix[0] - expected[0]) < .001f &&
+                    std::abs(matrix[1] - expected[1]) < .001f,
+                    "Source voice did not apply or reset its stereo pan");
+            audio.setMuted(true);
+            audio.setMuted(false);
+        }
+        SoundEvents separated;
+        separated.events = SOUND_APPLE | SOUND_RIPEN;
+        separated.pans[3] = -1;
+        separated.pans[6] = 1;
+        audio.play(separated);
+        require(audio.impl->engine != nullptr, "Independent event panning disabled audio");
+        for (uint i = 0; i < 2; ++i) {
+            float matrix[2]{};
+            audio.impl->voices[i]->GetOutputMatrix(audio.impl->effectsBus, 1, 2, matrix);
+            require(matrix[i] == 1 && matrix[1 - i] == 0,
+                    "Simultaneous effects did not retain independent pans");
+        }
+        audio.setMuted(true);
+        audio.setMuted(false);
+        audio.impl->submitted = 0;
+        require(SUCCEEDED(audio.impl->engine->StartEngine()), "Cannot restart audio processing");
         // A short excerpt exercises the production loop submission in a bounded
         // test. The full 32-second composition was checked above.
         audio.impl->music.resize(sampleRate / 10);
@@ -418,7 +475,7 @@ void smokeAudio() {
         require(audio.impl->submitted == submitted + 1, "Unmuting did not restore playback");
         audio.impl->master->GetVolume(&volume);
         require(volume == 0, "Unmuting a silent test enabled speakers");
-        std::puts("Audio smoke passed (12 effects, original music, continuous loop, independent volumes, mute/resume, silent output).");
+        std::puts("Audio smoke passed (12 effects, stereo panning, voice reuse, original music, continuous loop, independent volumes, mute/resume, silent output).");
     } else std::puts("Audio synthesis passed; output device unavailable, playback test skipped.");
 }
 

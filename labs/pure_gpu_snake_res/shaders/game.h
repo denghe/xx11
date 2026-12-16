@@ -18,11 +18,24 @@ static const uint INITIAL_LENGTH = 10, SHED_LENGTH = 25, SKIN_DELAY = 20;
 static const uint CELL_KIND_MASK = 0xf0000000u, APPLE_CELL = 0x10000000u;
 static const uint SKIN_CELL = 0x20000000u, ROTTEN_CELL = 0x30000000u;
 static const uint SKIN_ID_MASK = 0x0fff0000u;
-// Brightness tracks are logarithmic. Volume and speed tracks are linear.
+// Brightness is logarithmic; music reserves most of its track for quiet levels.
 static const int SLIDER_Y = 100, SLIDER_HALF = 104;
 static const int SCENE_SLIDER_X = 152, RIM_SLIDER_X = 396, SPEED_SLIDER_X = 640;
 static const int VOLUME_SLIDER_X = 884, MUSIC_SLIDER_X = 1128, DEFAULT_MUSIC_VOLUME = 40;
 static const int VOLUME_MIN = 0, VOLUME_MAX = 100, SPEED_MIN = 10, SPEED_MAX = 300;
+static const float MUSIC_FINE_MAX = 20.0f, MUSIC_FINE_TRACK = 0.8f;
+
+// Share forward and inverse music mappings between mouse input and drawing.
+inline float MusicSliderPosition(float percent) {
+    return percent <= MUSIC_FINE_MAX ? percent / MUSIC_FINE_MAX * MUSIC_FINE_TRACK :
+        MUSIC_FINE_TRACK + (percent - MUSIC_FINE_MAX) / (VOLUME_MAX - MUSIC_FINE_MAX) * (1 - MUSIC_FINE_TRACK);
+}
+
+inline float MusicSliderVolume(float position) {
+    return position <= MUSIC_FINE_TRACK ? position / MUSIC_FINE_TRACK * MUSIC_FINE_MAX :
+        MUSIC_FINE_MAX + (position - MUSIC_FINE_TRACK) / (1 - MUSIC_FINE_TRACK) * (VOLUME_MAX - MUSIC_FINE_MAX);
+}
+
 static const int BRIGHTNESS_MIN = 10, BRIGHTNESS_MAX = 1000;
 // The calibrated scene and rim each read 100% at the center of their track.
 static const int BASE_SCENE_PERCENT = 219, BASE_RIM_PERCENT = 20;
@@ -83,6 +96,7 @@ struct Game {
     uint redEaten;
     uint shedCount;
     uint soundEvents;
+    uint soundColumns[SOUND_COUNT]; // Last emitting column for each event in this dispatch.
 };
 
 #ifdef __cplusplus
@@ -92,9 +106,14 @@ struct GameState {
     uint cells[CELL_COUNT]; // Empty, live age, apple, solid skin or edible skin.
 };
 
+struct SoundEvents {
+    uint events = 0;
+    float pans[SOUND_COUNT]{};
+};
+
 static_assert(sizeof(Frame) == 17 * sizeof(uint));
-static_assert(sizeof(Game) == 17 * sizeof(uint));
-static_assert(sizeof(GameState) == (17 + CELL_COUNT) * sizeof(uint));
+static_assert(sizeof(Game) == (17 + SOUND_COUNT) * sizeof(uint));
+static_assert(sizeof(GameState) == (17 + SOUND_COUNT + CELL_COUNT) * sizeof(uint));
 } // namespace snake
 #else
 ConstantBuffer<Frame> frame : register(b0);

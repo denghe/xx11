@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include "game.h"
 
 namespace snake {
 
@@ -11,7 +12,9 @@ public:
     ~Audio();
     Audio(const Audio&) = delete;
     Audio& operator=(const Audio&) = delete;
-    void play(std::uint32_t events);
+    // Pan ranges from -1 (left) through 0 (center) to 1 (right).
+    void play(std::uint32_t events, float pan = 0);
+    void play(const SoundEvents& sounds);
     void setMuted(bool muted);
     void setVolume(std::uint32_t percent);
     void setMusicVolume(std::uint32_t percent);

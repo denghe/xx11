@@ -104,7 +104,7 @@ Python nor Pillow is required to build or play.
 | SCENE slider | Adjust the board, interface and all game elements except the snake's upper highlights. |
 | SNAKE RIM slider | Adjust only the upper highlights on the snake's head and body. |
 | VOLUME slider | Adjust sound effects from 0% to 100%. Changes apply while dragging and are saved on release. |
-| MUSIC slider | Adjust background music from 0% to 100%, independently of sound effects. The default is 40%. |
+| MUSIC slider | Adjust background music from 0% to 100%; the first 80% of the track covers 0% to 20% for fine adjustment. The default is 40%. |
 | SPEED slider | Adjust movement from 0.10x to 3.00x. Changes apply while dragging and are saved on release. |
 | P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
 | Esc | Exit |
@@ -134,9 +134,13 @@ original position leaves the file untouched. The next launch restores
 both percentages. Older `Brightness` and `RimBrightness` settings are
 converted to relative percentages within the slider range.
 
-The VOLUME and MUSIC tracks on the right each use a linear **0% to 100%**
-range. VOLUME starts at 100%, preserving the original sound effect level;
-MUSIC starts at 40%. The SPEED track in the center
+The VOLUME track on the right uses a linear **0% to 100%** range and starts
+at 100%, preserving the original sound effect level. MUSIC uses a nonlinear
+**0% to 100%** range: the first **80%** of the track covers **0% to 20%**,
+and the remaining **20%** covers **20% to 100%**. This reserves most of the
+travel for quiet music levels. The midpoint selects 13%; MUSIC still starts
+at 40%. Displayed and saved percentages remain the actual playback gain,
+so existing settings keep their volume. The SPEED track in the center
 uses a linear **0.10x to 3.00x** range in 0.01x increments, starting at 1.00x.
 The speed multiplier scales the existing score-based movement rate. It
 does not change sprite animation or audio pitch. Skin still ages once per
@@ -202,6 +206,17 @@ are no extra audio files or downloads. Attack and release envelopes soften
 the tones, and movement ticks use a lower volume than milestone effects.
 If no audio output is available, the game continues without sound.
 
+Effects route through a stereo submix with equal-power panning. The leftmost
+board column maps to -1, the center to 0 and the rightmost to +1, using
+`pan = 2 * column / (COLS - 1) - 1`. Movement, turns, eating and shedding
+capture the new head position; collisions use the impact column. Skin decay
+uses the decaying segment's position. Each event keeps its own position even
+when later simulation substeps move the snake again. Music stays centered.
+`Audio::play(events, pan)` also accepts an explicit floating-point pan, clamps
+it to [-1, 1] and centers non-finite values. `Audio::play(SoundEvents)` accepts
+an independent pan for each event. Reused voices receive a fresh pan before
+each effect starts.
+
 The VOLUME slider changes an effects submix; MUSIC changes the looping music
 voice. Neither changes the other channel or the system volume. Zero effect
 volume stops new effects from being queued; zero music volume silences the
@@ -212,11 +227,13 @@ events. The mute setting is stored as `Audio/Muted` in the same
 `%LOCALAPPDATA%\PureGpuSnakeRes\settings.ini` file as the display settings;
 starting the game does not create or rewrite the file.
 
-The GPU emits a fresh 32-bit sound event mask each dispatch. Two small
-readback buffers accompany the existing back-buffer slots. The CPU polls
+The GPU emits a fresh 32-bit sound event mask and twelve emitting columns
+each dispatch. Two 52-byte readback buffers accompany the existing
+back-buffer slots. The CPU polls
 completed copies and drains a slot before reusing it, without adding a
-fence wait or reading the board. The standalone benchmark leaves this
-event readback disabled.
+fence wait or reading the board. Repeated event types are coalesced using
+their latest emitting position, ordered by submission fence value. The
+standalone benchmark leaves this event readback disabled.
 
 The smoke test checks all twelve effect waveforms, all sixteen music bars,
 peak levels and loop endpoints. A short music excerpt tests repeated XAudio2
@@ -224,7 +241,9 @@ loop playback, independent channel gains and mute/resume while the mastering
 voice stays fixed at zero volume. Runs under `run_silent.py` also force
 zero output volume, since an isolated desktop shares the system audio
 endpoint. These checks never play through the speakers or change system
-volume. GPU tests check event timing and asynchronous delivery, and the
+volume. Stereo tests check left, center and right routing, equal power,
+independent effect positions and voice reuse. GPU tests check event timing,
+asynchronous position delivery and position retention across substeps. The
 display test checks the mute key, ignored repeats and saved preference.
 
 ## Capture an image
@@ -292,7 +311,7 @@ windowProc -> play -> Frame (17 x 32 bits) -> root constants at b0
    70 ms base tick. Each pass updates the grid, checks collisions and applies
    growth, shedding and decay before the next. Input edges are consumed
    only in the first pass. Sprite animation uses the independent visual clock.
-2. **Binding.** `Gpu::createState` creates one 2,180-byte buffer. The 68-byte
+2. **Binding.** `Gpu::createState` creates one 2,228-byte buffer. The 116-byte
    header and the 528 tagged cells each have a UAV and a matching SRV.
    `Gpu::createPipelines` declares one descriptor table with a two-descriptor
    UAV range and a seven-descriptor SRV range. Bind the heap, set the root
@@ -314,9 +333,10 @@ windowProc -> play -> Frame (17 x 32 bits) -> root constants at b0
    to `COMMON` after the command batch completes and promotes to UAV on its
    next compute access. A fence signaled after `Present` protects allocator
    reuse and final shutdown. Each back buffer has its own allocator.
-6. **Sound.** Interactive play copies only `Game::soundEvents` after drawing.
-   `Gpu::takeSoundEvents` reads completed four-byte copies and `Audio::play`
-   selects and submits the corresponding effect. Movement, collisions and
+6. **Sound.** Interactive play copies `Game::soundEvents` and its twelve
+   emitting columns after drawing. `Gpu::takeSoundEvents` reads completed
+   52-byte copies and maps the columns to pan values. `Audio::play`
+   selects and submits the corresponding panned effect. Movement, collisions and
    apple placement still run entirely in the compute shader.
 
 ## Trace the first apple
@@ -358,7 +378,7 @@ Three different synchronization mechanisms appear in this example.
 
 For a larger board, check two independent limits. A structured element
 can occupy at most 2,048 bytes. Separate views keep the header stride at
-68 bytes and the grid stride at 4 bytes. A group can contain at most 1,024 threads. To synchronize
+116 bytes and the grid stride at 4 bytes. A group can contain at most 1,024 threads. To synchronize
 multiple groups, split the phases into dispatches with resource barriers.
 
 ## Verify the GPU output

@@ -9,8 +9,15 @@ RWStructuredBuffer<uint> cells : register(u1);
 // dispatches and resource barriers between phases.
 groupshared uint oldAge[CELL_COUNT];
 groupshared uint operation, newHead, newLength;
-groupshared uint foodSeed, winner, spawnNeeded, skinId, skinSounds, anotherStep;
+groupshared uint foodSeed, winner, spawnNeeded, skinId, skinSoundCell, anotherStep;
 static const uint HOLD = 0, RESET = 1, MOVE = 2, GROW = 3, SHED = 4;
+
+// Capture the emitter now, before a later substep moves the head again.
+void EmitSound(uint events, uint cell) {
+    game[0].soundEvents |= events;
+    for (uint i = 0; i < SOUND_COUNT; ++i)
+        if (events & (1u << i)) game[0].soundColumns[i] = cell % COLS;
+}
 
 // The initial path bends twice. Each cell can derive its own position along
 // the path without a CPU upload or a list of segment coordinates.
@@ -28,7 +35,7 @@ uint InitialAge(uint cell) {
 void Decide(RWStructuredBuffer<Game> game, bool firstPass) {
     operation = HOLD;
     spawnNeeded = 0;
-    skinSounds = 0;
+    skinSoundCell = CELL_COUNT;
     anotherStep = 0;
     if (firstPass) game[0].soundEvents = 0;
     bool init = firstPass && (frame.actions & ACTION_INIT) != 0;
@@ -56,7 +63,7 @@ void Decide(RWStructuredBuffer<Game> game, bool firstPass) {
         game[0].lostMs = 0;
         game[0].redEaten = 0;
         game[0].shedCount = 0;
-        game[0].soundEvents = retry && !reset ? SOUND_START : reset ? SOUND_RESET : 0;
+        EmitSound(retry && !reset ? SOUND_START : reset ? SOUND_RESET : 0, game[0].head);
         operation = RESET;
         return;
     }
@@ -64,19 +71,19 @@ void Decide(RWStructuredBuffer<Game> game, bool firstPass) {
     if (blur) {
         if (mode == PLAYING) {
             game[0].mode = PAUSED;
-            game[0].soundEvents = SOUND_PAUSE;
+            EmitSound(SOUND_PAUSE, game[0].head);
         }
         return;
     }
     if (mode == PLAYING && space) {
         mode = PAUSED;
-        game[0].soundEvents = SOUND_PAUSE;
+        EmitSound(SOUND_PAUSE, game[0].head);
     } else if (mode == PAUSED && space) {
         mode = PLAYING;
-        game[0].soundEvents = SOUND_RESUME;
+        EmitSound(SOUND_RESUME, game[0].head);
     } else if (mode == READY && firstPass && (space || frame.direction != NONE)) {
         mode = PLAYING;
-        game[0].soundEvents = SOUND_START;
+        EmitSound(SOUND_START, game[0].head);
     }
     game[0].mode = mode;
     if (mode != PLAYING) return;
@@ -114,7 +121,8 @@ void Decide(RWStructuredBuffer<Game> game, bool firstPass) {
     if (any(next < 0) || any(next >= int2(COLS, ROWS))) {
         game[0].mode = LOST;
         game[0].lostMs = frame.timeMs;
-        game[0].soundEvents = SOUND_LOST;
+        game[0].soundEvents = 0;
+        EmitSound(SOUND_LOST, head);
         return;
     }
     newHead = next.y * COLS + next.x;
@@ -128,14 +136,15 @@ void Decide(RWStructuredBuffer<Game> game, bool firstPass) {
     if (liveBody || solidSkin) {
         game[0].mode = LOST;
         game[0].lostMs = frame.timeMs;
-        game[0].soundEvents = SOUND_LOST;
+        game[0].soundEvents = 0;
+        EmitSound(SOUND_LOST, newHead);
         return;
     }
 
     bool redApple = kind == APPLE_CELL;
     bool eat = redApple || kind == ROTTEN_CELL || (kind == SKIN_CELL && remaining <= 1);
-    game[0].soundEvents |= eat ? (redApple ? SOUND_APPLE : SOUND_EAT_SKIN) :
-        direction != game[0].direction ? SOUND_TURN : SOUND_MOVE;
+    EmitSound(eat ? (redApple ? SOUND_APPLE : SOUND_EAT_SKIN) :
+        direction != game[0].direction ? SOUND_TURN : SOUND_MOVE, newHead);
     operation = eat ? GROW : MOVE;
     newLength = game[0].length + uint(eat);
     if (newLength >= SHED_LENGTH) {
@@ -143,7 +152,7 @@ void Decide(RWStructuredBuffer<Game> game, bool firstPass) {
         newLength = INITIAL_LENGTH;
         game[0].shedCount += 1;
         skinId = (game[0].shedCount << 16) & SKIN_ID_MASK;
-        game[0].soundEvents |= SOUND_SHED;
+        EmitSound(SOUND_SHED, newHead);
     }
     game[0].head = newHead;
     game[0].direction = direction;
@@ -157,7 +166,7 @@ void Decide(RWStructuredBuffer<Game> game, bool firstPass) {
         if (redApple) {
             game[0].redEaten += 1;
             game[0].appleCount -= 1;
-            if (game[0].redEaten % 3 == 0) game[0].soundEvents |= SOUND_BONUS;
+            if (game[0].redEaten % 3 == 0) EmitSound(SOUND_BONUS, newHead);
         }
     }
     uint target = min(1 + game[0].redEaten / 3, CELL_COUNT);
@@ -192,7 +201,7 @@ void UpdateCell(uint cell) {
         uint kind = age & CELL_KIND_MASK;
         if (kind == SKIN_CELL) {
             uint remaining = (age >> 8) & 255u;
-            if (remaining == 1 && (age & 255u) == 1) InterlockedOr(skinSounds, SOUND_RIPEN);
+            if (remaining == 1 && (age & 255u) == 1) InterlockedMin(skinSoundCell, cell);
             age = remaining > 1 ? age - 256u : ROTTEN_CELL | (age & (SKIN_ID_MASK | 255u));
         } else if (kind == 0 && age > 0) {
             if (operation == MOVE) --age;
@@ -230,7 +239,7 @@ void UpdateCell(uint cell) {
         }
         GroupMemoryBarrierWithGroupSync();
     }
-    if (cell == 0 && skinSounds) game[0].soundEvents |= skinSounds;
+    if (cell == 0 && skinSoundCell < CELL_COUNT) EmitSound(SOUND_RIPEN, skinSoundCell);
 }
 
 [numthreads(CELL_COUNT, 1, 1)]

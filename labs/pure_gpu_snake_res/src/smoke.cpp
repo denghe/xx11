@@ -280,8 +280,12 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
             direction = NONE;
         }
         checkBoard(shot.state);
-        require(gpu.takeSoundEvents() == game.soundEvents,
+        const auto sounds = gpu.takeSoundEvents();
+        require(sounds.events == game.soundEvents,
                 "Asynchronous sound delivery lost, duplicated or invented an event");
+        for (uint i = 0; i < SOUND_COUNT; ++i) if (sounds.events & (1u << i))
+            require(std::abs(sounds.pans[i] - (2.0f * game.soundColumns[i] / (COLS - 1) - 1)) < .001f,
+                    "Asynchronous sound delivery detached an event from its position");
     };
     auto fixture = [](uint length, uint red) -> GameState {
         GameState state{};
@@ -309,6 +313,35 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         return std::count_if(std::begin(shot.state.cells), std::end(shot.state.cells),
                              [&](uint value) { return (value & CELL_KIND_MASK) == kind; });
     };
+
+    // Pause at each board extreme and its center to exercise the GPU-to-audio
+    // mapping without requiring movement or a CPU readback of the board in play.
+    for (uint column : {0u, START_X, COLS - 1}) {
+        auto state = fixture(INITIAL_LENGTH, 0);
+        state.header.head = 8 * COLS + column;
+        load(state);
+        gpu.takeSoundEvents();
+        gpu.submit({0, NONE, ACTION_SPACE, 0, clock}, &shot);
+        const auto sounds = gpu.takeSoundEvents();
+        require(sounds.events == SOUND_PAUSE && game.soundColumns[8] == column &&
+                std::abs(sounds.pans[8] - (2.0f * column / (COLS - 1) - 1)) < .001f,
+                "Board position did not map to left, center or right pan");
+    }
+
+    // Both back-buffer orders must retain the newer position when repeated
+    // move events are collected together, even if slots are visited backwards.
+    for (uint trial = 0; trial < 2; ++trial) {
+        load(fixture(INITIAL_LENGTH, 20));
+        Frame fast{50, NONE, 0, 0, clock};
+        fast.speedOffset = 200;
+        gpu.submit(fast);
+        gpu.submit(fast, &shot);
+        const auto sounds = gpu.takeSoundEvents();
+        require(sounds.events == SOUND_MOVE &&
+                std::abs(sounds.pans[1] - (2.0f * (game.head % COLS) / (COLS - 1) - 1)) < .001f &&
+                !gpu.takeSoundEvents().events,
+                "Coalesced sound position did not come from the latest submission");
+    }
 
     for (uint red : {0u, 1u, 2u, 4u, 5u, 8u}) {
         feed(fixture(INITIAL_LENGTH, red));
@@ -364,6 +397,8 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
             (shot.state.cells[8 * COLS + 1] & CELL_KIND_MASK) == ROTTEN_CELL,
             "The tail must start rotting after 20 movements");
     require(game.soundEvents == (SOUND_MOVE | SOUND_RIPEN), "First decay sound missing");
+    require(game.soundColumns[6] == 1 && game.soundColumns[1] == game.head % COLS,
+            "Skin decay and movement lost their independent emitter positions");
     step();
     require(countKind(SKIN_CELL) == 13 && countKind(ROTTEN_CELL) == 2,
             "Exactly one additional segment must rot per movement");
@@ -494,6 +529,10 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
             game.length == INITIAL_LENGTH && game.shedCount == 1 && countKind(SKIN_CELL) == 15 &&
             ((shot.state.cells[8 * COLS + 1] >> 8) & 255) == SKIN_DELAY &&
             (game.soundEvents & SOUND_SHED), "Fast substeps skipped growth, shedding or skin aging");
+    require(game.soundColumns[3] == (fastShed.header.head + 1) % COLS &&
+            game.soundColumns[5] == game.soundColumns[3] &&
+            game.soundColumns[1] == game.head % COLS,
+            "Later substeps moved the earlier eating or shedding sound");
     std::puts("Speed passed (0.10x to 3.00x, fractional time, three substeps, queued turns, pause, collisions, shedding).");
 }
 
@@ -520,7 +559,7 @@ void smokeTest(Gpu& gpu, bool capture) {
 
     // Check startup in the actual output format, then capture portable SDR images.
     gpu.submit({0, NONE, ACTION_INIT, 1234, 0}, &shot);
-    require(!game.soundEvents && !gpu.takeSoundEvents(), "Startup should not play a game event");
+    require(!game.soundEvents && !gpu.takeSoundEvents().events, "Startup should not play a game event");
     require(gpu.hdrStatus() != HDR_OFF, "HDR should start enabled when supported");
     if (gpu.hdrStatus() == HDR_ON) {
         checkHdr(gpu, shot, capture);
@@ -602,11 +641,11 @@ void smokeTest(Gpu& gpu, bool capture) {
 
     gpu.takeSoundEvents();
     advance(1, NONE, ACTION_SPACE);
-    require(game.soundEvents == SOUND_START && gpu.takeSoundEvents() == SOUND_START, "Start sound missing");
+    require(game.soundEvents == SOUND_START && gpu.takeSoundEvents().events == SOUND_START, "Start sound missing");
     advance(2, LEFT);
     require(game.mode == PLAYING && game.head == cell(17, 7) && shot.state.cells[cell(9, 9)] == 0,
             "First tick or reverse rejection");
-    require(game.soundEvents == SOUND_MOVE && gpu.takeSoundEvents() == SOUND_MOVE,
+    require(game.soundEvents == SOUND_MOVE && gpu.takeSoundEvents().events == SOUND_MOVE,
             "Moving or rejecting a reverse produced the wrong sound");
     advance(12);
     require(game.head == cell(21, 7) && game.length == 11 && game.score == 1 && game.best == 1,
@@ -621,17 +660,17 @@ void smokeTest(Gpu& gpu, bool capture) {
     gpu.takeSoundEvents();
     advance(5, NONE, ACTION_SPACE);
     require(game.mode == PAUSED && game.head == cell(21, 7), "Pause did not freeze movement");
-    require(!game.soundEvents && gpu.takeSoundEvents() == SOUND_PAUSE, "Pause sound repeated or missing");
+    require(!game.soundEvents && gpu.takeSoundEvents().events == SOUND_PAUSE, "Pause sound repeated or missing");
     checkImage(shot, "paused.ppm", capture);
     advance(1, NONE, ACTION_SPACE);
     require(game.mode == PLAYING, "Resume");
-    require(game.soundEvents == SOUND_RESUME && gpu.takeSoundEvents() == SOUND_RESUME, "Resume sound missing");
+    require(game.soundEvents == SOUND_RESUME && gpu.takeSoundEvents().events == SOUND_RESUME, "Resume sound missing");
     advance(4, NONE, ACTION_BLUR);
     require(game.mode == PAUSED && game.head == cell(21, 7), "Focus loss");
-    require(!game.soundEvents && gpu.takeSoundEvents() == SOUND_PAUSE, "Focus loss sound missing or repeated");
+    require(!game.soundEvents && gpu.takeSoundEvents().events == SOUND_PAUSE, "Focus loss sound missing or repeated");
     advance(1, NONE, ACTION_RESET);
     require(game.mode == READY && game.score == 0 && game.best == 1, "Reset and high score");
-    require(game.soundEvents == SOUND_RESET && gpu.takeSoundEvents() == SOUND_RESET, "Reset sound missing");
+    require(game.soundEvents == SOUND_RESET && gpu.takeSoundEvents().events == SOUND_RESET, "Reset sound missing");
 
     // Both turns arrive before the first 150 ms tick. They must execute in order.
     advance(1, UP);
@@ -651,10 +690,10 @@ void smokeTest(Gpu& gpu, bool capture) {
     gpu.takeSoundEvents();
     advance(24, UP);
     require(game.mode == LOST, "Wall collision");
-    require(game.soundEvents == SOUND_LOST && gpu.takeSoundEvents() == (SOUND_TURN | SOUND_MOVE | SOUND_LOST),
+    require(game.soundEvents == SOUND_LOST && gpu.takeSoundEvents().events == (SOUND_TURN | SOUND_MOVE | SOUND_LOST),
             "Wall collision sound missing");
     advance(1);
-    require(!game.soundEvents && !gpu.takeSoundEvents(), "Loss sound repeated on an idle frame");
+    require(!game.soundEvents && !gpu.takeSoundEvents().events, "Loss sound repeated on an idle frame");
 
     // Approach the initial bend from above just as the tail vacates that cell.
     advance(1, NONE, ACTION_RESET);

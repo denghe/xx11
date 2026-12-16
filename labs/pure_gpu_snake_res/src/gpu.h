@@ -16,7 +16,7 @@ using Microsoft::WRL::ComPtr;
 bool verifyTestDesktop();
 std::filesystem::path executablePath();
 
-// Only smoke tests request a board snapshot. Play reads only sound event bits.
+// Only smoke tests request a board snapshot. Play reads sound events and columns.
 struct Snapshot {
     GameState state;
     std::vector<uint> rgba;
@@ -35,7 +35,9 @@ public:
     void checkDiagnostics();
     void benchmark();
     void enableSoundEvents();
-    uint takeSoundEvents();
+#ifndef SNAKE_RES_BASELINE
+    SoundEvents takeSoundEvents();
+#endif
 
 private:
     friend void smokeTest(Gpu& gpu, bool capture);
@@ -72,7 +74,10 @@ private:
     ComPtr<ID3D12GraphicsCommandList> commands;
     ComPtr<ID3D12Fence> fence;
     UINT64 submitted = 0;
-    uint pendingSounds = 0;
+#ifndef SNAKE_RES_BASELINE
+    SoundEvents pendingSounds;
+    UINT64 pendingSoundTimes[SOUND_COUNT]{};
+#endif
 
     // Allocated only by --benchmark.
     ComPtr<ID3D12QueryHeap> timestamps;

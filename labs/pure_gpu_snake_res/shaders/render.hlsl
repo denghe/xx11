@@ -270,7 +270,8 @@ float3 PlaySlider(float2 p, float3 bg, uint kind) {
     if (speed ? Text(p - float2(SLIDER_HALF - 60, -24), 2, multiplier) :
                 Text(p - float2(SLIDER_HALF - 48, -24), 2, percent)) return Ui(accent, 300);
     float minimum = speed ? SPEED_MIN : VOLUME_MIN, maximum = speed ? SPEED_MAX : VOLUME_MAX;
-    return SliderTrack(p, bg, accent, SLIDER_HALF * (2 * (value - minimum) / (maximum - minimum) - 1));
+    float position = music ? MusicSliderPosition(float(value)) : (value - minimum) / (maximum - minimum);
+    return SliderTrack(p, bg, accent, SLIDER_HALF * (2 * position - 1));
 }
 
 float3 BrightnessSlider(float2 p, float3 bg, bool rim) {
