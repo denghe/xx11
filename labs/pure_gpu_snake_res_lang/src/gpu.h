@@ -15,6 +15,7 @@ using Microsoft::WRL::ComPtr;
 
 #ifndef SNAKE_RES_BASELINE
 GameState lightingScene();
+GameState appleLightScene();
 #endif
 bool verifyTestDesktop();
 std::filesystem::path executablePath();

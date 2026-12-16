@@ -129,7 +129,7 @@ Python nor Pillow is required to build or play.
 | H | Toggle HDR output for the game (on by default when available). The pause panel shows On, Off or N/A. |
 | M | Mute or unmute music and sound effects together. The pause panel shows Sound On or Off. |
 | Brightness slider | Adjust the board, interface and all game elements except the snake's upper highlights. |
-| Apple glow slider | Adjust the halo radius for apples and edible skin. |
+| Apple glow slider | Adjust the radius of both halos and reflected light from apples and edible skin. |
 | Effects volume slider | Adjust sound effects from 0% to 100%. Changes apply while dragging and are saved on release. |
 | Music volume slider | Adjust background music from 0% to 100%; the first 80% of the track covers 0% to 20% for fine adjustment. The default is 40%. |
 | Speed slider | Adjust movement from 0.10x to 3.00x. Changes apply while dragging and are saved on release. |
@@ -176,11 +176,43 @@ art use the same hash. Straight and corner body frames share silhouettes.
 After each simulation step the GPU bins nearby emitters per cell. The
 pixel shader composes the local fields for the current pose, including
 the pause preview. Apples use a two-pixel edge, a twelve-pixel inner glow
-and a soft skirt. Higher tiers emphasize the inner light. Hue blends
-across neighboring apples while the strongest contribution controls
-brightness. Edible skin uses the white apple curve over the union of
-its fields. The live snake uses the nearest contour and its path color.
-SDR bounds the encoded glow separately from HDR's linear scRGB response.
+and a soft skirt. Higher tiers emphasize the inner light. Each apple
+adds its weighted color and scalar energy. Edible skin contributes once
+using a smooth union of contour distances. The halo response divides
+the combined color by 1 + k times total energy, with k = 1.38 for linear
+scRGB and k = 1.65 for encoded SDR. This bounds the result even when a
+large number of apples overlap. The live snake and pause preview use
+a smooth union with a blend width that tapers at the outer boundary.
+Colors of neighboring coils blend by squared distance falloff.
+
+### Reflected apple light
+
+Each apple casts its tier color onto the board, foliage, edible skin
+and live snake. The pixel shader reuses the current animated sprite
+distance and the Apple glow radius. The light pulses with the fruit.
+Setting the radius to zero disables apple reflections and food halos.
+
+The emitter hue has a neutral component and a target relative luminance
+of 0.070 plus 0.055 per tier. This keeps blue above green and red above
+orange at equal distance. The shader averages the incident colors with
+distance and tier weights. The combined coverage is one minus the product
+of the uncovered fractions. This varies smoothly across a dense group. Material-specific
+responses preserve the snake rim, eyes and highlights. Apple reflections
+remain independent of the Snake glow control. No additional texture,
+render pass or save data is needed.
+
+### Edible skin lighting and tree exposure
+
+The union of edible skin fields emits one pulsing white light. It uses
+the white apple falloff on the board, with a stronger reflection on tree
+foliage and live scales. The smoothly merged contour controls intensity, even
+where multiple strips run alongside each other. Nearby apple light reduces
+the white contribution. The shell keeps its own pearl shading and never
+lights itself. Solid skin emits no light.
+
+The tree uses a 600-nit material white before HDR scene scaling. SDR
+lifts the painted midtones while preserving the darkest and brightest
+endpoints. Both adjustments precede reflected light.
 
 ### Reflected prism light
 
@@ -595,6 +627,77 @@ The optional `--capture` flag writes `ready.ppm`, `playing.ppm`, `paused.ppm`,
 directory beside the executable. The test enables the D3D12 debug layer
 when available.
 
+The halo regression scene captures the unevenly spaced white apples,
+the mixed cluster and a shell near apples. With `--smoke --capture`,
+`halo-scene.ppm` holds the SDR render and `halo-hdr-preview.png` holds
+the tone-mapped HDR render when available. Tests compare a three-way
+junction with two nearby samples in the original back buffer.
+
+## Smooth halo GPU comparison
+
+Both Release builds used the same `--benchmark-glow` scenes on an AMD
+Radeon RX 9070. The baseline selected the largest halo contribution per
+pixel. The new version blends the contributions and compresses their
+combined energy. The play scene uses the opening board. The apple scene
+contains all six tiers, the light scene includes a level 50 snake by the
+tree, and mixed includes a 90-segment level 50 coil, 88 edible segments
+and 104 apples.
+
+Six paired runs alternated launch order. Each case discarded 256 warmup
+frames and measured 768 frames per run. The numbers are medians of the
+six per-run medians and P95s in microseconds. D3D12 timestamps include
+simulation and rendering and exclude Present. Short frame timings are
+sensitive to GPU clock variation.
+
+| Scene | Mode | Resolution | Before | Smooth | Change | Before P95 | Smooth P95 |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| play | HDR | 1280x800 | 45.58 | 46.34 | +1.7% | 49.92 | 50.26 |
+| mixed | HDR | 1280x800 | 157.38 | 170.58 | +8.4% | 163.68 | 177.32 |
+| light | HDR | 1280x800 | 62.58 | 64.84 | +3.6% | 63.42 | 65.72 |
+| apple | HDR | 1280x800 | 54.10 | 55.38 | +2.4% | 54.50 | 55.78 |
+| play | HDR | 3840x2160 | 251.38 | 253.58 | +0.9% | 272.98 | 274.06 |
+| mixed | HDR | 3840x2160 | 602.04 | 613.48 | +1.9% | 762.44 | 746.94 |
+| light | HDR | 3840x2160 | 190.26 | 190.98 | +0.4% | 202.24 | 194.78 |
+| apple | HDR | 3840x2160 | 170.38 | 165.32 | -3.0% | 187.98 | 171.60 |
+| play | SDR | 1280x800 | 36.00 | 31.60 | -12.2% | 39.96 | 34.46 |
+| mixed | SDR | 1280x800 | 123.54 | 119.38 | -3.4% | 128.98 | 126.12 |
+| light | SDR | 1280x800 | 55.34 | 54.26 | -2.0% | 57.20 | 57.52 |
+| apple | SDR | 1280x800 | 54.18 | 54.26 | +0.1% | 56.12 | 56.10 |
+| play | SDR | 3840x2160 | 250.44 | 270.98 | +8.2% | 272.30 | 288.28 |
+| mixed | SDR | 3840x2160 | 552.82 | 623.36 | +12.8% | 632.24 | 738.52 |
+| light | SDR | 3840x2160 | 199.98 | 216.72 | +8.4% | 203.46 | 222.88 |
+| apple | SDR | 3840x2160 | 176.14 | 184.22 | +4.6% | 179.66 | 187.68 |
+
+## Apple lighting GPU comparison
+
+The Release `--benchmark-glow` run adds the apple scene with six tiers
+beside a live snake, a row of edible skin and a tree. Both builds used
+the same harness, the previous distance fields and the prism lighting.
+The other three scenes are described below. Six paired runs alternated
+launch order on the Radeon RX 9070. Each case timed 768 frames after
+256 warmup frames per run. D3D12 timestamps cover simulation through
+drawing and exclude Present. The entries are medians across runs in
+microseconds. Launch-to-launch variation is particularly large for
+short SDR frames, so small differences can be noise.
+
+| Scene | Mode | Resolution | Before | With apple light | Change | Before P95 | With apple light P95 |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| play | HDR | 1280x800 | 44.74 | 45.14 | +0.9% | 48.92 | 49.26 |
+| mixed | HDR | 1280x800 | 145.94 | 153.96 | +5.5% | 151.16 | 161.02 |
+| light | HDR | 1280x800 | 61.46 | 61.92 | +0.7% | 62.20 | 63.06 |
+| apple | HDR | 1280x800 | 52.24 | 53.82 | +3.0% | 52.62 | 54.24 |
+| play | HDR | 3840x2160 | 241.90 | 248.68 | +2.8% | 263.58 | 268.76 |
+| mixed | HDR | 3840x2160 | 536.34 | 609.34 | +13.6% | 645.76 | 732.92 |
+| light | HDR | 3840x2160 | 181.82 | 189.68 | +4.3% | 186.40 | 197.08 |
+| apple | HDR | 3840x2160 | 151.48 | 167.40 | +10.5% | 154.10 | 173.16 |
+| play | SDR | 1280x800 | 28.30 | 32.24 | +13.9% | 30.98 | 35.52 |
+| mixed | SDR | 1280x800 | 97.36 | 113.76 | +16.8% | 100.72 | 118.96 |
+| light | SDR | 1280x800 | 46.44 | 51.62 | +11.2% | 48.24 | 54.64 |
+| apple | SDR | 1280x800 | 44.58 | 50.84 | +14.0% | 46.58 | 54.04 |
+| play | SDR | 3840x2160 | 213.58 | 250.66 | +17.4% | 230.16 | 273.00 |
+| mixed | SDR | 3840x2160 | 524.26 | 569.16 | +8.6% | 561.96 | 670.76 |
+| light | SDR | 3840x2160 | 202.90 | 199.52 | -1.7% | 208.82 | 204.48 |
+| apple | SDR | 3840x2160 | 169.14 | 172.68 | +2.1% | 172.30 | 176.98 |
 
 ## Reflected light GPU comparison
 

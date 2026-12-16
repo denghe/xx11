@@ -136,6 +136,39 @@ static void checkHdrJxr(const Snapshot& shot, const std::filesystem::path& path)
     std::printf("Lossless FP16 JXR verified: %ls\n", path.c_str());
 }
 
+// The skin runs between the tree on the right and the live snake below.
+static GameState skinLightScene() {
+    auto scene = appleLightScene();
+    for (uint x = 7; x <= 19; ++x) {
+        scene.cells[7 * COLS + x] = scene.cells[6 * COLS + x];
+        scene.cells[6 * COLS + x] = 0;
+    }
+    scene.cells[0] = APPLE_CELL;
+    scene.header.appleCount = 1;
+    return scene;
+}
+
+// Reproduce the uneven spacing of the white orchard and the mixed-color
+// group near the tree, including overlap with a broken edible strip.
+static GameState haloScene() {
+    auto scene = lightingScene();
+    auto& g = scene.header;
+    g.shedCount = 3;
+    g.appleCount = 0;
+    for (auto& cell : scene.cells) if ((cell & CELL_KIND_MASK) == APPLE_CELL) cell = 0;
+    auto fruit = [&](uint x, uint y, uint tier = WHITE) {
+        scene.cells[y * COLS + x] = APPLE_CELL | tier;
+        ++g.appleCount;
+    };
+    fruit(3, 0); fruit(4, 0); fruit(6, 1); fruit(10, 1, GREEN);
+    fruit(3, 3); fruit(6, 4); fruit(7, 5); fruit(11, 5);
+    fruit(1, 6); fruit(5, 6); fruit(4, 7); fruit(1, 8); fruit(3, 8); fruit(1, 9);
+    fruit(21, 6); fruit(22, 6, GREEN); fruit(23, 6, BLUE); fruit(24, 6);
+    fruit(22, 7, BLUE); fruit(24, 7, GREEN); fruit(23, 8, PURPLE);
+    fruit(11, 11); fruit(13, 11); fruit(16, 10); fruit(18, 11, GREEN);
+    return scene;
+}
+
 static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture,
                      const std::function<void(const GameState&)>& restore) {
     using DirectX::PackedVector::XMConvertHalfToFloat;
@@ -236,6 +269,43 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture,
             std::printf("HDR cluster %d%% level %u: fruit %.1f, gap %.1f nits\n", radius, level, fruit, gap);
         }
     }
+    // Keep position, animation and materials fixed while changing only the tier.
+    auto lampScene = appleLightScene();
+    for (auto& value : lampScene.cells)
+        if ((value & CELL_KIND_MASK) == APPLE_CELL) value = 0;
+    lampScene.header.appleCount = 1;
+    Frame lamp{0, NONE, 0, 0, 500};
+    float lastSkin = 0, lastBody = 0;
+    for (uint tier = WHITE; tier <= RED; ++tier) {
+        lampScene.cells[7 * COLS + 15] = APPLE_CELL | tier;
+        restore(lampScene);
+        gpu.submit(lamp, &shot);
+        float skin = nits(604, 352), body = nits(604, 421);
+        std::printf("HDR reflected tier %u: skin %.2f, body %.2f nits\n", tier, skin, body);
+        require(skin > lastSkin && body > lastBody, "Higher tiers must cast stronger light on skin and scales");
+        lastSkin = skin;
+        lastBody = body;
+    }
+    auto shellScene = skinLightScene();
+    restore(shellScene);
+    Frame pearl{0, NONE, 0, 0, 500};
+    pearl.glowOffset = -100;
+    gpu.submit(pearl, &shot);
+    const float unlitLeaf = nits(784, 380), unlitScale = nits(604, 421), unlitTile = nits(604, 332);
+    const float shellBody = nits(604, 380);
+    pearl.glowOffset = 0;
+    gpu.submit(pearl, &shot);
+    const float litLeaf = nits(784, 380), litScale = nits(604, 421), litTile = nits(604, 332);
+    std::printf("HDR shell light: foliage %.2f -> %.2f, scales %.2f -> %.2f, tile %.2f -> %.2f nits\n",
+                unlitLeaf, litLeaf, unlitScale, litScale, unlitTile, litTile);
+    require(litLeaf > unlitLeaf && litScale > unlitScale && litTile > unlitTile &&
+            shellBody == nits(604, 380), "HDR shell lighting missed a surface or lit itself");
+    for (uint x = 7; x <= 19; ++x)
+        if (x != 15) shellScene.cells[7 * COLS + x] = 0;
+    restore(shellScene);
+    gpu.submit(pearl, &shot);
+    require(std::abs(litScale - nits(604, 421)) < 0.1f && std::abs(litTile - nits(604, 332)) < 0.1f,
+            "HDR adjacent shell lights accumulated");
     auto skinPair = original;
     const uint skinCell = 12 * COLS + 6;
     skinPair.cells[skinCell] = ROTTEN_CELL | 1u;
@@ -286,6 +356,18 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture,
             require(lit[i] > dark[i] && lit[i] < 220, "HDR light missing or excessive");
         }
         require(lit[3] == dark[3], "Lighting changed apple exposure");
+    }
+    restore(haloScene());
+    gpu.submit({0, NONE, 0, 0, 500}, &shot);
+    // The old maximum produced a sharp trough at this three-way junction.
+    const float shoulders = 0.5f * (nits(214, 189) + nits(226, 189));
+    std::printf("HDR halo junction: %.3f nits, surrounding mean %.3f\n", nits(220, 189), shoulders);
+    require(shoulders > 1 && nits(220, 189) > 0.85f * shoulders, "Sharp HDR apple halo boundary");
+    if (capture) {
+        auto png = encodeScreenshot(shot.rgba16f.data(), CANVAS_W, CANVAS_H, CANVAS_W * 8, true, false);
+        std::ofstream file("halo-hdr-preview.png", std::ios::binary);
+        file.write(reinterpret_cast<const char*>(png.sdrPng.data()), png.sdrPng.size());
+        require(file.good(), "Cannot save tone-mapped halo capture");
     }
     restore(original);
 
@@ -623,6 +705,13 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
                 "Dense SDR halos must stay below half the white apple center intensity");
     }
 
+    load(haloScene());
+    gpu.submit({0, NONE, 0, 0, 500}, &shot);
+    checkImage(shot, "halo-scene.ppm", capture);
+    auto redAt = [&](uint x) { return shot.rgba[189 * CANVAS_W + x] & 255; };
+    require(redAt(220) > 6 && 200 * redAt(220) > 85 * (redAt(214) + redAt(226)),
+            "Sharp SDR apple halo boundary");
+
     auto pairGlow = fixture(INITIAL_LENGTH, 0);
     pairGlow.cells[0] = 0;
     pairGlow.cells[4 * COLS + 7] = APPLE_CELL | RED;
@@ -714,6 +803,44 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
                 "Prism glow brightness or radius did not follow level");
     }
     std::puts("Prismatic evolution passed (flow, freeze, wrap, independent halo).");
+    load(skinLightScene());
+    Frame pearlFrame{0, NONE, 0, 0, 500};
+    gpu.submit(pearlFrame, &shot);
+    checkImage(shot, "pearl-light.ppm", capture);
+    auto shellProbes = [&] {
+        auto pixel = [&](uint x, uint y) { return shot.rgba[y * CANVAS_W + x] & 255; };
+        return std::array{pixel(784, 380), pixel(604, 421), pixel(604, 332), pixel(604, 380)};
+    };
+    const auto litShell = shellProbes();
+    pearlFrame.glowOffset = -100;
+    gpu.submit(pearlFrame, &shot);
+    const auto darkShell = shellProbes();
+    require(litShell[0] > darkShell[0] && litShell[1] > darkShell[1] && litShell[2] > darkShell[2] &&
+            litShell[3] == darkShell[3], "SDR shell reflection missed a surface or brightened its source");
+    pearlFrame.glowOffset = 0;
+    pearlFrame.timeMs = 1500;
+    gpu.submit(pearlFrame, &shot);
+    require(shellProbes()[1] < litShell[1], "SDR shell reflection did not pulse");
+    load(appleLightScene());
+    Frame orchardFrame{0, NONE, 0, 0, 500};
+    gpu.submit(orchardFrame, &shot);
+    checkImage(shot, "apple-reflection.ppm", capture);
+    auto orchardSamples = [&] {
+        auto pixel = [&](uint x, uint y) { return shot.rgba[y * CANVAS_W + x]; };
+        return std::array{pixel(784, 380), pixel(604, 352), pixel(604, 421),
+                          pixel(604, 380), pixel(604, 190)};
+    };
+    auto lampsOn = orchardSamples();
+    orchardFrame.glowOffset = -100;
+    gpu.submit(orchardFrame, &shot);
+    auto lampsOff = orchardSamples();
+    for (uint i = 0; i < lampsOn.size(); ++i)
+        require((lampsOn[i] != lampsOff[i]) == (i < 3),
+                "Apple light missed foliage, skin or scales, or leaked onto a pickup or distant tile");
+    orchardFrame.glowOffset = 0;
+    orchardFrame.timeMs += 1000;
+    gpu.submit(orchardFrame, &shot);
+    require(orchardSamples()[2] != lampsOn[2], "Apple reflection did not pulse");
     load(lightingScene());
     Frame lightFrame{0, NONE, 0, 0, 1000};
     gpu.submit(lightFrame, &shot);

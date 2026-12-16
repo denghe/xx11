@@ -620,6 +620,28 @@ SoundEvents Gpu::takeSoundEvents() {
 
 #ifndef SNAKE_RES_BASELINE
 // Shared by the image checks and GPU timing replay.
+GameState appleLightScene() {
+    GameState scene{};
+    auto& g = scene.header;
+    g.mode = PLAYING;
+    g.direction = RIGHT;
+    g.eatenCell = CELL_COUNT;
+    g.treeCenter = 7 * COLS + 21;
+    for (uint y = 6; y <= 8; ++y)
+        for (uint x = 20; x <= 22; ++x) scene.cells[y * COLS + x] = TREE_CELL;
+    for (uint x = 7; x <= 19; ++x) {
+        g.head = 8 * COLS + x;
+        scene.cells[g.head] = ++g.length;
+        uint links = (x > 7 ? 1u << LEFT : 0) | (x < 19 ? 1u << RIGHT : 0);
+        scene.cells[6 * COLS + x] = ROTTEN_CELL | (links << LINK_SHIFT) | (x - 6);
+    }
+    for (uint tier = WHITE; tier <= RED; ++tier) {
+        scene.cells[7 * COLS + 9 + 2 * tier] = APPLE_CELL | tier;
+        ++g.appleCount;
+    }
+    return scene;
+}
+
 GameState lightingScene() {
     GameState scene{};
     auto& g = scene.header;
@@ -655,6 +677,7 @@ void Gpu::benchmark(bool glow) {
                      D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE);
     auto measure = [&](uint w, uint h, bool toggleHdr, uint sceneIndex = 0) {
 #ifndef SNAKE_RES_BASELINE
+        if (sceneIndex == 3) restoreState(appleLightScene());
         if (sceneIndex == 2) restoreState(lightingScene());
         if (sceneIndex == 1) {
             // A folded level-50 snake, four edible strips and all six apple colors.
@@ -714,16 +737,16 @@ void Gpu::benchmark(bool glow) {
             timings->Unmap(0, &noWrites);
         }
         std::sort(us.begin(), us.end());
-        if (glow) std::printf("%s ", sceneIndex == 2 ? "light" : sceneIndex ? "mixed" : "play");
+        if (glow) std::printf("%s ", sceneIndex == 3 ? "apple" : sceneIndex == 2 ? "light" : sceneIndex ? "mixed" : "play");
         std::printf("%s %ux%u samples=%zu GPU_us median=%.3f p95=%.3f\n",
                     hdr == HDR_ON ? "HDR" : "SDR", width, height, us.size(),
                     us[us.size()/2], us[us.size()*95/100]);
     };
     auto run = [&](bool toggle) {
         measure(0, 0, toggle);
-        if (glow) for (uint i : {1u, 2u}) measure(0, 0, false, i);
+        if (glow) for (uint i : {1u, 2u, 3u}) measure(0, 0, false, i);
         measure(3840, 2160, false);
-        if (glow) for (uint i : {1u, 2u}) measure(3840, 2160, false, i);
+        if (glow) for (uint i : {1u, 2u, 3u}) measure(3840, 2160, false, i);
     };
     run(false);
     if (hdr == HDR_ON) {

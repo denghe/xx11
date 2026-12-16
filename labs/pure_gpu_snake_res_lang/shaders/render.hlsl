@@ -242,7 +242,7 @@ float PathPosition(uint cell, uint age, float2 local) {
     return position;
 }
 
-float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, float3 bg, inout bool isRim, bool preview = false) {
+float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, float3 bg, inout bool isRim, float3 foodLight, bool preview = false) {
     uint count = preview ? INITIAL_LENGTH : game[0].length;
     float2 upright = local;
     bool head = preview ? age == count : cell == game[0].head;
@@ -315,7 +315,13 @@ float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, f
     }
     float white = head ? 430 : lerp(300, 410, t);
     white = lerp(white, 960, flash);
-    return lerp(bg, Palette(color, lerp(white, 700, max(mask.g, mask.b))), art.a);
+    float3 body = Palette(color, lerp(white, 700, max(mask.g, mask.b)));
+    // Preserve eyes, glints, the calibrated rim and the evolution sweep.
+    if (mask.a > 0) {
+        float3 headroom = frame.hdr == HDR_ON ? 0.36 : 0.56 * saturate(1 - 0.60 * body);
+        body += foodLight * headroom * (1 - flash);
+    }
+    return lerp(bg, body, art.a);
 }
 
 // Anchor the mottling to board pixels so it crosses joints without crawling.
@@ -403,12 +409,36 @@ float FieldDistance(uint slot, float2 delta) {
     return fields.SampleLevel(glyphSampler, uv / FIELD_SIZE, 0) * (65535.0 / 256) - 20;
 }
 
-float3 PrismGlow(float distance, float width, float path, float pulse, uint level, bool preview) {
+// Smooth union of bounded distances. Shrinking the blend near the limit
+// gives a sample entering or leaving a tile list exactly zero influence.
+float SmoothContour(float a, float b, float limit, float softness) {
+    b = clamp(b, 0, limit);
+    float k = min(softness, 0.5 * (2 * limit - a - b));
+    float overlap = max(0, k - abs(a - b));
+    return max(0, min(a, b) - 0.25 * overlap * overlap / max(k, 1e-5));
+}
+
+struct PrismField {
+    float distance;
+    float3 color;
+    float weight;
+};
+
+void AddPrism(inout PrismField field, float d, float width, float path, bool preview) {
+    float f = saturate(1 - d / width);
+    float w = f * f;
+    // Blend colors, not phase angles, across the wrap and between nearby coils.
+    field.color += Prism(PrismPhase(path, preview)) * w;
+    field.weight += w;
+    field.distance = SmoothContour(field.distance, d, width, min(14, width * 0.45));
+}
+
+float3 PrismGlow(PrismField field, float width, float pulse, uint level) {
     float gain = PrismSteps(level) * 0.01;
-    float u = saturate(distance / width);
+    float u = saturate(field.distance / width);
     float a = 0.70 * (1 - smoothstep(0, 1, u)) + 0.30 * exp2(-6 * u) * (1 - u);
     float strength = (100 + frame.auraOffset) * 0.01 * gain;
-    float3 tint = Prism(PrismPhase(path, preview));
+    float3 tint = field.color / max(field.weight, 1e-8);
     if (level == 9) {
         tint = lerp(appleColors[RED], tint, 0.42);
         strength *= 0.60;
@@ -416,75 +446,99 @@ float3 PrismGlow(float distance, float width, float path, float pulse, uint leve
     return Palette(tint, 135) * a * strength * (0.17 + 0.04 * pulse);
 }
 
+// Mix scRGB contributions in linear light to keep dissimilar hues from
+// making a dark stripe. Convert the six constants outside the emitter loop.
+static const float3 linearAppleColors[] = {
+    ToLinear(appleColors[0]), ToLinear(appleColors[1]), ToLinear(appleColors[2]),
+    ToLinear(appleColors[3]), ToLinear(appleColors[4]), ToLinear(appleColors[5])
+};
+
 // Edge, inner light and soft skirt share one radius control. Tier accents
 // stay near the contour and do not enlarge the outer footprint.
 float FoodLight(float d, uint tier) {
     float edge = 1 - smoothstep(0, 2, d);
     float inner = 1 - smoothstep(0, 12, d);
-    float outer = exp2(-d * d / 580) * (1 - smoothstep(50, 72, d));
+    float outer = exp2(-d * d / 760) * (1 - smoothstep(36, 72, d));
     float accent = 1 + 0.06 * tier;
     if (tier == RED) accent += 0.09 * (1 + sin((frame.timeMs % 4000) * 0.0015707963));
-    return 0.72 * outer + (0.14 * inner + 0.25 * edge) * accent;
+    return 0.56 * outer + (0.22 * inner + 0.33 * edge) * accent;
 }
 
-float3 BoardGlow(uint cell, float2 local, float pulse) {
+// Normalize each hue to a rising luminance so blue and red still advance
+// past green and orange. The neutral component limits channel peaks.
+float3 AppleLamp(uint tier) {
+    float3 hue = appleColors[tier];
+    hue = 0.18 + 0.82 * hue * hue;
+    return hue * ((0.07 + 0.055 * tier) / dot(hue, float3(0.2126, 0.7152, 0.0722)));
+}
+
+float LampFalloff(float distance) {
+    float f = saturate(1 - distance * distance / (72 * 72));
+    return f * f;
+}
+
+float3 BoardGlow(uint cell, float2 local, float pulse, out float3 fruitLight, out float shellLight) {
+    fruitLight = 0;
+    shellLight = 0;
     uint base = CELL_COUNT + cell * FIELD_STRIDE;
     uint count = cells[base] & 255;
     if (!count) return 0;
     uint level = SnakeLevel(game[0].shedCount);
     float width = PrismRadius(level, game[0].length);
-    float nearest = width, skin = 80, nextSkin = 80;
+    PrismField prism = {width, float3(0, 0, 0), 0};
+    float skin = 72;
     float scale = 100.0 / max(1, 100 + frame.glowOffset);
     float3 colors = 0;
-    float weight = 0, peak = 0;
-    uint best = 0;
-    float2 bestDelta = 0;
+    float energy = 0;
+    float lampWeight = 0, transmission = 1;
     for (uint i = 1; i <= count; ++i) {
         uint item = cells[base + i];
         uint slot = (item >> 8) & 255;
-        float2 delta = local - (float2(item & 15, (item >> 4) & 15) - 8) * cellSize;
+        int2 offset = int2(item & 15, (item >> 4) & 15) - 8;
+        float2 delta = local - float2(offset) * cellSize;
         uint payload = item >> 18;
         if (slot < FIELD_APPLE) {
             uint dir = (item >> 16) & 3;
             float2 q = dir & 1 ? delta.yx : delta;
             if (dir >= LEFT) q.x = -q.x;
             float d = FieldDistance(slot, q);
-            if (d < nearest) {
-                nearest = d;
-                best = item;
-                bestDelta = delta;
+            if (d < width) {
+                int other = int(cell) + offset.y * int(COLS) + offset.x;
+                float path = PathPosition(other, payload, clamp(delta, -cellSize * 0.5, cellSize * 0.5));
+                AddPrism(prism, d, width, path, false);
             }
         } else {
             float d = max(0, FieldDistance(slot, delta)) * scale;
             if (slot >= FIELD_SKIN) {
-                nextSkin = min(nextSkin, max(skin, d));
-                skin = min(skin, d);
+                skin = SmoothContour(skin, d, 72, 5);
             } else {
+                // A broader falloff lights nearby surfaces beyond the bright edge.
+                float falloff = LampFalloff(d);
+                float influence = falloff * falloff * (1 + payload);
+                fruitLight += AppleLamp(payload) * influence;
+                lampWeight += influence;
+                transmission *= 1 - falloff;
                 float light = FoodLight(d, payload);
-                float w = light * light;
-                colors += appleColors[payload] * w;
-                weight += w;
-                peak = max(peak, light);
+                colors += (frame.hdr == HDR_ON ? linearAppleColors[payload] : appleColors[payload]) * light;
+                energy += light;
             }
         }
     }
-    // Union the white shell before blending colors. Peak intensity is
-    // independent of how many sources occupy the same neighborhood.
-    // Round the bisector at inside corners without summing segment intensities.
-    float overlap = saturate(1 - (nextSkin - skin) / 6);
-    float white = FoodLight(max(0, skin - 1.5 * overlap * overlap), WHITE);
-    colors += white * white;
-    weight += white * white;
-    peak = max(peak, white);
-    float3 tint = colors / max(weight, 1e-8);
-    float3 glow = frame.hdr == HDR_ON ?
-        Palette(tint, 65 + 85 * pulse) * (peak / (1 + 0.70 * peak)) :
-        tint * ((0.34 + 0.08 * pulse) * peak / (1 + peak));
-    if (best) {
-        int other = int(cell) + int(best & 15) - 8 + (int((best >> 4) & 15) - 8) * int(COLS);
-        float path = PathPosition(other, best >> 18, clamp(bestDelta, -cellSize * 0.5, cellSize * 0.5));
-        glow += PrismGlow(nearest, width, path, pulse, level, false);
-    }
+    // Coverage approaches one continuously. Shells share the unused portion.
+    float breath = 0.84 + 0.16 * pulse;
+    fruitLight *= (1 - transmission) * breath / max(1e-8, lampWeight);
+    shellLight = LampFalloff(skin) * breath * transmission;
+    float white = FoodLight(skin, WHITE);
+    colors += white;
+    energy += white;
+
+    // Sum first, then compress once. Preserve the light mixture as the
+    // cluster brightens, with separate shoulders for scRGB and SDR.
+    float gain = frame.hdr == HDR_ON ?
+        ((65 + 85 * pulse) * hdrSceneScale / scRGBUnit) / (1 + 1.38 * energy) :
+        (0.34 + 0.08 * pulse) / (1 + 1.65 * energy);
+    float3 glow = colors * gain;
+    if (prism.weight > 0) glow += PrismGlow(prism, width, pulse, level);
     return glow;
 }
 
@@ -512,25 +566,35 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
     uint mode = game[0].mode;
     bool preview = mode == PAUSED && frame.pauseView != PAUSE_NORMAL;
     float skinScale = mode == PLAYING || mode == READY || preview ? PauseScale() : 1.0;
+    float3 fruitLight;
+    float shellLight;
+    float3 halo = BoardGlow(cell, local, pulse, fruitLight, shellLight);
     float3 light = IncidentLight(cell, xy, local);
+    // Roll off combined prism and apple reflections where both are strong.
+    light += fruitLight * saturate(1 - 0.60 * light);
+    // Match white apple illumination on tiles. Rough foliage and scales
+    // catch more of the pearl reflection. The shell never lights itself.
+    float3 pearl = shellLight * saturate(1 - 0.60 * light);
     // Modulate the existing tile texture instead of washing out the grid.
     float3 bounce = frame.hdr == HDR_ON ? 0.064 + 1.4 * bg : 0.095 + 0.58 * bg;
-    bg += light * bounce + BoardGlow(cell, local, pulse);
+    bg += (light + pearl * 0.07) * bounce + halo;
     uint value = cells[cell], kind = value & CELL_KIND_MASK;
     if (kind == TREE_CELL) {
         uint center = game[0].treeCenter;
         float2 offset = p - (float2(center % COLS, center / COLS) + 0.5) * cellSize;
         float4 art = sprites.Load(int3(Tile(13, Loop(16, 8), offset / 3), 0));
-        float3 tree = Palette(art.rgb, 420);
+        // Lift midtones while keeping the painted glints and leaf shadows.
+        float3 tree = frame.hdr == HDR_ON ? Palette(art.rgb, 600) :
+                      art.rgb + 0.40 * art.rgb * (1 - art.rgb);
         float leaf = saturate(art.g * 1.6 - art.r * 0.8);
         float rim = smoothstep(22, 48, length(offset));
         float reflection = (0.18 + 0.82 * leaf) * (0.60 + 0.40 * rim);
-        tree += light * reflection * (frame.hdr == HDR_ON ? 0.32 : 0.48);
+        tree += (light + 0.20 * pearl) * reflection * (frame.hdr == HDR_ON ? 0.32 : 0.48);
         return lerp(bg, tree, art.a);
     }
     if (kind == APPLE_CELL) return Apple(local, bg, true, isFood, value & 7u);
     if (kind == SKIN_CELL || kind == ROTTEN_CELL) bg = Skin(cell, value, local, bg, skinScale, light);
-    else if (value) bg = Segment(game, cell, value, local, bg, isRim);
+    else if (value) bg = Segment(game, cell, value, local, bg, isRim, fruitLight + 0.16 * shellLight);
     uint sinceEat = frame.timeMs - game[0].eatenMs;
     if (cell == game[0].eatenCell && sinceEat < 500) {
         uint2 pos = Tile(9, sinceEat * 24 / 1000, local);
@@ -756,19 +820,19 @@ float3 PrismPreview(float2 p, float3 bg, float pulse, inout bool isRim) {
     float path = (x + halfSpan) / cellSize + 1;
     uint level = PreviewLevel(frame.previewOffset);
     float width = PrismRadius(level, INITIAL_LENGTH);
-    float nearest = width;
+    PrismField prism = {width, float3(0, 0, 0), 0};
     for (uint j = 0; j < INITIAL_LENGTH; ++j) {
         uint slot = j == 0 ? FIELD_TAIL + (Loop(8, 12) + INITIAL_LENGTH - 1) % 8 :
                     j == INITIAL_LENGTH - 1 ? 8 + Loop(8, 12) : FIELD_BODY;
         float2 delta = p + float2(halfSpan - j * cellSize, 0);
         if (abs(delta.x) < width + cellSize * 0.5)
-            nearest = min(nearest, FieldDistance(slot, delta));
+            AddPrism(prism, FieldDistance(slot, delta), width, path, true);
     }
-    bg += PrismGlow(nearest, width, path, pulse, level, true);
+    bg += PrismGlow(prism, width, pulse, level);
     if (abs(p.x) >= halfSpan + cellSize * 0.5 || abs(p.y) >= cellSize * 0.5) return bg;
     uint age = uint(path + 0.5);
     p.x += halfSpan - (age - 1) * cellSize;
-    return Segment(game, 0, age, p, bg, isRim, true);
+    return Segment(game, 0, age, p, bg, isRim, 0, true);
 }
 
 float3 PausePanel(float2 p, float3 board, float pulse, inout bool isRim, inout bool isFood) {
