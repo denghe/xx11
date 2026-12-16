@@ -195,24 +195,25 @@ def interface():
         for y in (124, 702):
             draw.rectangle((x,y,x+5,y+3), MINT)
     # The wordmark mascot and crown are part of the fixed chrome.
-    draw.line([(96,48),(52,48),(52,64),(88,64),(88,84),(50,84)], "#319b7d", 12, joint="curve")
-    draw.line([(96,44),(52,44),(52,60),(88,60),(88,80),(50,80)], MINT, 12, joint="curve")
-    draw.rounded_rectangle((70,32,98,54), 7, "#ceff5c")
-    draw.rectangle((86,36,91,41), INK)
-    draw.rectangle((96,46,106,49), RED)
-    draw.line((1056,36,1056,83), "#323c41", 2)
-    draw.polygon([(1101,51),(1110,60),(1118,47),(1126,60),(1135,51),(1132,71),(1104,71)], GOLD)
-    draw.rectangle((1104,73,1132,76), GOLD)
-    draw.rectangle((1116,60,1120,64), "#fc7049")
+    draw.line([(80,27),(52,27),(52,38),(76,38),(76,51),(48,51)], "#319b7d", 8, joint="curve")
+    draw.line([(80,24),(52,24),(52,35),(76,35),(76,48),(48,48)], MINT, 8, joint="curve")
+    draw.rounded_rectangle((64,16,84,31), 5, "#ceff5c")
+    draw.rectangle((76,19,79,22), INK)
+    draw.rectangle((83,26,91,28), RED)
+    for x in (340, 842, 1056):
+        draw.line((x,17,x,54), "#323c41", 2)
+    draw.polygon([(1101,24),(1110,33),(1118,20),(1126,33),(1135,24),(1132,44),(1104,44)], GOLD)
+    draw.rectangle((1104,46,1132,49), GOLD)
+    draw.rectangle((1116,33,1120,37), "#fc7049")
     for x,n in ((72,4),(308,5),(474,1),(616,1),(806,1),(990,1),(1160,3)):
         w = n*6+8
-        draw.rounded_rectangle((x-w,738,x+w-1,771), 6, "#223345", "#425262", 2)
-        draw.line((x-w+5,768,x+w-6,768), "#334455", 2)
+        draw.rounded_rectangle((x-w,749,x+w-1,782), 6, "#223345", "#425262", 2)
+        draw.line((x-w+5,779,x+w-6,779), "#334455", 2)
     for i,(dx,dy) in enumerate(((-1,0),(0,-1),(0,1),(1,0))):
         x = 117+i*15
-        draw.line((x-dx*5,755-dy*5,x+dx*5,755+dy*5), CREAM, 2)
+        draw.line((x-dx*5,766-dy*5,x+dx*5,766+dy*5), CREAM, 2)
         for side in (-4,4):
-            draw.line((x+dx*5,755+dy*5,x+dy*side,755+dx*side), CREAM, 2)
+            draw.line((x+dx*5,766+dy*5,x+dy*side,766+dx*side), CREAM, 2)
     canvas.save(OUT / "canvas.png")
 
     # Gray values select ink, outline or accent in the shader.

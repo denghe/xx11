@@ -9,7 +9,7 @@ RWStructuredBuffer<uint> cells : register(u1);
 // dispatches and resource barriers between phases.
 groupshared uint oldAge[CELL_COUNT];
 groupshared uint operation, newHead, newLength;
-groupshared uint foodSeed, winner, spawnNeeded, skinId;
+groupshared uint foodSeed, winner, spawnNeeded, skinId, skinSounds, anotherStep;
 static const uint HOLD = 0, RESET = 1, MOVE = 2, GROW = 3, SHED = 4;
 
 // The initial path bends twice. Each cell can derive its own position along
@@ -25,13 +25,16 @@ uint InitialAge(uint cell) {
 
 // Only lane zero writes the game header. It publishes a tiny shared command
 // so the other lanes never have to read its in-flight UAV writes.
-void Decide(RWStructuredBuffer<Game> game) {
+void Decide(RWStructuredBuffer<Game> game, bool firstPass) {
     operation = HOLD;
     spawnNeeded = 0;
-    bool init = (frame.actions & ACTION_INIT) != 0;
-    bool reset = (frame.actions & ACTION_RESET) != 0;
-    bool space = (frame.actions & ACTION_SPACE) != 0;
-    bool blur = (frame.actions & ACTION_BLUR) != 0;
+    skinSounds = 0;
+    anotherStep = 0;
+    if (firstPass) game[0].soundEvents = 0;
+    bool init = firstPass && (frame.actions & ACTION_INIT) != 0;
+    bool reset = firstPass && (frame.actions & ACTION_RESET) != 0;
+    bool space = firstPass && (frame.actions & ACTION_SPACE) != 0;
+    bool blur = firstPass && (frame.actions & ACTION_BLUR) != 0;
     uint mode = init ? READY : game[0].mode;
     bool retry = (mode == WON || mode == LOST) && space && !blur;
     if (init || reset || retry) {
@@ -45,7 +48,7 @@ void Decide(RWStructuredBuffer<Game> game) {
         game[0].length = INITIAL_LENGTH;
         game[0].appleCount = 1;
         game[0].score = 0;
-        game[0].elapsedMs = 0;
+        game[0].elapsedUnits = 0;
         game[0].turn1 = NONE;
         game[0].turn2 = NONE;
         game[0].eatenCell = CELL_COUNT;
@@ -53,17 +56,28 @@ void Decide(RWStructuredBuffer<Game> game) {
         game[0].lostMs = 0;
         game[0].redEaten = 0;
         game[0].shedCount = 0;
+        game[0].soundEvents = retry && !reset ? SOUND_START : reset ? SOUND_RESET : 0;
         operation = RESET;
         return;
     }
 
     if (blur) {
-        if (mode == PLAYING) game[0].mode = PAUSED;
+        if (mode == PLAYING) {
+            game[0].mode = PAUSED;
+            game[0].soundEvents = SOUND_PAUSE;
+        }
         return;
     }
-    if (mode == PLAYING && space) mode = PAUSED;
-    else if (mode == PAUSED && space) mode = PLAYING;
-    else if (mode == READY && (space || frame.direction != NONE)) mode = PLAYING;
+    if (mode == PLAYING && space) {
+        mode = PAUSED;
+        game[0].soundEvents = SOUND_PAUSE;
+    } else if (mode == PAUSED && space) {
+        mode = PLAYING;
+        game[0].soundEvents = SOUND_RESUME;
+    } else if (mode == READY && firstPass && (space || frame.direction != NONE)) {
+        mode = PLAYING;
+        game[0].soundEvents = SOUND_START;
+    }
     game[0].mode = mode;
     if (mode != PLAYING) return;
 
@@ -73,17 +87,18 @@ void Decide(RWStructuredBuffer<Game> game) {
     uint direction = game[0].direction;
     uint first = game[0].turn1, second = game[0].turn2;
     uint previous = first == NONE ? direction : first;
-    if (frame.direction != NONE && second == NONE && ((previous ^ frame.direction) & 1u)) {
+    if (firstPass && frame.direction != NONE && second == NONE && ((previous ^ frame.direction) & 1u)) {
         if (first == NONE) first = frame.direction;
         else second = frame.direction;
     }
 
-    // The host caps frame time at 50 ms, below even the fastest 70 ms tick.
-    // Carry the remainder forward so rendering cadence does not set speed.
-    uint period = 150 - min(game[0].score, 20u) * 4;
-    uint elapsed = game[0].elapsedMs + frame.deltaMs;
+    // Fixed-point time preserves 0.1x increments even with 1 ms frames.
+    // A capped 50 ms frame at 3x can need up to three movement passes.
+    uint period = (150 - min(game[0].score, 20u) * 4) * 100;
+    uint speed = uint(clamp(100 + frame.speedOffset, SPEED_MIN, SPEED_MAX));
+    uint elapsed = game[0].elapsedUnits + (firstPass ? min(frame.deltaMs, 50u) * speed : 0);
     bool tick = elapsed >= period;
-    game[0].elapsedMs = tick ? elapsed - period : elapsed;
+    game[0].elapsedUnits = tick ? elapsed - period : elapsed;
     if (tick && first != NONE) {
         direction = first;
         first = second;
@@ -99,6 +114,7 @@ void Decide(RWStructuredBuffer<Game> game) {
     if (any(next < 0) || any(next >= int2(COLS, ROWS))) {
         game[0].mode = LOST;
         game[0].lostMs = frame.timeMs;
+        game[0].soundEvents = SOUND_LOST;
         return;
     }
     newHead = next.y * COLS + next.x;
@@ -112,11 +128,14 @@ void Decide(RWStructuredBuffer<Game> game) {
     if (liveBody || solidSkin) {
         game[0].mode = LOST;
         game[0].lostMs = frame.timeMs;
+        game[0].soundEvents = SOUND_LOST;
         return;
     }
 
     bool redApple = kind == APPLE_CELL;
     bool eat = redApple || kind == ROTTEN_CELL || (kind == SKIN_CELL && remaining <= 1);
+    game[0].soundEvents |= eat ? (redApple ? SOUND_APPLE : SOUND_EAT_SKIN) :
+        direction != game[0].direction ? SOUND_TURN : SOUND_MOVE;
     operation = eat ? GROW : MOVE;
     newLength = game[0].length + uint(eat);
     if (newLength >= SHED_LENGTH) {
@@ -124,6 +143,7 @@ void Decide(RWStructuredBuffer<Game> game) {
         newLength = INITIAL_LENGTH;
         game[0].shedCount += 1;
         skinId = (game[0].shedCount << 16) & SKIN_ID_MASK;
+        game[0].soundEvents |= SOUND_SHED;
     }
     game[0].head = newHead;
     game[0].direction = direction;
@@ -137,6 +157,7 @@ void Decide(RWStructuredBuffer<Game> game) {
         if (redApple) {
             game[0].redEaten += 1;
             game[0].appleCount -= 1;
+            if (game[0].redEaten % 3 == 0) game[0].soundEvents |= SOUND_BONUS;
         }
     }
     uint target = min(1 + game[0].redEaten / 3, CELL_COUNT);
@@ -146,6 +167,7 @@ void Decide(RWStructuredBuffer<Game> game) {
         game[0].seed = foodSeed;
         winner = 0xffffffffu;
     }
+    anotherStep = game[0].elapsedUnits >= (150 - min(game[0].score, 20u) * 4) * 100;
 }
 
 // Mix nearby cell IDs into distant priorities. Reserve the low ten bits for
@@ -160,15 +182,7 @@ uint FoodKey(uint cell) {
     return (hash << 10) | cell;
 }
 
-[numthreads(CELL_COUNT, 1, 1)]
-void Simulate(uint cell : SV_GroupIndex) {
-    if ((frame.actions & ACTION_INIT) == 0) oldAge[cell] = cells[cell];
-    GroupMemoryBarrierWithGroupSync();
-
-    // All lanes must reach each barrier, including on paused frames.
-    if (cell == 0) Decide(game);
-    GroupMemoryBarrierWithGroupSync();
-
+void UpdateCell(uint cell) {
     if (operation == RESET) {
         cells[cell] = cell == 7 * COLS + START_X + 5 ? APPLE_CELL : InitialAge(cell);
     } else if (operation == MOVE || operation == GROW || operation == SHED) {
@@ -178,6 +192,7 @@ void Simulate(uint cell : SV_GroupIndex) {
         uint kind = age & CELL_KIND_MASK;
         if (kind == SKIN_CELL) {
             uint remaining = (age >> 8) & 255u;
+            if (remaining == 1 && (age & 255u) == 1) InterlockedOr(skinSounds, SOUND_RIPEN);
             age = remaining > 1 ? age - 256u : ROTTEN_CELL | (age & (SKIN_ID_MASK | 255u));
         } else if (kind == 0 && age > 0) {
             if (operation == MOVE) --age;
@@ -214,5 +229,20 @@ void Simulate(uint cell : SV_GroupIndex) {
             } else spawnNeeded = 0;
         }
         GroupMemoryBarrierWithGroupSync();
+    }
+    if (cell == 0 && skinSounds) game[0].soundEvents |= skinSounds;
+}
+
+[numthreads(CELL_COUNT, 1, 1)]
+void Simulate(uint cell : SV_GroupIndex) {
+    if ((frame.actions & ACTION_INIT) == 0) oldAge[cell] = cells[cell];
+    GroupMemoryBarrierWithGroupSync();
+    for (uint pass = 0; pass < 3; ++pass) {
+        // Shared commands keep loop exits uniform across the entire group.
+        if (cell == 0) Decide(game, pass == 0);
+        GroupMemoryBarrierWithGroupSync();
+        UpdateCell(cell);
+        GroupMemoryBarrierWithGroupSync();
+        if (!anotherStep) break;
     }
 }

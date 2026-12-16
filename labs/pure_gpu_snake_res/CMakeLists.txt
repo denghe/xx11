@@ -33,23 +33,22 @@ if(SNAKE_RES_BASELINE)
     set(shaders "${CMAKE_CURRENT_SOURCE_DIR}/../pure_gpu_snake/shaders")
     set(entry src/baseline.cpp)
 else()
-    set(entry src/main.cpp src/smoke.cpp src/capture.cpp src/capture.h)
+    set(entry src/main.cpp src/smoke.cpp src/capture.cpp src/capture.h src/audio.cpp src/audio.h)
 endif()
 add_executable(${PROJECT_NAME} WIN32 ${entry} src/gpu.cpp src/gpu.h src/pch.h "${shaders}/game.h")
 if(SNAKE_RES_BASELINE)
     target_compile_definitions(${PROJECT_NAME} PRIVATE SNAKE_RES_BASELINE)
     set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME "${PROJECT_NAME}_baseline")
 else()
+    enable_language(RC)
+    target_link_libraries(${PROJECT_NAME} PRIVATE xaudio2)
     set(assets resources/sprites.png resources/materials.png resources/canvas.png
         resources/ui.png resources/font.png resources/snake.ico)
-    target_sources(${PROJECT_NAME} PRIVATE ${assets})
-    # Keep resource-only edits independent of the link step.
-    add_custom_target(${PROJECT_NAME}_assets
-        COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:${PROJECT_NAME}>/snake_res"
-        COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${assets} "$<TARGET_FILE_DIR:${PROJECT_NAME}>/snake_res"
-        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        VERBATIM)
-    add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_assets)
+    target_sources(${PROJECT_NAME} PRIVATE resources/snake.rc resources/resource.h ${assets})
+    target_include_directories(${PROJECT_NAME} PRIVATE resources)
+    # Recompile and relink embedded resources whenever any source image changes.
+    list(TRANSFORM assets PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+    set_property(SOURCE resources/snake.rc PROPERTY OBJECT_DEPENDS "${assets}")
 endif()
 # Show shader sources in the IDE. Only the DXC commands below compile them.
 set(shader_files "${shaders}/simulate.hlsl" "${shaders}/render.hlsl" "${shaders}/font.hlsli")

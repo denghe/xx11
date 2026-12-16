@@ -244,39 +244,78 @@ static const uint scoreLabel[] = {'S','C','O','R','E'};
 static const uint bestLabel[] = {'B','E','S','T'};
 static const uint sceneLabel[] = {'S','C','E','N','E'};
 static const uint rimLabel[] = {'S','N','A','K','E',' ','R','I','M'};
+static const uint volumeLabel[] = {'V','O','L','U','M','E'};
+static const uint speedLabel[] = {'S','P','E','E','D'};
+static const uint musicLabel[] = {'M','U','S','I','C'};
 
-float3 BrightnessSlider(float2 p, float3 bg) {
-    bool rim = p.y >= (SCENE_SLIDER_Y + RIM_SLIDER_Y) * 0.5 - 10;
-    p -= float2(SLIDER_X, rim ? RIM_SLIDER_Y : SCENE_SLIDER_Y);
-    float3 accent = rim ? gold : mint;
-    uint value = 100 + (rim ? frame.rimBrightnessOffset : frame.brightnessOffset);
-    const uint percent[] = {value >= 1000 ? '1' : ' ', value >= 100 ? '0' + value / 100 % 10 : ' ',
-                            '0' + value / 10 % 10, '0' + value % 10, '%'};
-    float2 label = p + float2(SLIDER_HALF, 28);
-    if (rim ? Text(label, 2, rimLabel) : Text(label, 2, sceneLabel)) return Ui(muted);
-    if (Text(p + float2(58 - SLIDER_HALF, 28), 2, percent)) return Ui(accent, 300);
-
-    float thumb = round(SLIDER_HALF * log10(value / 100.0));
-    float2 d = p - float2(thumb, 0);
-    float4 knob = Control(d + float2(8, 10), uint2(300, 176), uint2(16, 20));
+float3 SliderTrack(float2 p, float3 bg, float3 accent, float thumb) {
+    float4 knob = Control(p - float2(round(thumb), 0) + float2(8, 10), uint2(300, 176), uint2(16, 20));
     if (knob.a) return knob.r < 0.5 ? Palette(knob.rgb) : Ui(cream, 280);
-    float4 track = Control(p + float2(SLIDER_HALF, 3), uint2(0, 176), uint2(296, 13));
+    float2 uv = float2((p.x + SLIDER_HALF) * 148 / SLIDER_HALF, p.y + 3);
+    float4 track = Control(uv, uint2(0, 176), uint2(296, 13));
     if (track.a) return Ui(p.x < thumb && p.y < 3 ? accent : muted * 0.48, 260);
     return bg;
 }
 
+float3 PlaySlider(float2 p, float3 bg, uint kind) {
+    bool speed = kind == 1, music = kind == 2;
+    p -= float2(speed ? SPEED_SLIDER_X : music ? MUSIC_SLIDER_X : VOLUME_SLIDER_X, SLIDER_Y);
+    uint value = music ? DEFAULT_MUSIC_VOLUME + frame.musicOffset : 100 + (speed ? frame.speedOffset : frame.volumeOffset);
+    float3 accent = speed ? gold : music ? coral : mint;
+    const uint percent[] = {value >= 100 ? '1' : ' ', value >= 10 ? '0' + value / 10 % 10 : ' ',
+                            '0' + value % 10, '%'};
+    const uint multiplier[] = {'0' + value / 100, '.', '0' + value / 10 % 10, '0' + value % 10, 'X'};
+    float2 label = p + float2(SLIDER_HALF, 24);
+    if (speed ? Text(label, 2, speedLabel) : music ? Text(label, 2, musicLabel) : Text(label, 2, volumeLabel)) return Ui(muted);
+    if (speed ? Text(p - float2(SLIDER_HALF - 60, -24), 2, multiplier) :
+                Text(p - float2(SLIDER_HALF - 48, -24), 2, percent)) return Ui(accent, 300);
+    float minimum = speed ? SPEED_MIN : VOLUME_MIN, maximum = speed ? SPEED_MAX : VOLUME_MAX;
+    return SliderTrack(p, bg, accent, SLIDER_HALF * (2 * (value - minimum) / (maximum - minimum) - 1));
+}
+
+float3 BrightnessSlider(float2 p, float3 bg, bool rim) {
+    p -= float2(rim ? RIM_SLIDER_X : SCENE_SLIDER_X, SLIDER_Y);
+    float3 accent = rim ? gold : mint;
+    uint value = 100 + (rim ? frame.rimBrightnessOffset : frame.brightnessOffset);
+    const uint percent[] = {value >= 1000 ? '1' : ' ', value >= 100 ? '0' + value / 100 % 10 : ' ',
+                            '0' + value / 10 % 10, '0' + value % 10, '%'};
+    float2 label = p + float2(SLIDER_HALF, 24);
+    if (rim ? Text(label, 2, rimLabel) : Text(label, 2, sceneLabel)) return Ui(muted);
+    if (Text(p + float2(58 - SLIDER_HALF, 24), 2, percent)) return Ui(accent, 300);
+
+    return SliderTrack(p, bg, accent, SLIDER_HALF * log10(value / 100.0));
+}
+
 float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
     bool ignoredFood = false;
-    if (abs(p.x - SLIDER_X) < SLIDER_HALF + 10)
-        return BrightnessSlider(p, bg);
-    if (Text(p - float2(132, 40), 6, gpuLabel)) return Ui(mint, 300);
-    if (Text(p - float2(266, 40), 6, titleLabel)) return Ui(cream);
-    if (Text(p - float2(944, 32), 2, scoreLabel)) return Ui(muted);
-    if (Text(p - float2(1160, 32), 2, bestLabel)) return Ui(muted);
-    if (Number(p - float2(944, 57), game[0].score)) return Ui(cream, 250);
-    if (Number(p - float2(1160, 57), game[0].best)) return Ui(gold, 380);
+    if (p.y >= SLIDER_Y - 24) {
+        if (abs(p.x - SCENE_SLIDER_X) < SLIDER_HALF + 10) return BrightnessSlider(p, bg, false);
+        if (abs(p.x - RIM_SLIDER_X) < SLIDER_HALF + 10) return BrightnessSlider(p, bg, true);
+        if (abs(p.x - VOLUME_SLIDER_X) < SLIDER_HALF + 10) return PlaySlider(p, bg, 0);
+        if (abs(p.x - MUSIC_SLIDER_X) < SLIDER_HALF + 10) return PlaySlider(p, bg, 2);
+        if (abs(p.x - SPEED_SLIDER_X) < SLIDER_HALF + 10) return PlaySlider(p, bg, 1);
+        return bg;
+    }
+    if (Text(p - float2(108, 21), 4, gpuLabel)) return Ui(mint, 300);
+    if (Text(p - float2(190, 21), 4, titleLabel)) return Ui(cream);
+    const uint lengthLabel[] = {'L','E','N','G','T','H'};
+    const uint applesLabel[] = {'A','P','P','L','E','S'};
+    const uint bonusLabel[] = {'B','O','N','U','S'};
+    if (Text(p - float2(396, 15), 2, lengthLabel) || Text(p - float2(556, 15), 2, applesLabel) ||
+        Text(p - float2(716, 15), 2, bonusLabel)) return Ui(muted);
+    uint length = game[0].length, apples = game[0].appleCount;
+    const uint lengthInfo[] = {'0' + length / 10, '0' + length % 10, '/', '2', '5'};
+    const uint appleInfo[] = {'0' + apples / 100 % 10, '0' + apples / 10 % 10, '0' + apples % 10};
+    const uint redInfo[] = {'0' + game[0].redEaten % 3, '/', '3'};
+    if (Text(p - float2(396, 37), 3, lengthInfo)) return Ui(mint);
+    if (Text(p - float2(556, 37), 3, appleInfo)) return Ui(coral);
+    if (Text(p - float2(716, 37), 3, redInfo)) return Ui(gold);
+    if (Text(p - float2(944, 9), 2, scoreLabel)) return Ui(muted);
+    if (Text(p - float2(1160, 9), 2, bestLabel)) return Ui(muted);
+    if (Number(p - float2(944, 31), game[0].score)) return Ui(cream, 250);
+    if (Number(p - float2(1160, 31), game[0].best)) return Ui(gold, 380);
 
-    return Apple(p - float2(908, 60), bg, false, ignoredFood);
+    return Apple(p - float2(908, 34), bg, false, ignoredFood);
 }
 
 static const uint keysLabel[] = {'W','A','S','D'};
@@ -307,30 +346,24 @@ static const uint skinRuleLabel[] = {'S','K','I','N',':',' ','A','M','B','E','R'
                                    'G','R','E','E','N',' ','F','E','E','D','S'};
 
 float3 Footer(float2 p, float3 bg) {
-    const uint lengthInfo[] = {'L','E','N','G','T','H',' ', '0' + game[0].length / 10,
-                              '0' + game[0].length % 10, '/', '2', '5'};
-    uint apples = game[0].appleCount;
-    const uint appleInfo[] = {'A','P','P','L','E','S',' ', '0' + apples / 100 % 10,
-                             '0' + apples / 10 % 10, '0' + apples % 10};
-    const uint redInfo[] = {'B','O','N','U','S',' ', '0' + game[0].redEaten % 3, '/', '3'};
-    if (Text(p - float2(46, 716), 2, lengthInfo)) return Ui(mint);
-    if (Text(p - float2(228, 716), 2, appleInfo)) return Ui(coral);
-    if (Text(p - float2(386, 716), 2, redInfo)) return Ui(muted);
-    if (Text(p - float2(662, 716), 2, skinRuleLabel)) return Ui(gold);
-    if (frame.fps && p.y >= 778 && p.x < 146) {
-        if (Text(p - float2(40, 778), 2, fpsLabel)) return Ui(muted);
+    if (Text(p - float2(46, 722), 2, skinRuleLabel)) return Ui(gold);
+    const uint soundLabel[] = {'M',' ','S','O','U','N','D',' ', 'O',
+                               frame.soundOff ? 'F' : 'N', frame.soundOff ? 'F' : ' '};
+    if (Text(p - float2(960, 722), 2, soundLabel)) return Ui(frame.soundOff ? muted : mint);
+    if (frame.fps && p.x >= 1128) {
+        if (Text(p - float2(1128, 722), 2, fpsLabel)) return Ui(muted);
         uint fps = min(frame.fps, 99999u);
         const uint digits[] = {'0' + fps / 10000, '0' + fps / 1000 % 10, '0' + fps / 100 % 10,
                                '0' + fps / 10 % 10, '0' + fps % 10};
         uint skip = fps < 10 ? 4 : fps < 100 ? 3 : fps < 1000 ? 2 : fps < 10000 ? 1 : 0;
-        if (p.x >= 86 && Text(p - float2(86 - 12 * skip, 778), 2, digits)) return Ui(mint, 260);
+        if (p.x >= 1174 && Text(p - float2(1174 - 12 * skip, 722), 2, digits)) return Ui(mint, 260);
     }
-    if ((frame.captureStatus & COPY_OK) && Text(p - float2(997, 778), 2, copiedLabel)) return Ui(mint);
-    if ((frame.captureStatus & COPY_FAILED) && Text(p - float2(967, 778), 2, failedLabel)) return Ui(coral);
-    if ((frame.captureStatus & JXR_SAVED) && Text(p - float2(789, 778), 2, jxrSavedLabel)) return Ui(mint);
-    if ((frame.captureStatus & PNG_SAVED) && Text(p - float2(789, 778), 2, pngSavedLabel)) return Ui(mint);
-    if ((frame.captureStatus & SAVE_FAILED) && Text(p - float2(777, 778), 2, saveFailedLabel)) return Ui(coral);
-    p.y -= 755;
+    if ((frame.captureStatus & COPY_OK) && Text(p - float2(740, 722), 2, copiedLabel)) return Ui(mint);
+    if ((frame.captureStatus & COPY_FAILED) && Text(p - float2(710, 722), 2, failedLabel)) return Ui(coral);
+    if ((frame.captureStatus & JXR_SAVED) && Text(p - float2(540, 722), 2, jxrSavedLabel)) return Ui(mint);
+    if ((frame.captureStatus & PNG_SAVED) && Text(p - float2(540, 722), 2, pngSavedLabel)) return Ui(mint);
+    if ((frame.captureStatus & SAVE_FAILED) && Text(p - float2(528, 722), 2, saveFailedLabel)) return Ui(coral);
+    p.y -= 766;
     if (Text(p + float2(-49, 7), 2, keysLabel) || Text(p + float2(-279, 7), 2, spaceLabel) ||
         Text(p + float2(-469, 7), 2, resetKey) || Text(p + float2(-611, 7), 2, fullscreenKey) ||
         Text(p + float2(-801, 7), 2, vsyncKey) || Text(p + float2(-985, 7), 2, hdrKey) ||

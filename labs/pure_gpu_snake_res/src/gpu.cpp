@@ -1,4 +1,7 @@
 #include "gpu.h"
+#ifndef SNAKE_RES_BASELINE
+#include "resource.h"
+#endif
 #include <d3d12sdklayers.h>
 #include <wincodec.h>
 #include <algorithm>
@@ -115,10 +118,11 @@ std::filesystem::path executablePath() {
 void Gpu::uploadTextures() {
     // Match t2..t6. WIC supplies straight RGBA, including the independent
     // material channels in texels where the tint weight (alpha) is zero.
-    struct Asset { const char* name; uint w, h; };
+    struct Asset { int id; const char* name; uint w, h; };
     constexpr Asset files[] = {
-        {"sprites.png", 1024, 1024}, {"materials.png", 1024, 1024},
-        {"canvas.png", CANVAS_W, CANVAS_H}, {"ui.png", 512, 256}, {"font.png", 96, 48}
+        {IDR_SPRITES, "sprites.png", 1024, 1024}, {IDR_MATERIALS, "materials.png", 1024, 1024},
+        {IDR_CANVAS, "canvas.png", CANVAS_W, CANVAS_H}, {IDR_UI, "ui.png", 512, 256},
+        {IDR_FONT, "font.png", 96, 48}
     };
     static_assert(std::size(files) == textureCount);
     check(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
@@ -129,19 +133,26 @@ void Gpu::uploadTextures() {
     auto handle = views->GetCPUDescriptorHandleForHeapStart();
     const auto step = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     handle.ptr += (CELLS_SRV + 1) * step;
+    const auto module = GetModuleHandleW(nullptr);
     for (uint i = 0; i < textureCount; ++i, handle.ptr += step) {
-        const auto [name, w, h] = files[i];
+        const auto [id, name, w, h] = files[i];
+        const auto resource = FindResourceW(module, MAKEINTRESOURCEW(id), RT_RCDATA);
+        const auto size = resource ? SizeofResource(module, resource) : 0;
+        const auto loaded = resource ? LoadResource(module, resource) : nullptr;
+        const auto data = loaded ? static_cast<BYTE*>(LockResource(loaded)) : nullptr;
+        ComPtr<IWICStream> stream;
         ComPtr<IWICBitmapDecoder> decoder;
         ComPtr<IWICBitmapFrameDecode> source;
         ComPtr<IWICFormatConverter> rgba;
         UINT actualW = 0, actualH = 0;
-        if (FAILED(wic->CreateDecoderFromFilename(assetPath(name).c_str(), nullptr, GENERIC_READ,
-                                                  WICDecodeMetadataCacheOnLoad, &decoder)) ||
+        if (!data || !size || FAILED(wic->CreateStream(&stream)) ||
+            FAILED(stream->InitializeFromMemory(data, size)) ||
+            FAILED(wic->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, &decoder)) ||
             FAILED(decoder->GetFrame(0, &source)) || FAILED(source->GetSize(&actualW, &actualH)) ||
             actualW != w || actualH != h || FAILED(wic->CreateFormatConverter(&rgba)) ||
             FAILED(rgba->Initialize(source.Get(), GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone,
                                     nullptr, 0, WICBitmapPaletteTypeCustom)))
-            throw std::runtime_error(std::format("Cannot load snake_res/{} (expected {}x{} PNG)", name, w, h));
+            throw std::runtime_error(std::format("Cannot load embedded {} (expected {}x{} PNG)", name, w, h));
 
         D3D12_HEAP_PROPERTIES heap{};
         heap.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -167,7 +178,7 @@ void Gpu::uploadTextures() {
         check(src.pResource->Map(0, &noReads, &pixels));
         const HRESULT decoded = rgba->CopyPixels(nullptr, pitch, pitch * h, static_cast<BYTE*>(pixels));
         src.pResource->Unmap(0, nullptr);
-        if (FAILED(decoded)) throw std::runtime_error(std::format("Invalid pixels in snake_res/{}", name));
+        if (FAILED(decoded)) throw std::runtime_error(std::format("Invalid pixels in embedded {}", name));
         dst.pResource = texture.Get();
         dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
         commands->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
@@ -408,6 +419,9 @@ void Gpu::submit(Frame frame, Snapshot* snapshot) {
         throw std::logic_error("Smoke captures require the fixed canvas");
     Slot& slot = slots[swapChain->GetCurrentBackBufferIndex()];
     wait(slot.done);
+#ifndef SNAKE_RES_BASELINE
+    collectSoundEvents(slot);
+#endif
     check(slot.allocator->Reset());
     check(commands->Reset(slot.allocator.Get(), simulate.Get()));
 
@@ -446,6 +460,14 @@ void Gpu::submit(Frame frame, Snapshot* snapshot) {
     // 4. DXGI needs the texture back in PRESENT. The game buffer decays to
     // COMMON after this ExecuteCommandLists batch, ready for UAV promotion.
     if (snapshot) recordReadback(image);
+#ifndef SNAKE_RES_BASELINE
+    if (slot.soundReadback) {
+        if (!snapshot) transition(commands.Get(), state.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                                  D3D12_RESOURCE_STATE_COPY_SOURCE);
+        commands->CopyBufferRegion(slot.soundReadback.Get(), 0, state.Get(), offsetof(Game, soundEvents), sizeof(uint));
+        slot.soundPending = true;
+    }
+#endif
     transition(commands.Get(), image,
                snapshot ? D3D12_RESOURCE_STATE_COPY_SOURCE : D3D12_RESOURCE_STATE_RENDER_TARGET,
                D3D12_RESOURCE_STATE_PRESENT);
@@ -483,6 +505,9 @@ void Gpu::submit(Frame frame, Snapshot* snapshot) {
 
 void Gpu::restoreTestState(const GameState& fixture) {
     wait(submitted);
+#ifndef SNAKE_RES_BASELINE
+    takeSoundEvents();
+#endif
     auto upload = buffer(device.Get(), sizeof(GameState), D3D12_HEAP_TYPE_UPLOAD,
                          D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE);
     void* bytes = nullptr;
@@ -501,6 +526,40 @@ void Gpu::restoreTestState(const GameState& fixture) {
     slot.done = submitted;
     wait(submitted);
 }
+
+#ifndef SNAKE_RES_BASELINE
+void Gpu::enableSoundEvents() {
+    for (auto& slot : slots) {
+        if (!slot.soundReadback) {
+            slot.soundReadback = buffer(device.Get(), sizeof(uint), D3D12_HEAP_TYPE_READBACK,
+                                        D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE);
+            check(slot.soundReadback->SetName(L"Snake sound events"));
+        }
+    }
+}
+
+void Gpu::collectSoundEvents(Slot& slot) {
+    if (!slot.soundPending) return;
+    void* bytes = nullptr;
+    D3D12_RANGE range{0, sizeof(uint)};
+    check(slot.soundReadback->Map(0, &range, &bytes));
+    pendingSounds |= *static_cast<const uint*>(bytes);
+    D3D12_RANGE noWrites{0, 0};
+    slot.soundReadback->Unmap(0, &noWrites);
+    slot.soundPending = false;
+}
+
+uint Gpu::takeSoundEvents() {
+    const auto completed = fence->GetCompletedValue();
+    if (completed == UINT64_MAX) check(device->GetDeviceRemovedReason());
+    // Poll completed copies only. Reusing a slot drains it after the existing
+    // allocator wait, so sound never adds a CPU/GPU fence wait or reads a cell.
+    for (auto& slot : slots) if (slot.soundPending && completed >= slot.done) collectSoundEvents(slot);
+    const uint result = pendingSounds;
+    pendingSounds = 0;
+    return result;
+}
+#endif
 
 void Gpu::benchmark() {
     constexpr uint batch = 256, rounds = 10;

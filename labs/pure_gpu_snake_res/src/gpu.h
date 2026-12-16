@@ -15,11 +15,8 @@ using Microsoft::WRL::ComPtr;
 
 bool verifyTestDesktop();
 std::filesystem::path executablePath();
-inline std::filesystem::path assetPath(const char* name) {
-    return executablePath().parent_path() / "snake_res" / name;
-}
 
-// Only smoke tests request a snapshot. The interactive loop never maps game data.
+// Only smoke tests request a board snapshot. Play reads only sound event bits.
 struct Snapshot {
     GameState state;
     std::vector<uint> rgba;
@@ -37,6 +34,8 @@ public:
     uint hdrStatus() const { return hdr; }
     void checkDiagnostics();
     void benchmark();
+    void enableSoundEvents();
+    uint takeSoundEvents();
 
 private:
     friend void smokeTest(Gpu& gpu, bool capture);
@@ -73,6 +72,7 @@ private:
     ComPtr<ID3D12GraphicsCommandList> commands;
     ComPtr<ID3D12Fence> fence;
     UINT64 submitted = 0;
+    uint pendingSounds = 0;
 
     // Allocated only by --benchmark.
     ComPtr<ID3D12QueryHeap> timestamps;
@@ -86,9 +86,12 @@ private:
         ComPtr<ID3D12CommandAllocator> allocator;
         D3D12_CPU_DESCRIPTOR_HANDLE rtv{};
         UINT64 done = 0;
+        ComPtr<ID3D12Resource> soundReadback;
+        bool soundPending = false;
     };
     static constexpr uint bufferCount = 2;
     Slot slots[bufferCount];
+    void collectSoundEvents(Slot& slot);
 };
 
 void smokeTest(Gpu& gpu, bool capture);

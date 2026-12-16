@@ -1,9 +1,12 @@
 #include "gpu.h"
 #include "capture.h"
+#include "audio.h"
+#include "resource.h"
 #include <shellapi.h>
 #include <shlobj.h>
 #include <windowsx.h>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -14,7 +17,7 @@
 
 namespace snake {
 
-// Display settings persist across frames. Game input is consumed once.
+// Slider settings persist across frames. Game input is consumed once.
 static Frame input{0, NONE};
 static bool captureRequested = false;
 static constexpr DWORD windowStyle = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
@@ -23,6 +26,46 @@ static int* draggedOffset = nullptr;
 static int grabOffset = 0;
 static int initialOffset = 0;
 static int initialThumb = 0;
+static uint draggedSlider = 0;
+struct Slider {
+    int x, y, half, minimum, maximum, defaultValue;
+    int Frame::*offset;
+    const wchar_t* section;
+    const wchar_t* key;
+    bool logarithmic;
+};
+static const std::array<Slider, 5> sliders{{
+    {SCENE_SLIDER_X, SLIDER_Y, SLIDER_HALF, BRIGHTNESS_MIN, BRIGHTNESS_MAX, 100, &Frame::brightnessOffset,
+     L"Display", L"ScenePercent", true},
+    {RIM_SLIDER_X, SLIDER_Y, SLIDER_HALF, BRIGHTNESS_MIN, BRIGHTNESS_MAX, 100, &Frame::rimBrightnessOffset,
+     L"Display", L"RimPercent", true},
+    {VOLUME_SLIDER_X, SLIDER_Y, SLIDER_HALF, VOLUME_MIN, VOLUME_MAX, 100, &Frame::volumeOffset,
+     L"Audio", L"VolumePercent", false},
+    {SPEED_SLIDER_X, SLIDER_Y, SLIDER_HALF, SPEED_MIN, SPEED_MAX, 100, &Frame::speedOffset,
+     L"Game", L"SpeedPercent", false},
+    {MUSIC_SLIDER_X, SLIDER_Y, SLIDER_HALF, VOLUME_MIN, VOLUME_MAX, DEFAULT_MUSIC_VOLUME, &Frame::musicOffset,
+     L"Audio", L"MusicPercent", false}
+}};
+
+static int thumbPosition(const Slider& slider, int offset) {
+    const double value = slider.defaultValue + offset;
+    return std::lround(slider.half * (slider.logarithmic ? std::log10(value / 100.0) :
+        2 * (value - slider.minimum) / (slider.maximum - slider.minimum) - 1));
+}
+
+static void saveSetting(const wchar_t* section, const wchar_t* key, int value) {
+    if (settingsPath.empty()) return;
+    std::error_code error;
+    std::filesystem::create_directories(settingsPath.parent_path(), error);
+    const auto text = std::to_wstring(value);
+    if (error || !WritePrivateProfileStringW(section, key, text.c_str(), settingsPath.c_str()))
+        std::fprintf(stderr, "Cannot save %ls/%ls setting\n", section, key);
+}
+
+static void toggleSound() {
+    input.soundOff ^= 1;
+    saveSetting(L"Audio", L"Muted", input.soundOff);
+}
 
 static void loadBrightness(Frame& frame) {
     auto read = [](const wchar_t* key, int fallback) {
@@ -41,54 +84,60 @@ static void loadBrightness(Frame& frame) {
     frame.rimBrightnessOffset = read(L"RimPercent", relative(rim, BASE_RIM_PERCENT)) - 100;
 }
 
+static void loadPlaySettings(Frame& frame) {
+    for (uint i = 2; i < sliders.size(); ++i) {
+        const auto& slider = sliders[i];
+        const int value = settingsPath.empty() ? slider.defaultValue :
+            static_cast<int>(GetPrivateProfileIntW(slider.section, slider.key, slider.defaultValue, settingsPath.c_str()));
+        frame.*slider.offset = value >= slider.minimum && value <= slider.maximum ? value - slider.defaultValue : 0;
+    }
+    frame.soundOff = !settingsPath.empty() && GetPrivateProfileIntW(L"Audio", L"Muted", 0, settingsPath.c_str()) == 1;
+}
+
 static void finishDrag(HWND window) {
     if (!draggedOffset) return;
     const bool changed = *draggedOffset != initialOffset;
+    const auto& slider = sliders[draggedSlider];
     draggedOffset = nullptr;
     if (GetCapture() == window) ReleaseCapture();
     if (!changed) return;
-    std::error_code error;
-    if (!settingsPath.empty()) std::filesystem::create_directories(settingsPath.parent_path(), error);
-    if (settingsPath.empty() || error) {
-        std::fprintf(stderr, "Cannot create settings directory\n");
-        return;
-    }
-    auto save = [](const wchar_t* key, int offset) {
-        const auto value = std::to_wstring(100 + offset);
-        if (!WritePrivateProfileStringW(L"Display", key, value.c_str(), settingsPath.c_str()))
-            std::fprintf(stderr, "Cannot save %ls setting\n", key);
-    };
-    save(L"RimPercent", input.rimBrightnessOffset);
-    save(L"ScenePercent", input.brightnessOffset);
+    saveSetting(slider.section, slider.key, slider.defaultValue + input.*slider.offset);
 }
 
-static void adjustBrightness(HWND window, LPARAM position, bool start) {
+static void adjustSlider(HWND window, LPARAM position, bool start) {
     RECT client{};
     if (!GetClientRect(window, &client) || !client.right || !client.bottom) return;
     // Invert DXGI window scaling or the centered fullscreen fit in DrawGame.
     double sx = double(client.right) / CANVAS_W, sy = double(client.bottom) / CANVAS_H;
     if (input.fullscreenWidth) sx = sy = std::min(sx, sy);
-    const int x = std::lround((GET_X_LPARAM(position) - client.right * 0.5) / sx + CANVAS_W * 0.5 - SLIDER_X);
+    const int canvasX = std::lround((GET_X_LPARAM(position) - client.right * 0.5) / sx + CANVAS_W * 0.5);
     if (start) {
-        if (std::abs(x) > SLIDER_HALF + 10) return;
         const int y = std::lround((GET_Y_LPARAM(position) - client.bottom * 0.5) / sy + CANVAS_H * 0.5);
-        int* offset;
-        if (std::abs(y - SCENE_SLIDER_Y) <= 14) offset = &input.brightnessOffset;
-        else if (std::abs(y - RIM_SLIDER_Y) <= 14) offset = &input.rimBrightnessOffset;
-        else return;
-        SetCapture(window);
-        if (GetCapture() == window) draggedOffset = offset;
+        for (uint i = 0; i < sliders.size(); ++i) {
+            const auto& slider = sliders[i];
+            if (std::abs(canvasX - slider.x) > slider.half + 10 || std::abs(y - slider.y) > 14) continue;
+            SetCapture(window);
+            if (GetCapture() == window) {
+                draggedOffset = &(input.*slider.offset);
+                draggedSlider = i;
+            }
+            break;
+        }
     }
     if (!draggedOffset) return;
+    const auto& slider = sliders[draggedSlider];
+    const int x = canvasX - slider.x;
     if (start) {
         initialOffset = *draggedOffset;
-        initialThumb = std::lround(SLIDER_HALF * std::log10((100 + initialOffset) / 100.0));
+        initialThumb = thumbPosition(slider, initialOffset);
         grabOffset = std::abs(x - initialThumb) <= 8 && x != 0 ? x - initialThumb : 0;
     }
-    const int step = std::clamp(x - grabOffset, -SLIDER_HALF, SLIDER_HALF);
+    const int step = std::clamp(x - grabOffset, -slider.half, slider.half);
     // A loaded percentage may fall between two pixels on the track.
-    *draggedOffset = step == initialThumb ? initialOffset :
-                     std::lround(100 * std::pow(10.0, double(step) / SLIDER_HALF)) - 100;
+    int value = slider.logarithmic ? std::lround(100 * std::pow(10.0, double(step) / slider.half)) :
+        std::lround(slider.minimum + (step + slider.half) * double(slider.maximum - slider.minimum) / (2 * slider.half));
+    *draggedOffset = step == initialThumb ? initialOffset : step == thumbPosition(slider, 0) ? 0 :
+        std::clamp(value, slider.minimum, slider.maximum) - slider.defaultValue;
 }
 
 static void toggleFullscreen(HWND window) {
@@ -129,18 +178,19 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
         case 'F':      toggleFullscreen(hwnd); break;
         case 'V':      input.vsyncOff ^= 1; break;
         case 'H':      input.actions ^= ACTION_TOGGLE_HDR; break;
+        case 'M':      toggleSound(); break;
         case 'P':      captureRequested = true; break;
         case VK_ESCAPE: PostQuitMessage(0); break;
         }
         return 0;
     case WM_LBUTTONDOWN:
-        adjustBrightness(hwnd, flags, true);
+        adjustSlider(hwnd, flags, true);
         return 0;
     case WM_MOUSEMOVE:
-        if (draggedOffset) adjustBrightness(hwnd, flags, false);
+        if (draggedOffset) adjustSlider(hwnd, flags, false);
         return 0;
     case WM_LBUTTONUP:
-        if (draggedOffset) adjustBrightness(hwnd, flags, false);
+        if (draggedOffset) adjustSlider(hwnd, flags, false);
         finishDrag(hwnd);
         return 0;
     case WM_CAPTURECHANGED:
@@ -168,14 +218,13 @@ static HWND createWindow(HINSTANCE instance) {
     wc.hInstance = instance;
     wc.lpfnWndProc = windowProc;
     wc.lpszClassName = L"PureGpuSnakeRes";
-    const auto icon = assetPath("snake.ico");
     auto loadIcon = [&](int w, int h) {
-        return static_cast<HICON>(LoadImageW(nullptr, icon.c_str(), IMAGE_ICON,
-                                             GetSystemMetrics(w), GetSystemMetrics(h), LR_LOADFROMFILE));
+        return static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_SNAKE), IMAGE_ICON,
+                                             GetSystemMetrics(w), GetSystemMetrics(h), LR_SHARED));
     };
     wc.hIcon = loadIcon(SM_CXICON, SM_CYICON);
     wc.hIconSm = loadIcon(SM_CXSMICON, SM_CYSMICON);
-    if (!wc.hIcon || !wc.hIconSm) throw std::runtime_error("Cannot load snake_res/snake.ico");
+    if (!wc.hIcon || !wc.hIconSm) throw std::runtime_error("Cannot load embedded snake icon");
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     if (!RegisterClassExW(&wc)) throw std::runtime_error("Window registration failed");
 
@@ -217,6 +266,13 @@ static void play(HWND window, Gpu& gpu, int show) {
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, local)))
         settingsPath = std::filesystem::path(local) / "PureGpuSnakeRes" / "settings.ini";
     loadBrightness(input);
+    loadPlaySettings(input);
+    Audio audio;
+    audio.setMuted(input.soundOff != 0);
+    audio.setVolume(100 + input.volumeOffset);
+    audio.setMusicVolume(DEFAULT_MUSIC_VOLUME + input.musicOffset);
+    audio.startMusic();
+    gpu.enableSoundEvents();
     Frame initial = input;
     initial.actions = ACTION_INIT;
     initial.seed = seed;
@@ -260,6 +316,10 @@ static void play(HWND window, Gpu& gpu, int show) {
         input.direction = NONE;
         input.actions = 0;
         gpu.submit(frame);
+        audio.setMuted(input.soundOff != 0);
+        audio.setVolume(100 + input.volumeOffset);
+        audio.setMusicVolume(DEFAULT_MUSIC_VOLUME + input.musicOffset);
+        audio.play(gpu.takeSoundEvents());
         rate.presented(steady_clock::now());
 
         if (request && !capture.valid()) {
@@ -281,8 +341,8 @@ static void smokeSliders(HWND window) {
     if (!GetClientRect(window, &client)) throw std::runtime_error("Cannot query slider geometry");
     double sx = double(client.right) / CANVAS_W, sy = double(client.bottom) / CANVAS_H;
     if (input.fullscreenWidth) sx = sy = std::min(sx, sy);
-    auto mouse = [&](UINT message, int dx, int trackY) {
-        int x = std::lround(client.right * 0.5 + (SLIDER_X + dx - CANVAS_W * 0.5) * sx);
+    auto mouse = [&](UINT message, int dx, int trackY, int trackX = SCENE_SLIDER_X) {
+        int x = std::lround(client.right * 0.5 + (trackX + dx - CANVAS_W * 0.5) * sx);
         int y = std::lround(client.bottom * 0.5 + (trackY - CANVAS_H * 0.5) * sy);
         windowProc(window, message, message == WM_LBUTTONUP ? 0 : MK_LBUTTON, MAKELPARAM(x, y));
     };
@@ -295,34 +355,88 @@ static void smokeSliders(HWND window) {
     mouse(WM_LBUTTONDOWN, -SLIDER_HALF, 150);
     if (draggedOffset || input.brightnessOffset || input.rimBrightnessOffset)
         throw std::runtime_error("Slider accepted a click on the board");
-    mouse(WM_LBUTTONDOWN, 0, SCENE_SLIDER_Y);
-    mouse(WM_LBUTTONUP, 0, SCENE_SLIDER_Y);
-    mouse(WM_LBUTTONDOWN, 0, RIM_SLIDER_Y);
-    mouse(WM_MOUSEMOVE, 50, RIM_SLIDER_Y);
-    mouse(WM_LBUTTONUP, 0, RIM_SLIDER_Y);
+    mouse(WM_LBUTTONDOWN, 0, SLIDER_Y);
+    mouse(WM_LBUTTONUP, 0, SLIDER_Y);
+    mouse(WM_LBUTTONDOWN, 0, SLIDER_Y, RIM_SLIDER_X);
+    mouse(WM_MOUSEMOVE, 50, SLIDER_Y, RIM_SLIDER_X);
+    mouse(WM_LBUTTONUP, 0, SLIDER_Y, RIM_SLIDER_X);
     if (std::filesystem::exists(settingsPath) != hadSettings || !saved(100, 100))
         throw std::runtime_error("Unchanged sliders created settings");
-    mouse(WM_LBUTTONDOWN, 0, SCENE_SLIDER_Y);
-    mouse(WM_MOUSEMOVE, -SLIDER_HALF - 50, RIM_SLIDER_Y);
-    if (!draggedOffset || 100 + input.brightnessOffset != BRIGHTNESS_MIN ||
+    mouse(WM_LBUTTONDOWN, 0, SLIDER_Y);
+    mouse(WM_MOUSEMOVE, 0, SLIDER_Y, RIM_SLIDER_X);
+    if (!draggedOffset || 100 + input.brightnessOffset != BRIGHTNESS_MAX ||
         input.rimBrightnessOffset || !saved(100, 100))
         throw std::runtime_error("Scene drag crossed tracks or saved too early");
-    mouse(WM_LBUTTONUP, -SLIDER_HALF - 50, RIM_SLIDER_Y);
-    mouse(WM_MOUSEMOVE, 0, SCENE_SLIDER_Y);
-    if (draggedOffset || GetCapture() == window || !saved(BRIGHTNESS_MIN, 100))
+    mouse(WM_LBUTTONUP, 0, SLIDER_Y, RIM_SLIDER_X);
+    mouse(WM_MOUSEMOVE, 0, SLIDER_Y);
+    if (draggedOffset || GetCapture() == window || !saved(BRIGHTNESS_MAX, 100))
         throw std::runtime_error("Scene slider release failed");
-    mouse(WM_LBUTTONDOWN, 0, RIM_SLIDER_Y);
-    mouse(WM_LBUTTONUP, SLIDER_HALF + 50, SCENE_SLIDER_Y);
-    if (100 + input.brightnessOffset != BRIGHTNESS_MIN || 100 + input.rimBrightnessOffset != BRIGHTNESS_MAX ||
-        !saved(BRIGHTNESS_MIN, BRIGHTNESS_MAX)) throw std::runtime_error("Independent slider save failed");
-    mouse(WM_LBUTTONDOWN, 0, SCENE_SLIDER_Y);
+    mouse(WM_LBUTTONDOWN, 0, SLIDER_Y, RIM_SLIDER_X);
+    mouse(WM_LBUTTONUP, 0, SLIDER_Y, SCENE_SLIDER_X);
+    if (100 + input.brightnessOffset != BRIGHTNESS_MAX || 100 + input.rimBrightnessOffset != BRIGHTNESS_MIN ||
+        !saved(BRIGHTNESS_MAX, BRIGHTNESS_MIN)) throw std::runtime_error("Independent slider save failed");
+    mouse(WM_LBUTTONDOWN, 0, SLIDER_Y);
     ReleaseCapture();
-    if (draggedOffset || !saved(100, BRIGHTNESS_MAX))
+    if (draggedOffset || !saved(100, BRIGHTNESS_MIN))
         throw std::runtime_error("Scene slider capture loss failed");
-    mouse(WM_LBUTTONDOWN, 0, RIM_SLIDER_Y);
-    mouse(WM_LBUTTONUP, 0, RIM_SLIDER_Y);
+    mouse(WM_LBUTTONDOWN, 0, SLIDER_Y, RIM_SLIDER_X);
+    mouse(WM_LBUTTONUP, 0, SLIDER_Y, RIM_SLIDER_X);
     if (!saved(100, 100))
         throw std::runtime_error("Slider reset failed");
+
+    auto playSaved = [](uint index) {
+        Frame restored{};
+        loadPlaySettings(restored);
+        return sliders[index].defaultValue + restored.*sliders[index].offset;
+    };
+    for (uint i = 2; i < sliders.size(); ++i) {
+        const auto& slider = sliders[i];
+        const int baseline = slider.defaultValue;
+        const int defaultThumb = thumbPosition(slider, 0);
+        mouse(WM_LBUTTONDOWN, defaultThumb, slider.y, slider.x);
+        mouse(WM_LBUTTONUP, defaultThumb, slider.y, slider.x);
+        if (input.*slider.offset || playSaved(i) != baseline)
+            throw std::runtime_error("Default audio or speed setting changed on a thumb click");
+        mouse(WM_LBUTTONDOWN, -slider.half, slider.y, slider.x);
+        mouse(WM_MOUSEMOVE, -slider.half - 40, SLIDER_Y, slider.x);
+        if (!draggedOffset || input.*slider.offset != slider.minimum - baseline || playSaved(i) != baseline ||
+            input.brightnessOffset || input.rimBrightnessOffset)
+            throw std::runtime_error("Volume or speed minimum, drag isolation or deferred save failed");
+        mouse(WM_LBUTTONUP, -slider.half - 40, SLIDER_Y, slider.x);
+        if (playSaved(i) != slider.minimum || draggedOffset)
+            throw std::runtime_error("Volume or speed minimum was not saved");
+        mouse(WM_LBUTTONDOWN, slider.half + 8, slider.y, slider.x);
+        mouse(WM_LBUTTONUP, slider.half + 40, slider.y, slider.x);
+        if (input.*slider.offset != slider.maximum - baseline || playSaved(i) != slider.maximum)
+            throw std::runtime_error("Volume or speed maximum was not clamped and saved");
+        mouse(WM_LBUTTONDOWN, 0, slider.y, slider.x);
+        ReleaseCapture();
+        if (draggedOffset || playSaved(i) != (slider.minimum + slider.maximum) / 2)
+            throw std::runtime_error("Volume or speed capture loss did not save");
+        const int exact = i == 3 ? 137 : 37;
+        saveSetting(slider.section, slider.key, exact);
+        loadPlaySettings(input);
+        const int thumb = thumbPosition(slider, input.*slider.offset);
+        mouse(WM_LBUTTONDOWN, thumb + 3, slider.y, slider.x);
+        mouse(WM_LBUTTONUP, thumb + 3, slider.y, slider.x);
+        if (input.*slider.offset != exact - baseline || playSaved(i) != exact)
+            throw std::runtime_error("Clicking a loaded volume or speed thumb changed the exact value");
+        mouse(WM_LBUTTONDOWN, thumb + 3, slider.y, slider.x);
+        mouse(WM_MOUSEMOVE, defaultThumb + 3, slider.y, slider.x);
+        mouse(WM_LBUTTONUP, defaultThumb + 3, slider.y, slider.x);
+        if (input.*slider.offset || playSaved(i) != baseline)
+            throw std::runtime_error("Cannot restore default volume or normal speed");
+    }
+
+    mouse(WM_LBUTTONDOWN, -SLIDER_HALF, SLIDER_Y, MUSIC_SLIDER_X);
+    mouse(WM_MOUSEMOVE, -SLIDER_HALF, SLIDER_Y, VOLUME_SLIDER_X);
+    mouse(WM_LBUTTONUP, -SLIDER_HALF, SLIDER_Y, VOLUME_SLIDER_X);
+    if (input.musicOffset != -DEFAULT_MUSIC_VOLUME || input.volumeOffset || playSaved(4) || playSaved(2) != 100)
+        throw std::runtime_error("Dragging music across effects changed the wrong volume");
+    const int musicDefault = thumbPosition(sliders[4], 0);
+    mouse(WM_LBUTTONDOWN, musicDefault, SLIDER_Y, MUSIC_SLIDER_X);
+    mouse(WM_LBUTTONUP, musicDefault, SLIDER_Y, MUSIC_SLIDER_X);
+    if (playSaved(4) != DEFAULT_MUSIC_VOLUME) throw std::runtime_error("Music volume did not restore");
 }
 
 static void smokeDisplay(HWND window, Gpu& gpu) {
@@ -374,6 +488,17 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
         throw std::runtime_error("Calibrated brightness migration failed");
     if (!DeleteFileW(temp)) throw std::runtime_error("Cannot clear temporary settings file");
     loadBrightness(input);
+    loadPlaySettings(input);
+    if (input.volumeOffset || input.speedOffset || input.musicOffset || input.soundOff || std::filesystem::exists(settingsPath))
+        throw std::runtime_error("Expected default play settings without creating a file");
+    WritePrivateProfileStringW(L"Audio", L"VolumePercent", L"-1", temp);
+    WritePrivateProfileStringW(L"Game", L"SpeedPercent", L"301", temp);
+    WritePrivateProfileStringW(L"Audio", L"MusicPercent", L"101", temp);
+    Frame invalid{};
+    loadPlaySettings(invalid);
+    if (invalid.volumeOffset || invalid.speedOffset || invalid.musicOffset)
+        throw std::runtime_error("Invalid volume or speed setting was accepted");
+    if (!DeleteFileW(temp)) throw std::runtime_error("Cannot clear invalid settings fixture");
     if (input.brightnessOffset || input.rimBrightnessOffset || std::filesystem::exists(settingsPath))
         throw std::runtime_error("Expected 100% on both sliders without creating settings");
     smokeSliders(window);
@@ -390,7 +515,7 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     if (!input.vsyncOff) throw std::runtime_error("Disabling VSync failed");
     if (gpu.hdrStatus() != toggledHdr) throw std::runtime_error("HDR changed in fullscreen");
     smokeSliders(window);
-    std::puts("Both sliders passed (window, fullscreen, mouse capture, legacy settings, save and reload).");
+    std::puts("Five sliders passed (window, fullscreen, bounds, mouse capture, legacy settings, independent music/effects, save and reload).");
     press('H');
     if (gpu.hdrStatus() != initialHdr) throw std::runtime_error("Restoring SDR failed");
     press('F');
@@ -399,6 +524,13 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
         throw std::runtime_error("Window restoration failed");
     press('V');
     if (input.vsyncOff) throw std::runtime_error("Enabling VSync failed");
+    press('M');
+    if (input.soundOff != 1 || GetPrivateProfileIntW(L"Audio", L"Muted", 0, settingsPath.c_str()) != 1)
+        throw std::runtime_error("Mute key, repeat handling or persistence failed");
+    press('M');
+    if (input.soundOff || GetPrivateProfileIntW(L"Audio", L"Muted", 1, settingsPath.c_str()))
+        throw std::runtime_error("Unmute key or persistence failed");
+    std::puts("Sound controls passed (mute, unmute, key repeat, saved setting).");
     std::puts("Display smoke passed (fullscreen, window restoration, VSync, HDR, key repeat).");
 }
 
@@ -425,6 +557,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             snake::Gpu gpu(window, smoke);
             if (benchmark) gpu.benchmark();
             else if (smoke) {
+                snake::smokeAudio();
                 snake::smokeTest(gpu, capture);
                 snake::smokeDisplay(window, gpu);
                 gpu.checkDiagnostics();

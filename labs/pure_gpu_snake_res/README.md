@@ -29,17 +29,18 @@ does not use the engine's `XX_DX_VERSION` setting or headers.
 If DXC is missing from the search path, pass `-DSNAKE_DXC=C:/path/to/dxc.exe`
 when configuring. [CMakeLists.txt](CMakeLists.txt) compiles HLSL 2021 to
 `cs_6_0`, `vs_6_0` and `ps_6_0`. DXC writes byte arrays into generated
-headers. The EXE embeds the three shaders. Distribute it with the adjacent
-`snake_res/` directory. The build copies the files in [resources](resources)
-on each build if they changed. Running the EXE uses its own directory to
-locate assets, independent of the working directory.
+headers. The EXE embeds the three shaders, all five PNG images and the icon.
+Distribute the EXE alone; it needs no external `snake_res/` directory or
+shader files. Changes to files in [resources](resources) rebuild the embedded
+resources and relink the EXE.
 
-## External art
+## Embedded art
 
-WIC decodes five images at startup. One GPU copy batch populates RGBA8
+WIC decodes five images directly from embedded resource memory at startup.
+One GPU copy batch populates RGBA8
 textures (about 12.42 MiB of texels before allocation alignment). The CPU
 releases staging memory after that batch. The window loads both icon sizes
-from `snake.ico` at startup. The EXE has no embedded icon.
+from the embedded `snake.ico`, which also supplies the EXE's file icon.
 
 | File | Dimensions | Binding | Use |
 | --- | --- | --- | --- |
@@ -50,8 +51,8 @@ from `snake.ico` at startup. The EXE has no embedded icon.
 | [font.png](resources/font.png) | 96 x 48 | t6 | ASCII glyphs in 16 columns of 6 x 8 cells |
 | [snake.ico](resources/snake.ico) | Multi-size | Win32 | Window and taskbar icon |
 
-Replace files in `resources/` and rebuild, or edit the deployed files in
-`snake_res/` and restart for a temporary override. Keep the dimensions.
+Replace files in `resources/` and rebuild to update the embedded art.
+Keep the dimensions.
 For the font, the upper-left 5 x 7 pixels of each cell hold the visible
 glyph, selected by ASCII code. The shader reads the red channel.
 The UI uses alpha for coverage and brightness to separate accents from ink.
@@ -99,8 +100,12 @@ Python nor Pillow is required to build or play.
 | F | Toggle borderless fullscreen on the current monitor and restore the previous window |
 | V | Toggle VSync (on by default). The footer shows the current setting. |
 | H | Toggle HDR output for the game (on by default when available). The footer shows ON, OFF or N/A. |
+| M | Mute or unmute music and sound effects together. The footer shows SOUND ON or OFF. |
 | SCENE slider | Adjust the board, interface and all game elements except the snake's upper highlights. |
 | SNAKE RIM slider | Adjust only the upper highlights on the snake's head and body. |
+| VOLUME slider | Adjust sound effects from 0% to 100%. Changes apply while dragging and are saved on release. |
+| MUSIC slider | Adjust background music from 0% to 100%, independently of sound effects. The default is 40%. |
+| SPEED slider | Adjust movement from 0.10x to 3.00x. Changes apply while dragging and are saved on release. |
 | P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
 | Esc | Exit |
 | Loss of focus | Pause an active game |
@@ -113,7 +118,7 @@ FP16 scRGB, the game starts in HDR. It falls back to RGBA8 SDR on other
 displays and remembers your H key preference across monitors for the session.
 The game leaves system display settings unchanged.
 
-Click or drag either track above the board. Both sliders adjust brightness
+Click or drag the SCENE and SNAKE RIM tracks above the board. Both adjust brightness
 independently in linear light in HDR and SDR. Each track ranges from **10%**
 to **1000%** on a logarithmic scale. Both sliders start at **100%** in the
 center. In HDR, 100% preserves the calibrated scene and rim brightness
@@ -128,6 +133,22 @@ with a changed value. Starting the game or releasing the thumb at its
 original position leaves the file untouched. The next launch restores
 both percentages. Older `Brightness` and `RimBrightness` settings are
 converted to relative percentages within the slider range.
+
+The VOLUME and MUSIC tracks on the right each use a linear **0% to 100%**
+range. VOLUME starts at 100%, preserving the original sound effect level;
+MUSIC starts at 40%. The SPEED track in the center
+uses a linear **0.10x to 3.00x** range in 0.01x increments, starting at 1.00x.
+The speed multiplier scales the existing score-based movement rate. It
+does not change sprite animation or audio pitch. Skin still ages once per
+successful movement, and pausing freezes the movement clock at every speed.
+
+All three controls apply immediately while dragging. Releasing a changed
+thumb, losing mouse capture or closing the game saves `Audio/VolumePercent`,
+`Audio/MusicPercent` and `Game/SpeedPercent` in the same settings file. Each
+changed slider writes only its own value. The next launch restores both
+volumes and speed; reset and retry retain them. Missing or invalid settings
+use 100% effect volume, 40% music volume and 1.00x speed. Clicking an unchanged
+thumb or starting the game does not write settings.
 
 At 100%, the HDR scene uses 21.9% of the original material luminance.
 The header and footer use a separate 2x UI gain in HDR. SDR applies the
@@ -156,9 +177,55 @@ time do not advance decay. Different shells decay independently.
 
 Eating a rotten segment removes it, adds one segment and one point, and can
 trigger another shed. It does not advance the red apple bonus. Rotten
-segments remain until eaten. The footer shows current length, apple count,
+segments remain until eaten. The header shows current length, apple count,
 and progress toward the next extra apple. Reset and retry clear all shells
 and restore one apple while preserving the session best.
+
+## Music and sound effects
+
+An original 32-second chiptune loops at 120 BPM. Its 16-bar arrangement combines
+a bright melody, arpeggiated chords, bass, kick, snare and quiet hi-hats, with
+a variation in the second half. It starts when the game opens and continues
+across the ready screen, play, pause, reset and retry. Game speed does not
+change the music tempo. Note envelopes and zero-valued loop endpoints avoid
+clicks at the loop boundary.
+
+Twelve short retro effects cover start/retry, quiet movement ticks, executed
+turns, eating red apples, the extra-apple bonus, shedding, the first rotten
+segment of each shell, eating rotten skin, pause, resume, reset and collision.
+Rejected turns and idle frames stay silent. Bonus and shedding effects take
+priority over the ordinary eating sound when they happen together.
+
+[src/audio.cpp](src/audio.cpp) synthesizes music and effects as 48 kHz, 16-bit
+mono PCM at startup and plays separate voices through Windows XAudio2. There
+are no extra audio files or downloads. Attack and release envelopes soften
+the tones, and movement ticks use a lower volume than milestone effects.
+If no audio output is available, the game continues without sound.
+
+The VOLUME slider changes an effects submix; MUSIC changes the looping music
+voice. Neither changes the other channel or the system volume. Zero effect
+volume stops new effects from being queued; zero music volume silences the
+loop while its playback position keeps advancing. The **M** toggle stops
+active effects and pauses the music cursor while retaining both chosen
+volumes. Unmuting resumes the same music position and plays only new effect
+events. The mute setting is stored as `Audio/Muted` in the same
+`%LOCALAPPDATA%\PureGpuSnakeRes\settings.ini` file as the display settings;
+starting the game does not create or rewrite the file.
+
+The GPU emits a fresh 32-bit sound event mask each dispatch. Two small
+readback buffers accompany the existing back-buffer slots. The CPU polls
+completed copies and drains a slot before reusing it, without adding a
+fence wait or reading the board. The standalone benchmark leaves this
+event readback disabled.
+
+The smoke test checks all twelve effect waveforms, all sixteen music bars,
+peak levels and loop endpoints. A short music excerpt tests repeated XAudio2
+loop playback, independent channel gains and mute/resume while the mastering
+voice stays fixed at zero volume. Runs under `run_silent.py` also force
+zero output volume, since an isolated desktop shares the system audio
+endpoint. These checks never play through the speakers or change system
+volume. GPU tests check event timing and asynchronous delivery, and the
+display test checks the mute key, ignored repeats and saved preference.
 
 ## Capture an image
 
@@ -200,7 +267,7 @@ Start at `Gpu::submit` in [src/gpu.cpp](src/gpu.cpp). Keep
 the same definitions of `Frame` and `Game`.
 
 ```text
-windowProc -> play -> Frame (13 x 32 bits) -> root constants at b0
+windowProc -> play -> Frame (17 x 32 bits) -> root constants at b0
                                              |
                        Dispatch(1, 1, 1) -> Simulate
                                              | write via u0 and u1 (UAV)
@@ -213,13 +280,19 @@ windowProc -> play -> Frame (13 x 32 bits) -> root constants at b0
 
 1. **Input.** [src/main.cpp](src/main.cpp) sends a direction, action bits,
    elapsed milliseconds, a seed, a visual clock, fullscreen dimensions,
-   VSync, scene and rim brightness offsets, capture status and FPS. The GPU submission
+   VSync, scene and rim brightness offsets, capture status, FPS, mute status,
+   effect volume, music volume and speed. The GPU submission
    code fills in the active HDR status.
    Holding a key does not repeatedly enqueue turns. The shader accumulates
    time between frames.
-   Each frame contributes at most 50 ms, below the shortest 70 ms tick.
-   A long stall therefore slows the game instead of skipping several cells.
-2. **Binding.** `Gpu::createState` creates one 2,176-byte buffer. The 64-byte
+   Each frame contributes at most 50 ms of real time. The shader multiplies
+   that delta by the selected speed and accumulates simulation time in
+   hundredths of a millisecond, preserving fractional time even at 0.10x.
+   Up to three movement passes handle a 50 ms frame at 3.00x and the fastest
+   70 ms base tick. Each pass updates the grid, checks collisions and applies
+   growth, shedding and decay before the next. Input edges are consumed
+   only in the first pass. Sprite animation uses the independent visual clock.
+2. **Binding.** `Gpu::createState` creates one 2,180-byte buffer. The 68-byte
    header and the 528 tagged cells each have a UAV and a matching SRV.
    `Gpu::createPipelines` declares one descriptor table with a two-descriptor
    UAV range and a seven-descriptor SRV range. Bind the heap, set the root
@@ -241,6 +314,10 @@ windowProc -> play -> Frame (13 x 32 bits) -> root constants at b0
    to `COMMON` after the command batch completes and promotes to UAV on its
    next compute access. A fence signaled after `Present` protects allocator
    reuse and final shutdown. Each back buffer has its own allocator.
+6. **Sound.** Interactive play copies only `Game::soundEvents` after drawing.
+   `Gpu::takeSoundEvents` reads completed four-byte copies and `Audio::play`
+   selects and submits the corresponding effect. Movement, collisions and
+   apple placement still run entirely in the compute shader.
 
 ## Trace the first apple
 
@@ -281,7 +358,7 @@ Three different synchronization mechanisms appear in this example.
 
 For a larger board, check two independent limits. A structured element
 can occupy at most 2,048 bytes. Separate views keep the header stride at
-64 bytes and the grid stride at 4 bytes. A group can contain at most 1,024 threads. To synchronize
+68 bytes and the grid stride at 4 bytes. A group can contain at most 1,024 threads. To synchronize
 multiple groups, split the phases into dispatches with resource barriers.
 
 ## Verify the GPU output
@@ -312,6 +389,11 @@ smoke test, then exercise the actual compute shader. They check the third,
 sixth and ninth red apple bonuses, the 25-to-10 shed, the 20-movement delay,
 gradual decay, solid and edible collisions, repeated sheds, pause, reset and
 apple placement on a full board. The interactive loop never uploads a board.
+Speed tests cover the full multiplier range, submillisecond accumulation,
+three moves in one frame, queued turns, pause, collision and shedding at 3.00x.
+The display tests exercise all five sliders, including exact setting reloads,
+limits, unchanged thumb clicks, delayed saving and dragging across other tracks.
+The two audio tracks also verify that adjusting music preserves the effect volume.
 The optional `--capture` flag writes `ready.ppm`, `playing.ppm`, `paused.ppm`,
 `lost.ppm`, `apples.ppm`, `shed.ppm` and `rotten.ppm` in the launcher's working
 directory beside the executable. The test enables the D3D12 debug layer
