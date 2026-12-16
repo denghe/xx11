@@ -1,18 +1,14 @@
 #include "game.h"
 
-// The root descriptor table binds the header as u0 and the grid as u1.
+// u1 holds a grid of one-based slots followed by the inverse map from
+// slots to cell indices. Only live slots are read from the second half.
 RWStructuredBuffer<Game> game : register(u0);
 RWStructuredBuffer<uint> cells : register(u1);
 
-// One fixed group walks the whole board. This keeps the board size independent
-// from the thread-group limit and avoids a grid-wide synchronization problem.
-groupshared uint operation, newHead, newLength;
-groupshared uint foodSeed;
-groupshared uint candidateHash[1024];
-groupshared uint candidateCell[1024];
-static const uint HOLD = 0, RESET = 1, MOVE = 2, GROW = 3;
+// Lane zero batches ordinary moves. Other lanes help only on reset and growth.
+groupshared uint operation, foodSeed, minHash, foodCell;
+static const uint HOLD = 0, RESET = 1, GROW = 2;
 static const uint GROUP_SIZE = 1024;
-static const uint MAX_STEPS = 8192;
 
 // The initial path is a horizontal body around the center of the board.
 uint InitialAge(uint cell) {
@@ -60,10 +56,10 @@ uint DirectionFrom(uint2 from, uint2 to) {
     return to.y > from.y ? DOWN : UP;
 }
 
-bool IsAligned(uint head, uint length, RWStructuredBuffer<uint> cells) {
+bool IsAligned(uint head, uint length, uint tailSlot) {
     uint cell = head;
     for (uint i = 0; i < length; ++i) {
-        if (cells[cell] != length - i) return false;
+        if (CellAge(cells[cell], tailSlot) != length - i) return false;
         uint2 p = PrevCycle(uint2(cell % COLS, cell / COLS));
         cell = p.y * COLS + p.x;
     }
@@ -86,7 +82,7 @@ uint ForwardDistance(uint from, uint to) {
 // The body is kept inside the cycle arc from tail to head. Any free cell in
 // the complementary head-to-tail arc is safe to enter, so auto can take a
 // geometric shortcut there instead of following every cell of the cycle.
-uint2 AutoNext(uint2 head, uint food, uint tail, RWStructuredBuffer<uint> cells) {
+uint2 AutoNext(uint2 head, uint food, uint tail) {
     uint headIndex = CycleIndex(head);
     uint tailIndex = CycleIndex(uint2(tail % COLS, tail / COLS));
     uint foodIndex = CycleIndex(uint2(food % COLS, food / COLS));
@@ -94,16 +90,28 @@ uint2 AutoNext(uint2 head, uint food, uint tail, RWStructuredBuffer<uint> cells)
     uint foodGap = ForwardDistance(headIndex, foodIndex);
     if (tailGap <= 1 || foodGap == 0 || foodGap >= tailGap) return NextCycle(head);
 
+    // Between row ends the horizontal offsets are 1 and CELL_COUNT - 1.
+    // Going down skips the trip to the row end and back. The two vertical
+    // distances to adjacent rows sum to twice the row width without column 0.
+    if (head.x > 1 && head.x < COLS - 1 && head.y > 0 && head.y < ROWS - 1) {
+        bool left = (head.y & 1) != 0;
+        uint down = 2 * (left ? head.x : COLS - head.x) - 1;
+        uint up = CELL_COUNT - (2 * (COLS - 1) - down);
+        if (up <= foodGap) return uint2(head.x, head.y - 1);
+        if (down <= foodGap) return uint2(head.x, head.y + 1);
+        return uint2(left ? head.x - 1 : head.x + 1, head.y);
+    }
+
     static const int2 offsets[4] = {int2(1, 0), int2(0, 1), int2(-1, 0), int2(0, -1)};
     uint bestOffset = 0;
     uint2 best = head;
+    [unroll]
     for (uint i = 0; i < 4; ++i) {
         int2 n = int2(head) + offsets[i];
         if (any(n < 0) || any(n >= int2(COLS, ROWS))) continue;
         uint index = CycleIndex(n);
         uint offset = ForwardDistance(headIndex, index);
-        if (offset == 0 || offset >= tailGap || offset > foodGap) continue;
-        if (cells[n.y * COLS + n.x] != 0) continue;
+        if (offset > foodGap) continue;
         if (offset > bestOffset) {
             bestOffset = offset;
             best = n;
@@ -112,48 +120,35 @@ uint2 AutoNext(uint2 head, uint food, uint tail, RWStructuredBuffer<uint> cells)
     return bestOffset ? best : NextCycle(head);
 }
 
-uint NextTail(uint tail, RWStructuredBuffer<uint> cells) {
-    static const int2 offsets[4] = {int2(1, 0), int2(0, 1), int2(-1, 0), int2(0, -1)};
-    uint2 p = uint2(tail % COLS, tail / COLS);
-    for (uint i = 0; i < 4; ++i) {
-        int2 n = int2(p) + offsets[i];
-        if (any(n < 0) || any(n >= int2(COLS, ROWS))) continue;
-        uint cell = n.y * COLS + n.x;
-        if (cells[cell] == 2) return cell;
-    }
-    return tail;
-}
-
-// Only lane zero writes the game header. It publishes a tiny shared command
-// so the other lanes never have to read its in-flight UAV writes.
-void Decide(RWStructuredBuffer<Game> game, RWStructuredBuffer<uint> cells, uint actions, uint deltaUs) {
-    operation = HOLD;
+void BeginFrame(inout Game g) {
+    uint actions = frame.actions;
     bool init = (actions & ACTION_INIT) != 0;
     bool reset = (actions & ACTION_RESET) != 0;
     bool space = (actions & ACTION_SPACE) != 0;
     bool blur = (actions & ACTION_BLUR) != 0;
     bool autoToggle = (actions & ACTION_TOGGLE_AUTO) != 0;
-    uint mode = init ? READY : game[0].mode;
+    uint mode = init ? READY : g.mode;
     bool retry = (mode == WON || mode == LOST) && space && !blur;
     if (init || reset || retry) {
         if (init) {
-            game[0].best = 0;
-            game[0].seed = frame.seed;
-            game[0].autoMode = 0;
-        } else if (game[0].autoMode == 2) {
+            g.best = 0;
+            g.seed = frame.seed;
+            g.autoMode = 0;
+        } else if (g.autoMode == 2) {
             // A reset clears the blocked report; the player can press G again.
-            game[0].autoMode = 0;
+            g.autoMode = 0;
         }
-        game[0].mode = retry && !reset ? PLAYING : READY;
-        game[0].head = START_Y * COLS + START_X;
-        game[0].tail = game[0].head - 9;
-        game[0].direction = RIGHT;
-        game[0].length = 10;
-        game[0].food = game[0].head + 5;
-        game[0].score = 0;
-        game[0].elapsedUs = 0;
-        game[0].turn1 = NONE;
-        game[0].turn2 = NONE;
+        g.mode = retry && !reset ? PLAYING : READY;
+        g.head = START_Y * COLS + START_X;
+        g.tail = g.head - 9;
+        g.direction = RIGHT;
+        g.length = 10;
+        g.tailSlot = 1;
+        g.food = g.head + 5;
+        g.score = 0;
+        g.elapsedUs = 0;
+        g.turn1 = NONE;
+        g.turn2 = NONE;
         operation = RESET;
         return;
     }
@@ -161,28 +156,28 @@ void Decide(RWStructuredBuffer<Game> game, RWStructuredBuffer<uint> cells, uint 
     // Toggling auto checks that the body is an exact contiguous arc of the
     // cycle. A bent body is reported as blocked instead of risking a collision.
     if (autoToggle) {
-        if (game[0].autoMode == 0)
-            game[0].autoMode = IsAligned(game[0].head, game[0].length, cells) ? 1 : 2;
+        if (g.autoMode == 0)
+            g.autoMode = IsAligned(g.head, g.length, g.tailSlot) ? 1 : 2;
         else
-            game[0].autoMode = 0;
+            g.autoMode = 0;
     }
-    bool autoOn = game[0].autoMode == 1;
+    bool autoOn = g.autoMode == 1;
 
     if (blur) {
-        if (mode == PLAYING) game[0].mode = PAUSED;
+        if (mode == PLAYING) g.mode = PAUSED;
         return;
     }
     if (mode == PLAYING && space) mode = PAUSED;
     else if (mode == PAUSED && space) mode = PLAYING;
     else if (mode == READY && (space || frame.direction != NONE || autoOn)) mode = PLAYING;
-    game[0].mode = mode;
+    g.mode = mode;
     if (mode != PLAYING) return;
 
     // Buffer two quick corners between ticks. Even directions are horizontal
     // and odd ones are vertical. Testing the most recent queued direction
     // rejects both repeats and 180-degree reversals before they reach a tick.
-    uint direction = game[0].direction;
-    uint first = game[0].turn1, second = game[0].turn2;
+    uint direction = g.direction;
+    uint first = g.turn1, second = g.turn2;
     if (!autoOn) {
         uint previous = first == NONE ? direction : first;
         if (frame.direction != NONE && second == NONE && ((previous ^ frame.direction) & 1u)) {
@@ -193,61 +188,87 @@ void Decide(RWStructuredBuffer<Game> game, RWStructuredBuffer<uint> cells, uint 
         first = second = NONE;
     }
 
-    // The host caps frame time at 50 ms. One submit may run many ticks when
-    // the speed control is above 1x; elapsedUs is kept in microseconds so
-    // 0.2x still advances at high refresh rates.
-    uint period = 150 - min(game[0].score, 20u) * 4;
-    uint periodUs = period * 1000;
-    uint elapsed = game[0].elapsedUs + deltaUs;
-    bool tick = elapsed >= periodUs;
-    game[0].elapsedUs = tick ? elapsed - periodUs : elapsed;
-    if (!tick) {
-        game[0].turn1 = first;
-        game[0].turn2 = second;
-        return;
-    }
+    g.turn1 = first;
+    g.turn2 = second;
+}
 
-    if (autoOn) {
-        uint2 head = uint2(game[0].head % COLS, game[0].head / COLS);
-        direction = DirectionFrom(head, AutoNext(head, game[0].food, game[0].tail, cells));
-        first = second = NONE;
-    } else if (first != NONE) {
-        direction = first;
-        first = second;
-        second = NONE;
-    }
-    game[0].turn1 = first;
-    game[0].turn2 = second;
+// A 50 ms frame at 100000x spans five billion microseconds. Keep whole
+// milliseconds local and carry only the sub-millisecond fraction in the header.
+uint FrameTimeMs(inout Game g) {
+    float speed = clamp(frame.speed > 0 ? frame.speed : 1.0f, SPEED_MIN, SPEED_MAX);
+    uint delta = min(frame.deltaMs, MAX_FRAME_MS);
+    g.elapsedUs += uint(delta * 1000 * frac(speed));
+    uint ms = delta * uint(speed) + g.elapsedUs / 1000;
+    g.elapsedUs %= 1000;
+    return ms;
+}
 
-    static const int2 offsets[4] = {int2(1, 0), int2(0, 1), int2(-1, 0), int2(0, -1)};
-    uint head = game[0].head;
-    int2 next = int2(head % COLS, head / COLS) + offsets[direction];
-    if (any(next < 0) || any(next >= int2(COLS, ROWS))) {
-        game[0].mode = LOST;
-        return;
-    }
-    newHead = next.y * COLS + next.x;
-    // The tail (age 1) vacates its cell on a normal move. Food only occupies
-    // empty cells, so moving into the tail can never coincide with growth.
-    if (cells[newHead] > 1) {
-        game[0].mode = LOST;
-        return;
-    }
+// Stop at the next apple so the group can choose a new one before continuing.
+void Advance(inout Game g, inout uint remainingMs) {
+    [loop]
+    while (g.mode == PLAYING) {
+        uint periodMs = 150 - min(g.score, 20u) * 4;
+        if (remainingMs < periodMs) break;
+        remainingMs -= periodMs;
 
-    bool eat = newHead == game[0].food;
-    operation = eat ? GROW : MOVE;
-    newLength = game[0].length + uint(eat);
-    game[0].head = newHead;
-    game[0].direction = direction;
-    game[0].length = newLength;
-    if (eat) {
-        uint score = game[0].score + 1;
-        game[0].score = score;
-        game[0].best = max(score, game[0].best);
-        foodSeed = game[0].seed * 1664525u + 1013904223u;
-        game[0].seed = foodSeed;
-    } else {
-        game[0].tail = NextTail(game[0].tail, cells);
+        // Fetch the next tail while computing the head. Growth keeps the old tail.
+        uint nextSlot = g.tailSlot == CELL_COUNT ? 1 : g.tailSlot + 1;
+        uint nextTail = cells[CELL_COUNT + nextSlot - 1];
+        uint2 head = uint2(g.head % COLS, g.head / COLS);
+        uint direction = g.direction;
+        int2 next;
+        if (g.autoMode == 1) {
+            next = AutoNext(head, g.food, g.tail);
+            direction = DirectionFrom(head, next);
+        } else {
+            if (g.turn1 != NONE) {
+                direction = g.turn1;
+                g.turn1 = g.turn2;
+                g.turn2 = NONE;
+            }
+            static const int2 offsets[4] = {int2(1, 0), int2(0, 1), int2(-1, 0), int2(0, -1)};
+            next = int2(head) + offsets[direction];
+            if (any(next < 0) || any(next >= int2(COLS, ROWS))) {
+                g.mode = LOST;
+                break;
+            }
+        }
+        uint newHead = next.y * COLS + next.x;
+        // AUTO stays inside the free arc or steps onto the departing tail.
+        // Manual movement must also check for an occupied destination.
+        if (g.autoMode != 1 && newHead != g.tail && cells[newHead] != 0) {
+            g.mode = LOST;
+            break;
+        }
+        bool eat = newHead == g.food;
+        if (eat) {
+            ++g.length;
+            ++g.score;
+            g.best = max(g.score, g.best);
+            g.seed = g.seed * 1664525u + 1013904223u;
+        } else {
+            uint oldTail = g.tail;
+            g.tailSlot = nextSlot;
+            g.tail = nextTail;
+            cells[oldTail] = 0;
+        }
+        g.head = newHead;
+        g.direction = direction;
+        uint slot = (g.tailSlot + g.length - 2) % CELL_COUNT;
+        cells[newHead] = slot + 1;
+        cells[CELL_COUNT + slot] = newHead;
+        if (eat) {
+            if (g.length == CELL_COUNT) {
+                g.food = CELL_COUNT;
+                g.mode = WON;
+            } else {
+                operation = GROW;
+                foodSeed = g.seed;
+                minHash = 0xffffffffu;
+                foodCell = CELL_COUNT;
+            }
+            break;
+        }
     }
 }
 
@@ -263,72 +284,51 @@ uint FoodHash(uint cell) {
 
 [numthreads(GROUP_SIZE, 1, 1)]
 void Simulate(uint tid : SV_GroupThreadID) {
-    float speed = frame.speed > 0 ? frame.speed : 1.0f;
-    uint deltaUs = uint(max(0.0f, float(frame.deltaMs) * 1000.0f * speed));
-    uint actions = frame.actions;
+    Game g = (Game)0;
+    uint remainingMs = 0;
+    if (tid == 0) {
+        if (!(frame.actions & ACTION_INIT)) g = game[0];
+        operation = HOLD;
+        BeginFrame(g);
+        if (g.mode == PLAYING && operation != RESET) remainingMs = FrameTimeMs(g);
+    }
 
-    // One dispatch can run several ticks for the speed control. The first
-    // tick consumes the real frame delta and actions; later ticks consume
-    // only time left in elapsedUs.
     [loop]
-    for (uint step = 0; step < MAX_STEPS; ++step) {
-        if (tid == 0) Decide(game, cells, actions, deltaUs);
-        GroupMemoryBarrierWithGroupSync();
-
+    for (;;) {
+        if (tid == 0 && operation != RESET) Advance(g, remainingMs);
+        // Publish the updated grid before the group scans for free cells.
+        AllMemoryBarrierWithGroupSync();
         if (operation == HOLD) break;
-
         if (operation == RESET) {
-            for (uint cell = tid; cell < CELL_COUNT; cell += GROUP_SIZE)
-                cells[cell] = InitialAge(cell);
-        } else if (operation == MOVE || operation == GROW) {
-            // On a normal tick each age counts down, erasing the tail. Keeping
-            // every age unchanged for one tick adds a segment without shifting.
             for (uint cell = tid; cell < CELL_COUNT; cell += GROUP_SIZE) {
-                uint age = cells[cell];
-                if (operation == MOVE && age > 0) --age;
-                if (cell == newHead) age = newLength;
-                cells[cell] = age;
+                uint slot = InitialAge(cell);
+                cells[cell] = slot;
+                if (slot) cells[CELL_COUNT + slot - 1] = cell;
             }
+            break;
         }
 
-        // Make every cell update visible before any lane scans for free cells.
-        GroupMemoryBarrierWithGroupSync();
-
-        if (operation == GROW) {
-            uint bestHash = 0xffffffffu;
-            uint bestCell = 0xffffffffu;
-            for (uint cell = tid; cell < CELL_COUNT; cell += GROUP_SIZE) {
-                if (cells[cell] == 0) {
-                    uint hash = FoodHash(cell);
-                    if (hash < bestHash || (hash == bestHash && cell < bestCell)) {
-                        bestHash = hash;
-                        bestCell = cell;
-                    }
-                }
+        uint bestHash = 0xffffffffu;
+        uint bestCell = CELL_COUNT;
+        for (uint cell = tid; cell < CELL_COUNT; cell += GROUP_SIZE) {
+            if (cells[cell] != 0) continue;
+            uint hash = FoodHash(cell);
+            if (hash < bestHash || (hash == bestHash && cell < bestCell)) {
+                bestHash = hash;
+                bestCell = cell;
             }
-            candidateHash[tid] = bestHash;
-            candidateCell[tid] = bestCell;
         }
+        InterlockedMin(minHash, bestHash);
+        AllMemoryBarrierWithGroupSync();
+        if (bestHash == minHash) InterlockedMin(foodCell, bestCell);
         GroupMemoryBarrierWithGroupSync();
-
-        if (tid == 0 && operation == GROW) {
-            uint bestHash = 0xffffffffu;
-            uint bestCell = 0xffffffffu;
-            for (uint i = 0; i < GROUP_SIZE; ++i) {
-                uint hash = candidateHash[i];
-                uint cell = candidateCell[i];
-                if (cell < CELL_COUNT && (hash < bestHash || (hash == bestHash && cell < bestCell))) {
-                    bestHash = hash;
-                    bestCell = cell;
-                }
-            }
-            bool full = bestCell == 0xffffffffu;
-            game[0].food = full ? CELL_COUNT : bestCell;
-            if (full) game[0].mode = WON;
+        if (tid == 0) {
+            g.food = foodCell;
+            operation = HOLD;
         }
-        GroupMemoryBarrierWithGroupSync();
-
-        actions = 0;
-        deltaUs = 0;
+    }
+    if (tid == 0) {
+        if (g.mode == PLAYING) g.elapsedUs += remainingMs * 1000;
+        game[0] = g;
     }
 }

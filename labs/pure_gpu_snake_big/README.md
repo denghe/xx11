@@ -10,7 +10,7 @@ The board has 619 columns and 300 rows of 36-pixel squares. The outer frame
 leaves 40 pixels on each side. The camera follows the snake head at a default
 zoom of 16 screen pixels per cell; the mouse wheel zooms between the fit-to-board
 view and 48 pixels per cell. Near a board edge the camera stops at that edge.
-The footer has a speed slider from 0.2× to 10000× and a G-key auto mode.
+The footer has a speed slider from 0.2× to 100000× and a G-key auto mode.
 
 ## Build and play
 
@@ -65,14 +65,16 @@ every `ninja` invocation.
 | V | Toggle VSync (on by default). The footer shows the current setting. |
 | H | Toggle HDR output for the game (on by default when available). The footer shows ON, OFF or N/A. |
 | G | Toggle auto mode. From the ready screen or an un-bent body the snake follows the Hamiltonian cycle. A bent body shows **AUTO BLOCK** until you reset. |
-| Bottom speed slider | Scale simulation time from 0.2× to 10000×. The track is logarithmic around 1× at the center. |
+| Bottom speed slider | Scale simulation time from 0.2× to 100000×. The track is logarithmic around 1× at the center. |
 | SCENE slider | Adjust the board, interface and all game elements except the snake's upper highlights. |
 | SNAKE RIM slider | Adjust only the upper highlights on the snake's head and body. |
 | P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
 | Esc | Exit |
 | Loss of focus | Pause an active game |
 
-The lower-left FPS counter shows frames presented per second. It updates
+The footer groups speed, AUTO, VSync, HDR and FPS in its upper row. The lower
+row lists movement, pause, reset, fullscreen, capture, zoom and exit shortcuts.
+The FPS counter at the right shows frames presented per second. It updates
 every 250 ms and restarts sampling after the window is minimized.
 
 When Windows HDR is active on the current monitor and DXGI supports linear
@@ -109,11 +111,13 @@ only when a slider is pushed above the calibrated range.
 ## Speed and auto mode
 
 The speed slider multiplies the simulation clock in the shader. Its left half
-maps 0.2×–1× and its right half maps 1×–10000×, so 0.2× is at the left edge,
-1× at the center and 10000× at the right edge. The game stores elapsed time in
-microseconds; at 0.2× a 240 Hz frame still advances time correctly. Above 1×,
-one submit runs several fixed ticks, up to `MAX_STEPS = 8192`, and keeps the
-remaining time for the next submit.
+maps 0.2×–1× and its right half maps 1×–100000×, so 0.2× is at the left edge,
+1× at the center and 100000× at the right edge.
+At 100000× the 50 ms frame limit allows 5,000,000 ms of simulation time,
+or up to 71,429 ticks at the shortest 70 ms period. The shader handles whole
+milliseconds and the microsecond remainder separately to avoid 32-bit overflow.
+It consumes all complete ticks and carries the remainder to the next frame.
+The host still caps individual frame deltas at 50 ms after long stalls.
 
 AUTO starts only when the body is an exact contiguous arc of the
 Hamiltonian cycle. The ready state satisfies that condition; a body bent by
@@ -137,7 +141,8 @@ the cycle, so G works immediately from READY.
 
 For an HDR capture, check for **HDR ON** in the footer. Place the pointer
 inside the game and press **P**. Keep the pointer there until
-**COPIED** appears under the HDR control. **COPY FAILED** indicates a
+**COPIED** appears in the lower row. The clipboard and save results temporarily
+replace the capture and zoom hints. **COPY FAILED** indicates a
 capture or clipboard error. The game ignores key repeats and additional
 requests while a capture is running.
 
@@ -194,20 +199,22 @@ windowProc -> play -> Frame (15 x 32 bits) -> root constants at b0
    Each frame contributes at most 50 ms, below the shortest 70 ms tick.
    A long stall therefore slows the game instead of skipping several cells;
    the speed multiplier explicitly asks the shader to run multiple fixed ticks.
-2. **Binding.** `Gpu::createState` creates one 742,852-byte buffer. The 52-byte
-   header and the 185,700 cell ages each have a UAV and a matching SRV.
+2. **Binding.** `Gpu::createState` creates one 1,485,656-byte buffer. The 56-byte
+   header and the 185,700 cell slots each have a UAV and a matching SRV.
+   The grid UAV also covers a GPU-only ring of 185,700 cell indices.
+   The pixel shader and smoke readbacks use only the header and grid.
    `Gpu::createPipelines` declares one descriptor table with a two-descriptor
    UAV range and a two-descriptor SRV range. Bind the heap, set the root
    signature, then bind the table for each stage. The compute shader uses
    `u0` and `u1`; the pixel shader uses `t0` and `t1`. The compute and
    graphics stages each need their own root bindings.
 3. **Simulation.** [shaders/simulate.hlsl](shaders/simulate.hlsl) launches
-   one group of 1,024 threads and walks all cells with a grid-stride loop.
-   Thread zero decides the next move. All threads update the cells in place
-   after a group barrier. The first tick consumes the frame actions and time;
-   later ticks in the same submit consume only the remaining elapsed time.
-   On growth, each thread proposes its best free cell and lane zero reduces
-   the candidates to one random food cell, in both manual and auto modes.
+   one group of 1,024 threads. Lane zero consumes the input and frame delta
+   once, then advances fixed ticks locally until time runs out, an apple is
+   eaten or the game ends. Each ordinary move updates just the tail and head
+   cells. The whole group visits the grid only to reset it or place new food.
+   After growth, lane zero resumes with the remaining time.
+   It writes the header back once at the end of the dispatch.
 4. **Drawing.** A resource transition makes the compute writes visible to
    the pixel shader. In [shaders/render.hlsl](shaders/render.hlsl),
    `Fullscreen` derives three vertices from `SV_VertexID`. `DrawGame` maps
@@ -218,7 +225,9 @@ windowProc -> play -> Frame (15 x 32 bits) -> root constants at b0
 5. **Presentation.** The texture returns to `PRESENT`. The game buffer decays
    to `COMMON` after the command batch completes and promotes to UAV on its
    next compute access. A fence signaled after `Present` protects allocator
-   reuse and final shutdown. Each back buffer has its own allocator.
+   reuse and final shutdown. Each of the three back buffers has its
+   own allocator. The extra buffer lets rendering proceed while a previous
+   frame waits for VSync.
 
 ## Trace the first apple
 
@@ -226,33 +235,39 @@ Start with Space and keep moving right. The head starts at `(309, 150)` and the
 apple at `(314, 150)`. After five 150 ms ticks, the score becomes 1, the length
 becomes 11 and the next tick takes 146 ms.
 
-Each cell stores its remaining lifetime in ticks. Consider a three-segment
-snake moving right. The two outcomes below start from the same four cells.
+Each occupied cell holds a slot number from 1 to `CELL_COUNT`. Zero means
+empty. Slot numbers wrap to 1 after `CELL_COUNT`. At the start of the game
+the ten body segments occupy slots 1 through 10.
 
-| Situation | Tail side | Middle | Old head | Destination |
-| --- | ---: | ---: | ---: | ---: |
-| Before | 1 | 2 | 3 | 0 |
-| Ordinary move | 0 | 1 | 2 | 3 |
-| Eating an apple | 1 | 2 | 3 | 4 |
+| Move from the initial state | Vacated slot | Tail slot | Head slot | Length |
+| --- | --- | --- | --- | --- |
+| Ordinary move | 1 | 2 | 11 | 10 |
+| Growth | None | 1 | 11 | 11 |
 
-On an ordinary move the old tail vacates its cell. This is why `Decide`
-tests `cells[newHead] > 1`. On growth, every occupied cell keeps its age.
-Each remaining empty cell proposes a 32-bit hash of its index. Each thread
-publishes its best candidate; lane zero reduces the 1,024 candidates and
-picks the smallest hash. If none arrive, the board is full.
+The ring maps each live slot back to its cell. Each move reads the next
+tail from the ring while computing the new head. The new head updates
+both the grid and the ring. The shader clears the old tail before writing
+the new head, so the head can safely enter that same cell. Growth leaves the tail in place.
+`CellAge` computes the distance from the current tail slot plus one for
+rendering, including bridges across the wrap boundary.
+
+On growth, each thread scans a subset of free cells and retains the smallest
+hash. Two shared `InterlockedMin` operations select the minimum hash and then
+the lowest cell index with that hash. This preserves the fixed-seed sequence.
+Filling the last cell ends the game immediately.
 
 Three different synchronization mechanisms appear in this example.
 
 | Mechanism | What it guarantees |
 | --- | --- |
-| `GroupMemoryBarrierWithGroupSync` | All threads in the group finish a shared-memory phase before the next begins. Even paused threads must reach each barrier. |
+| Group synchronization | `AllMemoryBarrierWithGroupSync` orders grid accesses around the food scan. `GroupMemoryBarrierWithGroupSync` publishes the chosen cell to lane zero. |
 | UAV to pixel SRV transition | The draw can read the writes from this dispatch on the same command queue. |
 | Queue fence | The CPU can safely reuse a command allocator or inspect completed test copies. |
 
-The board is 619 × 300 = 185,700 cells. The header keeps a 52-byte stride and
+The board is 619 × 300 = 185,700 cells. The header keeps a 56-byte stride and
 the grid keeps a 4-byte stride, both safely below the 2,048-byte structured
-element limit. The compute group is fixed at 1,024 threads; each thread loops
-over cells with `cell += 1024`. The camera is derived in the pixel shader from
+element limit. The compute group is fixed at 1,024 threads. Reset and food placement
+use a stride of 1,024 cells per thread. The camera is derived in the pixel shader from
 the current head and the zoom, so resizing or zooming does not change the
 simulation layout.
 
@@ -269,8 +284,11 @@ python tests/phys/run_silent.py --exe build/pure-snake-big-check/Release/labs_pu
 [src/smoke.cpp](src/smoke.cpp) verifies the HDR PNG encoder with known FP16
 samples. The big-board smoke test checks the initial 619 × 300 state, movement,
 growth, pause, reset, queued turns, the top-edge camera clamp, the auto cycle,
-a blocked bent body and a 10000× multi-tick auto run. The display test exercises
-both brightness sliders and the speed slider in windowed and fullscreen modes,
+a blocked bent body, self-collision and entry into a vacating tail cell.
+The 600-frame 10000× replay checks the exact score of 3,149, every body
+segment and the FPS readout. A 60-frame replay at 100000× must produce
+an identical header and grid with the same seed. The display test exercises both brightness
+sliders and the speed slider in windowed and fullscreen modes,
 and verifies old and new settings using a temporary file. It also exercises the
 mouse-wheel zoom callback. In the SDR pass, `--capture` saves timestamped PNGs
 and checks that their bytes match the clipboard PNG.
@@ -279,5 +297,6 @@ cursor capture and leaves the clipboard untouched. It runs 50 ms frames
 in SDR for consistent captures. At checkpoints, `recordReadback` copies the rendered image and
 game buffer into a readback allocation. The CPU waits for the fence before
 mapping it. The optional `--capture` flag writes `big-ready.ppm`,
-`big-playing.ppm` and `big-edge.ppm` in the launcher's working directory beside
-the executable. The test enables the D3D12 debug layer when available.
+`big-playing.ppm`, `big-edge.ppm` and `big-fast.ppm` in the launcher's working
+directory beside the executable. The fixed 50 ms test clock supplies the
+20 FPS label in these images. The test enables the D3D12 debug layer when available.

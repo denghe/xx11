@@ -131,7 +131,7 @@ float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 p, float
         int2 neighbor = int2(cell % COLS, cell / COLS) + step;
         if (min(abs(p.x), abs(p.y)) > 10 || any(neighbor < 0) || any(neighbor >= int2(COLS, ROWS)))
             return bg;
-        uint other = cells[neighbor.y * COLS + neighbor.x];
+        uint other = CellAge(cells[neighbor.y * COLS + neighbor.x], game[0].tailSlot);
         return other && abs(int(other) - int(age)) == 1 ? Palette(color * 0.78, whiteNits) : bg;
     }
     if (head) {
@@ -181,7 +181,7 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float pulse, inout bool isRi
             bg += sdrGlowColor * ((0.9 + 0.4 * pulse) * falloff);
     }
     if (cell == food) return Apple(local, bg, true, isFood);
-    uint age = cells[cell];
+    uint age = CellAge(cells[cell], game[0].tailSlot);
     if (age) return Segment(game, cell, age, local, bg, isRim);
     return bg;
 }
@@ -192,6 +192,18 @@ static const uint scoreLabel[] = {'S','C','O','R','E'};
 static const uint bestLabel[] = {'B','E','S','T'};
 static const uint sceneLabel[] = {'S','C','E','N','E'};
 static const uint rimLabel[] = {'S','N','A','K','E',' ','R','I','M'};
+
+float3 SliderTrack(float2 p, float extent, float thumb, float3 accent, float3 bg) {
+    float2 d = p - float2(thumb, 0);
+    if (Box(d, float2(8, 10), 4)) {
+        if (abs(d.x) < 2 && abs(d.y) < 5) return Palette(ink);
+        return Ui(cream, 280);
+    }
+    if (abs(p.x) <= extent && abs(p.y) < 3)
+        return p.x < thumb ? Ui(accent, 260) : Ui(muted * 0.48);
+    if (abs(p.x) < 2 && p.y >= 5 && p.y < 10) return Ui(muted);
+    return bg;
+}
 
 float3 BrightnessSlider(float2 p, float3 bg) {
     bool rim = p.y >= (SCENE_SLIDER_Y + RIM_SLIDER_Y) * 0.5 - 10;
@@ -205,15 +217,7 @@ float3 BrightnessSlider(float2 p, float3 bg) {
     if (Text(p + float2(58 - SLIDER_HALF, 28), 2, percent)) return Ui(accent, 300);
 
     float thumb = round(SLIDER_HALF * log10(value / 100.0));
-    float2 d = p - float2(thumb, 0);
-    if (Box(d, float2(8, 10), 4)) {
-        if (abs(d.x) < 2 && abs(d.y) < 5) return Palette(ink);
-        return Ui(cream, 280);
-    }
-    if (abs(p.x) <= SLIDER_HALF && abs(p.y) < 3)
-        return p.x < thumb ? Ui(accent, 260) : Ui(muted * 0.48);
-    if (abs(p.x) < 2 && p.y >= 5 && p.y < 10) return Ui(muted);
-    return bg;
+    return SliderTrack(p, SLIDER_HALF, thumb, accent, bg);
 }
 
 float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
@@ -271,147 +275,133 @@ static const uint speedLabel[] = {'S','P','E','E','D'};
 static const uint autoKeyLabel[] = {'G'};
 static const uint autoLabel[] = {'A','U','T','O'};
 static const uint blockedLabel[] = {'B','L','O','C','K'};
+static const uint captureKey[] = {'P'};
+static const uint captureLabel[] = {'C','A','P','T','U','R','E'};
+static const uint wheelLabel[] = {'W','H','E','E','L'};
+static const uint zoomLabel[] = {'Z','O','O','M'};
 static const uint copiedLabel[] = {'C','O','P','I','E','D'};
 static const uint failedLabel[] = {'C','O','P','Y',' ','F','A','I','L','E','D'};
 static const uint jxrSavedLabel[] = {'J','X','R',' ','S','A','V','E','D'};
 static const uint pngSavedLabel[] = {'P','N','G',' ','S','A','V','E','D'};
 static const uint saveFailedLabel[] = {'S','A','V','E',' ','F','A','I','L','E','D'};
 
-template<int N>
-float3 Key(float2 p, const uint letters[N]) {
-    float2 halfSize = float2(N * 6 + 8, 17);
-    if (Text(p + float2(N * 6 - 1, 7), 2, letters)) return Ui(cream);
-    return Ui(Box(p, halfSize - float2(2, 3), 3) ? muted * 0.23 : muted * 0.44);
+// Positions are relative to the left edge and vertical center of a column.
+template<int N, int M>
+float3 Hint(float2 p, const uint key[N], const uint label[M], float3 bg, float gap = 10) {
+    float2 halfSize = float2(N * 6 + 8, 15);
+    float2 d = p - float2(halfSize.x, 0);
+    if (Box(d, halfSize, 5)) {
+        if (Text(p - float2(9, -7), 2, key)) return Ui(cream);
+        return Ui(Box(d, halfSize - float2(2, 3), 3) ? muted * 0.23 : muted * 0.44);
+    }
+    if (Text(p - float2(halfSize.x * 2 + gap, -7), 2, label)) return Ui(muted);
+    return bg;
 }
 
-float SpeedFraction(float speed) {
-    speed = clamp(speed, SPEED_MIN, SPEED_MAX);
-    return speed >= 1 ? log10(speed) / log10(SPEED_MAX) : -log10(speed) / log10(SPEED_MIN);
-}
+// Both rows share the same column starts.
+static const int leftX = 40, autoX = 616, vsyncX = 798, hdrX = 972, fpsX = 1134;
 
 float3 SpeedSlider(float2 p, float3 bg) {
-    if (p.y < 704 || p.y >= 740 || p.x >= 512) return bg;
-    if (Text(p - float2(SPEED_LABEL_X, 710), 2, speedLabel)) return Ui(muted);
-
-    float speed = frame.speed > 0 ? frame.speed : 1.0f;
-    speed = clamp(speed, SPEED_MIN, SPEED_MAX);
-    uint chars[6] = {' ', ' ', ' ', ' ', ' ', ' '};
-    if (speed < 10) {
-        uint value = min(99u, uint(round(speed * 10)));
-        chars[0] = '0' + value / 10;
-        chars[1] = '.';
-        chars[2] = '0' + value % 10;
-        chars[3] = 'X';
-    } else if (speed < 100) {
-        uint value = uint(round(speed));
-        chars[0] = '0' + value / 10;
-        chars[1] = '0' + value % 10;
-        chars[2] = 'X';
-    } else if (speed < 1000) {
-        uint value = uint(round(speed));
-        chars[0] = '0' + value / 100;
-        chars[1] = '0' + value / 10 % 10;
-        chars[2] = '0' + value % 10;
-        chars[3] = 'X';
-    } else if (speed < 10000) {
-        uint value = uint(round(speed));
-        chars[0] = '0' + value / 1000;
-        chars[1] = '0' + value / 100 % 10;
-        chars[2] = '0' + value / 10 % 10;
-        chars[3] = '0' + value % 10;
-        chars[4] = 'X';
-    } else {
-        chars[0] = '1';
-        chars[1] = '0';
-        chars[2] = '0';
-        chars[3] = '0';
-        chars[4] = '0';
-        chars[5] = 'X';
+    if (Text(p - float2(leftX, -7), 2, speedLabel)) return Ui(muted);
+    float speed = clamp(frame.speed > 0 ? frame.speed : 1.0f, SPEED_MIN, SPEED_MAX);
+    if (p.x < SPEED_X + SPEED_HALF + 10) {
+        float fraction = speed >= 1 ? log10(speed) / log10(SPEED_MAX) : -log10(speed) / log10(SPEED_MIN);
+        return SliderTrack(p - float2(SPEED_X, 0), SPEED_HALF, round(SPEED_HALF * fraction), mint, bg);
     }
-    if (Text6(p - float2(SPEED_VALUE_X, 710), 2, chars)) return Ui(mint, 260);
 
-    float2 q = p - float2(SPEED_X, SPEED_Y);
-    if (abs(q.x) > SPEED_HALF + 10 || abs(q.y) > 14) return bg;
-    float thumb = SPEED_HALF * SpeedFraction(speed);
-    float2 d = q - float2(thumb, 0);
-    if (Box(d, float2(8, 10), 4)) {
-        if (abs(d.x) < 2 && abs(d.y) < 5) return Palette(ink);
-        return Ui(cream, 280);
-    }
-    if (abs(q.x) <= SPEED_HALF && abs(q.y) < 3)
-        return q.x < thumb ? Ui(mint, 260) : Ui(muted * 0.48);
+    uint tenths = uint(round(speed * 10));
+    uint n = uint(round(speed));
+    const uint digits[] = {n >= 100000 ? '1' : ' ', n >= 10000 ? '0' + n / 10000 % 10 : ' ',
+                           n >= 1000 ? '0' + n / 1000 % 10 : ' ',
+                           n >= 100 ? '0' + n / 100 % 10 : ' ', '0' + n / 10 % 10, '0' + n % 10, 'X'};
+    const uint decimal[] = {'0' + tenths / 10, '.', '0' + tenths % 10, 'X'};
+    float2 value = p - float2(492, -7);
+    if (tenths < 100 ? Text(value - float2(36, 0), 2, decimal) : Text(value, 2, digits))
+        return Ui(mint, 260);
     return bg;
+}
+
+float3 StatusRow(float2 p, float3 bg) {
+    if (p.x < autoX) return SpeedSlider(p, bg);
+    if (p.x < vsyncX) {
+        p.x -= autoX;
+        float2 status = p - float2(94, -7);
+        if (game[0].autoMode == 2) {
+            if (Text(status, 2, blockedLabel)) return Ui(coral);
+        } else if (game[0].autoMode ? Text(status, 2, onLabel) : Text(status, 2, offLabel)) {
+            return Ui(game[0].autoMode ? mint : gold, 260);
+        }
+        return Hint(p, autoKeyLabel, autoLabel, bg);
+    }
+    if (p.x < hdrX) {
+        p.x -= vsyncX;
+        float2 status = p - float2(106, -7);
+        if (frame.vsyncOff ? Text(status, 2, offLabel) : Text(status, 2, onLabel))
+            return Ui(frame.vsyncOff ? gold : mint, 260);
+        return Hint(p, vsyncKey, vsyncLabel, bg);
+    }
+    if (p.x < fpsX) {
+        p.x -= hdrX;
+        float2 status = p - float2(82, -7);
+        if (frame.hdr == HDR_UNAVAILABLE) {
+            if (Text(status, 2, unavailableLabel)) return Ui(muted);
+        } else if (frame.hdr == HDR_ON ? Text(status, 2, onLabel) : Text(status, 2, offLabel)) {
+            return Ui(frame.hdr == HDR_ON ? mint : gold, 300);
+        }
+        return Hint(p, hdrKey, hdrLabel, bg);
+    }
+    p -= float2(fpsX, -7);
+    if (Text(p, 2, fpsLabel)) return Ui(muted);
+    uint fps = min(frame.fps, 99999u);
+    const uint digits[] = {fps >= 10000 ? '0' + fps / 10000 : ' ', fps >= 1000 ? '0' + fps / 1000 % 10 : ' ',
+                           fps >= 100 ? '0' + fps / 100 % 10 : ' ', fps >= 10 ? '0' + fps / 10 % 10 : ' ', '0' + fps % 10};
+    if (fps && Text(p - float2(48, 0), 2, digits)) return Ui(mint, 260);
+    return bg;
+}
+
+float3 CaptureStatus(float2 p, float3 bg) {
+    if ((frame.captureStatus & COPY_OK) && Text(p, 2, copiedLabel)) return Ui(mint);
+    if ((frame.captureStatus & COPY_FAILED) && Text(p, 2, failedLabel)) return Ui(coral);
+    p.x -= hdrX - vsyncX;
+    if ((frame.captureStatus & JXR_SAVED) && Text(p, 2, jxrSavedLabel)) return Ui(mint);
+    if ((frame.captureStatus & PNG_SAVED) && Text(p, 2, pngSavedLabel)) return Ui(mint);
+    if ((frame.captureStatus & SAVE_FAILED) && Text(p, 2, saveFailedLabel)) return Ui(coral);
+    return bg;
+}
+
+float3 KeyRow(float2 p, float3 bg) {
+    if (p.x < 266) {
+        // Four direction arrows share a single shape rotated into each slot.
+        float2 arrow = p - float2(144, 0);
+        if (abs(arrow.x) < 30) {
+            int i = int((arrow.x + 30) / 15);
+            arrow.x -= i * 15 - 22.5;
+            if (i == 1 || i == 2) arrow = arrow.yx;
+            if (i < 2) arrow.x = -arrow.x;
+            if ((abs(arrow.y) <= 1 && abs(arrow.x) < 6) ||
+                (abs(arrow.x + abs(arrow.y) - 4) <= 1.5 && abs(arrow.y) < 6)) return Ui(muted);
+        }
+        return Hint(p - float2(leftX, 0), keysLabel, moveLabel, bg, 82);
+    }
+    if (p.x < 462) return Hint(p - float2(266, 0), spaceLabel, pauseLabel, bg);
+    if (p.x < autoX) return Hint(p - float2(462, 0), resetKey, resetLabel, bg);
+    if (p.x < vsyncX) {
+        p.x -= autoX;
+        return frame.fullscreenWidth ? Hint(p, fullscreenKey, windowLabel, bg)
+                                     : Hint(p, fullscreenKey, fullscreenLabel, bg);
+    }
+    if (p.x >= fpsX) return Hint(p - float2(fpsX, 0), escLabel, exitLabel, bg);
+    if (frame.captureStatus) return CaptureStatus(p - float2(vsyncX, -7), bg);
+    if (p.x < hdrX) return Hint(p - float2(vsyncX, 0), captureKey, captureLabel, bg);
+    return Hint(p - float2(hdrX, 0), wheelLabel, zoomLabel, bg);
 }
 
 float3 Footer(float2 p, float3 bg) {
-    if (frame.fps && p.y >= 778 && p.x < 146) {
-        if (Text(p - float2(40, 778), 2, fpsLabel)) return Ui(muted);
-        uint fps = min(frame.fps, 99999u);
-        const uint digits[] = {'0' + fps / 10000, '0' + fps / 1000 % 10, '0' + fps / 100 % 10,
-                               '0' + fps / 10 % 10, '0' + fps % 10};
-        uint skip = fps < 10 ? 4 : fps < 100 ? 3 : fps < 1000 ? 2 : fps < 10000 ? 1 : 0;
-        if (p.x >= 86 && Text(p - float2(86 - 12 * skip, 778), 2, digits)) return Ui(mint, 260);
-    }
-    if ((frame.captureStatus & COPY_OK) && Text(p - float2(997, 778), 2, copiedLabel)) return Ui(mint);
-    if ((frame.captureStatus & COPY_FAILED) && Text(p - float2(967, 778), 2, failedLabel)) return Ui(coral);
-    if ((frame.captureStatus & JXR_SAVED) && Text(p - float2(789, 778), 2, jxrSavedLabel)) return Ui(mint);
-    if ((frame.captureStatus & PNG_SAVED) && Text(p - float2(789, 778), 2, pngSavedLabel)) return Ui(mint);
-    if ((frame.captureStatus & SAVE_FAILED) && Text(p - float2(777, 778), 2, saveFailedLabel)) return Ui(coral);
-
-    // Speed and auto controls occupy the blank upper band of the footer.
-    if (p.y >= 704 && p.y < 740) {
-        float3 speed = SpeedSlider(p, bg);
-        if (any(speed != bg)) return speed;
-        if (Box(p - float2(SPEED_AUTO_X, SPEED_AUTO_Y), float2(14, 17), 5))
-            return Key(p - float2(SPEED_AUTO_X, SPEED_AUTO_Y), autoKeyLabel);
-        if (Text(p - float2(SPEED_AUTO_X + 26, 710), 2, autoLabel)) return Ui(muted);
-        float2 autoStatus = p - float2(SPEED_AUTO_X + 80, 710);
-        if (game[0].autoMode == 2) {
-            if (Text(autoStatus, 2, blockedLabel)) return Ui(coral);
-        } else if (game[0].autoMode) {
-            if (Text(autoStatus, 2, onLabel)) return Ui(mint, 260);
-        } else if (Text(autoStatus, 2, offLabel)) {
-            return Ui(gold, 260);
-        }
-        return bg;
-    }
-
-    p.y -= 755;
-    if (Box(p - float2(72, 0), float2(32, 17), 5)) return Key(p - float2(72, 0), keysLabel);
-    if (Box(p - float2(308, 0), float2(38, 17), 5)) return Key(p - float2(308, 0), spaceLabel);
-    if (Box(p - float2(474, 0), float2(14, 17), 5)) return Key(p - float2(474, 0), resetKey);
-    if (Box(p - float2(616, 0), float2(14, 17), 5)) return Key(p - float2(616, 0), fullscreenKey);
-    if (Box(p - float2(806, 0), float2(14, 17), 5)) return Key(p - float2(806, 0), vsyncKey);
-    if (Box(p - float2(990, 0), float2(14, 17), 5)) return Key(p - float2(990, 0), hdrKey);
-    if (Box(p - float2(1160, 0), float2(26, 17), 5)) return Key(p - float2(1160, 0), escLabel);
-
-    // Four direction arrows share a single shape rotated into each slot.
-    float2 arrow = p - float2(140, 0);
-    if (abs(arrow.x) < 30) {
-        int i = int((arrow.x + 30) / 15);
-        arrow.x -= i * 15 - 22.5;
-        if (i == 1 || i == 2) arrow = arrow.yx;
-        if (i < 2) arrow.x = -arrow.x;
-        if ((abs(arrow.y) <= 1 && abs(arrow.x) < 6) ||
-            (abs(arrow.x + abs(arrow.y) - 4) <= 1.5 && abs(arrow.y) < 6)) return Ui(muted);
-    }
-    if (Text(p - float2(176, -7), 2, moveLabel) || Text(p - float2(354, -7), 2, pauseLabel) ||
-        Text(p - float2(496, -7), 2, resetLabel) || Text(p - float2(828, -7), 2, vsyncLabel) ||
-        Text(p - float2(1012, -7), 2, hdrLabel) || Text(p - float2(1194, -7), 2, exitLabel))
-        return Ui(muted);
-    float2 mode = p - float2(638, -7);
-    if (frame.fullscreenWidth ? Text(mode, 2, windowLabel) : Text(mode, 2, fullscreenLabel))
-        return Ui(muted);
-    float2 status = p - float2(894, -7);
-    if (frame.vsyncOff ? Text(status, 2, offLabel) : Text(status, 2, onLabel))
-        return Ui(frame.vsyncOff ? gold : mint, 260);
-    status = p - float2(1054, -7);
-    if (frame.hdr == HDR_UNAVAILABLE) {
-        if (Text(status, 2, unavailableLabel)) return Ui(muted);
-    } else if (frame.hdr == HDR_ON ? Text(status, 2, onLabel) : Text(status, 2, offLabel)) {
-        return Ui(frame.hdr == HDR_ON ? mint : gold, 300);
-    }
-    return bg;
+    if (abs(p.x - 588) < 1 && abs(p.y - (FOOTER_STATUS_Y + FOOTER_KEYS_Y) * 0.5) < 34)
+        return Ui(muted * 0.35);
+    if (p.y < (FOOTER_STATUS_Y + FOOTER_KEYS_Y) * 0.5)
+        return StatusRow(p - float2(0, FOOTER_STATUS_Y), bg);
+    return KeyRow(p - float2(0, FOOTER_KEYS_Y), bg);
 }
 
 static const uint startLabel[] = {'S','P','A','C','E',' ','T','O',' ','S','T','A','R','T'};

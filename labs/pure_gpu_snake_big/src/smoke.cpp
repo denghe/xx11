@@ -151,7 +151,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture) {
     const float board = nits(622, 420), head = nits(640, 398);
     const float rim = nits(640, 384), bodyRim = nits(604, 385), glint = nits(814, 396);
     // The wordmark and the footer keycap text apply the 2x UI gain to paper white.
-    const float wordmark = nits(278, 43), footerKey = nits(1175, 749);
+    const float wordmark = nits(278, 43), footerKey = nits(1171, FOOTER_KEYS_Y - 7);
     std::printf("HDR (nits): board %.2f, head %.1f, head rim %.1f, body rim %.1f, apple %.1f, "
                 "wordmark %.1f, footer %.1f\n",
                 board, head, rim, bodyRim, glint, wordmark, footerKey);
@@ -186,7 +186,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture) {
         };
         require(scaled(nits(622, 420), board, scenePercent) && scaled(nits(640, 398), head, scenePercent) &&
                 scaled(nits(814, 396), glint, scenePercent) && scaled(nits(278, 43), wordmark, scenePercent) &&
-                scaled(nits(1175, 749), footerKey, scenePercent), "Incorrect HDR scene brightness");
+                scaled(nits(1171, FOOTER_KEYS_Y - 7), footerKey, scenePercent), "Incorrect HDR scene brightness");
         require(scaled(nits(640, 384), rim, rimPercent) && scaled(nits(604, 385), bodyRim, rimPercent),
                 "Incorrect HDR snake rim brightness");
         std::printf("HDR scene %d%%, rim %d%% (nits): rim %.1f, apple %.1f\n",
@@ -244,6 +244,27 @@ static void checkImage(const Snapshot& shot, const char* path, bool capture) {
     require(file.good(), "Could not save frame capture");
 }
 
+static void checkBody(const GameState& state) {
+    const auto& g = state.header;
+    require(g.length == 10 + g.score && g.length <= CELL_COUNT && g.tailSlot >= 1 && g.tailSlot <= CELL_COUNT,
+            "Invalid snake length or tail slot");
+    std::vector<uint> positions(g.length + 1, CELL_COUNT);
+    for (uint cell = 0; cell < CELL_COUNT; ++cell) {
+        uint slot = state.cells[cell];
+        if (!slot) continue;
+        uint age = CellAge(slot, g.tailSlot);
+        require(slot <= CELL_COUNT && age <= g.length && positions[age] == CELL_COUNT, "Invalid or duplicate slot");
+        positions[age] = cell;
+    }
+    require(positions[1] == g.tail && positions[g.length] == g.head, "Body endpoints disagree with header");
+    for (uint age = 2; age <= g.length; ++age) {
+        uint a = positions[age - 1], b = positions[age];
+        uint gap = std::max(a, b) - std::min(a, b);
+        require(b < CELL_COUNT && (gap == COLS || (gap == 1 && a / COLS == b / COLS)), "Disconnected body");
+    }
+    require(g.food < CELL_COUNT && !state.cells[g.food], "Food must respawn on a free cell");
+}
+
 static void bigSmokeTest(Gpu& gpu, bool capture) {
     Snapshot shot{};
     const Game& game = shot.state.header;
@@ -275,8 +296,8 @@ static void bigSmokeTest(Gpu& gpu, bool capture) {
 
     require(game.mode == READY && game.head == cell(START_X, START_Y) && game.length == 10 &&
             game.score == 0 && game.food == cell(START_X + 5, START_Y), "Initial state");
-    require(shot.state.cells[cell(START_X - 9, START_Y)] == 1 &&
-            shot.state.cells[game.head] == 10, "Initial body");
+    require(game.tail == game.head - 9 && game.tailSlot == 1, "Initial tail");
+    checkBody(shot.state);
     if (capture) {
         checkImage(shot, "big-ready.ppm", true);
         checkSavedPng(shot);
@@ -290,7 +311,7 @@ static void bigSmokeTest(Gpu& gpu, bool capture) {
     advance(12);
     require(game.head == cell(START_X + 5, START_Y) && game.length == 11 && game.score == 1,
             "Eating and scoring");
-    require(game.food < CELL_COUNT && !shot.state.cells[game.food], "Food must respawn on a free cell");
+    checkBody(shot.state);
     if (capture) {
         checkImage(shot, "big-playing.ppm", true);
         checkSavedPng(shot);
@@ -307,6 +328,15 @@ static void bigSmokeTest(Gpu& gpu, bool capture) {
     require(game.head == cell(START_X, START_Y - 1), "First queued turn");
     advance(3, LEFT);
     require(game.head == cell(START_X - 1, START_Y - 1), "Second queued turn");
+
+    advance(3, DOWN);
+    require(game.mode == LOST, "Expected a collision with the body");
+    advance(1, NONE, ACTION_RESET);
+    advance(3, UP);
+    advance(12, LEFT);
+    advance(3, DOWN);
+    require(game.mode == PLAYING && game.head == cell(START_X - 4, START_Y), "Could not enter vacated tail");
+    checkBody(shot.state);
 
     // Drive to the top edge. The camera should stop at the board boundary
     // instead of centering the head and revealing empty space above it.
@@ -331,12 +361,27 @@ static void bigSmokeTest(Gpu& gpu, bool capture) {
     advance(1, NONE, ACTION_TOGGLE_AUTO);
     require(game.autoMode == 0, "Auto mode did not turn off");
 
-    // 10000x must run many fixed ticks in one submit instead of one snake step.
+    // Two replays cover the same simulation time with different frame counts.
+    const uint replaySeed = game.seed;
     advance(1, NONE, ACTION_RESET);
     advance(1, NONE, ACTION_TOGGLE_AUTO);
     advance(600, NONE, 0, 10000.0f);
-    require(game.autoMode == 1 && game.mode == PLAYING && game.length >= 11 && game.score > 1000,
-            "High speed auto loop failed");
+    require(game.autoMode == 1 && game.mode == PLAYING && game.score == 3149,
+            "High speed auto diverged from the fixed-seed replay");
+    checkBody(shot.state);
+    const auto* status = shot.rgba.data() + (FOOTER_STATUS_Y - 7) * CANVAS_W;
+    require(status[1134] != status[0] && status[1220] != status[0] && status[1232] == status[1220],
+            "Unexpected FPS readout");
+    const Game expected = game;
+    const std::vector<uint> grid(shot.state.cells, shot.state.cells + CELL_COUNT);
+    gpu.submit({0, NONE, ACTION_INIT, replaySeed});
+    advance(1, NONE, ACTION_TOGGLE_AUTO);
+    advance(60, NONE, 0, SPEED_MAX);
+    require(!std::memcmp(&expected, &game, sizeof(Game)) &&
+            std::equal(grid.begin(), grid.end(), shot.state.cells),
+            "100000x replay differs from ten times as many 10000x frames");
+    checkBody(shot.state);
+    if (capture) checkImage(shot, "big-fast.ppm", true);
     std::printf("Auto high-speed score %u, length %u\n", game.score, game.length);
     advance(1, NONE, ACTION_RESET);
     advance(1, NONE, ACTION_TOGGLE_AUTO);
@@ -407,7 +452,7 @@ void smokeTest(Gpu& gpu, bool capture) {
     const uint neutralBoard = shot.rgba.at(420 * CANVAS_W + 622);
     const uint neutralRim = shot.rgba.at(384 * CANVAS_W + 640);
     const uint neutralWordmark = shot.rgba.at(43 * CANVAS_W + 278);
-    const uint neutralFooter = shot.rgba.at(748 * CANVAS_W + 176);
+    const uint neutralFooter = shot.rgba.at((FOOTER_KEYS_Y - 7) * CANVAS_W + 186);
     const uint neutralApple = shot.rgba.at(396 * CANVAS_W + 822);
     require(((neutralBoard >> 8) & 255) < 40, "SDR scene is washed out at 100%");
     require((neutralRim & 255) > 180, "SDR snake rim is too dark at 100%");
@@ -426,10 +471,6 @@ void smokeTest(Gpu& gpu, bool capture) {
     require(game.mode == READY && game.head == cell(16, 7) && game.length == 10 &&
             shot.state.cells[cell(9, 9)] == 1 && game.food == cell(21, 7), "Initial state");
     checkImage(shot, "ready.ppm", capture);
-    // Sample the first row of the F and both digits in the "FPS 20" readout.
-    const auto* footer = shot.rgba.data() + 778 * CANVAS_W;
-    require(footer[40] != footer[0] && footer[88] != footer[0] && footer[100] == footer[88] &&
-            footer[112] == footer[0], "Unexpected FPS readout");
     const auto* row = shot.rgba.data() + CANVAS_W * (CANVAS_H / 2);
     for (uint x = 0; x < 40; ++x)
         require(row[x] == row[0] && row[CANVAS_W - 1 - x] == row[0], "Unexpected side margin");
@@ -474,7 +515,7 @@ void smokeTest(Gpu& gpu, bool capture) {
     advance(1, NONE, ACTION_RESET);
     advance(3, UP);
     advance(12, LEFT);
-    require(shot.state.cells[cell(12, 7)] == 1, "Expected tail at the bend");
+    require(game.tail == cell(12, 7), "Expected tail at the bend");
     advance(3, DOWN);
     require(game.mode == PLAYING && game.head == cell(12, 7), "Entering the departing tail");
 
@@ -482,7 +523,7 @@ void smokeTest(Gpu& gpu, bool capture) {
     advance(1, NONE, ACTION_RESET);
     advance(48, RIGHT);
     require(game.mode == PLAYING && game.head == cell(COLS - 1, 7) &&
-            shot.state.cells[game.head] == game.length, "Cannot reach the final column");
+            CellAge(shot.state.cells[game.head], game.tailSlot) == game.length, "Cannot reach the final column");
     advance(3);
     require(game.mode == LOST && game.head == cell(COLS - 1, 7), "Right wall collision");
     std::puts("GPU smoke passed (rendering, movement, growth, pause, restart, collisions).");

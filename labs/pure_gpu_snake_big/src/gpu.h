@@ -64,7 +64,8 @@ private:
         D3D12_CPU_DESCRIPTOR_HANDLE rtv{};
         UINT64 done = 0;
     };
-    static constexpr uint bufferCount = 2;
+    // Keep a buffer available for simulation and drawing while VSync holds a frame.
+    static constexpr uint bufferCount = 3;
     Slot slots[bufferCount];
 };
 

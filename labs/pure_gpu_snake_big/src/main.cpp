@@ -307,7 +307,7 @@ static void play(HWND window, Gpu& gpu, int show) {
         // Subtract two absolute timestamps so fractional milliseconds carry
         // across frames. The shader owns the fixed-tick accumulator.
         input.timeMs = static_cast<uint>(duration_cast<milliseconds>(steady_clock::now() - start).count());
-        input.deltaMs = std::min(input.timeMs - previous, 50u);
+        input.deltaMs = std::min(input.timeMs - previous, MAX_FRAME_MS);
         previous = input.timeMs;
         if (steady_clock::now() >= hideStatus || captureRequested) input.captureStatus = 0;
         const auto request = captureRequested;
@@ -341,7 +341,8 @@ static void smokeSliders(HWND window) {
     double sx = double(client.right) / CANVAS_W, sy = double(client.bottom) / CANVAS_H;
     if (input.fullscreenWidth) sx = sy = std::min(sx, sy);
     auto mouse = [&](UINT message, int dx, int trackY) {
-        int x = std::lround(client.right * 0.5 + (SLIDER_X + dx - CANVAS_W * 0.5) * sx);
+        const int center = trackY == SPEED_Y ? SPEED_X : SLIDER_X;
+        int x = std::lround(client.right * 0.5 + (center + dx - CANVAS_W * 0.5) * sx);
         int y = std::lround(client.bottom * 0.5 + (trackY - CANVAS_H * 0.5) * sy);
         windowProc(window, message, message == WM_LBUTTONUP ? 0 : MK_LBUTTON, MAKELPARAM(x, y));
     };
@@ -382,6 +383,25 @@ static void smokeSliders(HWND window) {
     mouse(WM_LBUTTONUP, 0, RIM_SLIDER_Y);
     if (!saved(100, 100))
         throw std::runtime_error("Slider reset failed");
+
+    auto clickSpeed = [&](int dx) {
+        mouse(WM_LBUTTONDOWN, dx, SPEED_Y);
+        mouse(WM_LBUTTONUP, dx, SPEED_Y);
+    };
+    clickSpeed(70 - SPEED_X);
+    if (input.speed != defaultSpeed) throw std::runtime_error("Speed label accepted a click");
+    clickSpeed(80);
+    if (!(input.speed > 1.0f) || input.speed > SPEED_MAX)
+        throw std::runtime_error("Speed slider did not increase speed");
+    clickSpeed(-SPEED_HALF);
+    if (input.speed < 0.19f || input.speed > 0.21f)
+        throw std::runtime_error("Speed slider did not reach 0.2x");
+    clickSpeed(SPEED_HALF);
+    if (std::abs(input.speed - SPEED_MAX) > 1.0f)
+        throw std::runtime_error("Speed slider did not reach 100000x");
+    clickSpeed(0);
+    if (std::abs(input.speed - defaultSpeed) > 0.01f || draggedSpeed || GetCapture() == window)
+        throw std::runtime_error("Speed slider did not return to 1x");
 }
 
 static void smokeDisplay(HWND window, Gpu& gpu) {
@@ -437,27 +457,6 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     if (input.brightnessOffset || input.rimBrightnessOffset || std::filesystem::exists(settingsPath))
         throw std::runtime_error("Expected 100% on both sliders without creating settings");
     smokeSliders(window);
-    input.speed = defaultSpeed;
-    RECT speedClient{};
-    if (!GetClientRect(window, &speedClient)) throw std::runtime_error("Cannot query speed client area");
-    double speedSx = double(speedClient.right) / CANVAS_W, speedSy = double(speedClient.bottom) / CANVAS_H;
-    if (input.fullscreenWidth) speedSx = speedSy = std::min(speedSx, speedSy);
-    auto clickSpeed = [&](int dx) {
-        int x = std::lround(speedClient.right * 0.5 + (SPEED_X + dx - CANVAS_W * 0.5) * speedSx);
-        int y = std::lround(speedClient.bottom * 0.5 + (SPEED_Y - CANVAS_H * 0.5) * speedSy);
-        windowProc(window, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
-        windowProc(window, WM_LBUTTONUP, 0, MAKELPARAM(x, y));
-    };
-    clickSpeed(80);
-    if (!(input.speed > 1.0f) || input.speed > SPEED_MAX)
-        throw std::runtime_error("Speed slider did not increase speed");
-    clickSpeed(-SPEED_HALF);
-    if (input.speed < 0.19f || input.speed > 0.21f)
-        throw std::runtime_error("Speed slider did not reach 0.2x");
-    clickSpeed(SPEED_HALF);
-    if (std::abs(input.speed - SPEED_MAX) > 1.0f)
-        throw std::runtime_error("Speed slider did not reach 10000x");
-    input.speed = defaultSpeed;
     const float zoomBefore = input.zoom;
     RECT zoomClient{};
     if (!GetClientRect(window, &zoomClient)) throw std::runtime_error("Cannot query wheel client area");
@@ -478,7 +477,7 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     if (!input.vsyncOff) throw std::runtime_error("Disabling VSync failed");
     if (gpu.hdrStatus() != toggledHdr) throw std::runtime_error("HDR changed in fullscreen");
     smokeSliders(window);
-    std::puts("Both sliders passed (window, fullscreen, mouse capture, legacy settings, save and reload).");
+    std::puts("All three sliders passed (window, fullscreen, mouse capture, legacy settings, save and reload).");
     press('H');
     if (gpu.hdrStatus() != initialHdr) throw std::runtime_error("Restoring SDR failed");
     press('F');

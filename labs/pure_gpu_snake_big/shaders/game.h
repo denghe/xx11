@@ -14,11 +14,11 @@ static const uint CANVAS_W = 1280, CANVAS_H = 800;
 static const uint CELL_SIZE = 36, START_X = COLS / 2, START_Y = ROWS / 2;
 static const uint BOARD_X = 46, BOARD_Y = 128, BOARD_W = 1188, BOARD_H = 576;
 // Bottom speed control. The track uses a two-sided logarithmic scale with
-// 1x at the center: 0.2x at the left edge and 10000x at the right edge.
-static const float SPEED_MIN = 0.2f, SPEED_MAX = 10000.0f;
-static const int SPEED_X = 140, SPEED_HALF = 130, SPEED_Y = 726;
-static const int SPEED_AUTO_X = 520, SPEED_AUTO_Y = 720;
-static const int SPEED_LABEL_X = 40, SPEED_VALUE_X = 420;
+// 1x at the center: 0.2x at the left edge and 100000x at the right edge.
+static const float SPEED_MIN = 0.2f, SPEED_MAX = 100000.0f;
+static const uint MAX_FRAME_MS = 50;
+static const int FOOTER_STATUS_Y = BOARD_Y + BOARD_H + 26, FOOTER_KEYS_Y = CANVAS_H - 26;
+static const int SPEED_X = 300, SPEED_HALF = 176, SPEED_Y = FOOTER_STATUS_Y;
 // Each half of a track is logarithmic, with its default at the midpoint.
 static const int SLIDER_X = 668, SLIDER_HALF = 148;
 static const int SCENE_SLIDER_Y = 42, RIM_SLIDER_Y = 94;
@@ -34,7 +34,7 @@ static const uint HDR_OFF = 0, HDR_ON = 1, HDR_UNAVAILABLE = 2;
 static const uint COPY_OK = 1, COPY_FAILED = 2;
 static const uint JXR_SAVED = 4, SAVE_FAILED = 8, PNG_SAVED = 16;
 
-// The header and grid each have read and write views of one allocation.
+// The compute view of the grid also includes the body ring after the grid.
 // The heap order feeds one descriptor table: two UAVs followed by two SRVs.
 static const uint STATE_UAV = 0, CELLS_UAV = 1;
 static const uint STATE_SRV = 2, CELLS_SRV = 3;
@@ -73,18 +73,24 @@ struct Game {
     uint turn2;
     uint autoMode; // 0 off, 1 following the cycle, 2 blocked by a bent body.
     uint tail;     // Cell index of the age-1 tail segment.
+    uint tailSlot; // Slots run from 1 to CELL_COUNT and wrap back to 1.
 };
 
+// Only the endpoints change on a move. Decode the current age on demand.
+inline uint CellAge(uint slot, uint tailSlot) {
+    return slot ? 1 + (slot + CELL_COUNT - tailSlot) % CELL_COUNT : 0;
+}
+
 #ifdef __cplusplus
-// The grid follows the header in the same GPU buffer and CPU readback.
+// Readback covers the header and grid, excluding the GPU-only body ring.
 struct GameState {
     Game header;
-    uint cells[CELL_COUNT]; // 0 = empty, 1 = tail, length = head
+    uint cells[CELL_COUNT]; // 0 = empty, otherwise a circular slot number
 };
 
 static_assert(sizeof(Frame) == 15 * sizeof(uint));
-static_assert(sizeof(Game) == 13 * sizeof(uint));
-static_assert(sizeof(GameState) == (13 + CELL_COUNT) * sizeof(uint));
+static_assert(sizeof(Game) == 14 * sizeof(uint));
+static_assert(sizeof(GameState) == (14 + CELL_COUNT) * sizeof(uint));
 } // namespace snake
 #else
 ConstantBuffer<Frame> frame : register(b0);

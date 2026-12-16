@@ -62,18 +62,15 @@ bool Text(float2 p, float scale, const uint letters[N]) {
     return Glyph(letters[pixel.x / 6], uint2(pixel.x % 6, pixel.y));
 }
 
-// Fixed-size helper for a runtime-formatted speed readout.
-bool Text6(float2 p, float scale, uint letters[6]) {
-    p /= scale;
-    if (any(p < 0) || p.x >= 36 || p.y >= 7) return false;
-    uint2 pixel = uint2(p);
-    return Glyph(letters[pixel.x / 6], uint2(pixel.x % 6, pixel.y));
-}
-
 bool Number(float2 p, uint value) {
-    p /= 4;
-    if (any(p < 0) || p.x >= 18 || p.y >= 7) return false;
+    // Fit up to six digits in the same 72-pixel score column.
+    uint count = value < 1000 ? 3 : value < 10000 ? 4 : value < 100000 ? 5 : 6;
+    uint scale = 12 / count;
+    p.y -= (28 - 7 * scale) * 0.5;
+    p /= scale;
+    if (any(p < 0) || p.x >= count * 6 || p.y >= 7) return false;
     uint2 pixel = uint2(p);
-    uint divisor = pixel.x < 6 ? 100 : (pixel.x < 12 ? 10 : 1);
+    static const uint powers[] = {1, 10, 100, 1000, 10000, 100000};
+    uint divisor = powers[count - 1 - pixel.x / 6];
     return Glyph(48 + (value / divisor) % 10, uint2(pixel.x % 6, pixel.y));
 }

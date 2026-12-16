@@ -166,11 +166,13 @@ void Gpu::bindBackBuffers() {
 }
 
 void Gpu::createState() {
-    // The first compute dispatch initializes every field, including the grid.
+    // Append a GPU-only ring of cell indices after the readable snapshot.
+    // Reset initializes the grid and all live ring entries.
     // DEFAULT memory stays on the GPU, with no per-frame upload of Game.
     // Buffers start in COMMON. First access in each ExecuteCommandLists batch
     // implicitly promotes this one to UAV, and it decays to COMMON at completion.
-    state = buffer(device.Get(), sizeof(GameState), D3D12_HEAP_TYPE_DEFAULT,
+    constexpr uint stateBytes = sizeof(GameState) + CELL_COUNT * sizeof(uint);
+    state = buffer(device.Get(), stateBytes, D3D12_HEAP_TYPE_DEFAULT,
                    D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     check(state->SetName(L"Snake game state"));
     D3D12_DESCRIPTOR_HEAP_DESC heap{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 4,
@@ -184,7 +186,7 @@ void Gpu::createState() {
 
     // The slots follow game.h: header UAV, cells UAV, header SRV, cells SRV.
     // The root descriptor table covers the two UAVs and then the two SRVs.
-    // The two writable regions are disjoint. Each has a matching read view.
+    // The pixel shader only needs the grid half of the second UAV.
     D3D12_UNORDERED_ACCESS_VIEW_DESC uav{};
     uav.ViewDimension = D3D12_UAV_DIMENSION_BUFFER;
     uav.Buffer.NumElements = 1;
@@ -199,7 +201,8 @@ void Gpu::createState() {
     device->CreateShaderResourceView(state.Get(), &srv, at(STATE_SRV));
 
     uav.Buffer.FirstElement = srv.Buffer.FirstElement = offsetof(GameState, cells) / sizeof(uint);
-    uav.Buffer.NumElements = srv.Buffer.NumElements = CELL_COUNT;
+    uav.Buffer.NumElements = 2 * CELL_COUNT;
+    srv.Buffer.NumElements = CELL_COUNT;
     uav.Buffer.StructureByteStride = srv.Buffer.StructureByteStride = sizeof(uint);
     device->CreateUnorderedAccessView(state.Get(), nullptr, &uav, at(CELLS_UAV));
     device->CreateShaderResourceView(state.Get(), &srv, at(CELLS_SRV));
@@ -278,7 +281,7 @@ void Gpu::updateOutput(const Frame& frame) {
     }
     if (width == targetWidth && height == targetHeight && wasHdr == (hdr == HDR_ON)) return;
 
-    // Retire both images before changing the size or format. The game buffer stays live.
+    // Retire all images before changing the size or format. The game buffer stays live.
     wait(submitted);
     for (Slot& slot : slots) slot.image.Reset();
     if (hdr == HDR_ON) {
