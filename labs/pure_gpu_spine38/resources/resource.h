@@ -1,0 +1,17 @@
+#define IDR_JSON 101
+#define IDR_ATLAS 102
+#define IDR_PNG 103
+#define IDR_SHADER 104
+#define IDR_PRO 105
+#define IDR_RAPTOR 106
+#define IDR_RAPTOR_ATLAS 107
+#define IDR_RAPTOR_PNG 108
+
+#define IDR_THUMBS 109
+#define IDD_MENU 200
+#define IDC_MODEL 210
+#define IDC_COUNT 220
+#define IDC_RESOLUTION 230
+#define IDC_PREVIEW 240
+#define IDC_BENCH 241
+#define IDC_STATUS 242

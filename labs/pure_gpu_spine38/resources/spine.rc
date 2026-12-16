@@ -1,0 +1,38 @@
+#include "resource.h"
+#include <windows.h>
+#pragma code_page(65001)
+
+IDR_JSON RCDATA "spineboy-ess.json"
+IDR_ATLAS RCDATA "spineboy.atlas"
+IDR_PNG RCDATA "spineboy.png"
+IDR_SHADER RCDATA "spine.hlsl"
+IDR_PRO RCDATA "spineboy-pro.json"
+IDR_RAPTOR RCDATA "raptor-pro.json"
+IDR_RAPTOR_ATLAS RCDATA "raptor.atlas"
+IDR_RAPTOR_PNG RCDATA "raptor.png"
+IDR_THUMBS RCDATA "menu.png"
+
+#define CHOICE BS_OWNERDRAW | WS_TABSTOP
+IDD_MENU DIALOGEX 0, 0, 380, 285
+STYLE DS_CENTER | DS_SETFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Spine 3.8   /   GPU 动画测试"
+FONT 10, "Microsoft YaHei UI"
+BEGIN
+    LTEXT "选择测试模型", -1, 16, 12, 140, 12
+    RTEXT "DirectX 12     /     Spine 3.8", -1, 185, 12, 179, 12
+    CONTROL "Spineboy ESS", IDC_MODEL, "Button", CHOICE, 16, 30, 81, 108
+    CONTROL "Spineboy Pro", IDC_MODEL+1, "Button", CHOICE, 105, 30, 81, 108
+    CONTROL "Spineboy Aim", IDC_MODEL+2, "Button", CHOICE, 194, 30, 81, 108
+    CONTROL "Raptor Pro", IDC_MODEL+3, "Button", CHOICE, 283, 30, 81, 108
+    LTEXT "角色数量", -1, 16, 155, 58, 12
+    CONTROL "1 万", IDC_COUNT, "Button", CHOICE, 85, 149, 89, 23
+    CONTROL "5 万", IDC_COUNT+1, "Button", CHOICE, 180, 149, 89, 23
+    CONTROL "10 万", IDC_COUNT+2, "Button", CHOICE, 275, 149, 89, 23
+    LTEXT "渲染分辨率", -1, 16, 186, 65, 12
+    CONTROL "1920 × 1080", IDC_RESOLUTION, "Button", CHOICE, 85, 180, 136, 23
+    CONTROL "3840 × 2160", IDC_RESOLUTION+1, "Button", CHOICE, 228, 180, 136, 23
+    LTEXT "", IDC_STATUS, 16, 213, 348, 24
+    CONTROL "退出", IDCANCEL, "Button", CHOICE, 16, 244, 63, 26
+    CONTROL "性能测试", IDC_BENCH, "Button", CHOICE, 151, 244, 100, 26
+    CONTROL "实时预览", IDC_PREVIEW, "Button", CHOICE, 258, 244, 106, 26
+END
