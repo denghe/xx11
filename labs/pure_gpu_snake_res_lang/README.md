@@ -260,7 +260,7 @@ and the remaining **20%** covers **20% to 100%**. This reserves most of the
 travel for quiet music levels. The midpoint selects 13%; Music volume still starts
 at 20%. Displayed and saved percentages remain the actual playback gain,
 so existing settings keep their volume. The Speed track in the center
-uses a **0.10x to 3.00x** range, starting at 2.00x.
+uses a **0.10x to 3.00x** range, starting at 1.00x.
 With safety off, the snake advances automatically at the selected speed
 during play. Rapid taps are queued in order, one turn per step. For example, while
 moving right, tap Up then Left to turn up on the next step and left on
@@ -285,7 +285,7 @@ thumb, losing mouse capture or closing the game saves `Audio/VolumePercent`,
 `Audio/MusicPercent` and `Game/SpeedPercent` in the same settings file. Each
 changed slider writes only its own value. The next launch restores both
 volumes and speed; reset and retry retain them. Missing or invalid settings
-use 100% effect volume, 20% music volume and 2.00x speed. Clicking an unchanged
+use 100% effect volume, 20% music volume and 1.00x speed. Clicking an unchanged
 thumb or starting the game does not write settings.
 
 At 100%, the HDR scene uses 21.9% of the original material luminance.

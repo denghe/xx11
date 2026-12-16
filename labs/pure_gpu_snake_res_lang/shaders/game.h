@@ -85,7 +85,7 @@ inline float MusicSliderVolume(float position) {
         MUSIC_FINE_MAX + (position - MUSIC_FINE_TRACK) / (1 - MUSIC_FINE_TRACK) * (VOLUME_MAX - MUSIC_FINE_MAX);
 }
 
-static const int DEFAULT_RADIUS = 71, DEFAULT_GLOW_POWER = 17, DEFAULT_SPEED = 200;
+static const int DEFAULT_RADIUS = 71, DEFAULT_GLOW_POWER = 17, DEFAULT_SPEED = 100;
 static const int DEFAULT_FLOW = 200, FLOW_MAX = 400, EFFECTS_VOLUME_MAX = 200;
 
 // Normalized distance from the default, with a separate range on each side.

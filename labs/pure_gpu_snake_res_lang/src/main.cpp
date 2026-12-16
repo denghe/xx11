@@ -596,7 +596,7 @@ static void smokeSliders(HWND window) {
         windowProc(window, message, message == WM_LBUTTONUP ? 0 : MK_LBUTTON, MAKELPARAM(x, y));
     };
     const auto checkDefaults = [](const Frame& frame) {
-        const int expected[] = {100, 71, 100, 200, 20, 200, 100, 100, 17};
+        const int expected[] = {100, 71, 100, 100, 20, 200, 100, 100, 17};
         for (size_t i = 0; i < sliders.size(); ++i)
             if (frame.*sliders[i].offset + sliders[i].origin != expected[i])
                 throw std::runtime_error("Incorrect slider defaults");
@@ -995,7 +995,7 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     if (!DeleteFileW(temp)) throw std::runtime_error("Cannot clear temporary settings file");
     loadDisplaySettings(input);
     loadPlaySettings(input);
-    if (input.volumeOffset || input.speedOffset != 100 || input.musicOffset || input.soundOff || std::filesystem::exists(settingsPath))
+    if (input.volumeOffset || input.speedOffset || input.musicOffset || input.soundOff || std::filesystem::exists(settingsPath))
         throw std::runtime_error("Expected default play settings without creating a file");
     WritePrivateProfileStringW(L"Audio", L"VolumePercent", L"-1", temp);
     WritePrivateProfileStringW(L"Game", L"SpeedPercent", L"301", temp);
@@ -1006,7 +1006,7 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     WritePrivateProfileStringW(L"Display", L"AppleGlowBrightnessPercent", L"201", temp);
     Frame invalid{};
     loadPlaySettings(invalid);
-    if (invalid.volumeOffset || invalid.speedOffset != 100 || invalid.musicOffset || invalid.flowOffset != 100 || invalid.auraOffset || invalid.previewOffset != 90 ||
+    if (invalid.volumeOffset || invalid.speedOffset || invalid.musicOffset || invalid.flowOffset != 100 || invalid.auraOffset || invalid.previewOffset != 90 ||
         invalid.glowPowerOffset != -83)
         throw std::runtime_error("Invalid volume or speed setting was accepted");
     if (!DeleteFileW(temp)) throw std::runtime_error("Cannot clear invalid settings fixture");
