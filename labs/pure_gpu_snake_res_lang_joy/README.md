@@ -1,10 +1,37 @@
-# Pure GPU Snake Res Lang
+# Pure GPU Snake Res Lang Joy
+
+## Gamepad controls
+
+Use the D-pad or left stick to turn. B or Start starts, pauses, or retries
+the game. Hold A during play to rewind. Safety mode and Sound are menu actions without dedicated shortcuts.
+These labels follow the Xbox layout. Release the controls after connecting a
+pad or returning to the game window to enable input.
+
+Pause focus starts on Restart game. Use the D-pad, left stick, WASD or
+arrow keys to navigate. Up and Down cycle through both columns. LB and RB
+jump to the same row in the left and right columns. Tab switches columns
+without changing the row. Left and Right switch columns on non-slider items
+and adjust the selected slider. Hold to accelerate. Changes apply immediately and
+save on release. A, Enter or Space confirms the current item without moving focus.
+B, Start or Esc resumes play. Select (Back/View) takes a screenshot.
+
+Hints start in keyboard mode. A fresh controller input switches the footer
+and prompts to controller icons. A new key press or disconnecting the last
+controller restores keyboard hints. Mouse clicks, key repeats and idle
+connections leave the hints unchanged. Keyboard-only shortcuts stay visible.
+
+The Windows build supports XInput and mapped DirectInput controllers. It
+loads the compressed mapping database from the executable at startup.
+To refresh the database, run `python tools/update_mappings.py` from this
+directory with Python 3.14+ and rebuild. Ordinary builds work offline.
+
+## Game architecture
 
 Follow the first apple from a key press to a pixel. The CPU owns the window,
 collects input, measures time and submits commands. The GPU owns the board,
 movement clock, turns, collisions, growth, food placement and scores. Each completed GPU state reaches the CPU for sound, autosave and undo.
 
-The initial client area is 1280 Ã— 800 and scales down on smaller desktops.
+The initial client area is 1280 ¡Á 800 and scales down on smaller desktops.
 The board has 33 columns and 17 rows of 36-pixel squares. The outer frame
 leaves 40 pixels on each side.
 
@@ -119,52 +146,55 @@ Python nor Pillow is required to build or play.
 
 | Input | Effect |
 | --- | --- |
-| Space | Start, pause, resume or retry |
+| Esc | Start, pause, resume or retry |
 | Arrows or WASD | Steer while moving automatically. With safety on, hold to move and release to stop. |
-| C | Toggle safety. A new profile starts with safety off. |
-| Backspace | Tap to undo one move. Hold the key or pause panel button to keep rewinding at the current Speed setting. |
-| R | Reset to the ready screen and keep the session best |
-| F | Toggle borderless fullscreen on the current monitor and restore the previous window |
-| V | Toggle VSync (on by default). The pause panel shows the current setting. |
-| H | Toggle HDR output for the game (on by default when available). The pause panel shows On, Off or N/A. |
-| M | Mute or unmute music and sound effects together. The pause panel shows Sound On or Off. |
-| Restore slider defaults | Apply and save all nine slider defaults while paused. Game progress, language and toggles stay unchanged. |
+| Safety mode | Toggle safety. A new profile starts with safety off. |
+| Backspace | Tap to undo one move. Hold the key or footer button to keep rewinding at the current Speed setting. |
+| Restart game menu item | Reset to the ready screen and keep the session best |
+| Fullscreen menu item | Toggle borderless fullscreen on the current monitor and restore the previous window |
+| VSync menu item | Toggle VSync (on by default). The pause panel shows the current setting. |
+| HDR menu item | Toggle HDR output for the game (on by default when available). The pause panel shows On, Off or N/A. |
+| Sound menu item | Mute or unmute music and sound effects together. The pause panel shows Sound On or Off. |
+| Restore defaults | Apply and save all four slider defaults while paused. Game progress, language and toggles stay unchanged. |
 | Brightness slider | Adjust the board, interface and all game elements except the snake's upper highlights. |
-| Apple glow radius slider | Adjust the radius of both halos and reflected light from apples and edible skin. |
-| Apple glow brightness slider | Adjust the intensity of the same halos and reflected light. |
 | Effects volume slider | Adjust sound effects from 0% to 200%. Changes apply while dragging and are saved on release. |
 | Music volume slider | Adjust background music from 0% to 100%; the first 80% of the track covers 0% to 20% for fine adjustment. The default is 20%. |
 | Speed slider | Adjust movement from 0.10x to 3.00x. Changes apply while dragging and are saved on release. |
-| Preview level slider | Preview levels 10 through 100 in single-level steps. The default is level 100. |
-| Prism speed slider | Set the flow rate from 0.00x (freeze the current colors) to 4.00x. The default is 2.00x. |
-| Snake glow slider | Set the halo brightness from 0% to 200% starting at level 9. This also controls reflected light from level 10. The default is 100%. |
-| P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
-| Esc | Exit |
+| Select, P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
+| Exit game | Open a confirmation dialog with Cancel selected. |
+| Window close button or Alt+F4 | Exit |
 | Loss of focus | Pause an active game |
 
-Press Space during play to open the pause panel. The left column contains all
-nine sliders. The right column contains safety, undo, sound, screenshot,
-reset, fullscreen, VSync and HDR. Keyboard shortcuts remain active during
-play. Click the resume prompt or press Space to continue. With safety on,
-a fresh press of a valid movement key also resumes play and takes one step.
+Press Esc during play to open the pause panel. The left column contains
+Restart game, Safety mode and four sliders. The right column contains
+Fullscreen, Sound, VSync, HDR, Exit game and Restore defaults. The footer shows Esc, P and Backspace
+or B, Select and A for pause/resume, screenshot and undo, including while paused.
+Focus cycles through the twelve panel items. The dimmed header and footer ignore mouse clicks and hover.
+Enter, Space or A confirms
+the current item and Esc or B leaves the panel.
+
+Select Restart game, Restore defaults or Exit game and press A, Enter or Space. All three dialogs default to
+Cancel. Select the action on the right and confirm again to proceed.
+Restarting clears the current round and undo history while keeping the session best. B and Esc cancel.
+Both choices also accept mouse clicks. Confirmed exit follows the usual
+window close path so the game can flush pending progress.
+
 Holding Backspace or the undo button temporarily hides the panel and shows
 the board at playing brightness. Release to restore the panel while staying
-paused. Dragging scene brightness or either apple glow slider keeps the panel visible and
-removes the pause dimming from the exposed board until release.
-Each key and its label share a clickable area that lights up on hover.
-Direction buttons work like the arrow keys. The FPS counter on the right shows
+paused. Dragging scene brightness keeps the panel visible and
+removes the pause dimming from the exposed board, header and footer until release.
+Outside the pause menu, each footer key and its label share a clickable area that lights up on hover.
+Direction buttons work like the arrow keys. The number in the upper-left corner shows
 frames presented per second. It updates
 every 250 ms and restarts sampling after the window is minimized.
 
 When Windows HDR is active on the current monitor and DXGI supports linear
 FP16 scRGB, the game starts in HDR. It falls back to RGBA8 SDR on other
-displays and remembers your H key preference across monitors for the session.
+displays and remembers your HDR preference across monitors for the session.
 The game leaves system display settings unchanged.
 
-Seven sliders place their defaults at the center. Apple glow radius, apple
-glow brightness and movement speed scale linearly on each side of the center.
-Music keeps its fine adjustment range and the preview level uses the full
-track from level 10 to 100. A triangle below each track marks its default.
+Brightness, effects volume and speed have centered defaults.
+Music keeps its fine adjustment range. A triangle below each track marks its default.
 Dragging within five logical pixels snaps the slider to that value.
 Clicking or adjusting Effects volume previews the white apple sound at
 the current gain, at most once every 220 ms. Mute and zero volume suppress
@@ -245,12 +275,10 @@ not tint apple pickups, solid skin or the HUD. Prism speed controls the
 moving colors. Snake glow scales both the reflected light and the
 contour halo. The halo retains its level-dependent width and brightness.
 
-The game writes `ScenePercent`, `AppleGlowPercent` (radius) and
-`AppleGlowBrightnessPercent` in the Display section of
-`%LOCALAPPDATA%\PureGpuSnakeResLang\settings.ini` when a drag or click changes a value or
-when the player restores slider defaults. Starting the game or releasing the thumb at its
-original position leaves the file untouched. The next launch restores
-all three percentages. The game converts older `Brightness` values to relative
+The game saves `Display/ScenePercent` in
+`%LOCALAPPDATA%\PureGpuSnakeResLang\settings.ini`. Existing glow, prism
+speed and preview level settings are still read. Restoring slider defaults
+leaves those settings unchanged. The game converts older `Brightness` values to relative
 scene percentages and ignores legacy rim settings.
 
 The Effects volume track uses a linear **0% to 200%** range and starts
@@ -307,7 +335,7 @@ The game loads progress from `%LOCALAPPDATA%\PureGpuSnakeResLang\progress.mdb` o
 launch. Each move, pause, safety change, reset and undo updates the file.
 Loading clears held input and transient effects and preserves the saved
 safety setting. Active and paused games open with the pause panel visible.
-Ready and finished rounds keep their respective prompts. Press R to reset.
+Ready and finished rounds keep their respective prompts. Use Restart game in the pause menu to reset a round.
 
 Backspace restores the previous board, score, growth, shell timers, tree
 and random seed. The best score and current safety setting survive undo.
@@ -355,7 +383,7 @@ of the level 10 values to speed, brightness and base halo width. From
 level 11 onward, the renderer triples the area outside the body for that
 base width, accounting for the straight sides and rounded ends. Nearby
 turns share one halo and the board clips it at the edges.
-The two sliders multiply the flow speed and brightness independently.
+The two saved settings multiply the flow speed and brightness independently.
 The animation runs independently of movement and
 continues during pause. The settings file stores `Display/PrismSpeedPercent`
 and `Display/SnakeGlowPercent` separately from movement speed and apple glow.
@@ -470,7 +498,7 @@ endpoint. These checks never play through the speakers or change system
 volume. Stereo tests check left, center and right routing, equal power,
 independent effect positions and voice reuse. GPU tests check event timing,
 asynchronous position delivery and position retention across frames. The
-display test checks the mute key, ignored repeats and saved preference.
+display test checks the Sound menu action and saved preference.
 
 ## Capture an image
 
@@ -554,7 +582,7 @@ windowProc -> play -> Frame (28 x 32 bits) -> root constants at b0
    `Fullscreen` derives three vertices from `SV_VertexID`. `DrawGame` uses
    pixel coordinates to find a cell, draw its shape and connect consecutive
    ages. The score uses the same GPU state and the runtime glyph atlas. In fullscreen, the shader centers the
-   1280 Ã— 800 canvas and scales both axes equally to keep the cells square.
+   1280 ¡Á 800 canvas and scales both axes equally to keep the cells square.
 5. **Presentation.** The texture returns to `PRESENT`. The game buffer decays
    to `COMMON` after the command batch completes and promotes to UAV on its
    next compute access. A fence signaled after `Present` protects allocator
@@ -613,12 +641,12 @@ multiple groups, split the phases into dispatches with resource barriers.
 
 ## Verify the GPU output
 
-From the repository root with the Visual Studio build above, run the
-deterministic smoke test on a private desktop. With Ninja, omit the
-`Release/` directory from the executable path for a single-config build.
+Run the smoke test on a private desktop and export PNG previews with Pillow.
+Each filename includes the first 16 hex digits of the final PNG's SHA-256 hash.
+The script prints the paths to share. Use --exe for another build.
 
 ```powershell
-python tests/phys/run_silent.py --exe build/snake-lang/Release/labs_pure_gpu_snake_res_lang.exe --log build/snake-lang/smoke.log --timeout 30 -- --smoke --capture
+python labs/pure_gpu_snake_res_lang_joy/tools/screenshots.py
 ```
 
 [src/smoke.cpp](src/smoke.cpp) checks animation, event timing and scene exposure and apple halo size in SDR and, when
@@ -641,7 +669,7 @@ gradual decay, solid and edible collisions, repeated sheds, pause, reset and
 apple placement on a full board. The tests also exercise safety blocks, progressive shedding, autosave recovery and the 1,000-step history boundary.
 Speed tests cover the full multiplier range, submillisecond accumulation,
 fixed intervals after eating, manual turns, pause, collision and shedding at 3.00x.
-The display tests exercise the footer, pause panel and all nine sliders, including exact setting reloads,
+The display tests exercise the footer, pause panel and all four sliders, including exact setting reloads,
 limits, unchanged thumb clicks, delayed saving and dragging across other tracks.
 The two audio tracks also verify that adjusting music preserves the effect volume.
 The optional `--capture` flag writes `ready.ppm`, `playing.ppm`, `paused.ppm`,

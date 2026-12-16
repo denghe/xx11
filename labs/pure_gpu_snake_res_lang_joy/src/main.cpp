@@ -1,4 +1,5 @@
 #include "gpu.h"
+#include "gamepads.h"
 #include "progress.h"
 #include "capture.h"
 #include "audio.h"
@@ -67,7 +68,7 @@ static bool takeVolumePreview(uint now) {
     lastPreviewMs = now;
     return true;
 }
-enum class SliderScale { Centered, Linear, Logarithmic, Music };
+enum class SliderScale { Centered, Logarithmic, Music };
 struct Slider {
     // Frame offsets are relative to the shader origin, independent of the user defaults.
     int x, y, half, minimum, maximum, origin, defaultValue;
@@ -76,34 +77,22 @@ struct Slider {
     const wchar_t* key;
     SliderScale scale;
 };
-static const std::array<Slider, 9> sliders{{
+static const std::array<Slider, 4> sliders{{
     {SLIDER_X, SCENE_Y, SLIDER_HALF, BRIGHTNESS_MIN, BRIGHTNESS_MAX, 100, 100, &Frame::brightnessOffset,
      L"Display", L"ScenePercent", SliderScale::Logarithmic},
-    {SLIDER_X, GLOW_Y, SLIDER_HALF, GLOW_MIN, GLOW_MAX, 100, DEFAULT_RADIUS, &Frame::glowOffset,
-     L"Display", L"AppleGlowPercent", SliderScale::Centered},
     {SLIDER_X, VOLUME_Y, SLIDER_HALF, VOLUME_MIN, EFFECTS_VOLUME_MAX, 100, 100, &Frame::volumeOffset,
      L"Audio", L"VolumePercent", SliderScale::Centered},
     {SLIDER_X, SPEED_Y, SLIDER_HALF, SPEED_MIN, SPEED_MAX, 100, DEFAULT_SPEED, &Frame::speedOffset,
      L"Game", L"SpeedPercent", SliderScale::Centered},
     {SLIDER_X, MUSIC_Y, SLIDER_HALF, VOLUME_MIN, VOLUME_MAX, DEFAULT_MUSIC_VOLUME, DEFAULT_MUSIC_VOLUME, &Frame::musicOffset,
      L"Audio", L"MusicPercent", SliderScale::Music},
-    {SLIDER_X, FLOW_Y, SLIDER_HALF, 0, FLOW_MAX, 100, DEFAULT_FLOW, &Frame::flowOffset,
-     L"Display", L"PrismSpeedPercent", SliderScale::Centered},
-    {SLIDER_X, AURA_Y, SLIDER_HALF, 0, EFFECT_MAX, 100, 100, &Frame::auraOffset,
-     L"Display", L"SnakeGlowPercent", SliderScale::Centered},
-    {SLIDER_X, PREVIEW_Y, SLIDER_HALF, PREVIEW_MIN, PREVIEW_MAX, PREVIEW_MIN, 100, &Frame::previewOffset,
-     L"Display", L"PreviewLevel", SliderScale::Linear},
-    {SLIDER_X, GLOW_POWER_Y, SLIDER_HALF, GLOW_MIN, GLOW_MAX, 100, DEFAULT_GLOW_POWER, &Frame::glowPowerOffset,
-     L"Display", L"AppleGlowBrightnessPercent", SliderScale::Centered}
 }};
 
 static int thumbPosition(const Slider& slider, int offset) {
     const double value = slider.origin + offset;
     return std::lround(slider.half * (slider.scale == SliderScale::Music ? 2 * MusicSliderPosition(float(value)) - 1 :
         slider.scale == SliderScale::Logarithmic ? std::log10(value / 100.0) :
-        slider.scale == SliderScale::Centered ? CenteredPosition(float(value), float(slider.minimum),
-            float(slider.defaultValue), float(slider.maximum)) :
-        2 * (value - slider.minimum) / (slider.maximum - slider.minimum) - 1));
+        CenteredPosition(float(value), float(slider.minimum), float(slider.defaultValue), float(slider.maximum))));
 }
 
 static void saveSetting(const wchar_t* section, const wchar_t* key, int value) {
@@ -156,12 +145,24 @@ static void loadDisplaySettings(Frame& frame) {
     };
     const int scene = read(L"Brightness", 0);
     frame.brightnessOffset = read(L"ScenePercent", relative(scene, BASE_SCENE_PERCENT)) - sliders[0].origin;
-    frame.glowOffset = readOffset(sliders[1]);
+    // Preserve display settings from older profiles without exposing extra controls.
+    int radius = settingsPath.empty() ? DEFAULT_RADIUS :
+        int(GetPrivateProfileIntW(L"Display", L"AppleGlowPercent", DEFAULT_RADIUS, settingsPath.c_str()));
+    frame.glowOffset = (radius >= GLOW_MIN && radius <= GLOW_MAX ? radius : DEFAULT_RADIUS) - 100;
 }
 
 static void loadPlaySettings(Frame& frame) {
-    for (uint i = 2; i < sliders.size(); ++i)
+    for (uint i = 1; i < sliders.size(); ++i)
         frame.*sliders[i].offset = readOffset(sliders[i]);
+    auto visual = [](const wchar_t* key, int minimum, int maximum, int fallback) {
+        int value = settingsPath.empty() ? fallback :
+            int(GetPrivateProfileIntW(L"Display", key, fallback, settingsPath.c_str()));
+        return value < minimum || value > maximum ? fallback : value;
+    };
+    frame.flowOffset = visual(L"PrismSpeedPercent", 0, FLOW_MAX, DEFAULT_FLOW) - 100;
+    frame.auraOffset = visual(L"SnakeGlowPercent", 0, EFFECT_MAX, 100) - 100;
+    frame.previewOffset = visual(L"PreviewLevel", PREVIEW_MIN, PREVIEW_MAX, 100) - PREVIEW_MIN;
+    frame.glowPowerOffset = visual(L"AppleGlowBrightnessPercent", GLOW_MIN, GLOW_MAX, DEFAULT_GLOW_POWER) - 100;
     frame.soundOff = !settingsPath.empty() && GetPrivateProfileIntW(L"Audio", L"Muted", 0, settingsPath.c_str()) == 1;
 }
 
@@ -214,10 +215,8 @@ static void adjustSlider(HWND window, LPARAM position, bool start) {
     int value = slider.scale == SliderScale::Music ?
         std::lround(MusicSliderVolume((mapped + float(slider.half)) / float(2 * slider.half))) :
         slider.scale == SliderScale::Logarithmic ? std::lround(100 * std::pow(10.0, double(mapped) / slider.half)) :
-        slider.scale == SliderScale::Centered ?
-            std::lround(CenteredValue(mapped / float(slider.half), float(slider.minimum),
-                float(slider.defaultValue), float(slider.maximum))) :
-        std::lround(slider.minimum + (double(mapped) + slider.half) * double(slider.maximum - slider.minimum) / (2 * slider.half));
+        std::lround(CenteredValue(mapped / float(slider.half), float(slider.minimum),
+            float(slider.defaultValue), float(slider.maximum)));
     // Preserve exact saved values on an unmoved thumb, including nonlinear scales.
     thumbMoved |= step != initialThumb;
     const int offset = !thumbMoved ? initialOffset : distance <= snap ?
@@ -252,16 +251,20 @@ static void toggleFullscreen(HWND window) {
 }
 
 static constexpr WPARAM footerKeys[FOOTER_COUNT] = {
-    'A', 'W', 'S', 'D', 'C', VK_BACK, 'M', 'P', VK_SPACE, 'R', 'F', 'V', 'H', VK_ESCAPE
+    'A', 'W', 'S', 'D', 0, VK_BACK, 0, 'P', VK_ESCAPE, 0, 0, 0, 0
 };
 static uint mouseDirection = 0;
-static bool backspaceHeld = false, mouseUndoHeld = false;
+static bool backspaceHeld = false, mouseUndoHeld = false, padUndoHeld = false;
+static bool devicesChanged = false, resetPads = false;
+
+static bool undoHeld() {
+    return backspaceHeld || mouseUndoHeld || padUndoHeld;
+}
 
 // These views affect rendering only. The simulation remains paused.
 static uint pauseView() {
-    if (backspaceHeld || mouseUndoHeld) return PAUSE_REWIND;
-    bool exposure = draggedOffset == &input.brightnessOffset || draggedOffset == &input.glowOffset ||
-                    draggedOffset == &input.glowPowerOffset;
+    if (undoHeld()) return PAUSE_REWIND;
+    bool exposure = draggedOffset == &input.brightnessOffset;
     return exposure ? PAUSE_BRIGHTNESS : PAUSE_NORMAL;
 }
 
@@ -272,11 +275,35 @@ static bool undoDue(const Frame& frame) {
         elapsed = 0;
         return true;
     }
-    if (!backspaceHeld && !mouseUndoHeld) return false;
+    if (!undoHeld()) return false;
     elapsed += MovementUnits(frame.deltaMs, frame.speedOffset);
     if (elapsed < MOVE_PERIOD_UNITS) return false;
     elapsed -= MOVE_PERIOD_UNITS;
     return true;
+}
+
+static bool confirmPending = false, tabPending = false;
+static uint dialogChoice = 0;
+
+static void setDialog(HWND window, uint action) {
+    finishDrag(window);
+    input.dialogAction = action;
+    dialogChoice = action ? CANCEL_HIT : 0;
+    confirmPending = tabPending = false;
+    heldCount = input.heldDirection = input.hover = mouseDirection = 0;
+    input.direction = NONE;
+    input.actions &= ACTION_CHECK_DISPLAY | ACTION_BLUR;
+    backspaceHeld = mouseUndoHeld = padUndoHeld = false;
+}
+
+static void resolveDialog(HWND window, uint choice) {
+    if (choice != ACCEPT_HIT && choice != CANCEL_HIT) return;
+    uint action = input.dialogAction;
+    setDialog(window, 0);
+    if (choice == CANCEL_HIT) return;
+    if (action == DEFAULTS_HIT) restoreSliders();
+    else if (action == RESET_HIT) input.actions |= ACTION_RESET;
+    else if (action == EXIT_HIT) PostMessageW(window, WM_CLOSE, 0, 0);
 }
 
 static uint controlAt(HWND window, LPARAM position) {
@@ -286,34 +313,64 @@ static uint controlAt(HWND window, LPARAM position) {
     if (input.fullscreenWidth) sx = sy = std::min(sx, sy);
     int x = int((GET_X_LPARAM(position) - client.right * 0.5) / sx + CANVAS_W * 0.5);
     int y = int((GET_Y_LPARAM(position) - client.bottom * 0.5) / sy + CANVAS_H * 0.5);
-    return y < int(BOARD_Y) ? FlagHit(x, y) : KeyHit(x, y, panelOpen && pauseView() != PAUSE_REWIND);
+    if (dialogChoice) return DialogHit(x, y);
+    if (panelOpen) {
+        if (y < int(BOARD_Y) || y >= int(FOOTER_Y) || pauseView() == PAUSE_REWIND) return 0;
+        if (uint hit = PauseHeaderHit(x, y)) return hit;
+    }
+    return y < int(BOARD_Y) ? FlagHit(x, y) : KeyHit(x, y, panelOpen);
 }
 
-static void activate(HWND hwnd, WPARAM key) {
+static void activate(WPARAM key) {
     if (std::find(std::begin(moveKeys), std::end(moveKeys), key) != std::end(moveKeys)) {
         updateDirection(key, true);
         return;
     }
     switch (key) {
-    case 'C': input.actions ^= ACTION_SAFETY; break;
     case VK_BACK: input.actions |= ACTION_UNDO; break;
-    case VK_SPACE: input.actions |= ACTION_SPACE; break;
-    case 'R': input.actions |= ACTION_RESET; break;
-    case 'F': toggleFullscreen(hwnd); input.hover = 0; break;
-    case 'V': input.vsyncOff ^= 1; break;
-    case 'H': input.actions ^= ACTION_TOGGLE_HDR; break;
-    case 'M': toggleSound(); break;
+    case VK_ESCAPE: input.actions |= ACTION_SPACE; break;
     case 'P': captureRequested = true; break;
-    case VK_ESCAPE: PostQuitMessage(0); break;
+    }
+}
+
+static bool requiresConfirmation(uint hit) {
+    return hit == DEFAULTS_HIT || hit == RESET_HIT || hit == EXIT_HIT;
+}
+
+static void activateItem(HWND hwnd, uint hit) {
+    switch (hit) {
+    case 5: input.actions ^= ACTION_SAFETY; break;
+    case 7: toggleSound(); break;
+    case DEFAULTS_HIT:
+    case RESET_HIT:
+    case EXIT_HIT: setDialog(hwnd, hit); break;
+    case 11: toggleFullscreen(hwnd); input.hover = 0; break;
+    case 12: input.vsyncOff ^= 1; break;
+    case 13: input.actions ^= ACTION_TOGGLE_HDR; break;
+    default: activate(footerKeys[hit - 1]); break;
     }
 }
 
 static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags) {
     switch (msg) {
+    case WM_SYSKEYDOWN:
+        if (!(flags & (1LL << 30))) input.padHints = 0;
+        break;
     case WM_KEYDOWN:
         if (flags & (1LL << 30)) return 0;
+        input.padHints = 0;
+        if (dialogChoice) {
+            if (key == VK_ESCAPE) setDialog(hwnd, 0);
+            else if (key == VK_RETURN || key == VK_SPACE) resolveDialog(hwnd, dialogChoice);
+            else if (key == VK_TAB) dialogChoice = dialogChoice == CANCEL_HIT ? ACCEPT_HIT : CANCEL_HIT;
+            else if (key == VK_LEFT || key == 'A' || key == VK_UP || key == 'W') dialogChoice = CANCEL_HIT;
+            else if (key == VK_RIGHT || key == 'D' || key == VK_DOWN || key == 'S') dialogChoice = ACCEPT_HIT;
+            return 0;
+        }
         if (key == VK_BACK) backspaceHeld = true;
-        activate(hwnd, key);
+        if (panelOpen && (key == VK_RETURN || key == VK_SPACE)) confirmPending = true;
+        else if (panelOpen && key == VK_TAB) tabPending = !tabPending;
+        else activate(key);
         return 0;
     case WM_KEYUP:
         if (key == VK_BACK) backspaceHeld = false;
@@ -321,6 +378,18 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
         return 0;
     case WM_LBUTTONDOWN:
         input.hover = controlAt(hwnd, flags);
+        if (dialogChoice) {
+            resolveDialog(hwnd, input.hover);
+            return 0;
+        }
+        if (input.hover == CONFIRM_HIT) {
+            confirmPending = true;
+            return 0;
+        }
+        if (requiresConfirmation(input.hover)) {
+            activateItem(hwnd, input.hover);
+            return 0;
+        }
         if (input.hover == FLAG_CN || input.hover == FLAG_US) {
             input.language = input.hover == FLAG_CN ? LANG_ZH : LANG_EN;
             if (!settingsPath.empty()) {
@@ -330,8 +399,6 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
                         input.language == LANG_ZH ? L"zh-CN" : L"en", settingsPath.c_str()))
                     std::fprintf(stderr, "Cannot save language preference\n");
             }
-        } else if (input.hover == DEFAULTS_HIT) {
-            restoreSliders();
         } else if (input.hover) {
             WPARAM hotkey = footerKeys[input.hover - 1];
             if (input.hover <= 4) {
@@ -344,7 +411,7 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
                     SetCapture(hwnd);
                     mouseUndoHeld = GetCapture() == hwnd;
                 }
-                activate(hwnd, hotkey);
+                activateItem(hwnd, input.hover);
             }
         } else if (panelOpen && pauseView() != PAUSE_REWIND) adjustSlider(hwnd, flags, true);
         return 0;
@@ -377,7 +444,14 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags
     case WM_DISPLAYCHANGE:
         input.actions |= ACTION_CHECK_DISPLAY;
         break;
+    case WM_DEVICECHANGE:
+        devicesChanged = true;
+        return TRUE;
     case WM_KILLFOCUS:
+        if (dialogChoice) setDialog(hwnd, 0);
+        confirmPending = tabPending = false;
+        resetPads = true;
+        padUndoHeld = false;
         previewPending = false;
         finishDrag(hwnd);
         backspaceHeld = mouseUndoHeld = false;
@@ -466,7 +540,132 @@ struct TurnBuffer {
     }
 };
 
-static void play(HWND window, Gpu& gpu, int show) {
+// Traverse the visible columns in reading order. Slider Y values are unique
+// and outside the hit-ID range used by the clickable actions.
+static constexpr uint menuItems[] = {
+    RESET_HIT, 5, SCENE_Y, SPEED_Y, VOLUME_Y, MUSIC_Y,
+    11, 7, 12, 13, EXIT_HIT, DEFAULTS_HIT
+};
+
+static constexpr size_t menuRows = std::size(menuItems) / 2;
+
+struct PauseMenu {
+    size_t index{};
+    uint held = NONE, since{}, repeatAt{};
+    const Slider* dirty{};
+    bool waitForRelease{};
+
+    void commit() {
+        if (!dirty) return;
+        saveSetting(dirty->section, dirty->key, dirty->origin + input.*dirty->offset);
+        dirty = nullptr;
+    }
+
+    void update(HWND window, PadInput& pad) {
+        if (pad.direction == NONE) waitForRelease = false;
+        if (!panelOpen) {
+            confirmPending = tabPending = false;
+            commit();
+            index = 0;
+            held = NONE;
+            if (waitForRelease && !pad.turn) pad.direction = NONE;
+            return;
+        }
+        waitForRelease = pad.direction != NONE;
+        if (dialogChoice) {
+            commit();
+            held = NONE;
+            if (pad.pause || pad.start) setDialog(window, 0);
+            else if (pad.undo) resolveDialog(window, dialogChoice);
+            else if (pad.turn) dialogChoice = pad.direction == LEFT || pad.direction == UP ? CANCEL_HIT : ACCEPT_HIT;
+            pad = {};
+            return;
+        }
+        const bool keyPress = input.direction != NONE;
+        const bool turn = input.padHints ? pad.turn : keyPress;
+        const uint direction = input.padHints ? pad.direction : keyPress ? input.direction :
+                               input.heldDirection ? input.heldDirection - 1 : NONE;
+        if (direction != held || turn) {
+            commit();
+            held = turn ? direction : NONE;
+            since = input.timeMs;
+            repeatAt = 360;
+        }
+        uint elapsed = input.timeMs - since;
+        bool tick = turn;
+        if (held != NONE && elapsed >= repeatAt) {
+            tick = true;
+            repeatAt = elapsed + (held == UP || held == DOWN ? 135 : 65);
+        }
+        if ((pad.activity || keyPress || confirmPending || tabPending) && draggedOffset) finishDrag(window);
+        if (pad.start || pad.undo || pad.pause || confirmPending) {
+            confirmPending = false;
+            commit();
+            held = NONE;
+            if (pad.start || pad.pause) {
+                input.actions |= ACTION_SPACE;
+            } else if (requiresConfirmation(menuItems[index])) {
+                activateItem(window, menuItems[index]);
+                pad = {};
+            } else if (menuItems[index] <= FOOTER_COUNT) {
+                activateItem(window, menuItems[index]);
+            }
+        } else if (tabPending || pad.leftShoulder != pad.rightShoulder ||
+                   (turn && (held == LEFT || held == RIGHT) && menuItems[index] <= EXIT_HIT)) {
+            commit();
+            bool right = tabPending ? index < menuRows :
+                         pad.leftShoulder != pad.rightShoulder ? pad.rightShoulder : held == RIGHT;
+            // A held direction must not start adjusting a slider after crossing columns.
+            held = NONE;
+            index = index % menuRows + (right ? menuRows : 0);
+        } else if (tick && (held == DOWN || held == UP)) {
+            constexpr size_t count = std::size(menuItems);
+            index = (index + (held == DOWN ? 1 : count - 1)) % count;
+        } else if (tick && (held == LEFT || held == RIGHT)) {
+            for (const auto& slider : sliders) {
+                if (uint(slider.y) != menuItems[index]) continue;
+                int& offset = input.*slider.offset;
+                int step = elapsed < 800 ? 1 : std::max(1, (slider.maximum - slider.minimum) / 60);
+                int value = slider.origin + offset;
+                int next = std::clamp(value + (held == RIGHT ? step : -step), slider.minimum, slider.maximum);
+                if (next != value) {
+                    offset = next - slider.origin;
+                    dirty = &slider;
+                    if (slider.offset == &Frame::volumeOffset) previewPending = true;
+                }
+                break;
+            }
+        }
+        pad.direction = NONE;
+        tabPending = false;
+        pad.turn = pad.pause = pad.start = false;
+        pad.undo = pad.undoHeld = false;
+    }
+};
+static PauseMenu pauseMenu;
+
+static Frame gameFrame(HWND window, PadInput pad) {
+    if (pad.activity) input.padHints = 1;
+    else if (pad.disconnected) input.padHints = 0;
+    pauseMenu.update(window, pad);
+    if (pad.select) captureRequested = true;
+    padUndoHeld = pad.undoHeld && (pad.undo || padUndoHeld);
+    Frame frame = input;
+    if (panelOpen) {
+        frame.menuFocus = dialogChoice ? dialogChoice : menuItems[pauseMenu.index];
+        frame.direction = NONE;
+        frame.heldDirection = 0;
+    }
+    if (pad.pause || pad.start) frame.actions |= ACTION_SPACE;
+    if (pad.undo) frame.actions |= ACTION_UNDO;
+    if (pad.turn && frame.direction == NONE) frame.direction = pad.direction;
+    if (!frame.heldDirection && pad.direction != NONE) frame.heldDirection = pad.direction + 1;
+    if (mouseDirection && !panelOpen) frame.heldDirection = mouseDirection;
+    frame.pauseView = pauseView();
+    return frame;
+}
+
+static void play(HWND window, Gpu& gpu, Gamepads& pads, int show) {
     using namespace std::chrono;
     const auto start = steady_clock::now();
     const auto seed = static_cast<uint>(start.time_since_epoch().count());
@@ -490,7 +689,16 @@ static void play(HWND window, Gpu& gpu, int show) {
         for (const auto& state : completed) progress.observe(state);
         if (!completed.empty()) {
             turns.observe(completed.back().header);
-            panelOpen = completed.back().header.mode == PAUSED;
+            bool paused = completed.back().header.mode == PAUSED;
+            if (paused != panelOpen) {
+                input.hover = 0;
+                heldCount = input.heldDirection = 0;
+                pauseMenu.commit();
+                input.dialogAction = dialogChoice = 0;
+                pauseMenu.index = 0;
+                pauseMenu.held = NONE;
+            }
+            panelOpen = paused;
             if (!panelOpen && draggedOffset) finishDrag(window);
         }
         input.saveError = progress.error();
@@ -517,13 +725,17 @@ static void play(HWND window, Gpu& gpu, int show) {
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
             if (message.message == WM_QUIT) {
                 finishDrag(window);
+                pauseMenu.commit();
                 saveProgress(true);
                 return;
             }
             DispatchMessageW(&message);
             // Preserve quick turns in message order, one per GPU submission.
-            if (input.direction != NONE || (input.actions & ACTION_UNDO)) break;
+            if (input.direction != NONE || (input.actions & ACTION_UNDO) || tabPending || confirmPending) break;
         }
+        auto pad = pads.poll(!resetPads && GetFocus() == window && !IsIconic(window), devicesChanged);
+        if (resetPads || IsIconic(window)) pauseMenu.commit();
+        devicesChanged = resetPads = false;
         if (IsIconic(window) && !input.actions && !capture.valid()) {
             saveProgress(true);
             WaitMessage();
@@ -540,17 +752,15 @@ static void play(HWND window, Gpu& gpu, int show) {
         input.previewPhase = AdvanceFlow(input.previewPhase, input.deltaMs, input.flowOffset,
                                          PreviewLevel(input.previewOffset));
         previous = input.timeMs;
-        if (steady_clock::now() >= hideStatus || captureRequested) input.captureStatus = 0;
+        Frame frame = gameFrame(window, pad);
+        if (steady_clock::now() >= hideStatus || captureRequested) frame.captureStatus = input.captureStatus = 0;
         const auto request = captureRequested;
         captureRequested = false;
         // Present can process synchronous window messages. Clear consumed
         // events first so new input stays pending for the next frame.
-        Frame frame = input;
         frame.fps = rate.fps;
-        frame.pauseView = pauseView();
-        if (mouseDirection) frame.heldDirection = mouseDirection;
         const bool rewind = undoDue(frame);
-        if (rewind || backspaceHeld || mouseUndoHeld) {
+        if (rewind || undoHeld()) {
             frame.direction = NONE;
             frame.heldDirection = 0;
         }
@@ -558,7 +768,7 @@ static void play(HWND window, Gpu& gpu, int show) {
             saveProgress(true);
             if (progress.undo()) gpu.restoreState(progress.state());
         }
-        if (backspaceHeld || mouseUndoHeld || rewind) frame.actions |= ACTION_UNDO;
+        if (undoHeld() || rewind) frame.actions |= ACTION_UNDO;
         turns.prepare(frame);
         input.direction = NONE;
         input.actions = 0;
@@ -568,7 +778,8 @@ static void play(HWND window, Gpu& gpu, int show) {
         audio.setMusicVolume(DEFAULT_MUSIC_VOLUME + input.musicOffset);
         if (takeVolumePreview(input.timeMs)) audio.play(SOUND_APPLE);
         audio.play(gpu.takeSoundEvents());
-        saveProgress(false);
+        // Resolve mode changes before routing the next controller event.
+        saveProgress((frame.actions & (ACTION_SPACE | ACTION_RESET | ACTION_BLUR)) != 0);
         rate.presented(steady_clock::now());
 
         if (request && !capture.valid()) {
@@ -596,7 +807,7 @@ static void smokeSliders(HWND window) {
         windowProc(window, message, message == WM_LBUTTONUP ? 0 : MK_LBUTTON, MAKELPARAM(x, y));
     };
     const auto checkDefaults = [](const Frame& frame) {
-        const int expected[] = {100, 71, 100, 100, 20, 200, 100, 100, 17};
+        const int expected[] = {100, 100, 100, 20};
         for (size_t i = 0; i < sliders.size(); ++i)
             if (frame.*sliders[i].offset + sliders[i].origin != expected[i])
                 throw std::runtime_error("Incorrect slider defaults");
@@ -612,45 +823,33 @@ static void smokeSliders(HWND window) {
         return 100 + restored.brightnessOffset == scene && 100 + restored.glowOffset == glow;
     };
     const bool hadSettings = std::filesystem::exists(settingsPath);
-    const int radiusThumb = thumbPosition(sliders[1], input.glowOffset);
     mouse(WM_LBUTTONDOWN, -SLIDER_HALF, 150);
     if (draggedOffset || input.brightnessOffset || input.glowOffset != -29)
         throw std::runtime_error("Slider accepted a click on the board");
     mouse(WM_LBUTTONDOWN, 0, SCENE_Y);
     mouse(WM_LBUTTONUP, 0, SCENE_Y);
-    mouse(WM_LBUTTONDOWN, radiusThumb, GLOW_Y);
-    mouse(WM_MOUSEMOVE, 50, GLOW_Y);
-    mouse(WM_LBUTTONUP, radiusThumb, GLOW_Y);
     if (std::filesystem::exists(settingsPath) != hadSettings || !saved(100, 71))
         throw std::runtime_error("Unchanged sliders created settings");
     mouse(WM_LBUTTONDOWN, 0, SCENE_Y);
-    mouse(WM_MOUSEMOVE, SLIDER_HALF + 20, GLOW_Y);
+    mouse(WM_MOUSEMOVE, SLIDER_HALF + 20, SPEED_Y);
     if (pauseView() != PAUSE_BRIGHTNESS || 100 + input.brightnessOffset != BRIGHTNESS_MAX ||
         input.glowOffset != -29 || !saved(100, 71))
         throw std::runtime_error("Scene drag crossed tracks or saved too early");
-    mouse(WM_LBUTTONUP, SLIDER_HALF + 20, GLOW_Y);
+    mouse(WM_LBUTTONUP, SLIDER_HALF + 20, SPEED_Y);
     mouse(WM_MOUSEMOVE, 0, SCENE_Y);
     if (pauseView() != PAUSE_NORMAL || draggedOffset || GetCapture() == window || !saved(BRIGHTNESS_MAX, 71))
         throw std::runtime_error("Scene slider release failed");
-    mouse(WM_LBUTTONDOWN, 0, GLOW_Y);
-    mouse(WM_LBUTTONUP, -SLIDER_HALF - 20, SCENE_Y);
-    if (100 + input.brightnessOffset != BRIGHTNESS_MAX || 100 + input.glowOffset != GLOW_MIN ||
-        !saved(BRIGHTNESS_MAX, GLOW_MIN)) throw std::runtime_error("Independent slider save failed");
     mouse(WM_LBUTTONDOWN, 0, SCENE_Y);
     ReleaseCapture();
-    if (draggedOffset || !saved(100, GLOW_MIN))
+    if (draggedOffset || !saved(100, 71))
         throw std::runtime_error("Scene slider capture loss failed");
-    mouse(WM_LBUTTONDOWN, 0, GLOW_Y);
-    mouse(WM_LBUTTONUP, 0, GLOW_Y);
-    if (!saved(100, 71))
-        throw std::runtime_error("Slider reset failed");
 
     auto playSaved = [](uint index) {
         Frame restored{};
         loadPlaySettings(restored);
         return sliders[index].origin + restored.*sliders[index].offset;
     };
-    for (uint i = 2; i < sliders.size(); ++i) {
+    for (uint i = 1; i < sliders.size(); ++i) {
         const auto& slider = sliders[i];
         const int baseline = slider.defaultValue;
         const int defaultOffset = baseline - slider.origin;
@@ -673,11 +872,10 @@ static void smokeSliders(HWND window) {
             throw std::runtime_error("Volume or speed maximum was not clamped and saved");
         mouse(WM_LBUTTONDOWN, 0, slider.y, slider.x);
         ReleaseCapture();
-        const int midpoint = slider.scale == SliderScale::Music ? 13 :
-            slider.scale == SliderScale::Linear ? (slider.minimum + slider.maximum) / 2 : baseline;
+        const int midpoint = slider.scale == SliderScale::Music ? 13 : baseline;
         if (draggedOffset || playSaved(i) != midpoint)
             throw std::runtime_error("Volume or speed capture loss did not save");
-        const int exact = i == 3 ? 137 : 37;
+        const int exact = i == 2 ? 137 : 37;
         saveSetting(slider.section, slider.key, exact);
         loadPlaySettings(input);
         const int thumb = thumbPosition(slider, input.*slider.offset);
@@ -695,12 +893,12 @@ static void smokeSliders(HWND window) {
     mouse(WM_LBUTTONDOWN, -SLIDER_HALF, MUSIC_Y);
     mouse(WM_MOUSEMOVE, -SLIDER_HALF, VOLUME_Y);
     mouse(WM_LBUTTONUP, -SLIDER_HALF, VOLUME_Y);
-    if (input.musicOffset != -DEFAULT_MUSIC_VOLUME || input.volumeOffset || playSaved(4) || playSaved(2) != 100)
+    if (input.musicOffset != -DEFAULT_MUSIC_VOLUME || input.volumeOffset || playSaved(3) || playSaved(1) != 100)
         throw std::runtime_error("Dragging music across effects changed the wrong volume");
-    const int musicDefault = thumbPosition(sliders[4], 0);
+    const int musicDefault = thumbPosition(sliders[3], 0);
     mouse(WM_LBUTTONDOWN, musicDefault, MUSIC_Y);
     mouse(WM_LBUTTONUP, musicDefault, MUSIC_Y);
-    if (playSaved(4) != DEFAULT_MUSIC_VOLUME) throw std::runtime_error("Music volume did not restore");
+    if (playSaved(3) != DEFAULT_MUSIC_VOLUME) throw std::runtime_error("Music volume did not restore");
 
     // Exercise the actual drag path at pixel resolution in both window modes.
     // Every quiet percentage must be reachable before the 80% track boundary.
@@ -710,7 +908,7 @@ static void smokeSliders(HWND window) {
     for (int dx = -SLIDER_HALF; dx <= SLIDER_HALF; ++dx) {
         mouse(WM_MOUSEMOVE, dx, MUSIC_Y);
         const int value = DEFAULT_MUSIC_VOLUME + input.musicOffset;
-        if (value < previous || input.volumeOffset || playSaved(4) != DEFAULT_MUSIC_VOLUME)
+        if (value < previous || input.volumeOffset || playSaved(3) != DEFAULT_MUSIC_VOLUME)
             throw std::runtime_error("Music fine adjustment reversed, changed effects or saved before release");
         const float position = float(dx + SLIDER_HALF) / (2 * SLIDER_HALF);
         if (value <= 20 && position <= .805f) quietValues[value] = true;
@@ -721,15 +919,15 @@ static void smokeSliders(HWND window) {
         previous = value;
     }
     mouse(WM_LBUTTONUP, SLIDER_HALF, MUSIC_Y);
-    if (playSaved(4) != 100 || !std::all_of(quietValues.begin(), quietValues.end(), [](bool seen) { return seen; }))
+    if (playSaved(3) != 100 || !std::all_of(quietValues.begin(), quietValues.end(), [](bool seen) { return seen; }))
         throw std::runtime_error("Music fine adjustment skipped a quiet percentage or lost the maximum");
     for (int percent = 0; percent <= 100; ++percent) {
         saveSetting(L"Audio", L"MusicPercent", percent);
         loadPlaySettings(input);
-        const int thumb = thumbPosition(sliders[4], input.musicOffset);
+        const int thumb = thumbPosition(sliders[3], input.musicOffset);
         mouse(WM_LBUTTONDOWN, thumb, MUSIC_Y);
         mouse(WM_LBUTTONUP, thumb, MUSIC_Y);
-        if (playSaved(4) != percent || input.musicOffset != percent - DEFAULT_MUSIC_VOLUME)
+        if (playSaved(3) != percent || input.musicOffset != percent - DEFAULT_MUSIC_VOLUME)
             throw std::runtime_error("Clicking a nonlinear music thumb changed its saved percentage");
     }
     mouse(WM_LBUTTONDOWN, musicDefault, MUSIC_Y);
@@ -769,6 +967,14 @@ static void smokeSliders(HWND window) {
     if (input.hover != DEFAULTS_HIT) throw std::runtime_error("Defaults hover failed");
     mouse(WM_LBUTTONDOWN, 0, DEFAULTS_Y, DEFAULTS_X);
     mouse(WM_LBUTTONUP, 0, DEFAULTS_Y, DEFAULTS_X);
+    if (input.dialogAction != DEFAULTS_HIT || dialogChoice != CANCEL_HIT)
+        throw std::runtime_error("Mouse defaults skipped confirmation");
+    mouse(WM_LBUTTONDOWN, 0, CHOICE_Y, CANCEL_X);
+    for (const auto& slider : sliders)
+        if (input.*slider.offset + slider.origin != slider.minimum || readOffset(slider) + slider.origin != slider.minimum)
+            throw std::runtime_error("Cancelling defaults changed a saved setting");
+    mouse(WM_LBUTTONDOWN, 0, DEFAULTS_Y, DEFAULTS_X);
+    mouse(WM_LBUTTONDOWN, 0, CHOICE_Y, ACCEPT_X);
     if (!panelOpen || input.actions != actions) throw std::runtime_error("Restoring sliders triggered a game action");
     checkDefaults(input);
     Frame restored{};
@@ -787,7 +993,39 @@ static void smokeFooter(HWND window) {
         int cy = std::lround(client.bottom * .5 + (y - CANVAS_H * .5) * sy);
         windowProc(window, message, 0, MAKELPARAM(cx, cy));
     };
+    auto blocked = [&](int x, int y) {
+        const auto language = input.language;
+        const auto actions = input.actions;
+        mouse(WM_MOUSEMOVE, x, y);
+        if (input.hover) throw std::runtime_error("Dimmed UI accepted hover");
+        mouse(WM_LBUTTONDOWN, x, y);
+        if (input.hover || input.language != language || input.actions != actions ||
+            captureRequested || mouseDirection || mouseUndoHeld || draggedOffset)
+            throw std::runtime_error("Dimmed UI accepted click");
+        mouse(WM_LBUTTONUP, x, y);
+    };
+    for (uint pad : {0u, 1u}) {
+        panelOpen = true;
+        input.padHints = pad;
+        blocked(CN_X, FLAG_Y);
+        blocked(US_X, FLAG_Y);
+        for (uint i = 0; i < FOOTER_COUNT; ++i) {
+            if (KEY_Y[i] >= FOOTER_Y) blocked(KEY_X[i] + 12, KEY_Y[i] + 17);
+            else {
+                mouse(WM_MOUSEMOVE, KEY_X[i] + 12, KEY_Y[i] + 17);
+                if (input.hover != i + 1) throw std::runtime_error("Panel hover failed");
+            }
+        }
+        panelOpen = false;
+        mouse(WM_LBUTTONDOWN, KEY_X[PRIMARY_HIT - 1] + 12, 754);
+        if (!(input.actions & ACTION_SPACE)) throw std::runtime_error("Pause footer click failed");
+        input.actions &= ~ACTION_SPACE;
+        mouse(WM_LBUTTONDOWN, KEY_X[SHOT_HIT - 1] + 12, 754);
+        if (!captureRequested) throw std::runtime_error("Screenshot footer click failed");
+        captureRequested = false;
+    }
     for (uint i = 0; i < FOOTER_COUNT; ++i) {
+        if (KEY_Y[i] < FOOTER_Y) continue;
         for (uint dx : {8u, KEY_WIDTH[i] - 10}) {
             mouse(WM_MOUSEMOVE, KEY_X[i] + dx, KEY_Y[i] + 17);
             if (input.hover != i + 1) throw std::runtime_error("Footer hover or scaling failed");
@@ -803,26 +1041,56 @@ static void smokeFooter(HWND window) {
         if (input.language != lang || loadLanguage(lang == LANG_ZH ? 0x0409 : 0x0404) != lang)
             throw std::runtime_error("Language click or persistence failed");
     }
-    mouse(WM_LBUTTONDOWN, 768, 277);
-    mouse(WM_LBUTTONUP, 768, 277);
+    if (!input.padHints) throw std::runtime_error("Mouse changed controller hints");
+    windowProc(window, WM_KEYDOWN, 'G', 0);
+    if (input.padHints) throw std::runtime_error("Keyboard did not restore key hints");
+    panelOpen = true;
+    mouse(WM_LBUTTONDOWN, 388, 345);
+    mouse(WM_LBUTTONUP, 388, 345);
     if (!(input.actions & ACTION_SAFETY)) throw std::runtime_error("Safety label click failed");
-    mouse(WM_LBUTTONDOWN, 690, 277);
-    mouse(WM_LBUTTONUP, 690, 277);
-    if (input.actions & ACTION_SAFETY) throw std::runtime_error("Safety keycap click failed");
-    mouse(WM_LBUTTONDOWN, 932, 325);
+    mouse(WM_LBUTTONDOWN, 310, 345);
+    mouse(WM_LBUTTONUP, 310, 345);
+    if (input.actions & ACTION_SAFETY) throw std::runtime_error("Safety row click failed");
+    panelOpen = false;
+    mouse(WM_LBUTTONDOWN, KEY_X[UNDO_HIT - 1] + 140, 754);
     if (pauseView() != PAUSE_REWIND || !undoDue(input)) throw std::runtime_error("Undo label click failed");
     input.actions &= ~ACTION_UNDO;
     Frame fast{50, NONE};
     fast.speedOffset = 200;
     if (!undoDue(fast)) throw std::runtime_error("Held undo button failed at 3x");
-    mouse(WM_LBUTTONUP, 690, 277);
+    mouse(WM_LBUTTONUP, 310, 345);
     if (pauseView() != PAUSE_NORMAL || undoDue(fast)) throw std::runtime_error("Undo continued after releasing outside the button");
-    mouse(WM_LBUTTONDOWN, 852, 208);
-    mouse(WM_LBUTTONUP, 852, 208);
+    panelOpen = true;
+    mouse(WM_LBUTTONDOWN, KEY_X[RESET_HIT - 1] + 60, KEY_Y[RESET_HIT - 1] + 17);
+    if (input.dialogAction != RESET_HIT || dialogChoice != CANCEL_HIT || input.actions)
+        throw std::runtime_error("Mouse reset bypassed confirmation");
+    mouse(WM_LBUTTONDOWN, CANCEL_X, CHOICE_Y);
+    if (input.actions || dialogChoice) throw std::runtime_error("Mouse reset cancellation failed");
+    mouse(WM_LBUTTONDOWN, EXIT_X, EXIT_Y);
+    mouse(WM_LBUTTONUP, EXIT_X, EXIT_Y);
+    mouse(WM_LBUTTONDOWN, 388, 345);
+    if (dialogChoice != CANCEL_HIT || input.actions || draggedOffset)
+        throw std::runtime_error("Exit dialog allowed a background click");
+    mouse(WM_LBUTTONDOWN, CANCEL_X, CHOICE_Y);
+    if (dialogChoice) throw std::runtime_error("Mouse cancel failed");
+    gameFrame(window, {.activity = true});
+    mouse(WM_LBUTTONDOWN, 772, 208);
+    if (!confirmPending || input.actions) throw std::runtime_error("A prompt resumed the game");
+    confirmPending = false;
+    mouse(WM_LBUTTONDOWN, 920, 208);
+    if (!(input.actions & ACTION_SPACE)) throw std::runtime_error("B prompt did not leave pause");
+    input.actions &= ~ACTION_SPACE;
+    windowProc(window, WM_KEYDOWN, 'C', 0);
+    if (input.actions || input.padHints) throw std::runtime_error("C shortcut still active");
+    mouse(WM_LBUTTONDOWN, 755, 208);
+    if (!confirmPending || input.actions) throw std::runtime_error("Enter prompt click failed");
+    confirmPending = false;
+    mouse(WM_LBUTTONDOWN, 899, 208);
+    mouse(WM_LBUTTONUP, 899, 208);
     if (!(input.actions & ACTION_SPACE)) throw std::runtime_error("Resume prompt click failed");
     input.actions &= ~ACTION_SPACE;
     panelOpen = false;
-    mouse(WM_LBUTTONDOWN, 768, 277);
+    mouse(WM_LBUTTONDOWN, 388, 345);
     if (input.hover || (input.actions & ACTION_SAFETY)) throw std::runtime_error("Hidden panel accepted click");
     mouse(WM_LBUTTONDOWN, 306, 754);
     if (mouseDirection != RIGHT + 1) throw std::runtime_error("Mouse direction failed");
@@ -844,19 +1112,35 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     if (!GetClassLongPtrW(window, GCLP_HICON) || !GetClassLongPtrW(window, GCLP_HICONSM))
         throw std::runtime_error("Missing window icon");
     // Exercise the actual callback without sending input to the desktop.
-    auto press = [&](WPARAM key) {
-        windowProc(window, WM_KEYDOWN, key, 0);
-        windowProc(window, WM_KEYDOWN, key, 1LL << 30);
-        const Frame frame = input;
+    Snapshot escape;
+    gpu.submit({0, NONE, ACTION_INIT}, &escape);
+    auto checkEscape = [&](uint expected) {
+        windowProc(window, WM_KEYDOWN, VK_ESCAPE, 0);
+        Frame frame = input;
         input.actions = 0;
-        if (key == 'C' && !(frame.actions & ACTION_SAFETY))
-            throw std::runtime_error("Safety key or repeat handling failed");
-        if (key == 'H' && !(frame.actions & ACTION_TOGGLE_HDR))
-            throw std::runtime_error("HDR key or repeat handling failed");
-        gpu.submit(frame);
+        windowProc(window, WM_KEYDOWN, VK_ESCAPE, 1LL << 30);
+        windowProc(window, WM_KEYUP, VK_ESCAPE, 0);
+        MSG message{};
+        if (frame.actions != ACTION_SPACE || input.actions ||
+            PeekMessageW(&message, nullptr, WM_QUIT, WM_QUIT, PM_NOREMOVE))
+            throw std::runtime_error("Esc binding, key repeat or quit handling failed");
+        gpu.submit(frame, &escape);
+        if (escape.state.header.mode != expected) throw std::runtime_error("Esc transition failed");
     };
-    press('C');
-    press('C');
+    windowProc(window, WM_KEYDOWN, VK_SPACE, 0);
+    windowProc(window, WM_KEYUP, VK_SPACE, 0);
+    if (input.actions) throw std::runtime_error("Space binding still active");
+    checkEscape(PLAYING);
+    checkEscape(PAUSED);
+    panelOpen = true;
+    checkEscape(PLAYING);
+    panelOpen = false;
+    escape.state.header.mode = LOST;
+    gpu.restoreState(escape.state);
+    checkEscape(PLAYING);
+    if (KeyHit(380, 754, false) || KeyHit(480, 754, false) != PRIMARY_HIT || KeyHit(716, 754, false) != SHOT_HIT)
+        throw std::runtime_error("Unexpected footer action after Esc remap");
+    std::puts("Esc passed (start, pause, resume, retry, no quit, Space inactive outside pause).");
     windowProc(window, WM_KEYDOWN, 'G', 0);
     if (input.actions || input.direction != NONE) throw std::runtime_error("Unexpected G binding");
     for (int percent : {10, 77, 100, 300}) {
@@ -908,6 +1192,216 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
     tap('S', COLS);
     tap('A', -1);
     std::puts("WASD passed (window input, GPU movement, release, IME isolation).");
+    gpu.submit({0, NONE, ACTION_INIT}, &controls);
+    gpu.submit({0, NONE, ACTION_SAFETY}, &controls);
+    head = controls.state.header.head;
+    gpu.submit(gameFrame(window, {.direction = UP, .turn = true}), &controls);
+    if (controls.state.header.head != head - COLS) throw std::runtime_error("Gamepad turn failed");
+    gpu.submit(gameFrame(window, {}), &controls);
+    if (controls.state.header.moving) throw std::runtime_error("Gamepad release failed");
+    gpu.submit(gameFrame(window, {.pause = true}), &controls);
+    if (controls.state.header.mode != PAUSED) throw std::runtime_error("Gamepad pause failed");
+    if (gameFrame(window, {}).padHints) throw std::runtime_error("Idle controller changed keyboard hints");
+    panelOpen = true;
+    Snapshot padView;
+    gpu.submit(gameFrame(window, {.activity = true}), &padView);
+    auto changed = [&](uint x, uint y, uint width) {
+        uint count = 0;
+        for (uint row = y; row < y + 30; ++row) {
+            for (uint col = x; col < x + width; ++col) {
+                uint i = row * CANVAS_W + col;
+                if (!controls.rgba.empty()) count += controls.rgba[i] != padView.rgba[i];
+                else count += controls.rgba16f[4 * i] != padView.rgba16f[4 * i];
+            }
+        }
+        return count > 50;
+    };
+    for (uint i : {0u, 1u, 2u, 3u, 5u, 7u})
+        if (!changed(KEY_X[i], KEY_Y[i] + 2, KEY_WIDTH[i])) throw std::runtime_error("Controller icon missing");
+    if (changed(KEY_X[4], KEY_Y[4] + 2, 30)) throw std::runtime_error("Unexpected safety shortcut");
+    if (changed(KEY_X[6], KEY_Y[6] + 2, 30)) throw std::runtime_error("Unexpected sound shortcut");
+    if (!changed(738, 193, 100) || !changed(875, 193, 100)) throw std::runtime_error("Controller header prompts missing");
+    windowProc(window, WM_KEYDOWN, 'G', 1LL << 30);
+    if (!gameFrame(window, {}).padHints) throw std::runtime_error("Key repeat changed controller hints");
+    windowProc(window, WM_KEYDOWN, 'G', 0);
+    if (gameFrame(window, {.direction = UP}).padHints) throw std::runtime_error("Held pad changed key hints");
+    if (!gameFrame(window, {.activity = true}).padHints || gameFrame(window, {.disconnected = true}).padHints)
+        throw std::runtime_error("Controller disconnect did not restore key hints");
+    std::puts("Input hints passed (footer, pause panel, resume, held controls, disconnect).");
+    const Frame beforeMenu = input;
+    auto navigate = [&](uint direction) {
+        Frame frame = gameFrame(window, {.direction = direction, .turn = true, .activity = true});
+        if (frame.direction != NONE || frame.heldDirection || frame.actions)
+            throw std::runtime_error("Pause navigation leaked into gameplay");
+        return frame;
+    };
+    auto selected = gameFrame(window, {.activity = true});
+    if (selected.menuFocus != RESET_HIT) throw std::runtime_error("Pause menu initial focus failed");
+    gpu.submit(selected, &padView);
+    if (!changed(287, 258, 12)) throw std::runtime_error("Action highlight missing");
+    if (navigate(DOWN).menuFocus != 5) throw std::runtime_error("Safety row missing");
+    auto safety = gameFrame(window, {.undo = true, .undoHeld = true, .activity = true});
+    if (safety.actions != ACTION_SAFETY) throw std::runtime_error("Action confirmation failed");
+    input.actions = 0;
+    selected = navigate(DOWN);
+    if (selected.menuFocus != SCENE_Y) throw std::runtime_error("Brightness row missing");
+    gpu.submit(selected, &padView);
+    if (!changed(276, SCENE_Y - 23, 16) || padView.state.header.mode != PAUSED)
+        throw std::runtime_error("Slider focus missing or navigation resumed the game");
+    int brightness = input.brightnessOffset;
+    if (gameFrame(window, {.rightShoulder = true, .activity = true}).menuFocus != 12 ||
+        navigate(LEFT).menuFocus != SCENE_Y)
+        throw std::runtime_error("Horizontal navigation missed the brightness row");
+    input.timeMs += 900;
+    if (gameFrame(window, {.direction = LEFT}).brightnessOffset != brightness)
+        throw std::runtime_error("Held direction adjusted brightness after changing columns");
+    if (navigate(RIGHT).brightnessOffset != brightness + 1)
+        throw std::runtime_error("Pause slider step failed");
+    input.timeMs += 900;
+    if (gameFrame(window, {.direction = RIGHT}).brightnessOffset <= brightness + 2)
+        throw std::runtime_error("Pause slider acceleration failed");
+    if (gameFrame(window, {.undo = true, .undoHeld = true, .activity = true}).menuFocus != SCENE_Y)
+        throw std::runtime_error("Slider confirmation failed");
+    auto keyMenu = [&](WPARAM key) {
+        windowProc(window, WM_KEYDOWN, key, 0);
+        auto frame = gameFrame(window, {});
+        input.direction = NONE;
+        input.actions = 0;
+        windowProc(window, WM_KEYUP, key, 0);
+        if (frame.direction != NONE || frame.heldDirection || frame.padHints)
+            throw std::runtime_error("Keyboard menu input leaked into play");
+        return frame;
+    };
+    keyMenu(VK_UP);
+    keyMenu(VK_UP);
+    for (size_t row = 0; row < menuRows; ++row) {
+        if (keyMenu(VK_TAB).menuFocus != menuItems[row + menuRows])
+            throw std::runtime_error("Tab lost the slider row");
+        if (keyMenu(VK_TAB).menuFocus != menuItems[row])
+            throw std::runtime_error("Tab lost the action row");
+        if (row + 1 < menuRows) keyMenu(VK_DOWN);
+    }
+    if (keyMenu(VK_DOWN).menuFocus != 11 || keyMenu(VK_TAB).menuFocus != RESET_HIT ||
+        keyMenu(VK_UP).menuFocus != DEFAULTS_HIT || keyMenu(VK_DOWN).menuFocus != RESET_HIT)
+        throw std::runtime_error("Keyboard focus left the pause panel");
+    windowProc(window, WM_KEYDOWN, VK_TAB, 1LL << 30);
+    if (gameFrame(window, {}).menuFocus != RESET_HIT)
+        throw std::runtime_error("Tab repeat changed columns");
+    keyMenu(VK_DOWN);
+    keyMenu(VK_DOWN);
+    auto speed = input.speedOffset;
+    if (keyMenu('S').menuFocus != SPEED_Y || keyMenu(VK_RIGHT).speedOffset != speed + 1 ||
+        keyMenu('A').speedOffset != speed || keyMenu(VK_UP).menuFocus != SCENE_Y ||
+        keyMenu(VK_DOWN).menuFocus != SPEED_Y || keyMenu('D').speedOffset != speed + 1 ||
+        keyMenu(VK_LEFT).speedOffset != speed || keyMenu('W').menuFocus != SCENE_Y)
+        throw std::runtime_error("Keyboard pause navigation failed");
+    keyMenu(VK_UP);
+    if (keyMenu(VK_RIGHT).menuFocus != 7 || keyMenu(VK_LEFT).menuFocus != 5 ||
+        keyMenu('D').menuFocus != 7 || keyMenu('A').menuFocus != 5 ||
+        navigate(RIGHT).menuFocus != 7 || navigate(LEFT).menuFocus != 5)
+        throw std::runtime_error("Horizontal navigation lost the toggle row");
+    if (gameFrame(window, {.rightShoulder = true, .activity = true}).menuFocus != 7 ||
+        gameFrame(window, {.leftShoulder = true, .activity = true}).menuFocus != 5 ||
+        keyMenu(VK_RETURN).actions != ACTION_SAFETY)
+        throw std::runtime_error("Shoulder navigation or Enter failed");
+    gameFrame(window, {.select = true, .activity = true});
+    if (!captureRequested) throw std::runtime_error("Select did not request a screenshot");
+    captureRequested = false;
+    for (size_t i = 0; i < std::size(menuItems); ++i) {
+        selected = navigate(i ? DOWN : UP);
+        if (selected.menuFocus != menuItems[i] || FooterShortcut(selected.menuFocus)) throw std::runtime_error("Pause traversal failed");
+        if (selected.menuFocus == RESET_HIT) {
+            Frame prompt = keyMenu(VK_SPACE);
+            if (prompt.dialogAction != RESET_HIT || prompt.menuFocus != CANCEL_HIT || prompt.actions)
+                throw std::runtime_error("Reset did not default to Cancel");
+            gpu.submit(prompt, &padView);
+            Frame cancel = keyMenu(VK_SPACE);
+            gpu.submit(cancel, &padView);
+            const auto& paused = padView.state.header;
+            if (cancel.actions || cancel.dialogAction || cancel.menuFocus != RESET_HIT ||
+                paused.mode != PAUSED || paused.head != controls.state.header.head ||
+                paused.score != controls.state.header.score || paused.undoCount != controls.state.header.undoCount)
+                throw std::runtime_error("Cancel changed paused progress");
+            if (keyMenu(VK_RETURN).menuFocus != CANCEL_HIT || keyMenu(VK_ESCAPE).menuFocus != RESET_HIT)
+                throw std::runtime_error("Esc did not cancel reset");
+            auto confirm = [&] { return gameFrame(window, {.undo = true, .undoHeld = true, .activity = true}); };
+            if (confirm().menuFocus != CANCEL_HIT || gameFrame(window, {.undoHeld = true}).menuFocus != CANCEL_HIT ||
+                navigate(RIGHT).menuFocus != ACCEPT_HIT ||
+                gameFrame(window, {.pause = true, .activity = true}).menuFocus != RESET_HIT)
+                throw std::runtime_error("Held A or B bypassed reset cancellation");
+            if (confirm().menuFocus != CANCEL_HIT || navigate(RIGHT).menuFocus != ACCEPT_HIT)
+                throw std::runtime_error("Reopened reset dialog did not reset selection");
+            Frame reset = confirm();
+            if (reset.actions != ACTION_RESET || reset.dialogAction || undoHeld())
+                throw std::runtime_error("Confirmed reset did not dispatch reset alone");
+            gpu.submit(reset, &padView);
+            if (padView.state.header.mode != READY || padView.state.header.score || padView.state.header.undoCount)
+                throw std::runtime_error("Confirmed reset did not clear the round");
+            gpu.restoreState(controls.state);
+            input.actions = 0;
+            std::puts("Reset confirmation passed (default cancel, preserved progress, Esc, held A, B, confirmed reset).");
+        }
+
+    }
+    if (navigate(DOWN).menuFocus != RESET_HIT || navigate(UP).menuFocus != DEFAULTS_HIT)
+        throw std::runtime_error("Pause menu wrap failed");
+    const int adjusted = input.brightnessOffset;
+    auto restore = gameFrame(window, {.undo = true, .undoHeld = true, .activity = true});
+    if (!adjusted || restore.dialogAction != DEFAULTS_HIT || restore.menuFocus != CANCEL_HIT ||
+        gameFrame(window, {.undoHeld = true}).menuFocus != CANCEL_HIT ||
+        keyMenu(VK_RETURN).menuFocus != DEFAULTS_HIT || input.brightnessOffset != adjusted)
+        throw std::runtime_error("Defaults did not preserve values on cancel");
+    if (keyMenu(VK_RETURN).menuFocus != CANCEL_HIT || navigate(RIGHT).menuFocus != ACCEPT_HIT ||
+        gameFrame(window, {.pause = true, .activity = true}).menuFocus != DEFAULTS_HIT ||
+        input.brightnessOffset != adjusted)
+        throw std::runtime_error("Back did not cancel defaults");
+    if (keyMenu(VK_RETURN).menuFocus != CANCEL_HIT || keyMenu(VK_TAB).menuFocus != ACCEPT_HIT)
+        throw std::runtime_error("Defaults did not reopen on Cancel");
+    auto restored = gameFrame(window, {.undo = true, .undoHeld = true, .activity = true});
+    if (restored.brightnessOffset || restored.actions || restored.dialogAction || !panelOpen)
+        throw std::runtime_error("Restore defaults failed");
+    std::puts("Defaults confirmation passed (held A, cancel, B, Tab, explicit restore).");
+    if (navigate(UP).menuFocus != EXIT_HIT) throw std::runtime_error("Exit must be above defaults");
+    auto dialog = gameFrame(window, {.undo = true, .undoHeld = true, .activity = true});
+    if (dialog.menuFocus != CANCEL_HIT || dialog.actions || undoHeld())
+        throw std::runtime_error("Exit did not open with Cancel focused");
+    dialog.language = LANG_ZH;
+    gpu.submit(dialog, &padView);
+    if (!changed(CANCEL_X - 60, CHOICE_Y - 14, 120) || padView.state.header.mode != PAUSED)
+        throw std::runtime_error("Exit dialog was not rendered while paused");
+    if (gameFrame(window, {.undoHeld = true}).menuFocus != CANCEL_HIT ||
+        navigate(RIGHT).menuFocus != ACCEPT_HIT ||
+        gameFrame(window, {.pause = true, .activity = true}).menuFocus != EXIT_HIT)
+        throw std::runtime_error("Controller exit cancellation failed");
+    if (keyMenu(VK_RETURN).menuFocus != CANCEL_HIT || keyMenu(VK_ESCAPE).menuFocus != EXIT_HIT)
+        throw std::runtime_error("Esc did not cancel exit");
+    MSG close{};
+    if (PeekMessageW(&close, window, WM_CLOSE, WM_CLOSE, PM_REMOVE))
+        throw std::runtime_error("Cancel posted a close request");
+    if (keyMenu(VK_RETURN).menuFocus != CANCEL_HIT || keyMenu(VK_TAB).menuFocus != ACCEPT_HIT)
+        throw std::runtime_error("Exit dialog keyboard selection failed");
+    keyMenu(VK_RETURN);
+    if (!PeekMessageW(&close, window, WM_CLOSE, WM_CLOSE, PM_REMOVE))
+        throw std::runtime_error("Confirmed exit did not request a normal close");
+    std::puts("Exit confirmation passed (default cancel, held A, B, Esc, Tab, Enter, WM_CLOSE).");
+    auto back = gameFrame(window, {.pause = true, .activity = true});
+    if (back.actions != ACTION_SPACE || undoHeld()) throw std::runtime_error("Back triggered rewind");
+    gpu.submit(back, &controls);
+    panelOpen = false;
+    input = beforeMenu;
+    gameFrame(window, {.undoHeld = true});
+    if (undoHeld() || controls.state.header.mode != PLAYING)
+        throw std::runtime_error("Gamepad resume failed or held B triggered undo");
+    std::puts("Pause menu passed (WASD, arrows, Tab on all rows, panel-only focus, A confirm, Enter, Space, shoulders, Select, wrap, GPU highlights, sliders, confirm, defaults, back).");
+    if (!undoDue(gameFrame(window, {.undo = true, .undoHeld = true})) || pauseView() != PAUSE_REWIND)
+        throw std::runtime_error("Gamepad undo failed");
+    Frame repeat = gameFrame(window, {.undoHeld = true});
+    repeat.speedOffset = 0;
+    repeat.deltaMs = 50;
+    if (undoDue(repeat) || undoDue(repeat) || !undoDue(repeat) ||
+        undoDue(gameFrame(window, {})) || pauseView() == PAUSE_REWIND)
+        throw std::runtime_error("Gamepad undo repeat or release failed");
+    std::puts("Gamepad frame controls passed (GPU turn, release, pause, resume, undo clock).");
     // Queue more turns than the shader can hold before advancing the clock.
     GameState path{};
     head = 13 * COLS + 12;
@@ -1014,38 +1508,48 @@ static void smokeDisplay(HWND window, Gpu& gpu) {
         throw std::runtime_error("Expected display defaults without creating settings");
     smokeSliders(window);
     smokeFooter(window);
-    press('H');
+    for (WPARAM key : {'R', 'F', 'V', 'H', 'M'}) {
+        windowProc(window, WM_KEYDOWN, key, 0);
+        if (input.actions || input.fullscreenWidth || input.vsyncOff || input.soundOff)
+            throw std::runtime_error("Removed keyboard binding still active");
+    }
+    auto choose = [&](uint hit) {
+        activateItem(window, hit);
+        gpu.submit(input);
+        input.actions = 0;
+    };
+    choose(13);
     const uint toggledHdr = gpu.hdrStatus();
     if (toggledHdr != (initialHdr == HDR_OFF ? HDR_ON : HDR_UNAVAILABLE))
         throw std::runtime_error("HDR activation or SDR fallback failed");
     std::puts(toggledHdr == HDR_ON ? "HDR enabled (scRGB)" : "HDR unavailable, verified SDR fallback");
-    press('F');
+    choose(11);
     if (!input.fullscreenWidth || !GetWindowRect(window, &after) ||
         !EqualRect(&after, &monitor.rcMonitor) || (GetWindowLongW(window, GWL_STYLE) & WS_CAPTION))
         throw std::runtime_error("Fullscreen toggle failed");
-    press('V');
+    choose(12);
     if (!input.vsyncOff) throw std::runtime_error("Disabling VSync failed");
     if (gpu.hdrStatus() != toggledHdr) throw std::runtime_error("HDR changed in fullscreen");
     smokeSliders(window);
     smokeFooter(window);
     std::puts("Language selection passed (system, flags, settings, window and fullscreen).");
     std::puts("Footer controls passed (keyboard, clicks, hover, release, fullscreen).");
-    std::puts("Nine sliders passed (window, fullscreen, bounds, mouse capture, legacy settings, independent music/effects, save and reload).");
-    press('H');
+    std::puts("Four sliders passed (window, fullscreen, bounds, mouse capture, legacy settings, independent music/effects, save and reload).");
+    choose(13);
     if (gpu.hdrStatus() != initialHdr) throw std::runtime_error("Restoring SDR failed");
-    press('F');
+    choose(11);
     if (input.fullscreenWidth || !input.vsyncOff || !GetWindowRect(window, &after) ||
         !EqualRect(&after, &before) || !(GetWindowLongW(window, GWL_STYLE) & WS_CAPTION))
         throw std::runtime_error("Window restoration failed");
-    press('V');
+    choose(12);
     if (input.vsyncOff) throw std::runtime_error("Enabling VSync failed");
-    press('M');
+    choose(7);
     if (input.soundOff != 1 || GetPrivateProfileIntW(L"Audio", L"Muted", 0, settingsPath.c_str()) != 1)
-        throw std::runtime_error("Mute key, repeat handling or persistence failed");
-    press('M');
+        throw std::runtime_error("Mute menu action or persistence failed");
+    choose(7);
     if (input.soundOff || GetPrivateProfileIntW(L"Audio", L"Muted", 1, settingsPath.c_str()))
-        throw std::runtime_error("Unmute key or persistence failed");
-    std::puts("Sound controls passed (mute, unmute, key repeat, saved setting).");
+        throw std::runtime_error("Unmute menu action or persistence failed");
+    std::puts("Sound controls passed (mute, unmute, saved setting).");
     std::puts("Display smoke passed (fullscreen, window restoration, VSync, HDR, key repeat).");
 }
 
@@ -1070,6 +1574,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     try {
         HWND window = snake::createWindow(instance);
         {
+            snake::Gamepads pads(window);
+            if (smoke) pads.smoke();
             snake::Gpu gpu(window, smoke);
             if (benchmark) gpu.benchmark(glowBenchmark);
             else if (smoke) {
@@ -1081,7 +1587,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 snake::smokeDisplay(window, gpu);
                 gpu.checkDiagnostics();
             } else {
-                snake::play(window, gpu, show);
+                snake::play(window, gpu, pads, show);
             }
         }
         DestroyWindow(window);

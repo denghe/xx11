@@ -6,6 +6,10 @@
 
 Write all new or updated comments and developer notes in English only. Do not include Chinese text in them. This applies throughout the repository, including source code, scripts, build files, configuration files, and documentation.
 
+## Screenshot previews in replies
+
+When sharing an updated screenshot, save it under a fresh filename that includes a content hash or a unique timestamp. Chat clients may cache previews by path. Never overwrite a previously shared image with different content. Verify that the image matches the latest tested build and link to the new file in the reply.
+
 ## EXE / GUI 测试必须静默执行
 
 用户要求：测试不能弹出可见窗口或影响用户正在进行的操作。

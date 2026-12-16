@@ -344,6 +344,10 @@ float TornEdge(float2 local, uint broken) {
 }
 
 float PauseScale() {
+    return frame.hdr == HDR_ON ? 0.12 : 0.45;
+}
+
+float ResultScale() {
     return frame.hdr == HDR_ON ? 0.32 : 0.72;
 }
 
@@ -563,10 +567,9 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
     uint2 xy = uint2(p / cellSize);
     uint cell = xy.y * COLS + xy.x;
     float2 local = p - (float2(xy) + 0.5) * cellSize;
-    // Preview modes display the board with its normal playing exposure.
+    // Apply pause dimming to the complete board, including edible skin.
     uint mode = game[0].mode;
-    bool preview = mode == PAUSED && frame.pauseView != PAUSE_NORMAL;
-    float skinScale = mode == PLAYING || mode == READY || preview ? PauseScale() : 1.0;
+    float skinScale = mode == PLAYING || mode == READY || mode == PAUSED ? ResultScale() : 1.0;
     float3 fruitLight;
     float shellLight;
     float3 halo = BoardGlow(cell, local, pulse, fruitLight, shellLight);
@@ -628,9 +631,10 @@ float3 ValueText(float3 tint) {
 }
 
 float3 SliderTrack(float2 p, float3 bg, float3 accent, float thumb, float mark) {
+    p.y += 1;
     // Keep the default marker visible even when the thumb is on top of it.
     float dx = abs(p.x - round(mark));
-    if (p.y >= 10 && p.y < 14 && dx <= p.y - 9)
+    if (p.y >= 7 && p.y < 10 && dx <= p.y - 6)
         return Ui(round(thumb) == round(mark) ? cream : accent, 280);
     float4 knob = Control(p - float2(round(thumb), 0) + float2(8, 10), uint2(300, 176), uint2(16, 20));
     if (knob.a) return knob.r < 0.5 ? Palette(knob.rgb) : Ui(cream, 280);
@@ -640,45 +644,48 @@ float3 SliderTrack(float2 p, float3 bg, float3 accent, float thumb, float mark) 
     return bg;
 }
 
+static const float menuTextSize = 22;
+
+template<int N>
+float SliderValue(float2 p, const uint text[N]) {
+    float width = N * 18 * menuTextSize / 32;
+    return DynamicText(p - float2(SLIDER_HALF - width, -22), menuTextSize, text);
+}
+
 float3 PlaySlider(float2 p, float3 bg, uint kind) {
-    bool speed = kind == 1, music = kind == 2, flow = kind == 3, aura = kind == 4;
-    p -= float2(SLIDER_X, speed ? SPEED_Y : music ? MUSIC_Y : flow ? FLOW_Y : aura ? AURA_Y : VOLUME_Y);
+    bool speed = kind == 1, music = kind == 2;
+    p -= float2(SLIDER_X, speed ? SPEED_Y : music ? MUSIC_Y : VOLUME_Y);
     uint value = music ? DEFAULT_MUSIC_VOLUME + frame.musicOffset :
-                 100 + (speed ? frame.speedOffset : flow ? frame.flowOffset : aura ? frame.auraOffset : frame.volumeOffset);
-    float3 accent = speed ? gold : music ? coral : flow ? float3(0.70, 0.53, 1) : aura ? float3(0.42, 0.80, 1) : mint;
+                 100 + (speed ? frame.speedOffset : frame.volumeOffset);
+    float3 accent = speed ? gold : music ? coral : mint;
     const uint percent[] = {value >= 100 ? '0' + value / 100 : ' ', value >= 10 ? '0' + value / 10 % 10 : ' ',
                             '0' + value % 10, '%'};
     const uint multiplier[] = {'0' + value / 100, '.', '0' + value / 10 % 10, '0' + value % 10, 'x'};
-    float2 label = p + float2(SLIDER_HALF, 28);
-    float alpha = Caption(label - float2(0, 7), speed ? TXT_SPEED : music ? TXT_MUSIC : flow ? TXT_FLOW : aura ? TXT_AURA : TXT_VOLUME, 20, 182);
+    float2 label = p + float2(SLIDER_HALF, 22);
+    float alpha = Caption(label, speed ? TXT_SPEED : music ? TXT_MUSIC : TXT_VOLUME, menuTextSize, 210);
     if (alpha > 0) return lerp(bg, Ui(cream), alpha);
-    float a = (speed || flow) ? DynamicText(p - float2(SLIDER_HALF - 60, -21), 21, multiplier) :
-                      DynamicText(p - float2(SLIDER_HALF - 48, -21), 21, percent);
+    float a = speed ? SliderValue(p, multiplier) : SliderValue(p, percent);
     if (a > 0) return lerp(bg, ValueText(accent), a);
     float position = music ? 2 * MusicSliderPosition(float(value)) - 1 :
         speed ? CenteredPosition(value, SPEED_MIN, DEFAULT_SPEED, SPEED_MAX) :
-        flow ? CenteredPosition(value, 0, DEFAULT_FLOW, FLOW_MAX) :
-        CenteredPosition(value, 0, 100, aura ? EFFECT_MAX : EFFECTS_VOLUME_MAX);
+        CenteredPosition(value, 0, 100, EFFECTS_VOLUME_MAX);
     float mark = music ? SLIDER_HALF * (2 * MusicSliderPosition(DEFAULT_MUSIC_VOLUME) - 1) : 0;
     return SliderTrack(p, bg, accent, SLIDER_HALF * position, mark);
 }
 
-float3 DisplaySlider(float2 p, float3 bg, uint labelId) {
-    bool scene = labelId == TXT_SCENE;
-    bool radius = labelId == TXT_GLOW;
-    p -= float2(SLIDER_X, scene ? SCENE_Y : radius ? GLOW_Y : GLOW_POWER_Y);
-    float3 accent = scene ? mint : gold;
-    uint value = 100 + (scene ? frame.brightnessOffset : radius ? frame.glowOffset : frame.glowPowerOffset);
+float3 DisplaySlider(float2 p, float3 bg) {
+    p -= float2(SLIDER_X, SCENE_Y);
+    uint value = 100 + frame.brightnessOffset;
+    float3 accent = mint;
     const uint percent[] = {value >= 1000 ? '1' : ' ', value >= 100 ? '0' + value / 100 % 10 : ' ',
                             value >= 10 ? '0' + value / 10 % 10 : ' ', '0' + value % 10, '%'};
-    float2 label = p + float2(SLIDER_HALF, 28);
-    float alpha = Caption(label - float2(0, 7), labelId, 20, 215);
+    float2 label = p + float2(SLIDER_HALF, 22);
+    float alpha = Caption(label, TXT_SCENE, menuTextSize, 210);
     if (alpha > 0) return lerp(bg, Ui(cream), alpha);
-    float a = DynamicText(p - float2(SLIDER_HALF - 60, -21), 21, percent);
+    float a = SliderValue(p, percent);
     if (a > 0) return lerp(bg, ValueText(accent), a);
 
-    float position = scene ? log10(value / 100.0) :
-        CenteredPosition(value, GLOW_MIN, radius ? DEFAULT_RADIUS : DEFAULT_GLOW_POWER, GLOW_MAX);
+    float position = log10(value / 100.0);
     return SliderTrack(p, bg, accent, SLIDER_HALF * position, 0);
 }
 
@@ -693,19 +700,15 @@ float LevelText(float2 p, uint level, float em) {
                   level < 100 ? DynamicText(p, em, two) : DynamicText(p, em, three));
 }
 
-float3 PreviewSlider(float2 p, float3 bg) {
-    p -= float2(SLIDER_X, PREVIEW_Y);
-    uint level = PreviewLevel(frame.previewOffset);
-    float label = Caption(p + float2(SLIDER_HALF, 21), TXT_PREVIEW, 20, 182);
-    if (label > 0) return lerp(bg, Ui(cream), label);
-    float3 accent = float3(0.80, 0.57, 0.98);
-    float value = LevelText(p - float2(SLIDER_HALF - (level < 100 ? 52 : 64), -21), level, 21);
-    if (value > 0) return lerp(bg, ValueText(accent), value);
-    float position = float(frame.previewOffset) / (PREVIEW_MAX - PREVIEW_MIN);
-    return SliderTrack(p, bg, accent, SLIDER_HALF * (2 * position - 1), SLIDER_HALF);
-}
-
 float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
+    if (p.x < 80 && p.y < 38) {
+        uint fps = min(frame.fps, 9999u);
+        const uint digits[] = {fps >= 1000 ? '0' + fps / 1000 : ' ', fps >= 100 ? '0' + fps / 100 % 10 : ' ',
+                               fps >= 10 ? '0' + fps / 10 % 10 : ' ', '0' + fps % 10};
+        float blanks = fps >= 1000 ? 0 : fps >= 100 ? 1 : fps >= 10 ? 2 : 3;
+        float2 local = p - float2(12 - blanks * (18 * 18.0 / 32), 18);
+        return lerp(bg, ValueText(mint), DynamicText(local, 18, digits));
+    }
     bool ignoredFood = false;
     uint flag = FlagHit(int(p.x), int(p.y));
     if (flag) return Flag(p, flag, bg);
@@ -737,21 +740,97 @@ float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
     return Apple(p - float2(908, 34), bg, false, ignoredFood);
 }
 
+// Controller icons use the same canvas coordinates and hit regions as the keys.
+float3 PadButton(float2 p, uint letter, float3 bg) {
+    float r = length(p);
+    if (r > 15) return bg;
+    float3 tint = letter == 'A' ? mint : letter == 'B' ? coral :
+                  letter == 'X' ? float3(0.30, 0.66, 1.0) : gold;
+    float2 local = p * 1.6 + TILE_UNITS * 0.5;
+    float a = all(local >= 0) && all(local < TILE_UNITS) ?
+              TileAlpha(Lookup(letter, ASCII_ROW), local, 1.6) : 0;
+    float3 face = lerp(tint, tint * 0.55, saturate(r - 12.5));
+    return lerp(bg, Ui(lerp(face, ink, a)), saturate(15 - r));
+}
+
+float3 PadCross(float2 p, uint i, float3 bg) {
+    float2 d = abs(p);
+    float edge = max(max(d.x, d.y) - 14, min(d.x, d.y) - 5);
+    if (edge > 0) return bg;
+    float along = i == 0 ? -p.x : i == 1 ? -p.y : i == 2 ? p.y : p.x;
+    float3 fill = i < 4 && along > 4 ? mint : edge > -1.5 ? muted : ink;
+    return Ui(fill);
+}
+
+float3 PadPrompt(float2 p, uint label, bool movement, float3 bg) {
+    float x = frame.language == LANG_ZH ? -34 : -46;
+    if (movement) {
+        bg = PadCross(p - float2(x - 20, 0), 4, bg);
+        x += 16;
+    }
+    bg = PadButton(p - float2(x, 0), 'B', bg);
+    return lerp(bg, Ui(cream), Caption(p - float2(x + 24, 0), label, 23, 110));
+}
+
 float3 KeyControl(float2 p, uint hit, float3 bg) {
     uint i = hit - 1;
     float2 q = p - float2(KEY_X[i], KEY_Y[i]);
     bool hot = frame.hover == hit;
-    float width = i == 5 ? 122 : i == 8 ? 74 : i == 13 ? 50 : 28;
+    bool selectKey = frame.padHints && i == 7;
+    bool pad = frame.padHints && !selectKey;
+    float width = selectKey ? 68 : pad ? 30 : i == 5 ? 122 : i == 8 ? 50 : 28;
     if (hot) bg = Ui(float3(0.07, 0.27, 0.29), 280);
+    uint mode = game[0].mode;
+    uint primaryId = mode == PLAYING ? TXT_PAUSE : mode == READY ? TXT_START :
+                   mode == PAUSED ? TXT_RESUME : TXT_RETRY;
+    const uint ids[] = {TXT_SAFETY, TXT_UNDO, TXT_SOUND, TXT_SHOT, primaryId, TXT_RESET,
+                        TXT_FULL, TXT_SYNC, TXT_HDR};
+    if (KEY_Y[i] < FOOTER_Y) {
+        float2 row = q - float2(0, 17);
+        float span = KEY_WIDTH[i];
+        if (hit == RESET_HIT)
+            return lerp(bg, Ui(cream), Caption(row - float2(span * 0.5, 0), ids[i - 4], menuTextSize, span, true));
+        bool enabled = i == 4 ? game[0].safety != 0 : i == 6 ? !frame.soundOff :
+                       i == 10 ? frame.fullscreenWidth != 0 : i == 11 ? !frame.vsyncOff : frame.hdr == HDR_ON;
+        bool unavailable = i == 12 && frame.hdr == HDR_UNAVAILABLE;
+        uint state = unavailable ? TXT_NA : enabled ? TXT_ON : TXT_OFF;
+        float right = span - CaptionWidth(state, menuTextSize);
+        float name = Caption(row, ids[i - 4], menuTextSize, right - 12);
+        float value = Caption(row - float2(right, 0), state, menuTextSize, span);
+        return lerp(lerp(bg, Ui(cream), name), ValueText(unavailable ? cream : enabled ? mint : gold), value);
+    }
+    float countX = 0;
+    if (FooterShortcut(hit) || hit == PRIMARY_HIT) {
+        float content = width + 12 + CaptionWidth(ids[i - 4], 22);
+        if (hit == UNDO_HIT) {
+            countX = content + 20;
+            content = countX + CaptionWidth(TXT_UNDO_COUNT, 20) + 10 + 48;
+        }
+        q.x -= (KEY_WIDTH[i] - content) * 0.5;
+        if (q.x < 0) return bg;
+    }
     if (q.x < width && q.y >= 2 && q.y < 32) {
+        if (selectKey) {
+            float2 local = q - float2(34, 17);
+            float edge = length(float2(max(abs(local.x) - 20, 0), local.y));
+            if (edge > 14) return bg;
+            if (edge > 12.5) return Ui(muted);
+            return lerp(Ui(ink), Ui(cream), Caption(local, TXT_SELECT, 17, 56, true));
+        }
+        if (pad) {
+            float2 center = q - float2(15, 17);
+            if (i < 4) return PadCross(center, i, bg);
+            uint letter = i == 8 ? 'B' : 'A';
+            return PadButton(center, letter, bg);
+        }
         float edge = min(min(q.x, width - q.x), min(q.y - 2, 32 - q.y));
         if (edge < 1.5) return Ui(hot ? mint : muted * 0.76);
         bg = Ui(hot ? float3(0.12, 0.43, 0.40) : float3(0.08, 0.14, 0.19));
-        const uint letters[] = {'A','W','S','D','C',' ','M','P',' ','R','F','V','H',' '};
+        const uint letters[] = {'A','W','S','D',' ',' ',' ','P',' ',' ',' ',' ',' '};
         float2 k = q - float2(width * 0.5, 17);
         float a;
-        if (i == 5 || i == 8 || i == 13) {
-            uint id = i == 5 ? TXT_BACKSPACE : i == 8 ? TXT_SPACE : TXT_ESC;
+        if (i == 5 || i == 8) {
+            uint id = i == 5 ? TXT_BACKSPACE : TXT_ESC;
             a = Caption(k, id, 20, width - 8, true);
         } else {
             // A single key may be wider than the fixed digit cell.
@@ -771,28 +850,17 @@ float3 KeyControl(float2 p, uint hit, float3 bg) {
             (d.x >= 0 && abs(abs(d.y) + d.x - 7) < 2)) return Ui(hot ? cream : mint);
         return bg;
     }
-    uint mode = game[0].mode;
-    uint spaceId = mode == PLAYING ? TXT_PAUSE : mode == READY ? TXT_START :
-                   mode == PAUSED ? TXT_RESUME : TXT_RETRY;
-    const uint ids[] = {TXT_SAFETY, TXT_UNDO, TXT_SOUND, TXT_SHOT, spaceId, TXT_RESET,
-                        frame.fullscreenWidth ? TXT_WINDOW : TXT_FULL, TXT_SYNC, TXT_HDR, TXT_EXIT};
-    float offset = 224 - width;
-    bool toggle = i == 4 || i == 6 || i == 11 || i == 12;
     float available = KEY_WIDTH[i] - width - 12;
-    float alpha = Caption(label - float2(0, 7), ids[i - 4], 22, toggle || i == 5 ? offset - 6 : available);
+    float alpha = Caption(label - float2(0, 7), ids[i - 4], 22, available);
     if (alpha > 0) return lerp(bg, Ui(cream), alpha);
     if (i == 5) {
+        float2 counter = q - float2(countX, 17);
+        float caption = Caption(counter, TXT_UNDO_COUNT, 20, 70);
+        if (caption > 0) return lerp(bg, Ui(muted), caption);
+        counter.x -= CaptionWidth(TXT_UNDO_COUNT, 20) + 10;
         uint n = game[0].undoCount;
         const uint count[] = {'0' + n / 1000, '0' + n / 100 % 10, '0' + n / 10 % 10, '0' + n % 10};
-        return lerp(bg, ValueText(n ? mint : cream), DynamicText(label - float2(offset, 7), 21, count));
-    }
-    if (toggle) {
-        bool enabled = i == 4 ? game[0].safety != 0 : i == 6 ? !frame.soundOff :
-                       i == 11 ? !frame.vsyncOff : frame.hdr == HDR_ON;
-        bool unavailable = i == 12 && frame.hdr == HDR_UNAVAILABLE;
-        uint state = unavailable ? TXT_NA : enabled ? TXT_ON : TXT_OFF;
-        float a = Caption(label - float2(offset, 7), state, 22, available - offset);
-        return lerp(bg, ValueText(unavailable ? cream : enabled ? mint : gold), a);
+        return lerp(bg, ValueText(n ? mint : cream), DynamicText(counter, 21, count));
     }
     return bg;
 }
@@ -800,17 +868,22 @@ float3 KeyControl(float2 p, uint hit, float3 bg) {
 float3 Footer(float2 p, float3 bg) {
     if (p.y < FOOTER_Y) return bg;
     bg = Ui(float3(0.026, 0.049, 0.077));
+    if (frame.dialogAction) {
+        if (frame.padHints) {
+            bg = PadButton(p - float2(510, 754), 'A', bg);
+            bg = PadButton(p - float2(700, 754), 'B', bg);
+        } else {
+            bg = lerp(bg, Ui(mint), Caption(p - float2(500, 754), TXT_ENTER, 21, 60, true));
+            bg = lerp(bg, Ui(mint), Caption(p - float2(700, 754), TXT_ESC, 21, 48, true));
+        }
+        bg = lerp(bg, Ui(cream), Caption(p - float2(542, 754), TXT_CONFIRM, 22, 135));
+        return lerp(bg, Ui(cream), Caption(p - float2(732, 754), TXT_CANCEL, 22, 135));
+    }
     uint hit = KeyHit(int(p.x), int(p.y), false);
     if (hit) return KeyControl(p, hit, bg);
-    if (p.x >= 968) {
-        uint fps = min(frame.fps, 9999u);
-        const uint digits[] = {fps >= 1000 ? '0' + fps / 1000 : ' ', fps >= 100 ? '0' + fps / 100 % 10 : ' ',
-                               fps >= 10 ? '0' + fps / 10 % 10 : ' ', '0' + fps % 10};
-        float a = Caption(p - float2(972, 754), TXT_FPS, 22, 50);
-        if (a > 0) return lerp(bg, Ui(cream), a);
-        return lerp(bg, ValueText(mint), DynamicText(p - float2(1024, 754), 21, digits));
-    }
-    float2 status = p - float2(728, 754);
+    if (abs(p.y - 754) < 13 && (abs(p.x - 380) < 1 || abs(p.x - 580) < 1 || abs(p.x - 852) < 1))
+        return Ui(float3(0.14, 0.23, 0.27));
+    float2 status = p - float2(523, 786);
     if (frame.saveError || (frame.captureStatus & SAVE_FAILED))
         return lerp(bg, ValueText(coral), Caption(status, TXT_SAVE_FAILED, 20, 230));
     if (frame.captureStatus & COPY_FAILED)
@@ -847,6 +920,35 @@ float3 PrismPreview(float2 p, float3 bg, float pulse, inout bool isRim) {
     return Segment(game, 0, age, p, bg, isRim, 0, true);
 }
 
+float3 ConfirmationDialog(float2 p, float3 bg) {
+    float2 d = abs(p - float2(640, 416)) - float2(326, 118);
+    float edge = length(max(d, 0)) + min(max(d.x, d.y), 0) - 14;
+    if (edge > 0) return bg * 0.25;
+    if (edge > -2) return Ui(muted);
+    bg = Ui(float3(0.055, 0.11, 0.17));
+    bool reset = frame.dialogAction == RESET_HIT;
+    bool defaults = frame.dialogAction == DEFAULTS_HIT;
+    bool saveError = frame.dialogAction == EXIT_HIT && frame.saveError;
+    uint acceptLabel = defaults ? TXT_RESTORE : reset ? TXT_RESET : TXT_YES_EXIT;
+    uint question = defaults ? TXT_DEFAULTS_QUESTION : reset ? TXT_RESET_QUESTION : TXT_EXIT_QUESTION;
+    uint message = defaults ? TXT_DEFAULTS_NOTE : reset ? TXT_RESET_NOTE : saveError ? TXT_SAVE_FAILED : TXT_EXIT_NOTE;
+    uint hit = DialogHit(int(p.x), int(p.y));
+    if (hit != 0) {
+        bool accept = hit == ACCEPT_HIT;
+        bool selected = hit == frame.menuFocus;
+        float2 q = p - float2(accept ? ACCEPT_X : CANCEL_X, CHOICE_Y);
+        float3 tint = accept ? coral : mint;
+        if (abs(q.x) > CHOICE_HALF_W - 2 || abs(q.y) > CHOICE_HALF_H - 2)
+            return Ui(selected ? tint : muted * 0.72);
+        float3 fill = selected ? tint : frame.hover == hit ? tint * 0.36 : ink;
+        return lerp(Ui(fill), Ui(selected ? ink : cream),
+                    Caption(q, accept ? acceptLabel : TXT_CANCEL, 26, 208, true));
+    }
+    float title = Caption(p - float2(640, 340), question, 34, 624, true);
+    float note = Caption(p - float2(640, 404), message, 28, 624, true);
+    return lerp(lerp(bg, Ui(cream), title), Ui(saveError ? coral : gold), note);
+}
+
 float3 PausePanel(float2 p, float3 board, float pulse, inout bool isRim, inout bool isFood) {
     float2 d = abs(p - float2(640, 416)) - float2(364, 228);
     float edge = length(max(d, 0)) + min(max(d.x, d.y), 0) - 16;
@@ -856,35 +958,72 @@ float3 PausePanel(float2 p, float3 board, float pulse, inout bool isRim, inout b
     if (edge > 0) return board * PauseScale();
     if (edge > -2) return Ui(mint * 0.65);
     float3 bg = Ui(float3(0.045, 0.085, 0.135));
+    // Keep controller focus distinct from the mouse hover and clear of the text.
+    uint focusId = frame.menuFocus;
+    if (frame.dialogAction) return ConfirmationDialog(p, bg);
+    if (focusId != 0) {
+        bool slider = focusId > EXIT_HIT;
+        float2 center = float2(SLIDER_X, float(focusId) - 11);
+        float2 halfSize = float2(174, 26);
+        if (!slider) {
+            if (focusId == DEFAULTS_HIT) center = float2(DEFAULTS_X, DEFAULTS_Y);
+            else if (focusId == EXIT_HIT) center = float2(EXIT_X, EXIT_Y);
+            else center = float2(KEY_X[focusId - 1] + 150, KEY_Y[focusId - 1] + 17);
+            halfSize = float2(163, 20);
+        }
+        float2 local = p - center;
+        float2 border = abs(local) - halfSize + 5;
+        float distance = length(max(border, 0)) + min(max(border.x, border.y), 0) - 5;
+        if (distance <= 0) {
+            if (distance > -2.2 || local.x < 6 - halfSize.x) return Ui(mint, 310);
+            bg = Ui(float3(0.045, 0.24, 0.27));
+            if (slider) {
+                float2 arrow = float2(abs(local.x) - 162, local.y);
+                if (abs(arrow.y) <= 5 && abs(arrow.x + abs(arrow.y) - 2) < 1.6) return Ui(cream);
+            }
+        }
+    }
     if (p.y < 244) {
         if (p.x >= 300 && p.x < 326 && abs(p.y - 208) < 15)
             if (p.x < 309 || p.x >= 317) return Ui(mint);
         if (abs(p.x - 596) < 120) return PrismPreview(p - float2(596, 208), bg, pulse, isRim);
         float a = Caption(p - float2(344, 208), TXT_PAUSED, 34, 220);
-        if (frame.hover == SPACE_HIT && ResumeHit(int(p.x), int(p.y)))
-            bg = Ui(float3(0.07, 0.27, 0.29), 280);
-        float b = Caption(p - float2(852, 208), game[0].safety ? TXT_SAFE_CONTINUE : TXT_CONTINUE, 22, 248, true);
-        return lerp(lerp(bg, Ui(mint), a), Ui(cream), b);
+        uint headerHit = PauseHeaderHit(int(p.x), int(p.y));
+        if (headerHit && frame.hover == headerHit) bg = Ui(float3(0.07, 0.27, 0.29), 280);
+        if (frame.padHints) {
+            bg = lerp(bg, Ui(mint), a);
+            bg = PadButton(p - float2(748, 208), 'A', bg);
+            bg = PadButton(p - float2(892, 208), 'B', bg);
+            bg = lerp(bg, Ui(cream), Caption(p - float2(772, 208), TXT_CONFIRM, 22, 92));
+            return lerp(bg, Ui(cream), Caption(p - float2(916, 208), TXT_YES_EXIT, 22, 78));
+        }
+        bg = lerp(bg, Ui(mint), a);
+        if (!headerHit) return bg;
+        bool confirm = headerHit == CONFIRM_HIT;
+        float2 local = p - float2(confirm ? 755 : 899, 208);
+        float halfWidth = confirm ? 28 : 23;
+        float edge = max(abs(local.x) - halfWidth, abs(local.y) - 15);
+        if (edge < 0) return edge > -1.5 ? Ui(muted) :
+            lerp(Ui(ink), Ui(cream), Caption(local, confirm ? TXT_ENTER : TXT_ESC, 18, halfWidth * 2 - 6, true));
+        return lerp(bg, Ui(cream), Caption(local - float2(halfWidth + 8, 0),
+                    confirm ? TXT_CONFIRM : TXT_YES_EXIT, 21, confirm ? 74 : 64));
     }
     if (p.y < 246 || (abs(p.x - 640) < 1 && p.y < 632 && p.y > 260))
         return Ui(float3(0.14, 0.26, 0.32));
-    if (p.x < 640) {
-        if (p.y < SCENE_Y + 14) return DisplaySlider(p, bg, TXT_SCENE);
-        if (p.y < GLOW_Y + 14) return DisplaySlider(p, bg, TXT_GLOW);
-        if (p.y < GLOW_POWER_Y + 14) return DisplaySlider(p, bg, TXT_GLOW_POWER);
-        if (p.y < SPEED_Y + 14) return PlaySlider(p, bg, 1);
-        if (p.y < VOLUME_Y + 14) return PlaySlider(p, bg, 0);
-        if (p.y < MUSIC_Y + 14) return PlaySlider(p, bg, 2);
-        if (p.y < PREVIEW_Y + 14) return PreviewSlider(p, bg);
-        return PlaySlider(p, bg, p.y < FLOW_Y + 14 ? 3 : 4);
+    if (p.x < 640 && p.y >= SCENE_Y - 36 && p.y < MUSIC_Y + 15) {
+        if (p.y < SCENE_Y + 15) return DisplaySlider(p, bg);
+        if (p.y < SPEED_Y + 15) return PlaySlider(p, bg, 1);
+        return PlaySlider(p, bg, p.y < VOLUME_Y + 15 ? 0 : 2);
     }
     uint hit = KeyHit(int(p.x), int(p.y), true);
-    if (hit == DEFAULTS_HIT) {
-        float2 q = p - float2(DEFAULTS_X, DEFAULTS_Y);
-        bool focus = frame.hover == hit;
-        if (abs(q.x) >= 149 || abs(q.y) >= 16) return Ui(mint * (focus ? 1 : 0.48));
-        float3 fill = Ui(focus ? float3(0.07, 0.27, 0.29) : float3(0.055, 0.14, 0.18));
-        return lerp(fill, Ui(focus ? cream : mint), Caption(q, TXT_DEFAULTS, 21, 280, true));
+    if (hit == DEFAULTS_HIT || hit == EXIT_HIT) {
+        bool quit = hit == EXIT_HIT;
+        float2 q = p - float2(quit ? EXIT_X : DEFAULTS_X, quit ? EXIT_Y : DEFAULTS_Y);
+        bool focus = frame.hover == hit || focusId == hit;
+        float3 tint = quit ? coral : mint;
+        if (abs(q.x) >= 149 || abs(q.y) >= 16) return Ui(tint * (focus ? 1 : 0.48));
+        float3 fill = Ui(focus ? tint * 0.27 : float3(0.055, 0.14, 0.18));
+        return lerp(fill, Ui(focus ? cream : tint), Caption(q, quit ? TXT_EXIT_GAME : TXT_DEFAULTS, 21, 280, true));
     }
     return hit ? KeyControl(p, hit, bg) : bg;
 }
@@ -892,6 +1031,14 @@ float3 PausePanel(float2 p, float3 board, float pulse, inout bool isRim, inout b
 float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout bool isRim, inout bool isFood) {
     if (mode == READY) {
         p.y -= 155;
+        if (frame.padHints) {
+            if (abs(p.x) < 100 && abs(p.y) < 17) {
+                isRim = false;
+                isFood = false;
+                return PadPrompt(p, TXT_START, true, board);
+            }
+            return board;
+        }
         float a = Caption(p - float2(15, 0), TXT_PROMPT, 32, 380, true);
         if (a > 0) {
             isRim = false;
@@ -919,7 +1066,7 @@ float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout 
     if (!panel.a) {
         isRim = false;
         isFood = false;
-        return board * PauseScale();
+        return board * ResultScale();
     }
     isRim = false;
     isFood = false;
@@ -927,6 +1074,8 @@ float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout 
     if (panel.r > 0.5) return Palette(accent * 0.8, whiteNits);
     uint title = mode == LOST ? TXT_LOST : TXT_WON;
     float a = Caption(p + float2(0, 24), title, 54, 370, true);
+    if (frame.padHints)
+        return PadPrompt(p - float2(0, 34), TXT_RETRY, false, lerp(Palette(panel.rgb), Palette(accent, whiteNits), a));
     float b = Caption(p - float2(0, 34), TXT_AGAIN, 22, 370, true);
     return lerp(lerp(Palette(panel.rgb), Palette(accent, whiteNits), a), Ui(cream), b);
 }
@@ -1020,6 +1169,7 @@ float4 DrawGame(float4 position : SV_Position) : SV_Target {
         color = Ui(art);
         if (p.y < origin.y) color = Header(game, p, color);
         else if (p.y >= origin.y + boardSize.y) color = Footer(p, color);
+        if (game[0].mode == PAUSED && frame.pauseView == PAUSE_NORMAL) color *= PauseScale();
     }
     return OutputColor(color, isRim, isFood);
 }

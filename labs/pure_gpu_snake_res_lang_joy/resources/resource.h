@@ -6,3 +6,4 @@
 #define IDR_CANVAS 104
 #define IDR_UI 105
 #define IDR_FONT 106
+#define IDR_GAMEPADS 107

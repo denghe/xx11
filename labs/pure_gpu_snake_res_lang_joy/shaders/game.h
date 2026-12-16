@@ -55,8 +55,10 @@ static const uint SKIN_ID_MASK = 31u << ID_SHIFT;
 inline uint Decay(uint value) { return (value & DECAY_MASK) >> DECAY_SHIFT; }
 // Brightness is logarithmic; music reserves most of its track for quiet levels.
 static const int SLIDER_X = 450, SLIDER_HALF = 144, DEFAULT_MUSIC_VOLUME = 20;
-static const int SCENE_Y = 287, GLOW_Y = 331, GLOW_POWER_Y = 375, SPEED_Y = 419, VOLUME_Y = 463;
-static const int MUSIC_Y = 507, PREVIEW_Y = 551, FLOW_Y = 595, AURA_Y = 639, EFFECT_MAX = 200;
+static const int MENU_TOP = 279, MENU_STEP = 66;
+static const int SCENE_Y = MENU_TOP + 2 * MENU_STEP + 11, SPEED_Y = SCENE_Y + MENU_STEP;
+static const int VOLUME_Y = SPEED_Y + MENU_STEP, MUSIC_Y = VOLUME_Y + MENU_STEP;
+static const int EFFECT_MAX = 200;
 static const int PREVIEW_MIN = 10, PREVIEW_MAX = 100;
 inline uint PreviewLevel(int offset) { return uint(PREVIEW_MIN + offset); }
 // A tenth of baseline speed is one step, including fractional slider settings.
@@ -130,13 +132,16 @@ static const uint STATE_UAV = 0, CELLS_UAV = 1;
 static const uint STATE_SRV = 2, CELLS_SRV = 3;
 
 // Both hit testing and rendering use these logical canvas rectangles.
-static const uint FOOTER_COUNT = 14;
-static const uint KEY_X[FOOTER_COUNT] = {48, 124, 200, 276, 680, 680, 680, 680,
-                                          536, 680, 680, 680, 680, 1128};
-static const uint KEY_WIDTH[FOOTER_COUNT] = {60, 60, 60, 60, 300, 300, 300, 300,
-                                              176, 300, 300, 300, 300, 112};
-static const uint KEY_Y[FOOTER_COUNT] = {737, 737, 737, 737, 256, 300, 344, 388,
-                                          737, 432, 476, 520, 564, 737};
+static const uint FOOTER_COUNT = 13;
+static const uint KEY_X[FOOTER_COUNT] = {48, 124, 200, 276, 300, 872, 680, 600,
+                                          400, 300, 680, 680, 680};
+static const uint KEY_WIDTH[FOOTER_COUNT] = {60, 60, 60, 60, 300, 368, 300, 232,
+                                              160, 300, 300, 300, 300};
+static const uint ROW_TOP = MENU_TOP - 17;
+static const uint KEY_Y[FOOTER_COUNT] = {
+    737, 737, 737, 737, ROW_TOP + MENU_STEP, 737, ROW_TOP + MENU_STEP, 737,
+    737, ROW_TOP, ROW_TOP, ROW_TOP + 2 * MENU_STEP, ROW_TOP + 3 * MENU_STEP
+};
 static const uint LANG_EN = 0, LANG_ZH = 1;
 static const uint FLAG_CN = FOOTER_COUNT + 1, FLAG_US = FOOTER_COUNT + 2;
 static const int CN_X = 387, US_X = 481, FLAG_Y = 61;
@@ -148,17 +153,31 @@ inline uint FlagHit(int x, int y) {
     if (x >= US_X - w && x < US_X + w) return FLAG_US;
     return 0;
 }
-static const uint SPACE_HIT = 9, DEFAULTS_HIT = FOOTER_COUNT + 3;
-static const int DEFAULTS_X = 830, DEFAULTS_Y = 625;
-inline bool DefaultsHit(int x, int y) {
-    return x >= DEFAULTS_X - 150 && x < DEFAULTS_X + 150 && y >= DEFAULTS_Y - 17 && y < DEFAULTS_Y + 17;
+static const uint UNDO_HIT = 6;
+static const uint SHOT_HIT = 8, PRIMARY_HIT = 9, RESET_HIT = 10, DEFAULTS_HIT = FOOTER_COUNT + 3;
+inline bool FooterShortcut(uint hit) { return hit == SHOT_HIT || hit == UNDO_HIT; }
+static const int EXIT_X = 830, EXIT_Y = MENU_TOP + 4 * MENU_STEP;
+static const int DEFAULTS_X = EXIT_X, DEFAULTS_Y = EXIT_Y + MENU_STEP;
+static const uint EXIT_HIT = DEFAULTS_HIT + 1, CANCEL_HIT = EXIT_HIT + 1, ACCEPT_HIT = EXIT_HIT + 2;
+static const int CANCEL_X = 505, ACCEPT_X = 775, CHOICE_Y = 484;
+static const int CHOICE_HALF_W = 116, CHOICE_HALF_H = 29;
+inline uint DialogHit(int x, int y) {
+    if (y < CHOICE_Y - CHOICE_HALF_H || y >= CHOICE_Y + CHOICE_HALF_H) return 0;
+    if (x >= CANCEL_X - CHOICE_HALF_W && x < CANCEL_X + CHOICE_HALF_W) return CANCEL_HIT;
+    if (x >= ACCEPT_X - CHOICE_HALF_W && x < ACCEPT_X + CHOICE_HALF_W) return ACCEPT_HIT;
+    return 0;
 }
-inline bool ResumeHit(int x, int y) {
-    return x >= 724 && x < 980 && y >= 188 && y < 228;
+inline bool MenuButtonHit(int x, int y, int cx, int cy) {
+    return x >= cx - 150 && x < cx + 150 && y >= cy - 17 && y < cy + 17;
+}
+static const uint CONFIRM_HIT = ACCEPT_HIT + 1;
+inline uint PauseHeaderHit(int x, int y) {
+    if (x < 724 || x >= 996 || y < 188 || y >= 228) return 0;
+    return x < 868 ? CONFIRM_HIT : PRIMARY_HIT;
 }
 inline uint KeyHit(int x, int y, bool paused) {
-    if (paused && DefaultsHit(x, y)) return DEFAULTS_HIT;
-    if (paused && ResumeHit(x, y)) return SPACE_HIT;
+    if (paused && MenuButtonHit(x, y, EXIT_X, EXIT_Y)) return EXIT_HIT;
+    if (paused && MenuButtonHit(x, y, DEFAULTS_X, DEFAULTS_Y)) return DEFAULTS_HIT;
     for (uint i = 0; i < FOOTER_COUNT; ++i) {
         int top = int(KEY_Y[i]);
         if (top < int(FOOTER_Y) && !paused) continue;
@@ -200,6 +219,9 @@ struct Frame {
     uint flowPhase; // Microseconds at the effective speed.
     uint previewPhase;
     int previewOffset; // Relative to PREVIEW_MIN, independent of the saved snake.
+    uint padHints;
+    uint dialogAction; // Pending confirmation hit ID or zero.
+    uint menuFocus; // Action hit ID or slider track Y, zero outside pad navigation.
 };
 
 // The first structured view covers just this header.
@@ -247,7 +269,7 @@ struct SoundEvents {
 
 static_assert(MAX_FRAME_MS * SPEED_MAX <= MOVE_PERIOD_MS * 100);
 static_assert(CELL_COUNT - 9 - INITIAL_LENGTH <= SKIN_AGE_MASK);
-static_assert(sizeof(Frame) == 28 * sizeof(uint));
+static_assert(sizeof(Frame) == 31 * sizeof(uint));
 static_assert(sizeof(Game) == (22 + 3 * POPUP_COUNT + SOUND_COLUMNS) * sizeof(uint));
 static_assert(sizeof(GameState) == (22 + 3 * POPUP_COUNT + SOUND_COLUMNS + CELL_COUNT) * sizeof(uint));
 } // namespace snake

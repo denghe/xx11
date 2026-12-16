@@ -52,6 +52,11 @@ float Number(float2 p, uint value) {
     return AsciiAlpha('0' + value / divisor % 10, pos - float2(index * 18, 0), 1 / scale);
 }
 
+float CaptionWidth(uint id, float em) {
+    uint row = LOOKUP_Y + 2 * id + frame.language;
+    return (Lookup(0, row) + 256 * Lookup(1, row)) * (em / 32);
+}
+
 // The origin is the left edge or center of the line at its vertical midpoint.
 float Caption(float2 p, uint id, float em, float maxWidth, bool centered = false) {
     if (abs(p.y) > em * 0.625 || abs(p.x) >= maxWidth || (!centered && p.x < 0)) return 0;
