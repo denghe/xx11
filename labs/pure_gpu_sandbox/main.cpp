@@ -17,7 +17,7 @@ struct Brush {
 } brush;
 
 constexpr UINT sceneId = 100, formatId = 200, passesId = 300, gridId = 1000;
-constexpr UINT stateId = 244, stateCompareId = 18, soaId = 245, sparseId = 246, indirectId = 247, adaptiveId = 248, reactionId = 249, lookupId = 250, classId = 251, thermalId = 252, onceId = 253, twiceId = 254, hybridId = 255, soaCompareId = 19;
+constexpr UINT stateId = 244, stateCompareId = 18, soaId = 245, sparseId = 246, indirectId = 247, adaptiveId = 248, reactionId = 249, lookupId = 250, classId = 251, thermalId = 252, onceId = 253, twiceId = 254, hybridId = 255, uniformId = 256, nibbleId = 257, sharedId = 258, reuseId = 261, maskId = 262, candidateId = 263, groupStateId = 264, localStateId = 265, localTempId = 266, exactTempId = 267, soaCompareId = 19;
 constexpr UINT tableId = 243, tableCompareId = 17, paintId = 600;
 
 // Entry bits 0..6 are density, bit 7 permits lateral flow, and the remaining
@@ -75,6 +75,18 @@ HMENU makeMenu(UINT size, UINT passes) {
     auto format = popup(L"&Storage");
     AppendMenuW(format, MF_STRING, stateId, L"AoS 16-bit ID + state");
     AppendMenuW(format, MF_STRING, soaId, L"SoA separate ID and state");
+    AppendMenuW(format, MF_STRING, sharedId, L"24-bit dense groupshared x2");
+    AppendMenuW(format, MF_STRING, sharedId+1, L"24-bit dense groupshared x4");
+    AppendMenuW(format, MF_STRING, sharedId+2, L"24-bit dense groupshared x8");
+    AppendMenuW(format, MF_STRING, nibbleId, L"Auto tiles: 8-bit ID + 4-bit state + 4-bit temperature");
+    AppendMenuW(format, MF_STRING, groupStateId, L"24-bit auto tiles + uniform skip + group State skip");
+    AppendMenuW(format, MF_STRING, localTempId, L"Local State + equal temperature skip");
+    AppendMenuW(format, MF_STRING, exactTempId, L"Local State + conduction threshold + selective writes");
+    AppendMenuW(format, MF_STRING, localStateId, L"24-bit auto tiles + uniform skip + local State skip");
+    AppendMenuW(format, MF_STRING, candidateId, L"24-bit auto tiles + uniform skip + filtered reaction masks");
+    AppendMenuW(format, MF_STRING, maskId, L"24-bit auto tiles + uniform skip + reaction masks");
+    AppendMenuW(format, MF_STRING, reuseId, L"24-bit auto tiles + uniform skip + single material lookup");
+    AppendMenuW(format, MF_STRING, uniformId, L"Auto tiles + uniform temperature skip");
     AppendMenuW(format, MF_STRING, hybridId, L"Automatic motion / heat / fused tiles");
     AppendMenuW(format, MF_STRING, onceId, L"Split heat: 1 pass/frame");
     AppendMenuW(format, MF_STRING, twiceId, L"Split heat: 2 passes/frame");
@@ -183,7 +195,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM key, LPARAM data) {
 enum class Fluid { None, Water, Oil, Density, Table };
 enum class Layout { Interleaved, Separate, SkipIdle, Indirect, Adaptive };
 
-enum class Chemistry { None, Inert, Enabled, Lookup, Classes, Thermal, SplitHeat, Hybrid };
+enum class Chemistry { None, Inert, Enabled, Lookup, Classes, Thermal, SplitHeat, Hybrid, Uniform, Nibbles, Reuse, Mask, Candidates, GroupState, LocalState, LocalTemp, ExactTemp };
 
 // Reserve singleton classes for the five source IDs in the current rules.
 // All other IDs share density classes, with the highest ranks in class 26.
@@ -218,6 +230,7 @@ ReactionTable defaultReactions() {
 
 // Low bytes hold absolute products. The upper bytes select which
 // endpoints to replace, so a shared class can preserve any original ID.
+using ReactionMasks = std::array<UINT,32>;
 using ClassRules = std::array<UINT, 32*32>;
 ClassRules classRules(ReactionTable const& rules) {
     ClassRules result{};
@@ -237,14 +250,67 @@ ClassRules classRules(ReactionTable const& rules) {
     return result;
 }
 
+constexpr auto reactiveMaterials() {
+    auto table = materialTable;
+    table[248] = 128 | 9;
+    for (UINT id : {249,250,251,252}) table[id] = 127;
+    return table;
+}
+
+// The low two bytes store motion and the XOR correction for a conversion.
+// Bits 16..26 hold the palette and bits 27..31 hold the reaction class.
+auto singleLookupTable(ReactionTable const& rules) {
+    auto table = reactiveMaterials();
+    std::array<UINT,256> corrections{};
+    std::array<bool,256> assigned{};
+    auto product = [&](UINT from, UINT to) {
+        if (from == to) return;
+        UINT correction = (table[from]^table[to]) & 255;
+        if (assigned[from] && corrections[from] != correction)
+            throw std::runtime_error("Single lookup requires one product motion byte per source ID");
+        corrections[from] = correction;
+        assigned[from] = true;
+    };
+    // Include phase changes and ignition as well as contact rules.
+    product(229,251); product(251,229);
+    product(248,252); product(252,248);
+    product(40,250); product(249,250);
+    for (UINT key=0; key<rules.entries.size(); ++key) {
+        UINT delta = rules.entries[key];
+        if (!delta) continue;
+        UINT a = key >> 8, b = key & 255;
+        product(a,a^(delta&255));
+        product(b,b^(delta>>8));
+    }
+    for (UINT id=0; id<256; ++id) {
+        UINT palette = table[id] >> 8;
+        if (palette > 2047) throw std::runtime_error("Single lookup palette overflow");
+        table[id] = (table[id]&255) | (corrections[id]<<8) | (palette<<16) | (reactionClass(id)<<27);
+    }
+    return table;
+}
+
 struct World {
     DX12Compute edit, step, fullStep, selectSchedule;
     DX12Pipeline render;
     DX12Buffer temperature, cells, stateCells, materials, activeList, indirectArgs, changed, fullArgs;
     DX12Compute activeBuild, heatBuild, heatStep;
     DX12Buffer heatList, heatArgs, bothArgs;
-    DX12Compute bothStep;
-    bool hybrid() const { return chemistry == Chemistry::Hybrid; }
+    DX12Compute bothStep, batches[3];
+    DX12Buffer scratch;
+    bool compiled[3]{};
+    UINT batchSize = 1;
+    std::string densePrefix, combinedPrefix;
+    bool dense() const { return chemistry == Chemistry::Thermal && layout == Layout::SkipIdle; }
+    bool nibbles() const { return chemistry == Chemistry::Nibbles; }
+    bool reuse() const { return chemistry == Chemistry::Reuse; }
+    bool filtered() const { return chemistry == Chemistry::Candidates; }
+    bool masked() const { return chemistry == Chemistry::Mask || filtered(); }
+    bool localTemp() const { return chemistry == Chemistry::LocalTemp || chemistry == Chemistry::ExactTemp; }
+    bool lazyState() const { return chemistry == Chemistry::GroupState || chemistry == Chemistry::LocalState || localTemp(); }
+    bool uniformSkip() const { return chemistry == Chemistry::Uniform || reuse() || masked() || lazyState(); }
+    bool countState{};
+    bool hybrid() const { return chemistry == Chemistry::Hybrid || uniformSkip() || nibbles(); }
     UINT heatPhase{}, heatPasses = 1;
     bool verifyAllTiles{};
     bool separateHeat() const { return chemistry == Chemistry::SplitHeat; }
@@ -263,8 +329,9 @@ struct World {
     const Chemistry chemistry;
     bool split() const { return layout != Layout::Interleaved; }
 
-    explicit World(UINT bits, Fluid fluid = Fluid::None, Layout layout = Layout::Interleaved, Chemistry chemistry = Chemistry::None)
+    explicit World(UINT bits, Fluid fluid = Fluid::None, Layout layout = Layout::Interleaved, Chemistry chemistry = Chemistry::None, bool count = false)
         : bits(bits), lanes(layout == Layout::Interleaved ? 32/bits : 4), fluid(fluid), layout(layout), chemistry(chemistry) {
+        countState = count;
         std::string prefix;
         if (bits < 32) {
             UINT packedBits = 32/lanes;
@@ -278,21 +345,24 @@ struct World {
             prefix += "#define MATERIAL_IDS 1\n";
             // Append the matrix to t0 to keep t1 available for active tile indices.
             bool grouped = chemistry == Chemistry::Classes || thermal();
+            if (nibbles()) prefix += "#define NIBBLES 1\n";
             if (thermal()) prefix += "#define THERMAL 1\n";
             bool lookup = grouped || chemistry == Chemistry::Lookup;
-            materials.Init(sizeof(materialTable) + (grouped ? sizeof(ClassRules) : lookup ? 256*256*sizeof(UINT) : 0));
+            materials.Init(sizeof(materialTable) + (masked() ? sizeof(ReactionMasks) : 0) + (grouped ? sizeof(ClassRules) : lookup ? 256*256*sizeof(UINT) : 0));
             auto table = materialTable;
             if (chemistry != Chemistry::None) {
                 prefix += "#define CHEM_TABLE 1\n";
                 if (lookup || chemistry == Chemistry::Enabled) prefix += "#define REACTIONS 1\n";
-                table[248] = 128 | 9;
-                for (UINT id : {249,250,251,252}) table[id] = 127;
+                table = reactiveMaterials();
             }
             if (grouped) {
                 prefix += "#define CLASS_RULES 1\n";
                 for (UINT id = 0; id < 256; ++id) table[id] |= reactionClass(id) << 24;
             }
-            materials.Upload(table.data(), sizeof(table));
+            if (filtered()) prefix += "#define MASK_CANDIDATES 1\n";
+            if (masked()) prefix += "#define MASK_RULES 1\n";
+            else if (reuse()) prefix += "#define REUSE_PROPERTIES 1\n";
+            else materials.Upload(table.data(), sizeof(table));
             if (lookup) {
                 prefix += "#define RULE_TABLE 1\n";
                 uploadReactions(defaultReactions());
@@ -301,13 +371,22 @@ struct World {
         if (fluid == Fluid::Table || fluid == Fluid::Density) prefix += "#define DENSITY 1\n";
         if (fluid == Fluid::Oil) prefix += "#define OIL 1\n";
         if (fluid != Fluid::None) prefix += "#define WATER 1\n";
+        if (lazyState()) prefix += "#define LAZY_STATE 1\n";
+        if (chemistry == Chemistry::GroupState) prefix += "#define GROUP_STATE 1\n";
+        if (countState) prefix += "#define COUNT_STATE 1\n";
+        if (localTemp()) prefix += "#define LOCAL_TEMP 1\n";
+        if (chemistry == Chemistry::ExactTemp) prefix += "#define EXACT_TEMP 1\n";
+        if (dense() || masked() || chemistry == Chemistry::Uniform || localTemp()) densePrefix = prefix;
         if (hybrid()) {
             fullStep.Init(prefix + shader::packedStep);
-            activeBuild.Init(shader::classify);
+            std::string flags = uniformSkip() ? "#define UNIFORM_HEAT 1\n" : "";
+            activeBuild.Init(flags + shader::classify);
+            prefix += flags;
             selectSchedule.Init(std::string("#define BY_TYPE 1\n") + shader::selectSchedule);
             prefix += "#define INDIRECT 1\n#define SPLIT_HEAT 1\n#define BY_TYPE 1\n";
             heatStep.Init(prefix + "#define HEAT_ONLY 1\n#define LIST_SEGMENT 1\n" + shader::packedStep);
-            bothStep.Init(prefix + "#define COMBINED 1\n#define LIST_SEGMENT 2\n" + shader::packedStep);
+            combinedPrefix = prefix + "#define COMBINED 1\n#define LIST_SEGMENT 2\n";
+            bothStep.Init(combinedPrefix + shader::packedStep);
             prefix += "#define LIST_SEGMENT 0\n";
         }
         if (separateHeat()) prefix += "#define SPLIT_HEAT 1\n";
@@ -333,6 +412,27 @@ struct World {
     void uploadReactions(ReactionTable const& rules) {
         if (chemistry == Chemistry::Classes || thermal()) {
             auto matrix = classRules(rules);
+            if (masked()) {
+                ReactionMasks masks{};
+                UINT participants = 0;
+                for (UINT i=0; i<matrix.size(); ++i) {
+                    if (!matrix[i]) continue;
+                    masks[i/32] |= 1u << (i%32);
+                    participants |= (1u << (i/32)) | (1u << (i%32));
+                }
+                auto table = reactiveMaterials();
+                for (UINT id=0; id<256; ++id) {
+                    UINT cls = reactionClass(id);
+                    table[id] |= cls << 24;
+                    if (participants & (1u << cls)) table[id] |= 0x80000000u;
+                }
+                materials.Upload(table.data(),sizeof(table));
+                materials.Upload(masks.data(),sizeof(masks),sizeof(materialTable)+sizeof(matrix));
+            }
+            if (reuse()) {
+                auto table = singleLookupTable(rules);
+                materials.Upload(table.data(),sizeof(table));
+            }
             materials.Upload(matrix.data(), sizeof(matrix), sizeof(materialTable));
         } else {
             materials.Upload(rules.entries.data(), UINT(rules.entries.size()*sizeof(UINT)), sizeof(materialTable));
@@ -346,6 +446,7 @@ struct World {
         if (split()) render.SetBuffer(2, {});
         if (thermal()) render.SetBuffer(3, {});
         temperature = {};
+        scratch = {};
         stateCells = {};
         heatList = {}; heatArgs = {}; bothArgs = {};
         activeList = {}; indirectArgs = {}; changed = {}; fullArgs = {};
@@ -356,7 +457,7 @@ struct World {
         if (size == n) return;
         release();
         n = size;
-        if (thermal()) {
+        if (thermal() && !nibbles()) {
             temperature.Init(n*n, true);
             render.SetBuffer(3, temperature);
         }
@@ -366,7 +467,7 @@ struct World {
             cols = (n/4+31)/32;
             rows = (n+63)/64;
             activeList.Init(cols*rows*(hybrid() ? 12 : 4), true);
-            changed.Init(cols*rows*((separateHeat() || hybrid()) ? 16 : 8), true);
+            changed.Init(cols*rows*(uniformSkip() ? 24 : (separateHeat() || hybrid()) ? 16 : 8) + (countState ? 8 : 0), true);
             if (hybrid()) {
                 heatArgs.Init(12,true);
                 bothArgs.Init(12,true);
@@ -375,7 +476,7 @@ struct World {
                 heatList.Init(cols*rows*4, true);
                 heatArgs.Init(12, true);
             }
-            indirectArgs.Init(12, true);
+            indirectArgs.Init(uniformSkip() ? 16 : 12, true);
             if (layout == Layout::Adaptive) fullArgs.Init(16, true);
         }
         render.SetBuffer(0, cells);
@@ -386,7 +487,7 @@ struct World {
         if (mode) {
             phase = heatPhase = 0;
             if (heatList || hybrid()) {
-                std::vector<UINT> zero(cols*rows*4);
+                std::vector<UINT> zero(cols*rows*(uniformSkip() ? 6 : 4) + (countState ? 2 : 0));
                 changed.Upload(zero.data(), UINT(zero.size()*sizeof(UINT)));
             }
             forceWake = 4;
@@ -409,7 +510,8 @@ struct World {
         struct Params { UINT size, mode, radius, material; int x, y; UINT seed, wakePhase, heatBrush, heatPhase; };
         Params p{n, mode, UINT(r), material, tool.x*int(n)/width, tool.y*int(n)/width, seed, phase, tool.buttons == MK_LBUTTON ? heatBrush : 0, hybrid() ? phase : heatPhase};
         UINT groups = ((mode ? n : 2*r+1) + 15)/16;
-        if (thermal() && tiled()) edit.Dispatch(std::min(groups, (n/4+15)/16), groups, {}, {cells, stateCells, temperature, changed}, &p, sizeof(p));
+        if (nibbles()) edit.Dispatch(std::min(groups, (n/4+15)/16), groups, {}, {cells, stateCells, changed}, &p, sizeof(p));
+        else if (thermal() && tiled()) edit.Dispatch(std::min(groups, (n/4+15)/16), groups, {}, {cells, stateCells, temperature, changed}, &p, sizeof(p));
         else if (thermal()) edit.Dispatch(std::min(groups, (n/4+15)/16), groups, {}, {cells, stateCells, temperature}, &p, sizeof(p));
         else if (tiled()) edit.Dispatch(std::min(groups, (n/4+15)/16), groups, {}, {cells, stateCells, changed}, &p, sizeof(p));
         else if (split()) edit.Dispatch(std::min(groups, (n/4+15)/16), groups, {}, {cells, stateCells}, &p, sizeof(p));
@@ -427,7 +529,9 @@ struct World {
 
     void classifyStep() {
         UINT args[]{0,2,1};
-        for (auto buffer : {&indirectArgs,&heatArgs,&bothArgs}) buffer->Upload(args,sizeof(args));
+        UINT motion[]{0,2,1,0};
+        indirectArgs.Upload(motion,uniformSkip() ? sizeof(motion) : sizeof(args));
+        for (auto buffer : {&heatArgs,&bothArgs}) buffer->Upload(args,sizeof(args));
         UINT build[]{cols,rows,phase,forceWake};
         if (forceWake) --forceWake;
         activeBuild.Dispatch((cols*rows+63)/64,1,{changed,fullArgs},
@@ -435,9 +539,12 @@ struct World {
         UINT select[]{cols,rows,phase,n/32};
         selectSchedule.Dispatch(1,1,{}, {bothArgs,fullArgs},select,sizeof(select));
         UINT params[]{n,phase,phase+1,cols*rows*2};
-        fullStep.DispatchIndirect(fullArgs,{materials},{cells,stateCells,temperature},params,sizeof(params));
+        if (countState) fullStep.DispatchIndirect(fullArgs,{materials},{cells,stateCells,temperature,changed},params,sizeof(params));
+        else if (nibbles()) fullStep.DispatchIndirect(fullArgs,{materials},{cells,stateCells},params,sizeof(params));
+        else fullStep.DispatchIndirect(fullArgs,{materials},{cells,stateCells,temperature},params,sizeof(params));
         auto dispatch = [&](DX12Compute& kernel, DX12Buffer const& counts) {
-            kernel.DispatchIndirect(counts,{materials,activeList},{cells,stateCells,temperature,changed},params,sizeof(params));
+            if (nibbles()) kernel.DispatchIndirect(counts,{materials,activeList},{cells,stateCells,changed},params,sizeof(params));
+            else kernel.DispatchIndirect(counts,{materials,activeList},{cells,stateCells,temperature,changed},params,sizeof(params));
         };
         dispatch(step,indirectArgs);
         dispatch(heatStep,heatArgs);
@@ -445,7 +552,37 @@ struct World {
         ++phase;
     }
 
+    // Alternate three SoA planes with a single planar scratch UAV. Each dispatch
+    // reads an immutable snapshot, including halos owned by neighboring groups.
+    void simulateBatch(UINT passes) {
+        UINT index = batchSize == 2 ? 0 : batchSize == 4 ? 1 : 2;
+        auto& kernel = batches[index];
+        if (!scratch) scratch.Init(3*n*n,true);
+        if (!compiled[index]) {
+            kernel.Init(densePrefix + std::format("#define BATCH {}\n", batchSize) + shader::packedStep);
+            compiled[index] = true;
+        }
+        UINT reverse = 0;
+        while (passes >= batchSize) {
+            UINT args[]{n,phase,reverse,0};
+            kernel.Dispatch((n/4+31)/32,n/32,{materials},{cells,stateCells,temperature,scratch},args,sizeof(args));
+            reverse ^= 1;
+            phase += batchSize;
+            passes -= batchSize;
+        }
+        if (reverse) {
+            cells.CopyFrom(scratch,n*n);
+            stateCells.CopyFrom(scratch,n*n,0,n*n);
+            temperature.CopyFrom(scratch,n*n,0,2*n*n);
+        }
+        if (passes) simulate(passes);
+    }
+
     void simulate(UINT passes) {
+        if (batchSize > 1 && n >= 128 && passes >= batchSize) {
+            simulateBatch(passes);
+            return;
+        }
         for (UINT i = 0; i < passes; ++i) {
             if (hybrid()) { classifyStep(); continue; }
             UINT params[]{n, phase++, heatPhase, cols*rows*2};
@@ -520,7 +657,7 @@ struct World {
             };
             unpack(cells, 0);
             if (split()) unpack(stateCells, 8);
-            if (thermal()) unpack(temperature, 16);
+            if (temperature) unpack(temperature, 16);
         }
         return result;
     }
@@ -781,6 +918,281 @@ void simulateReference(std::vector<UINT>& expected, UINT n, UINT passes) {
             }
         }
     }
+}
+
+void verifyNibbles(World& compact, World& uniform) {
+    constexpr UINT n = 512, span = n/4;
+    for (auto w : {&compact,&uniform}) w->resize(n);
+    if (compact.temperature) throw std::runtime_error("Unexpected third cell plane");
+    for (UINT scene : {11,15,16,18}) {
+        for (auto w : {&compact,&uniform}) w->paint(scene,27);
+        auto check = [&] {
+            auto raw = compact.snapshot(), ref = uniform.snapshot();
+            for (UINT i = 0; i < raw.size(); ++i) {
+                UINT id = ref[i]&255, t = ((ref[i]>>16)+8)/17;
+                UINT state = id == 250 ? 15 : (ref[i]>>12)&15;
+                if (raw[i] != (id | (state<<8) | (t<<12)))
+                    throw std::runtime_error("ID or nibble mismatch");
+            }
+        };
+        check();
+        if (scene == 15) {
+            for (UINT steps : {5,32,96}) {
+                for (auto w : {&compact,&uniform}) w->simulate(steps);
+                check();
+            }
+        }
+    }
+    compact.paint(3);
+    std::vector<UINT> ids(n*span,0xffffffffu), aux(n*span);
+    auto set = [&](UINT x, UINT y, UINT id, UINT temp, UINT state = 0) {
+        UINT i = y*span+x%span, shift = 8*(x/span), keep = ~(255u<<shift);
+        ids[i] = (ids[i]&keep) | (id<<shift);
+        aux[i] = (aux[i]&keep) | ((state | temp<<4)<<shift);
+    };
+    set(10,10,252,12);
+    set(12,10,248,11);
+    set(14,10,229,6);
+    set(16,10,251,5);
+    set(18,10,40,8);
+    set(20,10,249,9);
+    set(22,10,204,10,13);
+    set(22,11,0,2);
+    set(127,63,252,9,7);
+    set(128,63,252,1,8);
+    set(128,64,252,1,9);
+    compact.cells.Upload(ids.data(),UINT(ids.size()*4));
+    compact.stateCells.Upload(aux.data(),UINT(aux.size()*4));
+    compact.simulate(1);
+    auto cells = compact.snapshot();
+    auto expect = [&](UINT x, UINT y, UINT id, UINT t, UINT state = 0) {
+        if (cells[y*n+x] != (id | state<<8 | t<<12))
+            throw std::runtime_error(std::format("Bad packed cell at {},{} got {}",x,y,cells[y*n+x]));
+    };
+    expect(10,10,248,12);
+    expect(12,10,252,11);
+    expect(14,10,251,6);
+    expect(16,10,229,5);
+    expect(18,10,250,15,15);
+    expect(20,10,250,15,15);
+    expect(22,10,0,4);
+    expect(22,11,204,8,13);
+    compact.simulate(1);
+    cells = compact.snapshot();
+    expect(127,63,252,7,7);
+    expect(128,63,252,2,8);
+    expect(128,64,252,2,9);
+    compact.simulate(61);
+    cells = compact.snapshot();
+    expect(18,10,250,15);
+    compact.simulate(1);
+    cells = compact.snapshot();
+    expect(18,10,0,15);
+    compact.paint(18);
+    compact.simulate(40);
+    compact.heatBrush = 1;
+    compact.paint(0,0,Brush{200,600,18,MK_LBUTTON});
+    compact.heatBrush = 0;
+    compact.simulate(12);
+    cells = compact.snapshot();
+    expect(128,384,248,14);
+    compact.release();
+    uniform.release();
+    puts("PASS packed seeds, motion parity, phase changes, ignition, expiry, heat brush and packed seams");
+}
+
+void verifyLazyState(World& full, World& group, World& local) {
+    constexpr UINT n=1024;
+    auto worlds = {&full,&group,&local};
+    for (auto w : worlds) w->resize(n);
+    auto compare = [&] {
+        auto ref = full.snapshot();
+        for (auto w : {&group,&local}) {
+            auto got = w->snapshot();
+            for (UINT i=0; i<ref.size(); ++i) {
+                // Non-fire state is intentionally unspecified and never rendered.
+                UINT mask = (ref[i]&255)==250 ? 0xffffffu : 0xff00ffu;
+                if ((ref[i]^got[i])&mask)
+                    throw std::runtime_error(std::format("Lazy state mismatch at {} phase {}",i,w->phase));
+            }
+        }
+    };
+    for (UINT scene : {15,11,16,14,18}) {
+        for (auto w : worlds) w->paint(scene,27);
+        for (UINT steps : {1,3,1,4,24,32,64}) {
+            for (auto w : worlds) w->simulate(steps);
+            compare();
+        }
+    }
+    // A moving fire-free field must leave even nonuniform stale bytes untouched.
+    std::vector<UINT> poison(n*n/4), result(poison.size());
+    for (UINT i=0; i<poison.size(); ++i) poison[i] = i*0x9e3779b9u;
+    for (auto w : {&group,&local}) {
+        w->paint(15,27);
+        w->stateCells.Upload(poison.data(),n*n);
+        w->simulate(16);
+        w->stateCells.Read(result.data(),n*n);
+        if (result != poison) throw std::runtime_error("Unnecessary state writes");
+    }
+    // Cross a packed strip seam and a 64-row tile boundary with oil and heat.
+    for (auto w : worlds) {
+        w->paint(3);
+        w->simulate(8);
+        w->brushMaterial = 40;
+        w->paint(0,0,Brush{200,200,16,MK_LBUTTON});
+        if (w->lazyState()) w->stateCells.Upload(poison.data(),n*n);
+        w->heatBrush = 1;
+        w->paint(0,0,Brush{200,200,12,MK_LBUTTON});
+        w->heatBrush = 0;
+        w->brushMaterial = materialId(153);
+        w->simulate(1);
+    }
+    compare();
+    auto hot = full.snapshot();
+    if (std::ranges::none_of(hot,[](UINT v){return (v&255)==250;}))
+        throw std::runtime_error("Heat brush produced no fire");
+    for (UINT steps : {1,3,59,1,32}) {
+        for (auto w : worlds) w->simulate(steps);
+        compare();
+    }
+    for (auto w : worlds) w->release();
+    puts("PASS lazy state ID, temperature, untouched idle state, fire lifetime, ignition and seams");
+}
+
+// Count logical state accesses in a separate replay with instrumented kernels.
+void measureStateCoverage(UINT n) {
+    for (auto chem : {Chemistry::Uniform,Chemistry::GroupState,Chemistry::LocalState}) {
+        World w(16,Fluid::Table,Layout::Adaptive,chem,true);
+        w.resize(n);
+        for (UINT scene : {15,11,16}) {
+            w.paint(scene,16*7919);
+            if (scene!=11) w.frame(8);
+            UINT counts[2]{}, offset = w.cols*w.rows*24;
+            w.changed.Upload(counts,sizeof(counts),offset);
+            for (UINT f=0; f<16; ++f) {
+                w.frame(8);
+                DX12Submit();
+            }
+            w.changed.Read(counts,sizeof(counts),offset);
+            double groups = 128.0*w.cols*(n/32);
+            double blocks = 128.0*(n/8)*(n/2-0.5);
+            if (counts[0]>groups || counts[1]>blocks || (scene==15 && w.lazyState() && counts[1]))
+                throw std::runtime_error("Invalid state coverage");
+            printf("coverage %u %s groups=%.5f blocks=%.5f\n",scene,
+                chem==Chemistry::Uniform ? "uniform" : chem==Chemistry::GroupState ? "group" : "local",
+                counts[0]*100.0/groups,counts[1]*100.0/blocks);
+        }
+    }
+}
+
+void verifyLocalHeat(World& control, World& equal, World& exact) {
+    constexpr UINT n=512, span=n/4;
+    std::vector<UINT> ids(n*span,0xffffffffu), temps(n*span,0x18181818u);
+    // Each strip has a different uniform temperature. Phase changes and
+    // ignition must still run, even inside a locally isothermal footprint.
+    for (UINT y : {2,3}) for (UINT x : {2,3}) {
+        ids[y*span+x] = 229u | (251u<<8) | (252u<<16) | (40u<<24);
+        temps[y*span+x] = 125u | (24u<<8) | (240u<<16) | (160u<<24);
+    }
+    ids[4*span+4] = 0xccccccccu;
+    ids[5*span+4] = 0;
+    temps[4*span+4] = 0x19191919u;
+    // Differences 3 and 4 exercise opposite sides of integer conduction.
+    ids[6*span+6] = ids[6*span+7] = 0xfcfcfcfcu;
+    temps[6*span+6] = 0x1b1c1b1cu;
+    auto worlds = {&control,&equal,&exact};
+    for (auto w : worlds) {
+        w->resize(n);
+        w->paint(3);
+        w->cells.Upload(ids.data(),n*n);
+        w->temperature.Upload(temps.data(),n*n);
+        w->simulate(1);
+        auto result=w->snapshot();
+        if ((result[2*n+2]&255)!=251 || (result[2*n+2+span]&255)!=229 ||
+            (result[2*n+2+2*span]&255)!=248 || (result[2*n+2+3*span]&255)!=250 ||
+            result[2*n+2+3*span]>>16 != 255 || result[5*n+4]>>16 != 25 ||
+            result[6*n+6]>>16 != 27 || result[6*n+6+span]>>16 != 27 ||
+            result[6*n+7]>>16 != 25 || result[6*n+7+span]>>16 != 24)
+            throw std::runtime_error("Local heat conversion or advection mismatch");
+    }
+    for (UINT steps : {0,1,2,4,64}) {
+        for (auto w : worlds) w->simulate(steps);
+        auto ref = control.snapshot();
+        if (ref!=equal.snapshot() || ref!=exact.snapshot()) throw std::runtime_error("Local heat parity failure");
+    }
+    for (auto w : worlds) w->release();
+    puts("PASS local heat isothermal conversions, ignition, one-unit transport and parity");
+}
+
+// Count logical work in an untimed dense replay. Timed variants do not
+// include counters, reductions or the extra UAV.
+void measureLocalHeat(World& w, UINT n) {
+    DX12Compute probe;
+    probe.Init(w.densePrefix+"#define COUNT_TEMP 1\n"+shader::packedStep);
+    DX12Buffer counts;
+    counts.Init(12,true);
+    w.resize(n);
+    w.bandPercent=100;
+    for (UINT scene : {11,16}) {
+        w.paint(scene,16*7919);
+        if (scene==16) w.frame(8);
+        UINT totals[3]{};
+        counts.Upload(totals,sizeof(totals));
+        for (UINT i=0; i<128; ++i) {
+            UINT params[]{n,w.phase,w.phase+1,0};
+            probe.Dispatch((n/4+31)/32,n/32,{w.materials},{w.cells,w.stateCells,w.temperature,counts},params,sizeof(params));
+            ++w.phase;
+            if (i%8==7) DX12Submit();
+        }
+        counts.Read(totals,sizeof(totals));
+        double blocks=128.0*(n/8)*(n/2-0.5);
+        if (totals[0]>blocks || totals[1]>blocks || totals[2]>totals[1])
+            throw std::runtime_error("Invalid local heat counters");
+        printf("thermal %u %s conduction=%.4f baselineStores=%.4f stores=%.4f\n",scene,
+            w.chemistry==Chemistry::LocalTemp ? "equal" : "exact",
+            totals[0]*100.0/blocks,totals[1]*100.0/blocks,totals[2]*100.0/blocks);
+    }
+    w.release();
+}
+
+void verifyUniform(World& uniform, World& hybrid) {
+    constexpr UINT n = 1024;
+    for (auto w : {&uniform,&hybrid}) w->resize(n);
+    for (UINT scene : {15,11,16,18,14,3}) {
+        for (auto w : {&uniform,&hybrid}) w->paint(scene,27);
+        for (UINT steps : {4,1,4,24,36,64}) {
+            for (auto w : {&uniform,&hybrid}) w->simulate(steps);
+            if (uniform.snapshot() != hybrid.snapshot())
+                throw std::runtime_error(std::format("Uniform mismatch scene {} phase {}",scene,uniform.phase));
+            if (scene == 15 && uniform.phase == 5) {
+                UINT skipped;
+                uniform.indirectArgs.Read(&skipped,4,12);
+                if (!skipped) throw std::runtime_error("No uniform motion tiles skipped");
+                for (auto w : {&uniform,&hybrid}) {
+                    w->heatBrush = 1;
+                    w->paint(0,0,Brush{200,200,18,MK_LBUTTON});
+                    w->heatBrush = 2;
+                    w->paint(0,0,Brush{401,398,8,MK_LBUTTON});
+                    w->heatBrush = 0;
+                }
+            }
+        }
+    }
+    // A one-unit jump cannot conduct, but swaps must carry it across tile edges.
+    std::vector<UINT> temperatures(n*n/4);
+    for (UINT i = 0; i < temperatures.size(); ++i)
+        temperatures[i] = (((i%256)/32 + (i/256)/64)&1) ? 0x19191919u : 0x18181818u;
+    for (auto w : {&uniform,&hybrid}) {
+        w->paint(15,27);
+        w->temperature.Upload(temperatures.data(),UINT(temperatures.size()*4));
+    }
+    for (UINT steps : {4,1,3,24,64}) {
+        for (auto w : {&uniform,&hybrid}) w->simulate(steps);
+        if (uniform.snapshot() != hybrid.snapshot()) throw std::runtime_error("Uniform boundary mismatch");
+    }
+    uniform.release();
+    hybrid.release();
+    puts("PASS uniform motion skip, brush invalidation, one-unit seams and three-plane hybrid parity");
 }
 
 void verifyHybrid(World& hybrid, World& fused) {
@@ -1152,9 +1564,40 @@ void verifyIds(World& ids, World& generic) {
     puts("PASS ID vs 4+4 parity, all 256 IDs, scalar movement and conservation");
 }
 
+// Replay the dense random-ID workload separately so no atomics enter timings.
+UINT64 countRuleReads(World& world) {
+    constexpr UINT steps = 16*8;
+    std::array<UINT,2*steps> counts{};
+    DX12Buffer hits;
+    hits.Init(sizeof(counts),true);
+    hits.Upload(counts.data(),sizeof(counts));
+    DX12Compute probe;
+    probe.Init(world.densePrefix + "#define COUNT_RULES 1\n" + shader::packedStep);
+    world.paint(11,16*7919);
+    UINT n = world.n;
+    UINT64 total = 0, reads = 0;
+    for (UINT phase=0; phase<steps; ++phase) {
+        UINT params[]{n,phase,phase+1,steps};
+        probe.Dispatch((n/4+31)/32,n/32,{world.materials},
+            {world.cells,world.stateCells,world.temperature,hits},params,sizeof(params));
+        total += UINT64(n)*2*(n/2-(phase&1));
+        if (phase%8==7) DX12Submit();
+    }
+    hits.Read(counts.data(),sizeof(counts));
+    UINT64 maskChecks = world.filtered() ? 0 : total;
+    for (UINT i=0; i<steps; ++i) {
+        reads += counts[i];
+        maskChecks += counts[i+steps];
+    }
+    if (reads > maskChecks || maskChecks > total) throw std::runtime_error("Invalid reaction counters");
+    printf("Dense replay %s: %llu pairs, %llu mask checks, %llu rule lookups (%.6f%%)\n",
+        world.lazyState() ? (world.chemistry == Chemistry::GroupState ? "group" : "local") : world.filtered() ? "filter" : "masked",total,maskChecks,reads,100.0*reads/total);
+    return reads;
+}
+
 struct Stats { double sim, total, p95; };
 
-Stats benchmark(World& world, UINT size, UINT passes, HWND window = nullptr, UINT scene = 2, bool strokes = false, bool globalWake = false, bool burst = false) {
+Stats benchmark(World& world, UINT size, UINT passes, HWND window = nullptr, UINT scene = 2, bool strokes = false, bool globalWake = false, bool burst = false, const char* label = nullptr) {
     constexpr UINT frames = 120, warmup = 16;
     DX12Timestamps timer;
     timer.Init(3*frames);
@@ -1203,16 +1646,163 @@ Stats benchmark(World& world, UINT size, UINT passes, HWND window = nullptr, UIN
     std::sort(total.begin(), total.end());
     auto median = [](auto const& v) { return (v[frames/2-1]+v[frames/2])*0.5; };
     printf("%-7s %4u %5u %10u %7.2f %8.3f %8.3f %8.3f %8.3f\n",
-        world.hybrid() ? "hybrid" : world.separateHeat() ? (world.heatPasses == 1 ? "split1" : "split2") : world.thermal() ? "heat" : world.chemistry == Chemistry::Classes ? "class32" : world.chemistry == Chemistry::Lookup ? "lookup" : world.chemistry == Chemistry::Enabled ? "react" : world.chemistry == Chemistry::Inert ? "inert" :
+        label ? label : world.dense() ? (world.batchSize == 8 ? "shared8" : world.batchSize == 4 ? "shared4" : world.batchSize == 2 ? "shared2" : "dense") :
+        world.localTemp() ? (world.chemistry == Chemistry::LocalTemp ? "equal" : "exact") :
+        world.lazyState() ? (world.chemistry == Chemistry::GroupState ? "group" : "local") : world.filtered() ? "filter" : world.masked() ? "masked" : world.reuse() ? "reuse" : world.nibbles() ? "packed" : world.uniformSkip() ? "uniform" : world.hybrid() ? "hybrid" : world.separateHeat() ? (world.heatPasses == 1 ? "split1" : "split2") : world.thermal() ? "heat" : world.chemistry == Chemistry::Classes ? "class32" : world.chemistry == Chemistry::Lookup ? "lookup" : world.chemistry == Chemistry::Enabled ? "react" : world.chemistry == Chemistry::Inert ? "inert" :
         world.layout == Layout::Adaptive ? "auto" : world.layout == Layout::Indirect ? "active" : world.layout == Layout::SkipIdle ? "skip" : world.split() ? "soa" :
         world.bits == 16 ? "aos" : world.fluid == Fluid::Table ? (scene == 11 ? "id256" : "id14") :
         world.fluid == Fluid::Density ? (scene == 9 ? "rank14" : "rank3") :
         scene == 7 ? "oil" : world.fluid == Fluid::Oil ? "oilOn" :
-        scene == 5 ? "mixed" : world.fluid == Fluid::Water ? "enabled" : "sand", world.thermal() ? 24u : world.bits, size, (size-2)*(size-2)/2,
-        size*size*(world.thermal() ? 3 : world.bits/8)/1048576.0, median(sim), median(draw), median(total), total[frames*95/100-1]);
+        scene == 5 ? "mixed" : world.fluid == Fluid::Water ? "enabled" : "sand", world.temperature ? 24u : world.bits, size, (size-2)*(size-2)/2,
+        size*size*(world.scratch ? 6 : world.temperature ? 3 : world.bits/8)/1048576.0, median(sim), median(draw), median(total), total[frames*95/100-1]);
     fflush(stdout);
     return {median(sim), median(total), total[frames*95/100-1]};
 }
+// Only the two fused kernels change. The classifier, motion-only and heat-only
+// dispatches remain the original uniform-skip implementation.
+struct Component {
+    const char* label;
+    const char* omit;
+    DX12Compute dense, tiled;
+    void select(World& w) const {
+        w.fullStep = dense;
+        w.bothStep = tiled;
+    }
+};
+using Components = std::array<Component,6>;
+
+void verifyComponents(World& w, Components& variants) {
+    constexpr UINT n = 128, span = n/4;
+    w.resize(n);
+    std::vector<UINT> ids(n*span,0xffffffffu), heat(n*span), state(n*span);
+    // Independent aligned blocks surrounded by walls in each packed strip.
+    auto cell = [&](UINT x, UINT id, UINT t, UINT s=0, UINT y=2) {
+        ids[y*span+x] = id*0x01010101u;
+        heat[y*span+x] = t*0x01010101u;
+        state[y*span+x] = s*0x01010101u;
+    };
+    cell(2,252,100); cell(3,252,0);
+    cell(4,229,120);
+    cell(6,229,24); cell(7,248,240);
+    cell(8,250,255,2);
+    cell(10,204,24,77); cell(10,0,24,0,3);
+    for (UINT k=0; k<variants.size(); ++k) {
+        auto& v = variants[k];
+        v.select(w);
+        std::vector<UINT> reference;
+        for (bool tiled : {false,true}) {
+            w.paint(3);
+            w.cells.Upload(ids.data(),n*n);
+            w.temperature.Upload(heat.data(),n*n);
+            w.stateCells.Upload(state.data(),n*n);
+            UINT params[]{n,0,1,w.cols*w.rows*2};
+            if (tiled) w.simulate(1);
+            else v.dense.Dispatch(1,n/32,{w.materials},{w.cells,w.stateCells,w.temperature},params,sizeof(params));
+            auto result = w.snapshot();
+            auto at = [&](UINT x) { return result[2*n+x]; };
+            if ((tiled && result != reference) || (at(2)>>16) != (k==1 ? 100u : 75u)
+                || (at(4)&255) != (k==2 ? 229u : 251u) || (at(6)&255) != (k==3 ? 229u : 251u)
+                || ((at(8)>>8)&255) != (k==4 ? 2u : 1u) || (at(10)&255) != (k==5 ? 204u : 0u))
+                throw std::runtime_error(std::format("Component check failed for {} tiled={}",v.label,tiled));
+            reference = std::move(result);
+        }
+    }
+    variants[0].select(w);
+    w.release();
+    puts("PASS five isolated switches and dense vs fused tile parity");
+}
+
+// Replay each dense step on identical inputs. Only the unmodified automatic
+// world advances. Copies and the reference step stay outside each timer pair.
+void replayComponents(World& w, Components& variants, UINT scene, UINT order) {
+    constexpr UINT warmup = 12, samples = 120, count = 6;
+    UINT n = w.n;
+    DX12Buffer ids,state,heat;
+    for (auto b : {&ids,&state,&heat}) b->Init(n*n,true);
+    DX12Timestamps timer;
+    timer.Init(samples*count*2);
+    variants[0].select(w);
+    for (UINT i=0; i<warmup+samples; ++i) {
+        if (i==0 || i==warmup) {
+            w.paint(scene,i ? 16*7919 : 0);
+            if (scene==16) w.frame(8);
+        }
+        UINT params[]{n,w.phase,w.phase+1,w.cols*w.rows*2};
+        for (UINT j=0; j<count; ++j) {
+            UINT k = (i+j+order)%count;
+            ids.CopyFrom(w.cells,n*n);
+            state.CopyFrom(w.stateCells,n*n);
+            heat.CopyFrom(w.temperature,n*n);
+            UINT slot = ((i>=warmup ? i-warmup : 0)*count+k)*2;
+            if (i>=warmup) timer.Write(slot);
+            variants[k].dense.Dispatch((n/4+31)/32,n/32,{w.materials},{ids,state,heat},params,sizeof(params));
+            if (i>=warmup) timer.Write(slot+1);
+        }
+        w.simulate(1);
+        DX12Submit();
+    }
+    timer.Resolve();
+    DX12WaitIdle();
+    std::array<UINT64,samples*count*2> ticks{};
+    if (!timer.TryRead(ticks.data())) throw std::runtime_error("Missing component timestamps");
+    for (UINT k=0; k<count; ++k) {
+        std::array<double,samples> times{};
+        for (UINT i=0; i<samples; ++i) {
+            UINT slot = (i*count+k)*2;
+            times[i] = (ticks[slot+1]-ticks[slot])*1000.0/timer.Frequency();
+        }
+        std::sort(times.begin(),times.end());
+        printf("replay %s stepP50=%.6f stepP95=%.6f\n",variants[k].label,
+            (times[samples/2-1]+times[samples/2])*0.5,times[samples*95/100-1]);
+    }
+}
+
+void benchmarkComponents(World& w, UINT n, UINT order) {
+    Components variants{{
+        {"full","",w.fullStep,w.bothStep},
+        {"noCond","OMIT_CONDUCTION",{},{}},
+        {"noPhase","OMIT_PHASE",{},{}},
+        {"noPair","OMIT_CONTACT",{},{}},
+        {"noState","OMIT_STATE",{},{}},
+        {"noSwap","OMIT_EXCHANGE",{},{}}
+    }};
+    for (auto& v : variants) {
+        if (!*v.omit) continue;
+        auto flag = std::format("#define {} 1\n",v.omit);
+        v.dense.Init(w.densePrefix+flag+shader::packedStep);
+        v.tiled.Init(w.combinedPrefix+flag+shader::packedStep);
+    }
+    verifyComponents(w,variants);
+    w.resize(n);
+    w.bandPercent = 100;
+    for (UINT scene : {11,16}) {
+        printf("scene=%u band=100\n",scene);
+        replayComponents(w,variants,scene,order);
+        for (UINT j=0; j<variants.size(); ++j) {
+            auto& v = variants[(j+order+(scene==16 ? 3 : 0))%variants.size()];
+            v.select(w);
+            benchmark(w,n,8,nullptr,scene,false,false,false,v.label);
+            w.paint(scene,16*7919);
+            if (scene==16) w.frame(8);
+            DX12Buffer trace;
+            trace.Init(128*8);
+            for (UINT i=0; i<128; ++i) {
+                w.simulate(1);
+                trace.CopyFrom(w.bothArgs,4,i*8);
+                trace.CopyFrom(w.fullArgs,4,i*8+4);
+                if (i%8==7) DX12Submit();
+            }
+            std::array<UINT,128*2> counts{};
+            trace.Read(counts.data(),sizeof(counts));
+            double fused=0;
+            for (UINT i=0; i<128; ++i) fused += counts[i*2+1] ? w.cols*w.rows : counts[i*2];
+            printf("fused=%.3f%%\n",fused*100/(128*w.cols*w.rows));
+        }
+    }
+    variants[0].select(w);
+    w.release();
+}
+
 }
 
 namespace {
@@ -1294,7 +1884,7 @@ std::wstring compareLayouts(HWND window, World& aos, World& soa, World& skip, UI
     return summary;
 }
 
-void interactive(HWND window, World& packed, World& baseline, World& wet, World& oily, World& generic, World& ids, World& state, World& soa, World& skip, World& indirect, World& adaptive, World& reactions, World& lookup, World& grouped, World& heat, World& splitHeat, World& hybrid, UINT bits, UINT size, UINT passes, UINT limit, bool smoke) {
+void interactive(HWND window, World& packed, World& baseline, World& wet, World& oily, World& generic, World& ids, World& state, World& soa, World& skip, World& indirect, World& adaptive, World& reactions, World& lookup, World& grouped, World& heat, World& splitHeat, World& hybrid, World& uniform, World& compact, World& shared, World& reuse, World& masked, World& filtered, World& groupState, World& localState, World& localTemp, World& exactTemp, UINT bits, UINT size, UINT passes, UINT limit, bool smoke) {
     if (!bits) bits = 16;
     UINT storage = bits == 16 ? stateId : formatId+bits;
     UINT scene = storage == stateId ? 10 : 1, age = 0;
@@ -1308,7 +1898,7 @@ void interactive(HWND window, World& packed, World& baseline, World& wet, World&
     using Clock = std::chrono::steady_clock;
     auto start = Clock::now();
     UINT count = 0;
-    constexpr UINT script[]{gridId+512, formatId+32, sceneId+2, passesId+8, compareId, formatId+8, sceneId+5, waterCompareId, sceneId+7, oilCompareId, brushId+11, sceneId+9, densityCompareId, paintId+253, sceneId+11, tableCompareId, stateId, stateCompareId, soaId, sceneId+14, 902, lookupId, 902, classId, 902, thermalId, 910, onceId, 911, twiceId, hybridId, 902, sceneId+14, paintId+253, sceneId+12, indirectId, adaptiveId, sparseId, soaCompareId};
+    constexpr UINT script[]{gridId+512, formatId+32, sceneId+2, passesId+8, compareId, formatId+8, sceneId+5, waterCompareId, sceneId+7, oilCompareId, brushId+11, sceneId+9, densityCompareId, paintId+253, sceneId+11, tableCompareId, stateId, stateCompareId, soaId, sceneId+14, 902, lookupId, 902, classId, 902, thermalId, 910, onceId, 911, twiceId, hybridId, uniformId, groupStateId, localStateId, localTempId, exactTempId, maskId, candidateId, reuseId, nibbleId, sharedId, sharedId+1, sharedId+2, 902, sceneId+14, paintId+253, sceneId+12, indirectId, adaptiveId, sparseId, soaCompareId};
     if (smoke) limit = UINT(std::size(script))+2;
     for (UINT frame = 0; !limit || frame < limit; ++frame) {
         if (smoke) {
@@ -1326,18 +1916,18 @@ void interactive(HWND window, World& packed, World& baseline, World& wet, World&
             else if (cmd == resetId) brush.reset = true;
             else if (cmd >= gridId) { size = cmd-gridId; restart = true; }
             else if (cmd == 910 || cmd == 911) {
-                hybrid.heatBrush = splitHeat.heatBrush = heat.heatBrush = cmd-909;
+                localTemp.heatBrush = exactTemp.heatBrush = groupState.heatBrush = localState.heatBrush = filtered.heatBrush = masked.heatBrush = reuse.heatBrush = shared.heatBrush = compact.heatBrush = uniform.heatBrush = hybrid.heatBrush = splitHeat.heatBrush = heat.heatBrush = cmd-909;
                 if (storage < thermalId) { storage = thermalId; bits = 16; restart = true; }
             }
             else if (cmd >= 900) {
                 constexpr UINT idsByTool[]{248,249,250,251,252,229,40,204};
-                hybrid.heatBrush = splitHeat.heatBrush = heat.heatBrush = 0;
-                hybrid.brushMaterial = splitHeat.brushMaterial = heat.brushMaterial = grouped.brushMaterial = lookup.brushMaterial = reactions.brushMaterial = idsByTool[cmd-900];
+                localTemp.heatBrush = exactTemp.heatBrush = groupState.heatBrush = localState.heatBrush = filtered.heatBrush = masked.heatBrush = reuse.heatBrush = shared.heatBrush = compact.heatBrush = uniform.heatBrush = hybrid.heatBrush = splitHeat.heatBrush = heat.heatBrush = 0;
+                localTemp.brushMaterial = exactTemp.brushMaterial = groupState.brushMaterial = localState.brushMaterial = filtered.brushMaterial = masked.brushMaterial = reuse.brushMaterial = shared.brushMaterial = compact.brushMaterial = uniform.brushMaterial = hybrid.brushMaterial = splitHeat.brushMaterial = heat.brushMaterial = grouped.brushMaterial = lookup.brushMaterial = reactions.brushMaterial = idsByTool[cmd-900];
                 if (storage != reactionId && storage != lookupId && storage != classId && storage < thermalId) { storage = reactionId; bits = 16; restart = true; }
             }
             else if (cmd >= paintId) {
-                hybrid.heatBrush = splitHeat.heatBrush = heat.heatBrush = 0;
-                hybrid.brushMaterial = splitHeat.brushMaterial = heat.brushMaterial = grouped.brushMaterial = lookup.brushMaterial = reactions.brushMaterial = adaptive.brushMaterial = indirect.brushMaterial = skip.brushMaterial = soa.brushMaterial = state.brushMaterial = ids.brushMaterial = cmd-paintId;
+                localTemp.heatBrush = exactTemp.heatBrush = groupState.heatBrush = localState.heatBrush = filtered.heatBrush = masked.heatBrush = reuse.heatBrush = shared.heatBrush = compact.heatBrush = uniform.heatBrush = hybrid.heatBrush = splitHeat.heatBrush = heat.heatBrush = 0;
+                localTemp.brushMaterial = exactTemp.brushMaterial = groupState.brushMaterial = localState.brushMaterial = filtered.brushMaterial = masked.brushMaterial = reuse.brushMaterial = shared.brushMaterial = compact.brushMaterial = uniform.brushMaterial = hybrid.brushMaterial = splitHeat.brushMaterial = heat.brushMaterial = grouped.brushMaterial = lookup.brushMaterial = reactions.brushMaterial = adaptive.brushMaterial = indirect.brushMaterial = skip.brushMaterial = soa.brushMaterial = state.brushMaterial = ids.brushMaterial = cmd-paintId;
                 if (storage < tableId) { storage = tableId; bits = 8; restart = true; }
             }
             else if (cmd >= brushId) {
@@ -1348,7 +1938,11 @@ void interactive(HWND window, World& packed, World& baseline, World& wet, World&
             else if (cmd >= passesId) passes = cmd-passesId;
             else if (cmd >= formatId) {
                 storage = cmd;
-                if (storage >= onceId) splitHeat.heatPasses = storage == onceId ? 1 : 2;
+                if (storage >= sharedId && storage <= sharedId+2) {
+                    shared.batchSize = 2u << (storage-sharedId);
+                    passes = std::max(passes,shared.batchSize);
+                }
+                if (storage == onceId || storage == twiceId) splitHeat.heatPasses = storage == onceId ? 1 : 2;
                 if (scene == 14 && storage != reactionId && storage != lookupId && storage != classId && storage < thermalId) scene = 3;
                 bits = cmd >= stateId ? 16 : cmd == formatId+32 ? 32 : 8;
                 if (storage < tableId && scene >= 10) scene = scene == 10 ? 8 : 9;
@@ -1386,6 +1980,16 @@ void interactive(HWND window, World& packed, World& baseline, World& wet, World&
             reactions.release();
             lookup.release();
             grouped.release();
+            shared.release();
+            localTemp.release();
+            exactTemp.release();
+            groupState.release();
+            localState.release();
+            filtered.release();
+            masked.release();
+            reuse.release();
+            compact.release();
+            uniform.release();
             hybrid.release();
             splitHeat.release();
             heat.release();
@@ -1403,9 +2007,9 @@ void interactive(HWND window, World& packed, World& baseline, World& wet, World&
         if (brush.clear) scene = 3;
         if (brush.clear || brush.reset) restart = true;
         brush.reset = brush.clear = false;
-        auto& world = storage == hybridId ? hybrid : storage >= onceId ? splitHeat : storage == thermalId ? heat : storage == classId ? grouped : storage == lookupId ? lookup : storage == reactionId ? reactions : storage == adaptiveId ? adaptive : storage == indirectId ? indirect : storage == sparseId ? skip : storage == soaId ? soa : storage == stateId ? state : storage == tableId ? ids : storage == densityId ? generic : storage == oilId ? oily : storage == waterId ? wet : bits == 8 ? packed : baseline;
+        auto& world = storage == localTempId ? localTemp : storage == exactTempId ? exactTemp : storage == groupStateId ? groupState : storage == localStateId ? localState : storage == candidateId ? filtered : storage == maskId ? masked : storage == reuseId ? reuse : storage >= sharedId ? shared : storage == nibbleId ? compact : storage == uniformId ? uniform : storage == hybridId ? hybrid : storage >= onceId ? splitHeat : storage == thermalId ? heat : storage == classId ? grouped : storage == lookupId ? lookup : storage == reactionId ? reactions : storage == adaptiveId ? adaptive : storage == indirectId ? indirect : storage == sparseId ? skip : storage == soaId ? soa : storage == stateId ? state : storage == tableId ? ids : storage == densityId ? generic : storage == oilId ? oily : storage == waterId ? wet : bits == 8 ? packed : baseline;
         if (restart) {
-            for (auto* other : {&hybrid, &splitHeat, &heat, &grouped, &lookup, &reactions, &adaptive, &indirect, &skip, &soa, &state, &ids, &generic, &oily, &wet, &packed, &baseline}) if (other != &world) other->release();
+            for (auto* other : {&localTemp, &exactTemp, &groupState, &localState, &filtered, &masked, &reuse, &shared, &compact, &uniform, &hybrid, &splitHeat, &heat, &grouped, &lookup, &reactions, &adaptive, &indirect, &skip, &soa, &state, &ids, &generic, &oily, &wet, &packed, &baseline}) if (other != &world) other->release();
             world.resize(size);
             world.paint(scene);
             age = count = 0;
@@ -1417,7 +2021,7 @@ void interactive(HWND window, World& packed, World& baseline, World& wet, World&
         if (updateMenu) {
             checkedPause = brush.pause;
             CheckMenuRadioItem(GetSubMenu(menu,0), sceneId+1, sceneId+14, sceneId+scene, MF_BYCOMMAND);
-            CheckMenuRadioItem(GetSubMenu(menu,1), formatId+8, hybridId, storage, MF_BYCOMMAND);
+            CheckMenuRadioItem(GetSubMenu(menu,1), formatId+8, exactTempId, storage, MF_BYCOMMAND);
             CheckMenuRadioItem(GetSubMenu(menu,2), gridId+32, gridId+16384, gridId+size, MF_BYCOMMAND);
             CheckMenuRadioItem(GetSubMenu(menu,3), passesId+1, passesId+32, passesId+passes, MF_BYCOMMAND);
             CheckMenuRadioItem(GetSubMenu(menu,6), brushId+1, brushId+14, brushId+generic.brushRank, MF_BYCOMMAND);
@@ -1445,7 +2049,7 @@ void interactive(HWND window, World& packed, World& baseline, World& wet, World&
         if (elapsed >= (summary.empty() ? 0.5 : 4.0)) {
             summary.clear();
             auto title = std::format(L"{}-bit{} | {} x {} | {} passes | {:.1f} FPS | CS {:.3f} ms | {}",
-                bits, storage == hybridId ? L" Auto tiles" : storage == onceId ? L" Heat x1" : storage == twiceId ? L" Heat x2" : storage == thermalId ? L" + 8-bit heat" : storage == classId ? L" 32 classes" : storage == lookupId ? L" Reaction table" : storage == reactionId ? L" Reactions" : storage == adaptiveId ? L" GPU adaptive" : storage == indirectId ? L" Active tiles" : storage == sparseId ? L" SoA skip" : storage == soaId ? L" SoA" : storage == stateId ? L" AoS" : storage == tableId ? L" ID lookup" : storage == densityId ? L" 4+4" : storage == oilId ? L" | Shift: water, Ctrl: oil" : storage == waterId ? L" + Water (Shift+LMB)" : L"", size, size, passes, count/elapsed, gpuMs, brush.pause ? L"Paused" : L"Running");
+                storage >= sharedId ? 24u : bits, storage == localTempId ? L" Local temperature skip" : storage == exactTempId ? L" Selective heat writes" : storage == groupStateId ? L" Group State skip" : storage == localStateId ? L" Local State skip" : storage == candidateId ? L" Filtered masks" : storage == maskId ? L" Reaction masks" : storage == reuseId ? L" Single material lookup" : storage == sharedId ? L" Shared x2" : storage == sharedId+1 ? L" Shared x4" : storage == sharedId+2 ? L" Shared x8" : storage == nibbleId ? L" ID8 + state4 + heat4" : storage == uniformId ? L" Skip uniform" : storage == hybridId ? L" Auto tiles" : storage == onceId ? L" Heat x1" : storage == twiceId ? L" Heat x2" : storage == thermalId ? L" + 8-bit heat" : storage == classId ? L" 32 classes" : storage == lookupId ? L" Reaction table" : storage == reactionId ? L" Reactions" : storage == adaptiveId ? L" GPU adaptive" : storage == indirectId ? L" Active tiles" : storage == sparseId ? L" SoA skip" : storage == soaId ? L" SoA" : storage == stateId ? L" AoS" : storage == tableId ? L" ID lookup" : storage == densityId ? L" 4+4" : storage == oilId ? L" | Shift: water, Ctrl: oil" : storage == waterId ? L" + Water (Shift+LMB)" : L"", size, size, passes, count/elapsed, gpuMs, brush.pause ? L"Paused" : L"Running");
             SetWindowTextW(window, title.c_str());
             start = now;
             count = 0;
@@ -1469,14 +2073,22 @@ UINT number(char const* arg, UINT high) {
 }
 
 int run(int argc, char** argv) {
-    bool hybridBench = false, splitBench = false, thermalBench = false, classBench = false, lookupBench = false, reactionBench = false, layoutBench = false, activeBench = false;
+    bool tempBench = false, lazyBench = false, componentBench = false, maskBench = false, reuseBench = false, sharedBench = false, nibbleBench = false, uniformBench = false, hybridBench = false, splitBench = false, thermalBench = false, classBench = false, lookupBench = false, reactionBench = false, layoutBench = false, activeBench = false;
     UINT order = 0;
     bool bench = false, smoke = false, waterBench = false, oilBench = false, densityBench = false, idBench = false, stateBench = false;
     UINT size = 0, passes = 4, limit = 0, bits = 0;
     for (int i = 1; i < argc; ++i) {
         std::string_view arg(argv[i]);
         if (arg == "--bench") bench = true;
-        else if (arg == "--order" && i+1 < argc) order = number(argv[++i], 3)-1;
+        else if (arg == "--order" && i+1 < argc) order = number(argv[++i], 6)-1;
+        else if (arg == "--local-temp-bench") bench = tempBench = uniformBench = hybridBench = splitBench = true;
+        else if (arg == "--lazy-state-bench") bench = lazyBench = uniformBench = hybridBench = splitBench = true;
+        else if (arg == "--component-bench") bench = componentBench = true;
+        else if (arg == "--mask-bench") bench = maskBench = uniformBench = hybridBench = splitBench = true;
+        else if (arg == "--reuse-bench") bench = reuseBench = uniformBench = hybridBench = splitBench = true;
+        else if (arg == "--shared-bench") bench = sharedBench = true;
+        else if (arg == "--nibble-bench") bench = nibbleBench = uniformBench = hybridBench = splitBench = true;
+        else if (arg == "--uniform-bench") bench = uniformBench = hybridBench = splitBench = true;
         else if (arg == "--hybrid-bench") bench = hybridBench = splitBench = true;
         else if (arg == "--split-heat-bench") bench = splitBench = true;
         else if (arg == "--thermal-bench") bench = thermalBench = true;
@@ -1500,7 +2112,7 @@ int run(int argc, char** argv) {
         else if (arg == "--frames" && i+1 < argc) limit = number(argv[++i], 1000000);
         else throw std::runtime_error("Expected benchmark arguments");
     }
-    if (splitBench) passes = 8;
+    if (componentBench || splitBench || sharedBench) passes = 8;
     if (size % 32) throw std::runtime_error("Size must be a multiple of 32");
     WNDCLASSW wc{};
     wc.hInstance = GetModuleHandleW(nullptr);
@@ -1523,6 +2135,16 @@ int run(int argc, char** argv) {
     World soa(16, Fluid::Table, Layout::Separate), skip(16, Fluid::Table, Layout::SkipIdle), indirect(16, Fluid::Table, Layout::Indirect);
     World adaptive(16, Fluid::Table, Layout::Adaptive);
     World heat(16, Fluid::Table, Layout::Adaptive, Chemistry::Thermal);
+    World shared(16, Fluid::Table, Layout::SkipIdle, Chemistry::Thermal);
+    World compact(16, Fluid::Table, Layout::Adaptive, Chemistry::Nibbles);
+    World localTemp(16, Fluid::Table, Layout::Adaptive, Chemistry::LocalTemp);
+    World exactTemp(16, Fluid::Table, Layout::Adaptive, Chemistry::ExactTemp);
+    World groupState(16, Fluid::Table, Layout::Adaptive, Chemistry::GroupState);
+    World localState(16, Fluid::Table, Layout::Adaptive, Chemistry::LocalState);
+    World filtered(16, Fluid::Table, Layout::Adaptive, Chemistry::Candidates);
+    World masked(16, Fluid::Table, Layout::Adaptive, Chemistry::Mask);
+    World reuse(16, Fluid::Table, Layout::Adaptive, Chemistry::Reuse);
+    World uniform(16, Fluid::Table, Layout::Adaptive, Chemistry::Uniform);
     World hybrid(16, Fluid::Table, Layout::Adaptive, Chemistry::Hybrid);
     World splitHeat(16, Fluid::Table, Layout::Adaptive, Chemistry::SplitHeat);
     World grouped(16, Fluid::Table, Layout::Adaptive, Chemistry::Classes);
@@ -1544,6 +2166,64 @@ int run(int argc, char** argv) {
         verifyHeat(heat);
         verifySplitHeat(splitHeat);
         verifyHybrid(hybrid, heat);
+        verifyUniform(uniform, hybrid);
+        if (tempBench) {
+            verifyUniform(localTemp,localState);
+            verifyUniform(exactTemp,localState);
+            verifyLocalHeat(localState,localTemp,exactTemp);
+        }
+        if (lazyBench) verifyLazyState(uniform,groupState,localState);
+        if (maskBench) {
+            verifyUniform(masked, uniform);
+            verifyUniform(filtered, uniform);
+            // Exercise every ordered ID pair, including bit 31 and asymmetric products.
+            constexpr UINT side = 512;
+            std::vector<UINT> pairs(side*side/4);
+            for (UINT y=0; y<side; ++y)
+                for (UINT x=0; x<side; ++x)
+                    pairs[y*(side/4)+x%(side/4)] |= ((x&1) ? x/2 : y/2) << (8*(x/(side/4)));
+            for (World* w : {&uniform,&masked,&filtered}) {
+                w->resize(side);
+                w->paint(3);
+                w->cells.Upload(pairs.data(),side*side);
+                w->simulate(1);
+                if (w != &uniform && w->snapshot() != uniform.snapshot())
+                    throw std::runtime_error("Masked ordered pair mismatch");
+            }
+            for (World* w : {&uniform,&masked,&filtered}) w->release();
+            puts("PASS reaction masks on all 65536 ordered pairs");
+            puts("PASS reaction masks vs uniform skip ID, state and temperature");
+        }
+        if (reuseBench) {
+            verifyUniform(reuse, uniform);
+            puts("PASS single lookup vs uniform skip ID, state and temperature");
+        }
+        verifyNibbles(compact, uniform);
+        if (sharedBench) {
+            for (UINT side : {128, 800, 1024}) {
+                shared.resize(side);
+                for (UINT scene : {11,16}) {
+                    shared.batchSize = 1;
+                    shared.paint(scene,7919);
+                    shared.simulate(8);
+                    auto first = shared.snapshot();
+                    shared.simulate(10);
+                    auto ref = shared.snapshot();
+                    for (UINT batch : {2,4,8}) {
+                        shared.paint(scene,7919);
+                        shared.batchSize = batch;
+                        shared.simulate(8);
+                        if (shared.snapshot() != first) throw std::runtime_error("Shared first frame mismatch");
+                        shared.simulate(1);
+                        shared.simulate(9);
+                        if (shared.snapshot() != ref) throw std::runtime_error(std::format(
+                            "Shared mismatch at size {}, scene {}, batch {}",side,scene,batch));
+                    }
+                }
+                shared.release();
+            }
+            puts("PASS groupshared 2/4/8 vs dense ID, state and temperature including seams and partial groups");
+        }
         for (auto w : {&skip, &indirect, &adaptive}) {
             w->resize(800);
             w->paint(3);
@@ -1595,6 +2275,24 @@ int run(int argc, char** argv) {
         printf("GPU ms | %u passes | 800x800 SDR | 120 frames | no Present\n", passes);
         puts("case    bits  side   occupied     MiB   simP50  drawP50 totalP50 totalP95");
         auto test = [&](UINT n) {
+            if (componentBench) {
+                benchmarkComponents(uniform,n,order);
+                return;
+            }
+            if (sharedBench) {
+                constexpr UINT variants[]{0,1,2,4,8};
+                for (UINT scene : {11,16,15}) {
+                    printf("scene=%u band=100\n",scene);
+                    for (UINT i=0; i<5; ++i) {
+                        UINT batch = variants[(i+order)%5];
+                        auto& w = batch ? shared : uniform;
+                        w.batchSize = std::max(batch,1u);
+                        benchmark(w,n,passes,nullptr,scene);
+                        w.release();
+                    }
+                }
+                return;
+            }
             if (splitBench) {
                 struct Case { UINT scene, band; };
                 constexpr Case cases[]{{18,100},{18,10},{11,100},{15,0},{16,10},{16,100},{15,100}};
@@ -1602,9 +2300,15 @@ int run(int argc, char** argv) {
                     auto [scene, band] = cases[(k+order*2)%std::size(cases)];
                     if (!hybridBench && scene == 15 && band == 100) continue;
                     printf("scene=%u band=%u\n", scene, band);
-                    for (UINT j = 0; j < 3; ++j) {
+                    for (UINT j = 0; j < (uniformBench && !maskBench && !lazyBench && !tempBench ? 2u : 3u); ++j) {
                         UINT variant = (j+order+k)%3;
-                        auto& w = hybridBench && variant == 2 ? hybrid : variant ? splitHeat : heat;
+                        auto& w = tempBench ? (variant == 0 ? localState : variant == 1 ? localTemp : exactTemp) :
+                            lazyBench ? (variant == 0 ? uniform : variant == 1 ? groupState : localState) :
+                            maskBench ? (variant == 0 ? uniform : variant == 1 ? masked : filtered) :
+                            reuseBench ? ((j+order)%2 ? reuse : uniform) :
+                            nibbleBench ? ((j+order)%2 ? compact : uniform) :
+                            uniformBench ? ((j+order)%2 ? uniform : hybrid) :
+                            hybridBench && variant == 2 ? hybrid : variant ? splitHeat : heat;
                         w.heatPasses = variant;
                         w.bandPercent = band;
                         benchmark(w,n,passes,nullptr,scene);
@@ -1612,18 +2316,20 @@ int run(int argc, char** argv) {
                         if (scene != 11) w.frame(8);
                         if (w.hybrid()) {
                             DX12Buffer trace;
-                            trace.Init(16*passes*16);
+                            trace.Init(16*passes*20);
                             for (UINT i = 0; i < 16*passes; ++i) {
                                 w.simulate(1);
-                                trace.CopyFrom(w.indirectArgs,4,i*16);
-                                trace.CopyFrom(w.heatArgs,4,i*16+4);
-                                trace.CopyFrom(w.bothArgs,4,i*16+8);
-                                trace.CopyFrom(w.fullArgs,4,i*16+12);
+                                trace.CopyFrom(w.indirectArgs,4,i*20);
+                                trace.CopyFrom(w.heatArgs,4,i*20+4);
+                                trace.CopyFrom(w.bothArgs,4,i*20+8);
+                                trace.CopyFrom(w.fullArgs,4,i*20+12);
+                                if (w.uniformSkip()) trace.CopyFrom(w.indirectArgs,4,i*20+16,12);
                             }
-                            std::vector<UINT> samples(16*passes*4);
+                            std::vector<UINT> samples(16*passes*5);
                             trace.Read(samples.data(),UINT(samples.size()*4));
-                            double move = 0, hot = 0, both = 0;
-                            for (UINT i = 0; i < samples.size(); i += 4) {
+                            double move = 0, hot = 0, both = 0, skipped = 0;
+                            for (UINT i = 0; i < samples.size(); i += 5) {
+                                if (w.uniformSkip()) skipped += samples[i+4];
                                 UINT fused = samples[i+3] ? w.cols*w.rows : samples[i+2];
                                 if (samples[i]+samples[i+1]+fused > w.cols*w.rows)
                                     throw std::runtime_error("Overlapping dispatch counts");
@@ -1632,7 +2338,7 @@ int run(int argc, char** argv) {
                                 both += fused;
                             }
                             double scale = 100.0/(16*passes*w.cols*w.rows);
-                            printf("motionOnly=%.3f heatOnly=%.3f fused=%.3f\n",scale*move,scale*hot,scale*both);
+                            printf("motionOnly=%.3f heatOnly=%.3f fused=%.3f skipped=%.3f\n",scale*move,scale*hot,scale*both,scale*skipped);
                             w.release();
                             continue;
                         }
@@ -1659,6 +2365,18 @@ int run(int argc, char** argv) {
                             tail,variant ? 2*scale*(conduction-tailHeat)/variant : tail);
                         w.release();
                     }
+                }
+                if (tempBench) {
+                    for (auto w : {&localTemp,&exactTemp}) measureLocalHeat(*w,n);
+                }
+                if (lazyBench) measureStateCoverage(n);
+                if (maskBench) {
+                    masked.resize(n);
+                    UINT64 expected = countRuleReads(masked);
+                    masked.release();
+                    filtered.resize(n);
+                    if (expected != countRuleReads(filtered)) throw std::runtime_error("Reaction count mismatch");
+                    filtered.release();
                 }
                 return;
             }
@@ -1823,14 +2541,14 @@ int run(int argc, char** argv) {
                 packed.release();
             }
         };
-        if ((splitBench || thermalBench || reactionBench || activeBench) && !size) size = 8192;
+        if ((componentBench || sharedBench || splitBench || thermalBench || reactionBench || activeBench) && !size) size = 8192;
         if (size) test(size);
         else for (UINT n : sizes)
             test(n);
     } else {
         puts("Left: brush | Shift+Left: water | Ctrl+Left: oil | Middle: wall | Right: erase | Wheel: radius | Space: pause | N: step | C: clear | R: reset");
         ShowWindow(window, SW_SHOWNOACTIVATE);
-        interactive(window, packed, baseline, wet, oily, generic, ids, state, soa, skip, indirect, adaptive, reactions, lookup, grouped, heat, splitHeat, hybrid, bits, size ? size : width, passes, limit, smoke);
+        interactive(window, packed, baseline, wet, oily, generic, ids, state, soa, skip, indirect, adaptive, reactions, lookup, grouped, heat, splitHeat, hybrid, uniform, compact, shared, reuse, masked, filtered, groupState, localState, localTemp, exactTemp, bits, size ? size : width, passes, limit, smoke);
     }
     DX12Shutdown();
     DestroyWindow(window);

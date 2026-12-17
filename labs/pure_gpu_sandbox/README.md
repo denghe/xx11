@@ -24,6 +24,270 @@ Use the main menu to switch tests.
 - `--size N` selects a square grid from 32 through 16384 in multiples of 32. `--passes N` sets 1 through 32 substeps per rendered frame, default 4. Use `--bits 16` for stateful cells and `--bits 8` or `--bits 32` to start in a dry mode. Motion speed depends on frame rate and grid size.
 - `--frames N` exits interactive mode after N frames for automated smoke runs.
 
+### Local temperature tests with Local State Skip (24 bits)
+
+Use **Storage > Local State + equal temperature skip** or **Local State + conduction threshold + selective writes**. Both variants start from Local State Skip, preserve its fire lifetime and coordinate-based color, and use the same 192 MiB of cell storage at 8192 squared. Only the dense and tiled fused paths change. Existing uniform temperature tags still bypass temperature access for eligible motion-only tiles.
+
+Each fused thread reads four packed temperature words for four independent 2 by 2 blocks. It must read these temperatures to test them. Equal skips conduction if each block is internally isothermal, even when the strips have different temperatures. It skips transport and stores if no moving lane has a gradient and heat did not change. Exact also skips conduction when all horizontal and vertical differences are below four, since the integer transfer rounds toward zero. It only enters the store path when heating, conduction or an actual swap changes temperature. Both keep phase transitions, ignition, fire heating, wake signals and transport of small temperature differences.
+
+```powershell
+python tests/phys/run_silent.py --exe build/sand/Release/labs_pure_gpu_sandbox.exe --log build/sand/tempbench1.log --timeout 150 -- --local-temp-bench --size 8192 --order 1
+```
+
+Checks compare all three planes with Local State Skip on 1024 squared through 133 steps, including thermal edits and seams. A targeted 512 squared case covers isothermal conversions, ignition, one-unit transport and the conduction threshold at differences three and four. FXC cs_5_0 disassembly confirms conditional conduction and stores. RX 9070, Release, 8192 squared, eight passes per frame. GPU simulation P50 in ms, median of three runs with orders 1, 2 and 3, 16 warmup frames and 120 measured frames per case. Positive changes indicate longer simulation times.
+
+| Scene | Band | Local State | Equal | Exact | Equal change | Exact change |
+|---|---:|---:|---:|---:|---:|---:|
+| rock | 100% | 0.291 | 0.291 | 0.290 | +0.0% | -0.3% |
+| rock | 10% | 0.154 | 0.154 | 0.154 | +0.0% | +0.0% |
+| id256 | 100% | 5.737 | 5.813 | 6.072 | +1.3% | +5.8% |
+| ordinary | 0% | 0.125 | 0.125 | 0.125 | +0.0% | +0.0% |
+| reactive | 10% | 1.025 | 1.027 | 1.582 | +0.2% | +54.3% |
+| reactive | 100% | 6.176 | 6.329 | 6.498 | +2.5% | +5.2% |
+| ordinary | 100% | 2.609 | 2.611 | 2.605 | +0.1% | -0.2% |
+
+The random ID case used fused work everywhere. Both variants were slower in all three runs. Total GPU P95 including 800 by 800 SDR composition without Present was 5.956, 6.055 and 6.266 ms in table order. Ordinary full-width motion skipped temperature in 99.963% of tiles and had no fused work in the coverage replay. The narrow reactive case was sensitive to order and its apparent regression is inconclusive.
+
+Separate GPU counters replayed 128 dense passes on the first measured seed. Percentages below count valid threads entering each path. They do not measure physical memory traffic. Timed kernels contain no instrumentation. Tile scheduling and uniform skip coverage matched across all three modes.
+
+| Scene | Equal conduction | Exact conduction | Local State stores | Equal stores | Exact stores |
+|---|---:|---:|---:|---:|---:|
+| Random IDs | 97.2665% | 83.1962% | 99.8245% | 97.0770% | 96.9078% |
+| Mixed reactions | 100.0000% | 97.8445% | 99.5040% | 99.4858% | 99.3472% |
+
+### On-demand State access and procedural color (24 bits)
+
+Choose **Storage > 24-bit auto tiles + uniform skip + group State skip** or **local State skip**. Both keep the 8-bit ID, State and temperature planes (192 MiB at 8192 squared) and the baseline automatic classifier. Only fire (ID 250) currently needs persistent State for its lifetime. All other State bytes are unspecified. The pixel shader hashes the material ID and grid coordinates for color variation. Grain stays fixed in grid space as particles move. Flame color still uses the lifetime byte.
+
+- **Group** votes on the shifted input footprint of each 16 by 16 thread group, covering up to 4096 cells in four packed strips. Without fire the group skips State except for threads that create flames during the current step. The vote uses groupshared memory and barriers.
+- **Local** checks each thread's four packed 2 by 2 blocks (16 cells) after reactions and phase changes. This avoids group synchronization. Both paths check new ignition in heat-only steps and initialize new flames before using their counters. Neither relies on persistent tile metadata. Initialization and painting still access State.
+
+```powershell
+python tests/phys/run_silent.py --exe build/sand/Release/labs_pure_gpu_sandbox.exe --log build/sand/statefinal1.log --timeout 150 -- --lazy-state-bench --size 8192 --order 1
+```
+
+Tests compare ID, temperature and live fire counters with the original uniform-skip path over five scenes and brush edits crossing a packed seam and a tile boundary. They also verify that moving sand, water and oil leave a nonuniform State pattern untouched and that heating oil initializes fire correctly despite stale bytes.
+
+RX 9070, Release, 8192 squared, eight passes per frame. Medians of three simulation P50s in GPU ms with orders 1, 2, 3, 16 warmup and 120 measured frames per case. Negative changes indicate shorter times.
+
+| Scene | Band | Uniform skip | Group | Local | Group change | Local change |
+|---|---:|---:|---:|---:|---:|---:|
+| rock | 100% | 0.292 | 0.291 | 0.291 | -0.3% | -0.3% |
+| rock | 10% | 0.154 | 0.154 | 0.154 | +0.0% | +0.0% |
+| id256 | 100% | 5.898 | 6.007 | 5.691 | +1.8% | -3.5% |
+| ordinary | 0% | 0.125 | 0.125 | 0.125 | +0.0% | +0.0% |
+| reactive | 10% | 1.868 | 1.531 | 1.293 | -18.0% | -30.8% |
+| reactive | 100% | 6.164 | 6.289 | 6.142 | +2.0% | -0.4% |
+| ordinary | 100% | 4.205 | 2.769 | 2.603 | -34.1% | -38.1% |
+
+A separate 16-frame replay with GPU counters measured the share of full-grid thread groups and valid 16-cell thread footprints entering the State branch. These logical counts exclude painting and drawing. They do not measure hardware memory transactions. All three variants reported identical scheduling and uniform temperature skip coverage.
+
+| Scene | Uniform groups / threads | Group groups / threads | Local groups / threads |
+|---|---:|---:|---:|
+| Moving sand, water and oil | 99.29% / 98.90% | 0% / 0% | 0% / 0% |
+| Random IDs | 99.83% / 99.50% | 65.18% / 64.98% | 65.18% / 1.68% |
+| Mixed reactions | 100% / 93.83% | 99.96% / 93.79% | 99.96% / 58.53% |
+
+Local won all three runs in both primary scenes. Including 800 by 800 SDR composition without Present, total P95 fell from 4.320 to 2.686 ms for ordinary motion and from 6.391 to 5.865 ms for random IDs. The 10% reactive band varied substantially with order. Run three also showed elevated idle and rock times. All samples remain included.
+
+### Fused shader component benchmark (24 bits)
+
+```powershell
+python tests/phys/run_silent.py --exe build/sand/Release/labs_pure_gpu_sandbox.exe --log build/sand/components1.log --timeout 150 -- --component-bench --size 8192 --order 1
+```
+
+This benchmark compiles five omissions against the automatic tile classifier with uniform temperature skipping. It changes only the dense and tiled fused kernels. The motion-only and heat-only kernels stay intact. Each variant keeps the three 8-bit cell planes. Startup assertions check the five behaviors in isolated blocks and compare dense and tiled outputs.
+
+| Label | Disabled in the fused kernels |
+|---|---|
+| full | Nothing |
+| noCond | Four conductive exchanges per block. Temperature still travels with moving cells. |
+| noPhase | Evaporation, condensation, melting and solidification. Thermal ignition and fire heating remain enabled. |
+| noPair | Contact class and rule lookup and contact products. Thermal changes and fire aging remain enabled. |
+| noState | State reads, resets, transport, writes and flame aging. State stays at its original location. |
+| noSwap | All movement masks, including sinking, diagonal and lateral flow, rising steam and transport of state and heat by motion. |
+
+Two measurements answer different questions.
+
+- **Same input** measures a single full-grid dispatch. At each step the six kernels receive fresh copies of the same reference ID, state and heat planes and use the same partition phase. The reference advances with the unmodified scheduler. The three scratch planes add 192 MiB at 8192 squared during this replay. GPU timestamps bracket only the dispatch, including its resource transitions. Copies and reference stepping are outside the interval. After 12 warmup steps, 120 steps rotate execution order on every step.
+- **Automatic** measures the simulation portion of a frame with eight steps, including classification and indirect scheduling. Each variant evolves its own grid with matching seeds refreshed every 16 frames. This uses 16 warmup frames and 120 measured frames. Total P95 includes 800 by 800 SDR composition without Present. Fused coverage comes from a separate 16-frame replay, including dense dispatches. Changes to tile activity can bring unchanged specialized kernels back into use.
+
+RX 9070, Release, 8192 squared. Medians of six runs with orders 1, 4, 2, 5, 3, 6. Scene 11 uses random material IDs and scene 16 uses the mixed reaction workload. Times are GPU ms. Savings are relative to the full kernel within the same scene and measurement. Negative values mean the omission took longer. These marginal differences overlap and cannot be added.
+
+| Scene | Variant | Same input P50 | Step saved | Auto P50 | Auto saved (ms) | Auto saved | Total P95 | Fused |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 11 | full | 0.69379 | +0.0% | 5.9150 | +0.0000 | +0.0% | 6.4330 | 100.000% |
+| 11 | noCond | 0.70216 | -1.2% | 6.5650 | -0.6500 | -11.0% | 6.7360 | 100.000% |
+| 11 | noPhase | 0.68714 | +1.0% | 6.4530 | -0.5380 | -9.1% | 6.6285 | 100.000% |
+| 11 | noPair | 0.74688 | -7.7% | 6.6085 | -0.6935 | -11.7% | 6.7670 | 100.000% |
+| 11 | noState | 0.59388 | +14.4% | 5.2565 | +0.6585 | +11.1% | 5.4375 | 100.000% |
+| 11 | noSwap | 0.58612 | +15.5% | 4.8850 | +1.0300 | +17.4% | 5.0795 | 66.284% |
+| 16 | full | 0.69545 | +0.0% | 6.1770 | +0.0000 | +0.0% | 6.4160 | 100.000% |
+| 16 | noCond | 0.71382 | -2.6% | 6.5180 | -0.3410 | -5.5% | 6.6750 | 100.000% |
+| 16 | noPhase | 0.69038 | +0.7% | 6.4595 | -0.2825 | -4.6% | 6.6215 | 100.000% |
+| 16 | noPair | 0.75329 | -8.3% | 6.6380 | -0.4610 | -7.5% | 6.7865 | 100.000% |
+| 16 | noState | 0.60281 | +13.3% | 5.3235 | +0.8535 | +13.8% | 5.4895 | 100.000% |
+| 16 | noSwap | 0.69053 | +0.7% | 6.4740 | -0.2970 | -4.8% | 6.6510 | 100.000% |
+
+In scene 11 the largest same-input reductions came from suppressing motion and state. Removing motion also reduced fused coverage to 66.284% in automatic replay. State removal improved both scenes across all six runs. Removing contact reactions slowed both scenes even on identical inputs. FXC cs_5_0 emitted 16 table loads for noPair versus 48 for full, and noState eliminated all four state loads and stores per thread. Static bytecode counts alone cannot explain the timing differences. No hardware performance counters were collected.
+
+### Reaction class masks (24 bits)
+
+Select **Storage > 24-bit auto tiles + uniform skip + reaction masks** or **filtered reaction masks**. Both modes use the original uniform temperature skip path with the same 192 MiB of cell storage at 8192 squared. They retain the original two material lookups per cell. The mask table adds 128 bytes to the existing material and rule buffer.
+
+On each rule upload, bit B in row A is set when ordered class pair (A, B) has a nonzero rule. Six of the 1024 entries are enabled by default. The direct version tests the bit for each edge before loading the full product rule. The filtered version also marks classes that appear on either side of any rule in bit 31 of their material entries. It rejects packed blocks without a possible edge across the two diagonals and iterates only lanes with two participating endpoints. Both versions preserve horizontal precedence and keep thermal transitions independent of the contact mask. FXC cs_5_0 disassembly shows conditional branches guarding rule loads in both kernels.
+
+```powershell
+python tests/phys/run_silent.py --exe build/sand/Release/labs_pure_gpu_sandbox.exe --log build/sand/rowmask1.log --timeout 150 -- --mask-bench --size 8192 --order 1
+```
+
+The benchmark checks all 65,536 ordered ID pairs and compares all three planes to the uniform-skip control through 133 steps on 1024 squared, with brush and seam checks. Timings below are medians of three GPU simulation P50s in ms on an RX 9070, Release, 8192 squared, eight passes per frame, 16 warmup frames and 120 measured frames. Orders 1, 2 and 3 rotate the three kernels through all positions. Positive changes indicate higher elapsed time.
+
+| Scene | Band | Control | Direct mask | Filtered mask | Direct change | Filtered change |
+|---|---:|---:|---:|---:|---:|---:|
+| rock | 100% | 0.291 | 0.290 | 0.291 | -0.3% | +0.0% |
+| rock | 10% | 0.154 | 0.154 | 0.154 | +0.0% | +0.0% |
+| id256 | 100% | 5.992 | 6.398 | 6.604 | +6.8% | +10.2% |
+| ordinary | 0% | 0.125 | 0.125 | 0.125 | +0.0% | +0.0% |
+| reactive | 10% | 1.057 | 1.040 | 1.046 | -1.6% | -1.0% |
+| reactive | 100% | 6.272 | 5.845 | 6.448 | -6.8% | +2.8% |
+| ordinary | 100% | 4.222 | 4.236 | 4.205 | +0.3% | -0.4% |
+
+The random ID scene ran fused work across the grid. Total GPU P95 including 800 by 800 SDR composition without Present was 6.435, 6.621 and 6.744 ms in table order. Both mask variants lost to the control in all three random-ID runs. The direct mask saved 6.8% in the full-width mixed reaction scene. The narrow reaction band was sensitive to test order.
+
+A separate dense replay of the first measured random-ID seed over 16 frames (128 passes) covered 8,588,886,016 edge pairs. Direct masking tested every pair. Candidate filtering needed 972,213 mask tests. Both issued 16,456 logical product rule lookups (0.000192% of pairs). The replay uses GPU counters for passing branches and filtered candidates. These counts do not measure physical memory transactions or cache misses. The timed shaders have no instrumentation. All three variants reported identical tile coverage in the scheduling replay.
+
+### Single material lookup with automatic tiles (24 bits)
+
+Choose **Storage > 24-bit auto tiles + uniform skip + single material lookup**. This variant uses the same three 8-bit planes (192 MiB at 8192 squared), active lists, dense fallback, uniform temperature skip and 32 by 32 reaction matrix as the control. The control already stores class and motion in the same uint. It fetches the original ID's class before contact reactions and reads movement properties using the resulting ID after reactions and phase changes.
+
+The new 256-entry table keeps density in bits 0..6, lateral flow in bit 7, a motion XOR correction in bits 8..15, the palette in bits 16..26 and the reaction class in bits 27..31. A thread loads one entry for each of its 16 input cells. After contact and thermal conversions it applies the correction only to changed lanes. The CPU derives the corrections from the rules and thermal products at upload. Each source ID must have one common motion byte across its possible conversion products. The experimental path rejects conflicting products. The control still supports them.
+
+FXC cs_5_0 with optimization level 3 emitted 48 structured loads from t0 per thread in the control and 32 in the experiment for dense, fused tile and motion kernels. The 16 reaction matrix reads stay the same. The dense shader's declared temporary register count rose from 29 to 34. These bytecode counts do not measure GPU bandwidth or physical register use. Heat-only work is unchanged.
+
+```powershell
+python tests/phys/run_silent.py --exe build/sand/Release/labs_pure_gpu_sandbox.exe --log build/sand/delta1.log --timeout 150 -- --reuse-bench --size 8192 --order 1
+```
+
+The test compares all three planes against the uniform-skip control on 1024 squared through 133 steps, including thermal brush edits and a separate temperature seam test. RX 9070, Release, 8192 squared, eight passes per frame, 16 warmup frames and 120 measured frames. Times in ms are medians over six runs with orders 1, 2, 3, 4, 5, 2. Positive savings indicate lower simulation time. Total P95 includes 800 by 800 SDR composition without Present. Fused coverage is measured in a separate replay.
+
+| Scene | Band | Control P50 | Single P50 | Time saved | Total P95 control / single | Fused control / single |
+|---|---:|---:|---:|---:|---:|---:|
+| rock | 100% | 0.2910 | 0.2910 | +0.0% | 0.3560 / 0.3555 | 0.000% / 0.000% |
+| rock | 10% | 0.1540 | 0.1540 | +0.0% | 0.1950 / 0.1960 | 0.000% / 0.000% |
+| id256 | 100% | 5.8925 | 5.8450 | +0.8% | 6.4260 / 6.2665 | 100.000% / 100.000% |
+| ordinary | 0% | 0.1250 | 0.1250 | +0.0% | 0.1620 / 0.1630 | 0.000% / 0.000% |
+| reactive | 10% | 1.8550 | 1.5695 | +15.4% | 1.9480 / 1.9010 | 15.675% / 15.675% |
+| reactive | 100% | 6.1700 | 6.1595 | +0.2% | 6.3710 / 6.3735 | 100.000% / 100.000% |
+| ordinary | 100% | 4.2150 | 4.1410 | +1.8% | 4.4420 / 4.3445 | 0.000% / 0.000% |
+
+The random-ID workload used fused updates throughout. Five of six runs improved, with a median paired saving of 0.8%. Run two regressed by 2.0% and reached 8.520 ms total P95. All runs remain in the table. Partial reactive times vary strongly with order, so the 10% band result is inconclusive. The two paths reported matching motion, heat, fused and uniform skip coverage for every case.
+
+### Groupshared multi-step fusion (24 bits)
+
+Select **Storage > 24-bit dense groupshared x2**, **x4** or **x8**. Selecting a batch raises the pass count to at least its size. Choose eight passes to reproduce the benchmark. This experiment runs fused motion, contact reactions and heat on the entire grid. The existing automatic scheduler with uniform temperature skipping remains a separate control. The dense control runs the same 24-bit rules once per dispatch without classification.
+
+Each group stages a 32 by 32 interior of packed words plus a halo in three groupshared arrays. Each word covers four separate strips. The load rotates bytes at strip seams. The horizontal partition shifts every other step and the vertical partition shifts every step. For B steps the halo on each side is B/2 + 1 words horizontally and B rows vertically. Groups synchronize after loading and after each local phase. Only the interior is written back. An explicit uniform branch selects the source because FXC compiled ternary loads into reads of both buffer sets.
+
+All groups read the same snapshot. Dispatches alternate between the original three SoA planes and a scratch UAV holding three contiguous planes. At 8192 squared this adds 192 MiB for a total of 384 MiB of grid storage. An odd number of batches requires copying the final result back to the original planes. The eight-step case includes this cost. Grids smaller than 128 and leftover passes use the dense single-step kernel.
+
+| Batch | Staged words per plane | Shared bytes per group | Extra 2 by 2 updates | Dispatches per 8 passes |
+|---|---:|---:|---:|---:|
+| 2 | 36 x 36 | 15,552 | 19.6% | 4 |
+| 4 | 38 x 40 | 18,240 | 40.9% | 2 |
+| 8 | 42 x 48 | 24,192 | 88.2% | 1 + copy back |
+
+The update overhead is a geometric estimate for interior groups over four partition phases. For example, the four-step kernel averages 18.5 by 19.5 active threads per phase versus 16 by 16 in the dense control. This counts redundant halo computation and excludes synchronization, memory stalls and edge clipping.
+
+```powershell
+python tests/phys/run_silent.py --exe build/sand/Release/labs_pure_gpu_sandbox.exe --log build/sand/shared-final1.log --timeout 150 -- --shared-bench --size 8192 --order 1
+```
+
+The benchmark checks every ID, state and temperature against dense stepping after 8 and 18 passes on 128, 800 and 1024 square grids. The second interval exercises an odd starting phase and a single-step remainder. Timings below are medians of five GPU simulation P50s in ms on an RX 9070, Release, 8192 squared. Each run uses eight passes per frame, 16 warmup frames, 120 measured frames and a seed refresh every 16 frames. Orders 1, 3, 5, 2, 4 rotate each variant through all five positions.
+
+| Full-width scene | Auto + uniform skip | Dense | Shared x2 | Shared x4 | Shared x8 |
+|---|---:|---:|---:|---:|---:|
+| Random IDs | 5.896 | 5.790 | 8.184 | 7.937 | 11.984 |
+| Mixed reactions | 6.174 | 6.083 | 8.542 | 8.309 | 12.043 |
+| Sand, water and oil | 4.202 | 5.610 | 7.700 | 7.450 | 11.180 |
+
+For the 256-ID scene, x4 increased simulation time by 34.6% versus automatic scheduling and 37.1% versus single-step dense dispatch. Median total GPU P95 including 800 by 800 SDR composition without Present was 6.423, 6.026, 8.381, 8.191 and 12.607 ms in table order. All three shared variants lost to both controls in every random-ID run. The ordinary scene also loses the automatic scheduler's motion-only temperature skip. Hardware counters were not collected.
+
+### Packed state and temperature
+
+Select **Storage > Auto tiles: 8-bit ID + 4-bit state + 4-bit temperature**. The first SoA plane retains all 256 material IDs. The second byte holds state in bits 0-3 and temperature in bits 4-7. At 8192 squared these two planes use 128 MiB, down from 192 MiB for three planes. Motion moves the whole byte with the ID. Heat and fused kernels unpack the fields and merge their updates. Automatic tile classification stays enabled. There is no separate temperature plane to skip, so this mode omits uniform summaries and its skipped counter is always zero.
+
+Temperature maps to the nearest of 16 levels using integer division of (t + 8) by 17. Conduction transfers a rounded quarter of the difference, conserving the pair sum and stopping at a one-level difference. Water evaporates at 6 or higher and steam condenses at 5 or lower. Rock melts at 12 and lava solidifies at 11. Oil ignites at 8 and wood at 9. Fire stays at 15 and its state counter ticks once every four phases. The coarser fields change shades, fire timing and thermal evolution. Timings include those changes.
+
+```powershell
+python tests/phys/run_silent.py --exe build/sand/Release/labs_pure_gpu_sandbox.exe --log build/sand/nibble1.log --timeout 120 -- --nibble-bench --size 8192 --passes 8 --order 1
+```
+
+RX 9070, Release, 8192 squared, eight material passes per frame, 16 warmup and 120 measured frames per case. The table reports medians across six runs with orders 1, 2, 3, 2, 1, 2. The 24-bit control uses uniform temperature skipping. P50 measures GPU simulation in ms. Total P95 includes 800 by 800 SDR composition without Present. Fused coverage comes from a separate 16-frame replay.
+
+| Scene | Band | 24-bit P50 | 16-bit P50 | Time saved | Total P95 24 / 16 | Fused 24 / 16 |
+|---|---:|---:|---:|---:|---:|---:|
+| rock | 100% | 0.2910 | 0.2835 | +2.6% | 0.3550 / 0.3150 | 0.000% / 0.000% |
+| rock | 10% | 0.1540 | 0.1400 | +9.1% | 0.1950 / 0.1650 | 0.000% / 0.000% |
+| id256 | 100% | 5.8900 | 5.5145 | +6.4% | 6.2610 / 5.7215 | 100.000% / 100.000% |
+| ordinary | 0% | 0.1250 | 0.1110 | +11.2% | 0.1615 / 0.1355 | 0.000% / 0.000% |
+| reactive | 10% | 1.4285 | 0.9795 | +31.4% | 1.5475 / 1.0340 | 15.675% / 15.661% |
+| reactive | 100% | 6.1670 | 5.7615 | +6.6% | 6.3990 / 5.9180 | 100.000% / 100.000% |
+| ordinary | 100% | 4.2345 | 4.2060 | +0.7% | 4.5310 / 4.4650 | 0.000% / 0.000% |
+
+The random ID case used fused work throughout. Packed simulation won five runs at 5.426 to 5.597 ms. Run three regressed to 8.547 ms against 5.953 ms and remains in the sample. Ordinary full-width motion already skips nearly all temperature traffic in the control. The partial reactive control varied strongly with order (1.022 to 1.875 ms), so its savings estimate is unstable.
+
+### Uniform temperature skip
+
+Choose **Storage > Auto tiles + uniform temperature skip**. The original automatic tile option is the control. The motion kernel skips all temperature loads and stores for flagged groups. Heat-only work, fused passes, painting and rendering retain temperature access.
+
+A GPU summary stores the common temperature plus one per packed 32 by 32 half-tile. Zero means unknown or mixed. Aligned phases reduce the temperature range when a summary needs rebuilding. Already flagged motion groups reuse the summary without resampling. The classifier requires matching positive tags in both halves, the next row and the neighboring packed column, including strip wrap. This conservative test can reject safe tiles. Edits and shifted thermal changes invalidate affected summaries. The extra summary data uses 64 KiB at 8192 squared plus one counter. No additional grid pass is needed.
+
+```powershell
+python tests/phys/run_silent.py --exe build/sand/Release/labs_pure_gpu_sandbox.exe --log build/sand/uniform1.log --timeout 120 -- --uniform-bench --size 8192 --order 1
+```
+
+RX 9070, Release, 8192 squared, eight material passes per frame, 16 warmup frames and 120 measured frames. Medians across four runs with orders 1, 2, 3, 2. GPU times are in ms. Positive savings indicate shorter simulation time. Total P95 includes 800 by 800 SDR composition without Present. The coverage pair gives motion-only and flagged tiles as shares of all tiles per material pass over a separate 16-frame replay. The flag counter measures scheduling decisions. Hardware bandwidth was not profiled.
+
+| Scene | Band | Auto P50 | Skip P50 | Time saved | Total P95 auto / skip | Motion / skipped |
+|---|---:|---:|---:|---:|---:|---:|
+| rock | 100% | 0.2875 | 0.2910 | -1.2% | 0.3500 / 0.3770 | 0.000% / 0.000% |
+| rock | 10% | 0.1535 | 0.1540 | -0.3% | 0.2015 / 0.2045 | 0.000% / 0.000% |
+| id256 | 100% | 5.8815 | 5.9330 | -0.9% | 6.2065 / 6.4630 | 0.000% / 0.000% |
+| ordinary | 0% | 0.1250 | 0.1250 | +0.0% | 0.1625 / 0.1625 | 0.000% / 0.000% |
+| reactive | 10% | 1.7770 | 1.7855 | -0.5% | 1.9450 / 1.8770 | 0.000% / 0.000% |
+| reactive | 100% | 6.1700 | 6.1695 | +0.0% | 6.3225 / 6.3900 | 0.000% / 0.000% |
+| ordinary | 100% | 6.6990 | 4.2265 | +36.9% | 6.8525 / 4.3435 | 99.963% / 99.963% |
+
+Every ordinary full-width run improved. The random ID workload dispatched fused work across the entire grid and had no eligible motion-only tiles. Partial reactive timings varied with run order. The 1024 squared checks compare ID, state and temperature against the automatic baseline, including hot and cold edits and a one-unit temperature discontinuity across packed boundaries.
+
+### Automatic motion, heat and fused tiles
+
+Select **Storage > Automatic motion / heat / fused tiles** and **Passes > 8**. The classifier scans movement and thermal timestamps over the same wrapped neighborhood. Each tile goes to at most one list segment. Three indirect kernels share the same 2 by 2 partition for each material step. This preserves exclusive word ownership during cross-tile exchanges.
+
+- Movement in the last four steps activates material updates. They carry temperature and detect when thermal work becomes necessary.
+- Thermal activity persists for 32 material steps. A heat-only tile runs on one rotating phase per eight steps. A conversion wakes movement. Temperature-only edits avoid waking movement and isothermal edits avoid waking heat unless insulation changes.
+- A tile active in both categories runs the fused kernel every step. If every tile qualifies, the GPU runs the original full-grid kernel for 60 steps and refreshes timestamps with four tracked fused steps. The first four steps after reset also run fused.
+- Idle tiles have no simulation work. Classification and zero-sized indirect commands still cost time. Local conduction frequency changes with activity, so thermal trajectories can differ from either fixed schedule.
+
+```powershell
+python tests/phys/run_silent.py --exe build/sand/Release/labs_pure_gpu_sandbox.exe --log build/sand/hybrid1.log --timeout 120 -- --hybrid-bench --size 8192 --order 1
+```
+
+RX 9070, Release, 8192 squared, eight material steps, 16 warmup and 120 measured frames per run. Median of three rotated runs using orders 1, 2 and 3. Simulation P50 is in GPU ms. Changes compare automatic time to fused and split respectively. Total P95 includes 800 by 800 SDR composition without Present in fused / split / automatic order. The last column averages dispatch coverage per material step over a separate 16-frame replay. Full-grid updates count as fused. The rock bed spans the lower half. Its 6.348% average heat-only coverage corresponds to 50.78% of tiles on one step in eight.
+
+| Scene | Band | Fused x8 | Split x1 | Auto | Change vs fused / split | Total P95 ms | Auto motion / heat / fused |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| rock | 100% | 2.614 | 0.250 | 0.287 | -89.0% / +14.8% | 2.996 / 0.444 / 0.331 | 0.000% / 6.348% / 0.000% |
+| rock | 10% | 0.504 | 0.113 | 0.153 | -69.6% / +35.4% | 0.729 / 0.441 / 0.193 | 0.000% / 0.992% / 0.000% |
+| id256 | 100% | 6.054 | 6.890 | 6.079 | +0.4% / -11.8% | 6.586 / 7.229 / 6.622 | 0.000% / 0.000% / 100.000% |
+| ordinary | 0% | 0.075 | 0.086 | 0.125 | +66.7% / +45.3% | 0.118 / 0.441 / 0.164 | 0.000% / 0.000% / 0.000% |
+| reactive | 10% | 0.988 | 1.428 | 1.046 | +5.9% / -26.8% | 1.390 / 1.841 / 1.172 | 0.000% / 0.000% / 15.675% |
+| reactive | 100% | 6.138 | 7.252 | 6.168 | +0.5% / -14.9% | 6.508 / 7.592 / 6.580 | 0.000% / 0.000% / 100.000% |
+| ordinary | 100% | 6.418 | 6.701 | 6.754 | +5.2% / +0.8% | 6.784 / 7.036 / 7.075 | 99.963% / 0.000% / 0.000% |
+
+The 10% reactive case varied with run order. At 1024 squared the tests check dense and motion parity, all three simultaneous lists for disjoint ownership, mixed updates against a fused step, heat brush wake and rock temperatures at equal conduction counts.
+
 ### Separate material and heat activity lists
 
 Choose **Passes > 8** and **Storage > Split heat: 1 pass/frame** or **Split heat: 2 passes/frame**. The original **SoA 32 classes + temperature** mode runs conduction on every movement pass. The split kernels still transport temperature with each swap and heat burning cells. Conduction and thermal transformations run after material pass 8 or after passes 4 and 8. Each heat pass advances its own block phase. This reduces diffusion per frame and can delay threshold crossings. Fire aging stays on the material clock.
