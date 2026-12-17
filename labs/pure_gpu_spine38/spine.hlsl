@@ -5,7 +5,12 @@ cbuffer Frame : register(b0) {
     float2 pan;
     uint commandCount, vertexCount, clipBone, morphs, clipFirst;
     float4 bounds;
-    uint clipSize, scratch, sampleBase;
+    uint clipSize, scratch;
+#ifdef EVENT_PASS
+    uint primaryRecords;
+#else
+    uint sampleBase;
+#endif
     uint playback;
     float secondDuration, thirdDuration, elapsed, fade;
     float targetX, targetY;
@@ -20,6 +25,9 @@ cbuffer Frame : register(b0) {
     float deltaTime;
     uint eventStride;
 };
+#ifdef EVENT_PASS
+static const uint sampleBase=0;
+#endif
 struct Bone {
     int parent;
     float2 pos;
@@ -273,15 +281,51 @@ uint qAddress(uint id,uint i) { return (queueStart+2*i)*count+id; }
 uint qFlags(uint i) { return uint(keys[queueBase+i].curve.z); }
 float qProgress(float age,float fadeTime) { return fadeTime==0 ? 1 : saturate(age/fadeTime); }
 #ifdef EVENT_PASS
-// One lane owns a fixed slice. Codes index the immutable CPU callback table.
-// Five lifecycle codes precede the entry's timeline keys. End implies Dispose.
+// Each lane appends in callback order. The CPU groups records stably by instance.
+// The low 26 bits hold the maximum number of records per instance.
 RWStructuredBuffer<uint> notifications : register(u1);
-uint eventAddr(uint id) { return id*eventStride; }
+// Queued playback stores clocks in the queue, leaving the 24-byte state
+// snapshot per instance unused. Two frame parities own disjoint halves.
+// A scalar store writes only the addressed DWORD, even across lane boundaries.
+void spillWord(uint offset,uint value) {
+    uint w=((eventStride>>28)&1)*3*count+offset;
+    uint a=count*(boneCount+morphs+2*scratch)+w/6;
+    switch(w%6){
+        case 0: outputPose[a].x.x=asfloat(value); break;
+        case 1: outputPose[a].x.y=asfloat(value); break;
+        case 2: outputPose[a].y.x=asfloat(value); break;
+        case 3: outputPose[a].y.y=asfloat(value); break;
+        case 4: outputPose[a].pos.x=asfloat(value); break;
+        case 5: outputPose[a].pos.y=asfloat(value); break;
+    }
+}
+// Wide records use aligned pairs, including when the population is odd.
+void spillPair(uint index,uint code,uint id) {
+    uint pairIndex=((eventStride>>28)&1)*(3*count/2)+index;
+    uint a=count*(boneCount+morphs+2*scratch)+pairIndex/3;
+    // Both values are below 2^24 and exactly representable as floats.
+    float2 value=float2(code,id);
+    switch(pairIndex%3){
+        case 0: outputPose[a].x=value; break;
+        case 1: outputPose[a].y=value; break;
+        case 2: outputPose[a].pos=value; break;
+    }
+}
 void notify(uint id,uint entry,uint kind) {
-    uint a=eventAddr(id);
-    uint n=notifications[a]+1;
-    notifications[a]=n;
-    if(n<eventStride) notifications[a+n]=uint(keys[queueBase+queueSize+entry].value.y)+kind;
+    uint index;
+    InterlockedAdd(notifications[0],1,index);
+    if(index >= count*(eventStride&0x3ffffff)) return;
+    uint code=uint(keys[queueBase+queueSize+entry].value.y)+kind;
+    uint bits=4u<<((eventStride>>26)&3);
+    uint encoded=bits==32 ? code : (id<<(bits&31))|code;
+    if(index<primaryRecords){
+        uint word=1+index*(bits==32 ? 2 : 1);
+        notifications[word]=encoded;
+        if(bits==32) notifications[word+1]=id;
+    } else {
+        if(bits==32) spillPair(index-primaryRecords,code,id);
+        else spillWord(index-primaryRecords,encoded);
+    }
 }
 void timelineEvents(uint id,uint i,World clock,World sampleNow) {
     Key meta=keys[queueBase+i];
@@ -1137,7 +1181,6 @@ void Animate(uint id : SV_DispatchThreadID) {
     uint base = id * boneCount;
 #ifdef QUEUE
 #ifdef EVENT_PASS
-    notifications[eventAddr(id)]=0;
     if(deltaTime==-2){ clearEvents(id); return; }
 #endif
     advanceQueue(id);
@@ -1145,6 +1188,7 @@ void Animate(uint id : SV_DispatchThreadID) {
 #else
     State st = stateAt(id);
 #endif
+#ifndef QUEUE
     if (playback) {
         World state;
         state.x = st.times.xy;
@@ -1152,6 +1196,7 @@ void Animate(uint id : SV_DispatchThreadID) {
         state.pos = float2(st.second ? 1 : 0,0);
         outputPose[stateIndex(id)]=state;
     }
+#endif
     // Root SRVs have no bounds checks. Keep even speculative reads inside the key buffer.
     [branch] if (sampleBase && !playback) st.times.x = keys[sampleBase ? sampleBase+id : 0].time;
     for (uint i=0; i<commandCount; ++i) {
@@ -1252,12 +1297,14 @@ void Animate(uint id : SV_DispatchThreadID) {
 // Skinning and the validation probe share the clocks resolved by Animate.
 State readState(uint id) {
     State st = (State)0;
+#ifndef QUEUE
     if (playback) {
         World state=poses[playback ? stateIndex(id) : 0];
         st.times=float3(state.x,state.y.x);
         st.alpha=state.y.y;
         st.second=state.pos.x>0;
     } else st.times.x=clipTime(id);
+#endif
     return st;
 }
 

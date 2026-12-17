@@ -12,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <numeric>
+#include <psapi.h>
 #include <spine/spine.h>
 #include <stb_image.h>
 #include <stb_image_write.h>
@@ -1581,16 +1582,18 @@ ComPtr<ID3DBlob> shader(const char *entry, const char *target, bool queued = fal
 
 struct Gpu {
     ComPtr<IDXGIFactory6> factory;
+    ComPtr<IDXGIAdapter3> memoryAdapter;
     ComPtr<ID3D12Device> device;
-    ComPtr<ID3D12CommandQueue> queue;
-    ComPtr<ID3D12CommandAllocator> allocator;
+    ComPtr<ID3D12CommandQueue> queue, copyQueue;
+    ComPtr<ID3D12Fence> copyFence;
+    UINT64 copyTicket = 0;
     ComPtr<ID3D12GraphicsCommandList> cmd;
     ComPtr<ID3D12Fence> fence;
     ComPtr<ID3D12RootSignature> root;
     ComPtr<ID3D12PipelineState> cs, probe, draw;
     ComPtr<ID3D12DescriptorHeap> srv, rtv;
     ComPtr<ID3D12QueryHeap> queries;
-    Resource pathData, commands, weights, target, texture, defs, keys, vertices, indices, poses, times;
+    Resource pathData, commands, weights, target, texture, defs, keys, vertices, indices, poses;
     UINT64 ticket = 0, hz = 0;
     uint width, height, indexCount;
     Frame frame{};
@@ -1639,6 +1642,7 @@ struct Gpu {
         ComPtr<IDXGIAdapter1> adapter;
         check(
             factory->EnumAdapterByGpuPreference(0, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, IID_PPV_ARGS(&adapter)));
+        check(adapter.As(&memoryAdapter));
         DXGI_ADAPTER_DESC1 desc{};
         check(adapter->GetDesc1(&desc));
         require(!(desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE), "Hardware adapter required");
@@ -1648,62 +1652,424 @@ struct Gpu {
         D3D12_COMMAND_QUEUE_DESC q{};
         check(device->CreateCommandQueue(&q, IID_PPV_ARGS(&queue)));
         check(queue->GetTimestampFrequency(&hz));
-        check(device->CreateCommandAllocator(q.Type, IID_PPV_ARGS(&allocator)));
-        check(device->CreateCommandList(0, q.Type, allocator.Get(), nullptr, IID_PPV_ARGS(&cmd)));
+        for (auto &s : ring)
+            check(device->CreateCommandAllocator(q.Type, IID_PPV_ARGS(&s.allocator)));
+        check(device->CreateCommandList(0, q.Type, ring[0].allocator.Get(), nullptr, IID_PPV_ARGS(&cmd)));
         check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)));
-        D3D12_QUERY_HEAP_DESC query{D3D12_QUERY_HEAP_TYPE_TIMESTAMP, 3 * maxBatch};
+        D3D12_QUERY_HEAP_DESC query{D3D12_QUERY_HEAP_TYPE_TIMESTAMP, 3 * maxBatch + 2};
         check(device->CreateQueryHeap(&query, IID_PPV_ARGS(&queries)));
-        times = buffer(3 * maxBatch * 8, D3D12_HEAP_TYPE_READBACK);
+        for (auto &s : ring)
+            s.timestamps = buffer((3 * maxBatch + 2) * 8, D3D12_HEAP_TYPE_READBACK);
         pipeline();
         initResources(model);
     }
     EventSink events;
-    Resource eventOutput, eventRead;
+    static constexpr uint depth = 4;
+    struct Slot {
+        ComPtr<ID3D12CommandAllocator> allocator;
+        Resource output, read, timestamps, matrices;
+        ComPtr<ID3D12CommandAllocator> copyAllocator;
+        ComPtr<ID3D12GraphicsCommandList> copyList;
+        uint records = 0, primary = 0;
+        UINT64 spillOffset = 0;
+        UINT64 readBytes = 0;
+        uint quietUses = 0;
+        UINT64 quietMax = 0;
+        bool copied = false;
+        UINT64 fenceValue = 0;
+        bool hasEvents = false;
+        std::function<void(Slot &)> completed;
+        uint64_t sequence = 0;
+        Clock::time_point submitted{};
+        bool split = false;
+        ComPtr<ID3D12CommandAllocator> dmaAllocator;
+        ComPtr<ID3D12GraphicsCommandList> dmaList;
+        bool dma = false;
+    };
+    Slot ring[depth];
+    uint current = 0, pending = 0;
+    uint64_t submitSequence = 0;
+    bool lowLatency = true, measureLatency = false, independent = true;
+    std::vector<double> firstListener, lastListener;
+    std::vector<uint> frameLag;
+    bool asynchronous = false;
+    uint capacity = 0, eventBits = 0, recordBytes = 0;
+    uint64_t transferBytes = 0;
+    Resource zeroCounter;
+    bool fixedCapacity = false;
+    static constexpr UINT64 page = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+    uint grows = 0, shrinks = 0, quietFrames = 0, scratchMax = 0;
+    UINT64 liveRead = 0, peakRead = 0;
+    UINT64 readSize(UINT64 bytes) const {
+        return std::min<UINT64>(4 + UINT64(capacity) * recordBytes, (bytes + page - 1) / page * page);
+    }
+    void resizeRead(Slot &slot, UINT64 bytes) {
+        slot.read = buffer(bytes, D3D12_HEAP_TYPE_READBACK);
+        liveRead = liveRead - slot.readBytes + bytes;
+        peakRead = std::max(peakRead, liveRead);
+        slot.readBytes = bytes;
+        slot.quietUses = 0;
+        slot.quietMax = 0;
+    }
+    // The counter fence has retired and the payload copy has not been recorded.
+    // No GPU command can still access this slot's old readback allocation.
+    void fitRead(Slot &slot, UINT64 bytes) {
+        if (fixedCapacity)
+            return;
+        UINT64 needed = readSize(bytes);
+        if (needed > slot.readBytes) {
+            resizeRead(slot, readSize(bytes + bytes / 4));
+            ++grows;
+        } else if (needed < slot.readBytes && bytes <= slot.readBytes / 2) {
+            slot.quietMax = std::max(slot.quietMax, needed);
+            if (++slot.quietUses == 16) {
+                resizeRead(slot, slot.quietMax);
+                ++shrinks;
+            }
+        } else {
+            slot.quietUses = 0;
+            slot.quietMax = 0;
+        }
+    }
+    // Output N is shared with N-2. Each slot keeps a reference to its
+    // generation until its own payload fence retires, including during resize.
+    struct Output {
+        Resource buffer;
+        UINT64 target = 0, quietMax = 0;
+        uint quiet = 0;
+    } outputs[2];
+    bool dynamicOutput = false;
+    UINT64 minOutput = 0;
+    uint outGrows = 0, outShrinks = 0, spills = 0;
+    UINT64 spillBytes = 0, peakOutput = 0;
+    UINT64 outputUsage() {
+        UINT64 total = 0;
+        ID3D12Resource *seen[depth + 2]{};
+        uint n = 0;
+        auto add = [&](const Resource &r) {
+            if (!r || std::find(seen, seen + n, r.Get()) != seen + n)
+                return;
+            seen[n++] = r.Get();
+            total += (r->GetDesc().Width + page - 1) / page * page;
+        };
+        for (auto &o : outputs)
+            add(o.buffer);
+        for (auto &slot : ring)
+            add(slot.output);
+        return total;
+    }
+    void allocateOutput(Output &o) {
+        o.buffer = buffer(o.target, D3D12_HEAP_TYPE_DEFAULT);
+        transition(o.buffer.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                   D3D12_RESOURCE_STATE_COPY_SOURCE);
+        peakOutput = std::max(peakOutput, outputUsage());
+    }
+    void fitOutput(Slot &slot, UINT64 bytes) {
+        if (!dynamicOutput)
+            return;
+        auto &o = outputs[(&slot - ring) % 2];
+        auto needed = std::max(minOutput, readSize(bytes));
+        if (needed > o.target) {
+            o.target = readSize(bytes + bytes / 4);
+            ++outGrows;
+        } else if (needed < o.target && bytes <= o.target / 2) {
+            o.quietMax = std::max(o.quietMax, needed);
+            if (++o.quiet < 16)
+                return;
+            o.target = o.quietMax;
+            ++outShrinks;
+        }
+        o.quiet = 0;
+        o.quietMax = 0;
+    }
+    std::vector<uint64_t> records, scratch;
     const std::vector<Notification> *eventTable = nullptr;
     ComPtr<ID3D12PipelineState> eventCS;
     bool listening = false, awaiting = false;
-    void enableEvents(Model &m) {
+
+    // Never release resources referenced by queued commands on an exceptional exit.
+    ~Gpu() {
+        if (paceTimer)
+            CloseHandle(paceTimer);
+        if (ticket && fence && fence->GetCompletedValue() < ticket)
+            fence->SetEventOnCompletion(ticket, nullptr);
+        if (copyTicket && copyFence && copyFence->GetCompletedValue() < copyTicket)
+            copyFence->SetEventOnCompletion(copyTicket, nullptr);
+    }
+    void enableEvents(Model &m, bool force32 = false, bool fixed = false, bool adaptive = true) {
         require(frame.mode == Queued, "Events require AnimationState queue playback");
         if (!eventCS) {
+            D3D12_COMMAND_QUEUE_DESC cq{D3D12_COMMAND_LIST_TYPE_COPY};
+            check(device->CreateCommandQueue(&cq, IID_PPV_ARGS(&copyQueue)));
+            check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&copyFence)));
+
             auto code = shader("Animate", "cs_5_1", true, true);
             D3D12_COMPUTE_PIPELINE_STATE_DESC cp{};
             cp.pRootSignature = root.Get();
             cp.CS = {code->GetBufferPointer(), code->GetBufferSize()};
             check(device->CreateComputePipelineState(&cp, IID_PPV_ARGS(&eventCS)));
-            frame.eventStride = m.eventStride;
-            uint64_t words = uint64_t(frame.eventStride) * frame.count;
-            require(words <= UINT_MAX, "Event buffer too large");
-            eventOutput = buffer(words * 4, D3D12_HEAP_TYPE_DEFAULT);
-            eventRead = buffer(words * 4, D3D12_HEAP_TYPE_READBACK);
-            eventTable = &m.notifications;
-            events.entries.resize(m.queue.size());
-        }
-        listening = true;
-    }
-    void drainEvents() {
-        awaiting = false;
-        auto start = Clock::now();
-        void *memory;
-        check(eventRead->Map(0, nullptr, &memory));
-        auto words = static_cast<const uint *>(memory);
-        try {
-            for (uint id = 0; id < frame.count; ++id, words += frame.eventStride) {
-                uint n = words[0];
-                require(n < frame.eventStride, "GPU event slice overflow");
-                for (uint i = 1; i <= n; ++i) {
-                    auto message = eventTable->at(words[i]);
-                    message.instance = id;
-                    events.deliver(message);
+            const uint codes = uint(m.notifications.size());
+            eventBits = force32 ? 32 : codes <= 16 ? 4 : codes <= 256 ? 8 : codes <= 65536 ? 16 : 32;
+            if (eventBits < 32 && frame.count > (UINT_MAX >> eventBits) + 1)
+                eventBits = 32;
+            recordBytes = eventBits == 32 ? 8 : 4;
+            fixedCapacity = fixed;
+            uint limit = m.eventStride - 1;
+            // A positive-duration single entry starts at zero and cannot
+            // complete on that update. Each key can occur at most once.
+            if (!fixed && m.queue.size() == 1 && m.queue.front().anim->getDuration() > 0)
+                --limit;
+            const uint64_t maxRecords = uint64_t(limit) * frame.count;
+            require(limit < (1u << 26) && maxRecords <= (UINT_MAX - 1) / (recordBytes / 4),
+                    "Event buffer too large");
+            capacity = uint(maxRecords);
+            uint width = eventBits == 4 ? 0 : eventBits == 8 ? 1 : eventBits == 16 ? 2 : 3;
+            frame.eventStride = limit | (width << 26);
+            dynamicOutput = adaptive && !fixed;
+            if (dynamicOutput) {
+                // Each parity has half the unused queued state snapshot.
+                // Keep enough primary records to cover even the full queue bound.
+                UINT64 reserve = UINT64(frame.count) * sizeof(World) / 2 / recordBytes;
+                minOutput = readSize(4 + (maxRecords - std::min(maxRecords, reserve)) * recordBytes);
+                for (auto &o : outputs) {
+                    o.target = minOutput;
+                    allocateOutput(o);
                 }
             }
-        } catch (...) {
-            eventRead->Unmap(0, nullptr);
-            throw;
+            const uint zero = 0;
+            zeroCounter = upload(&zero, 1);
+            for (uint i = 0; i < depth; ++i) {
+                auto &slot = ring[i];
+                const auto bytes = 4 + maxRecords * recordBytes;
+                if (dynamicOutput)
+                    slot.output = outputs[i % 2].buffer;
+                else if (!fixed && i >= 2)
+                    slot.output = ring[i % 2].output;
+                else {
+                    slot.output = buffer(bytes, D3D12_HEAP_TYPE_DEFAULT);
+                    transition(slot.output.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                               D3D12_RESOURCE_STATE_COPY_SOURCE);
+                }
+                resizeRead(slot, fixed ? bytes : readSize(4));
+                check(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,
+                                                     IID_PPV_ARGS(&slot.copyAllocator)));
+                check(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, slot.copyAllocator.Get(),
+                                                nullptr, IID_PPV_ARGS(&slot.copyList)));
+                check(slot.copyList->Close());
+                check(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_COPY,
+                                                     IID_PPV_ARGS(&slot.dmaAllocator)));
+                check(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_COPY, slot.dmaAllocator.Get(), nullptr,
+                                                IID_PPV_ARGS(&slot.dmaList)));
+                check(slot.dmaList->Close());
+            }
+            eventTable = &m.notifications;
+            events.entries.resize(m.queue.size());
+            printf("Sparse events: 4-byte count + %u bytes/record, %u-bit codes, capacity %u\n", recordBytes,
+                   eventBits, capacity);
         }
-        eventRead->Unmap(0, nullptr);
+        asynchronous = listening = true;
+    }
+    // Avoid a kernel round trip for a short transfer, then block on the fence.
+    static void waitForTicket(ID3D12Fence *target, UINT64 value, bool shortWait) {
+        if (target->GetCompletedValue() >= value)
+            return;
+        if (shortWait) {
+            const auto until = Clock::now() + std::chrono::microseconds(40);
+            do {
+                for (int i = 0; i < 8; ++i)
+                    YieldProcessor();
+                if (target->GetCompletedValue() >= value)
+                    return;
+            } while (Clock::now() < until);
+        }
+        check(target->SetEventOnCompletion(value, nullptr));
+    }
+    void waitForFrame(Slot &slot) {
+        waitForTicket(fence.Get(), slot.fenceValue, slot.split && slot.dma && frame.count <= 10000);
+        check(device->GetDeviceRemovedReason());
+    }
+    // The host must see the count before recording the exact-length payload.
+    // The Direct fence covers both animation and the counter readback.
+    bool preparePayload(Slot &slot, bool dma = false) {
+        if (!slot.hasEvents || slot.copied)
+            return false;
+        waitForFrame(slot);
+        D3D12_RANGE header{0, 4}, empty{};
+        void *ptr;
+        check(slot.read->Map(0, &header, &ptr));
+        slot.records = *static_cast<const uint *>(ptr);
+        slot.read->Unmap(0, &empty);
+        require(slot.records <= capacity, "GPU event stream overflow");
+        slot.copied = true;
+        const UINT64 bytes = UINT64(slot.records) * recordBytes;
+        fitOutput(slot, 4 + bytes);
+        fitRead(slot, 4 + bytes);
+        transferBytes += 4 + bytes;
+        if (!bytes)
+            return false;
+        auto list = dma ? slot.dmaList.Get() : slot.copyList.Get();
+        auto allocator = dma ? slot.dmaAllocator.Get() : slot.copyAllocator.Get();
+        check(allocator->Reset());
+        check(list->Reset(allocator, nullptr));
+        if (!dma)
+            list->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 3 * maxBatch);
+        UINT64 first = UINT64(std::min(slot.primary, slot.records)) * recordBytes;
+        list->CopyBufferRegion(slot.read.Get(), 4, slot.output.Get(), 4, first);
+        if (first < bytes) {
+            require(dynamicOutput && bytes - first <= UINT64(frame.count) * sizeof(World) / 2,
+                    "Event spill exceeds pose storage");
+            ++spills;
+            spillBytes += bytes - first;
+            if (!dma)
+                transition(poses.Get(), poseRead, D3D12_RESOURCE_STATE_COPY_SOURCE, list);
+            list->CopyBufferRegion(slot.read.Get(), 4 + first, poses.Get(), slot.spillOffset, bytes - first);
+            if (!dma)
+                transition(poses.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, poseRead, list);
+        }
+        if (!dma) {
+            list->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 3 * maxBatch + 1);
+            list->ResolveQueryData(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 3 * maxBatch, 2,
+                                   slot.timestamps.Get(), 3 * maxBatch * 8);
+        }
+        check(list->Close());
+        return true;
+    }
+    void finishPayload(Slot &slot) {
+        if (!preparePayload(slot))
+            return;
+        ID3D12CommandList *lists[] = {slot.copyList.Get()};
+        queue->ExecuteCommandLists(1, lists);
+        check(queue->Signal(fence.Get(), ++ticket));
+        slot.fenceValue = ticket;
+    }
+    // The animation fence covers the four-byte count and the UAV writes.
+    // Buffers decay to COMMON between queue executions. Only read-only
+    // accesses are allowed until the copy fence has completed.
+    void transferEvents(Slot &slot) {
+        if (!preparePayload(slot, true))
+            return;
+        ID3D12CommandList *lists[] = {slot.dmaList.Get()};
+        copyQueue->ExecuteCommandLists(1, lists);
+        check(copyQueue->Signal(copyFence.Get(), ++copyTicket));
+        waitForTicket(copyFence.Get(), copyTicket, true);
+        check(device->GetDeviceRemovedReason());
+    }
+    void drainEvents(Slot &slot) {
+        // Release the sorting workspace after a sustained drop in occupancy.
+        if (!fixedCapacity && records.capacity() > 1024 && slot.records <= records.capacity() / 4) {
+            scratchMax = std::max(scratchMax, slot.records);
+            if (++quietFrames == 64) {
+                std::vector<uint64_t>(scratchMax).swap(records);
+                if (frame.count > 1)
+                    std::vector<uint64_t>(scratchMax).swap(scratch);
+                quietFrames = scratchMax = 0;
+            }
+        } else
+            quietFrames = scratchMax = 0;
+        if (!slot.records)
+            return;
+        auto start = Clock::now();
+        records.resize(slot.records);
+        D3D12_RANGE range{4, 4 + SIZE_T(slot.records) * recordBytes}, empty{};
+        void *memory;
+        check(slot.read->Map(0, &range, &memory));
+        auto words = static_cast<const uint *>(memory) + 1;
+        if (eventBits == 32) {
+            uint i = 0;
+            for (; i < std::min(slot.primary, slot.records); ++i, words += 2)
+                records[i] = (uint64_t(words[1]) << 32) | words[0];
+            // Wide spill pairs use exact numeric floats in the pose buffer.
+            for (; i < slot.records; ++i, words += 2) {
+                float pair[2];
+                memcpy(pair, words, sizeof(pair));
+                records[i] = (uint64_t(pair[1]) << 32) | uint(pair[0]);
+            }
+        } else {
+            uint mask = UINT_MAX >> (32 - eventBits);
+            for (auto &r : records) {
+                uint word = *words++;
+                r = (uint64_t(word >> eventBits) << 32) | (word & mask);
+            }
+        }
+        slot.read->Unmap(0, &empty);
+        // Stable radix passes preserve each lane's append order, including
+        // multiple events for one instance. No scan over inactive instances.
+        if (frame.count > 1) {
+            scratch.resize(records.size());
+            for (uint shift = 0; shift < 32 && ((frame.count - 1) >> shift); shift += 9) {
+                uint bins[512]{};
+                auto bucket = [shift](uint64_t r) { return uint(r >> (32 + shift)) & 511; };
+                for (auto r : records)
+                    ++bins[bucket(r)];
+                uint sum = 0;
+                for (auto &n : bins) {
+                    uint old = n;
+                    n = sum;
+                    sum += old;
+                }
+                for (auto r : records)
+                    scratch[bins[bucket(r)]++] = r;
+                records.swap(scratch);
+            }
+        }
+        const bool timed = measureLatency && profileMemory;
+        auto lag = uint(submitSequence - slot.sequence);
+        if (lowLatency)
+            require(lag == 0, "Event delivery escaped its source frame");
+        Clock::time_point first;
+        for (auto &r : records) {
+            auto message = eventTable->at(uint(r));
+            message.instance = uint(r >> 32);
+            require(message.instance < frame.count, "Invalid event instance");
+            if (timed && &r == records.data())
+                first = Clock::now();
+            events.deliver(message);
+        }
+        if (timed) {
+            auto end = Clock::now();
+            firstListener.push_back(std::chrono::duration<double, std::milli>(first - slot.submitted).count());
+            lastListener.push_back(std::chrono::duration<double, std::milli>(end - slot.submitted).count());
+            frameLag.push_back(lag);
+        }
         events.dispatchSeconds += std::chrono::duration<double>(Clock::now() - start).count();
     }
+    void retire() {
+        auto &slot = ring[(current + depth - pending) % depth];
+        finishPayload(slot);
+        waitForFrame(slot);
+        --pending;
+        auto done = std::move(slot.completed);
+        if (slot.hasEvents)
+            drainEvents(slot);
+        if (dynamicOutput)
+            slot.output.Reset();
+        if (done)
+            done(slot);
+    }
+    // Start animation before recording the draw. The allocator stays live
+    // until the final draw fence, even when callbacks have already run.
+    void submitAnimation() {
+        auto &slot = ring[current];
+        check(cmd->Close());
+        ID3D12CommandList *lists[] = {cmd.Get()};
+        slot.sequence = ++submitSequence;
+        if (measureLatency)
+            slot.submitted = Clock::now();
+        queue->ExecuteCommandLists(1, lists);
+        check(queue->Signal(fence.Get(), ++ticket));
+        slot.fenceValue = ticket;
+        slot.hasEvents = true;
+        slot.copied = false;
+        slot.records = 0;
+        slot.split = true;
+        check(cmd->Reset(slot.allocator.Get(), nullptr));
+    }
+    void flush() {
+        while (pending)
+            retire();
+    }
     void clearEvents() {
+        flush();
         if (!listening || lastTime < 0)
             return;
         frame.delta = -2;
@@ -1711,18 +2077,56 @@ struct Gpu {
         submit();
         lastTime = -1;
     }
-
-    void submit() {
+    void submit(bool defer = false, std::function<void(Slot &)> done = {}) {
         check(cmd->Close());
-        ID3D12CommandList *lists[] = {cmd.Get()};
-        queue->ExecuteCommandLists(1, lists);
-        check(queue->Signal(fence.Get(), ++ticket));
-        check(fence->SetEventOnCompletion(ticket, nullptr));
-        check(device->GetDeviceRemovedReason());
-        check(allocator->Reset());
-        check(cmd->Reset(allocator.Get(), nullptr));
-        if (awaiting)
-            drainEvents();
+        auto &slot = ring[current];
+        const bool split = slot.split;
+        slot.dma = split && independent;
+        if (split) {
+            // In independent mode submit the draw before reading the counter
+            // so rasterization can overlap the copy engine and CPU dispatch.
+            if (!slot.dma)
+                finishPayload(slot);
+            ID3D12CommandList *lists[] = {cmd.Get()};
+            queue->ExecuteCommandLists(1, lists);
+            check(queue->Signal(fence.Get(), ++ticket));
+            if (slot.dma)
+                transferEvents(slot);
+            else
+                waitForFrame(slot);
+            slot.split = false;
+            slot.hasEvents = false;
+        } else {
+            auto &older = ring[(current + depth - 2) % depth];
+            bool copy = pending >= 2 && preparePayload(older);
+            ID3D12CommandList *lists[] = {cmd.Get(), older.copyList.Get()};
+            if (copy && !fixedCapacity)
+                std::swap(lists[0], lists[1]);
+            slot.sequence = ++submitSequence;
+            if (measureLatency)
+                slot.submitted = Clock::now();
+            queue->ExecuteCommandLists(copy ? 2 : 1, lists);
+            check(queue->Signal(fence.Get(), ++ticket));
+            if (copy)
+                older.fenceValue = ticket;
+            slot.hasEvents = awaiting;
+            slot.copied = false;
+            slot.records = 0;
+        }
+        slot.fenceValue = ticket;
+        awaiting = false;
+        slot.completed = std::move(done);
+        ++pending;
+        current = (current + 1) % depth;
+        if (split)
+            drainEvents(slot);
+        if (!defer || (lowLatency && slot.hasEvents))
+            flush();
+        else if (pending == depth)
+            retire();
+        auto &next = ring[current];
+        check(next.allocator->Reset());
+        check(cmd->Reset(next.allocator.Get(), nullptr));
     }
     Resource create(D3D12_RESOURCE_DESC desc, D3D12_HEAP_TYPE type, D3D12_RESOURCE_STATES state) {
         Resource res;
@@ -1741,10 +2145,11 @@ struct Gpu {
                       : type == D3D12_HEAP_TYPE_READBACK ? D3D12_RESOURCE_STATE_COPY_DEST
                                                          : D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     }
-    void transition(ID3D12Resource *res, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
+    void transition(ID3D12Resource *res, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after,
+                    ID3D12GraphicsCommandList *list = nullptr) {
         D3D12_RESOURCE_BARRIER b{};
         b.Transition = {res, 0, before, after};
-        cmd->ResourceBarrier(1, &b);
+        (list ? list : cmd.Get())->ResourceBarrier(1, &b);
     }
     template <class T> Resource upload(const T *data, size_t count) {
         size_t size = count * sizeof(T);
@@ -1882,12 +2287,31 @@ struct Gpu {
         cmd->SetComputeRootSignature(root.Get());
         if (listening) {
             require(!awaiting, "Submit each event frame before recording another");
-            transition(eventOutput.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-            cmd->SetComputeRootUnorderedAccessView(9, eventOutput->GetGPUVirtualAddress());
+            auto &slot = ring[current];
+            if (dynamicOutput) {
+                auto &o = outputs[current % 2];
+                if (o.target != o.buffer->GetDesc().Width)
+                    allocateOutput(o);
+                slot.output = o.buffer;
+                slot.spillOffset =
+                    UINT64(frame.count) * sizeof(World) * (frame.bones + frame.morphs + 2 * frame.scratch) +
+                    (current % 2) * (UINT64(frame.count) * sizeof(World) / 2 / recordBytes) * recordBytes;
+            }
+            slot.primary = uint((slot.output->GetDesc().Width - 4) / recordBytes);
+            auto out = ring[current].output.Get();
+            transition(out, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
+            cmd->CopyBufferRegion(out, 0, zeroCounter.Get(), 0, 4);
+            transition(out, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            cmd->SetComputeRootUnorderedAccessView(9, out->GetGPUVirtualAddress());
         }
         cmd->SetPipelineState(listening ? eventCS.Get() : cs.Get());
-        cmd->SetComputeRoot32BitConstants(0, frameWords, &frame, 0);
+        Frame dispatch = frame;
+        if (listening) {
+            // EVENT_PASS reuses the sampling offset constant for the primary record count.
+            dispatch.sampleBase = ring[current].primary;
+            dispatch.eventStride |= (current % 2) << 28;
+        }
+        cmd->SetComputeRoot32BitConstants(0, frameWords, &dispatch, 0);
         // Bind valid fallback buffers on rigs without path commands.
         cmd->SetComputeRootShaderResourceView(10, (pathData ? pathData : defs)->GetGPUVirtualAddress());
         cmd->SetComputeRootShaderResourceView(8, (weights ? weights : defs)->GetGPUVirtualAddress());
@@ -1898,10 +2322,9 @@ struct Gpu {
         cmd->Dispatch((frame.count + 63) / 64, 1, 1);
         transition(poses.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, poseRead);
         if (listening) {
-            transition(eventOutput.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
-            cmd->CopyResource(eventRead.Get(), eventOutput.Get());
-            transition(eventOutput.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE,
-                       D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            auto out = ring[current].output.Get();
+            transition(out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            cmd->CopyBufferRegion(ring[current].read.Get(), 0, out, 0, 4);
             awaiting = true;
         }
     }
@@ -1960,6 +2383,8 @@ struct Gpu {
         cmd->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, q);
         animate();
         cmd->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, q + 1);
+        if (listening && lowLatency)
+            submitAnimation();
         ID3D12DescriptorHeap *heaps[] = {srv.Get()};
         cmd->SetDescriptorHeaps(1, heaps);
         cmd->SetGraphicsRootSignature(root.Get());
@@ -2039,6 +2464,14 @@ struct Gpu {
                 m.steps.push_back(std::max(0.f, frame.delta));
             transition(points.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            // The early animation submit resets the command list. Bind the
+            // probe independently of compute state from the animation pass.
+            cmd->SetComputeRootSignature(root.Get());
+            cmd->SetComputeRoot32BitConstants(0, frameWords, &frame, 0);
+            cmd->SetComputeRootShaderResourceView(1, defs->GetGPUVirtualAddress());
+            cmd->SetComputeRootShaderResourceView(2, keys->GetGPUVirtualAddress());
+            cmd->SetComputeRootShaderResourceView(7, commands->GetGPUVirtualAddress());
+            cmd->SetComputeRootShaderResourceView(10, (pathData ? pathData : defs)->GetGPUVirtualAddress());
             cmd->SetPipelineState(probe.Get());
             cmd->SetComputeRootShaderResourceView(3, vertices->GetGPUVirtualAddress());
             cmd->SetComputeRootShaderResourceView(4, poses->GetGPUVirtualAddress());
@@ -2237,7 +2670,7 @@ struct Gpu {
             cmd->CopyResource(back, target.Get());
             transition(back, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT);
             transition(target.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
-            submit();
+            submit(asynchronous);
             auto hr = chain->Present(0, presentFlags);
             check(hr);
             if (!seconds && hr == DXGI_STATUS_OCCLUDED)
@@ -2260,40 +2693,125 @@ struct Gpu {
             DestroyWindow(window);
     }
 
+    HANDLE paceTimer = nullptr;
+    bool profileMemory = false;
+    void reportMemory(const char *stage) {
+        if (!profileMemory || !listening)
+            return;
+        UINT64 gpuBytes = 0, readBytes = 0, allocation = 0;
+        auto add = [&](Resource &r, UINT64 &sum) {
+            if (!r)
+                return;
+            auto desc = r->GetDesc();
+            sum += desc.Width;
+            allocation += device->GetResourceAllocationInfo(0, 1, &desc).SizeInBytes;
+        };
+        for (auto &slot : ring) {
+            if (!dynamicOutput && (fixedCapacity || &slot < ring + 2))
+                add(slot.output, gpuBytes);
+            add(slot.read, readBytes);
+        }
+        if (dynamicOutput)
+            for (auto &o : outputs)
+                add(o.buffer, gpuBytes);
+        printf("output %s grows=%u shrinks=%u spillFrames=%u spillBytes=%llu peakAllocation=%llu\n", stage,
+               outGrows, outShrinks, spills, spillBytes, peakOutput);
+        printf("capacity %s grows=%u shrinks=%u peakRead=%llu\n", stage, grows, shrinks, peakRead);
+        DXGI_QUERY_VIDEO_MEMORY_INFO local{}, shared{};
+        check(memoryAdapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &local));
+        check(memoryAdapter->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &shared));
+        PROCESS_MEMORY_COUNTERS_EX p{};
+        require(K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&p),
+                                        sizeof(p)) != 0,
+                "Process memory query failed");
+        printf("memory %s gpu=%llu read=%llu allocation=%llu scratch=%zu local=%llu shared=%llu private=%zu "
+               "working=%zu\n",
+               stage, gpuBytes, readBytes, allocation,
+               (records.capacity() + scratch.capacity()) * sizeof(uint64_t), local.CurrentUsage,
+               shared.CurrentUsage, p.PrivateUsage, p.WorkingSetSize);
+    }
     struct Result {
         double animation, draw, total, fps;
     };
-    Result benchmark(uint rounds, uint batch) {
+    Result benchmark(uint rounds, uint batch, bool paced = false) {
+        require(!listening || batch == 1, "Event callbacks require one animation frame per submit");
+        if (paced && !paceTimer) {
+            paceTimer =
+                CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+            require(paceTimer != nullptr, "Unable to create pacing timer");
+        }
         lastTime = -1;
+        measureLatency = false;
         const uint warmup = 96 / batch;
-        printf("Frames per submission: %u\n", batch);
+        printf("Animation frames per batch: %u\n", batch);
         std::vector<double> anim, raster, total, frameWall;
         Clock::time_point start;
+        uint startGrows = 0, startShrinks = 0;
+        UINT64 startCopies = 0;
         for (uint r = 0; r < rounds + warmup; r++) {
             if (r == warmup) {
+                flush();
                 std::fill(std::begin(events.counts), std::end(events.counts), 0);
                 events.dispatchSeconds = 0;
+                transferBytes = 0;
+                startCopies = copyTicket;
+                startGrows = grows;
+                startShrinks = shrinks;
+                peakRead = liveRead;
+                peakOutput = outputUsage();
+                outGrows = outShrinks = spills = 0;
+                spillBytes = 0;
+                measureLatency = profileMemory && listening;
+                firstListener.clear();
+                lastListener.clear();
+                frameLag.clear();
+                if (measureLatency) {
+                    firstListener.reserve(rounds);
+                    lastListener.reserve(rounds);
+                    frameLag.reserve(rounds);
+                }
                 start = Clock::now();
+            }
+            if (paced && r > warmup) {
+                auto deadline = start + std::chrono::nanoseconds(uint64_t(r - warmup) * 1000000000 / 60);
+                auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - Clock::now()).count();
+                if (left > 0) {
+                    LARGE_INTEGER due{};
+                    due.QuadPart = -std::max<long long>(1, left / 100);
+                    require(SetWaitableTimer(paceTimer, &due, 0, nullptr, nullptr, FALSE) &&
+                                WaitForSingleObject(paceTimer, 1000) == WAIT_OBJECT_0,
+                            "Frame pacing failed");
+                }
             }
             auto beginFrame = Clock::now();
             for (uint i = 0; i < batch; i++)
                 render(float(r * batch + i) / 60, 3 * i);
-            cmd->ResolveQueryData(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, 3 * batch, times.Get(), 0);
-            submit();
+            cmd->ResolveQueryData(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, 3 * batch,
+                                  ring[current].timestamps.Get(), 0);
+            submit(asynchronous, [&, r](Slot &slot) {
+                if (r < warmup)
+                    return;
+                void *ptr;
+                check(slot.timestamps->Map(0, nullptr, &ptr));
+                auto t = static_cast<const UINT64 *>(ptr);
+                for (uint i = 0; i < batch * 3; i += 3) {
+                    double copyMs =
+                        slot.records && !slot.dma ? (t[3 * maxBatch + 1] - t[3 * maxBatch]) * 1000.0 / hz : 0;
+                    // Split-mode payload timestamps are inside the overall frame interval.
+                    double extra = listening && lowLatency ? 0 : copyMs;
+                    anim.push_back((t[i + 1] - t[i]) * 1000.0 / hz + copyMs);
+                    raster.push_back((t[i + 2] - t[i + 1]) * 1000.0 / hz + extra - copyMs);
+                    total.push_back((t[i + 2] - t[i]) * 1000.0 / hz + extra);
+                }
+                slot.timestamps->Unmap(0, nullptr);
+            });
             if (r < warmup)
                 continue;
-            void *ptr;
-            check(times->Map(0, nullptr, &ptr));
-            auto t = static_cast<const UINT64 *>(ptr);
-            for (uint i = 0; i < batch * 3; i += 3) {
-                anim.push_back((t[i + 1] - t[i]) * 1000.0 / hz);
-                raster.push_back((t[i + 2] - t[i + 1]) * 1000.0 / hz);
-                total.push_back((t[i + 2] - t[i]) * 1000.0 / hz);
-            }
-            times->Unmap(0, nullptr);
             frameWall.push_back(std::chrono::duration<double, std::milli>(Clock::now() - beginFrame).count() /
                                 batch);
         }
+        flush();
+        require(total.size() == rounds * batch, "Lost timestamp frame");
         double wall = std::chrono::duration<double>(Clock::now() - start).count();
         printf("offscreen: 96 warmup, %zu timed frames, %.3f seconds, %.1f fps\n", total.size(), wall,
                total.size() / wall);
@@ -2307,10 +2825,44 @@ struct Gpu {
         Result result{stats("animation", anim), stats("draw", raster), stats("GPU total", total),
                       total.size() / wall};
         stats("submission per frame", frameWall);
+        if (measureLatency && !frameLag.empty()) {
+            auto report = [](const char *label, auto &v) {
+                std::sort(v.begin(), v.end());
+                printf("latency %s mean=%.6f median=%.6f p95=%.6f p99=%.6f max=%.6f samples=%zu\n", label,
+                       std::accumulate(v.begin(), v.end(), 0.) / v.size(), double(v[v.size() / 2]),
+                       double(v[v.size() * 95 / 100]), double(v[v.size() * 99 / 100]), double(v.back()), v.size());
+            };
+            printf("Copy queue payloads: %llu\n", copyTicket - startCopies);
+            if (independent && lowLatency)
+                require(copyTicket - startCopies == frameLag.size() && frameLag.back() == 0,
+                        "Missing same-frame copy");
+            report("frames", frameLag);
+            report("first_ms", firstListener);
+            report("last_ms", lastListener);
+            printf("callback batches over 16.67 ms: %zu of %zu\n",
+                   size_t(std::count_if(lastListener.begin(), lastListener.end(),
+                                        [](double v) { return v > 1000. / 60; })),
+                   lastListener.size());
+        }
+        measureLatency = false;
+        printf("Event readback: %llu bytes, %.3f bytes/frame\n", transferBytes,
+               double(transferBytes) / total.size());
         printf("event timing enabled=%d gpu=%.6f wall=%.6f dispatch=%.6f keyed=%llu complete=%llu\n",
                int(listening), result.total, wall * 1000 / total.size(),
                events.dispatchSeconds * 1000 / total.size(), events.counts[5], events.counts[3]);
+        if (listening) {
+            uint64_t encoded = 0;
+            for (auto n : events.counts)
+                encoded += n;
+            encoded -= events.counts[spine::EventType_End];
+            require(transferBytes == 4 * total.size() + encoded * recordBytes, "Unexpected sparse readback size");
+        }
+        if (profileMemory && listening)
+            printf("timed capacity grows=%u shrinks=%u peak=%llu\n", grows - startGrows, shrinks - startShrinks,
+                   peakRead);
+        reportMemory("steady");
         clearEvents();
+        reportMemory("clear");
         return result;
     }
 };
@@ -2374,11 +2926,152 @@ int checkStates(bool queued = false) {
     return failed ? 1 : 0;
 }
 
+// Replay each distinct speed with the official listener, then expand the
+// reference in instance order across workgroups and both radix passes.
+void checkCrowdEvents(uint population) {
+    constexpr uint frames = 121;
+    ReferenceEvents cpu;
+    Model m("spineboy-ess", false, population == 10000 ? "queue=run" : "queue=run/run");
+    m.referenceEvents = &cpu;
+    std::vector<std::vector<Notification>> expected(frames + 1);
+    std::vector<std::vector<Notification>> groups(41 * (frames + 1));
+    for (uint g = 0; g < 41; ++g) {
+        m.startReference();
+        for (uint i = 0; i <= frames; ++i) {
+            if (i == frames)
+                m.cpuState->clearTracks();
+            else {
+                m.skeleton->setToSetupPose();
+                float dt = i ? i / 60.f - (i - 1) / 60.f : 0.f;
+                m.cpuState->update(dt * (.8f + g * .01f));
+                m.cpuState->apply(*m.skeleton);
+            }
+            groups[i * 41 + g].swap(cpu.log);
+        }
+    }
+    uint64_t bytes = 4 * (frames + 1);
+    for (uint i = 0; i <= frames; ++i)
+        for (uint id = 0; id < population; ++id)
+            for (auto n : groups[i * 41 + id % 41]) {
+                n.instance = id;
+                expected[i].push_back(n);
+                if (n.type != spine::EventType_Dispose)
+                    bytes += 4;
+            }
+    Gpu gpu(m, population, 320, 180);
+    gpu.enableEvents(m);
+    std::vector<Notification> got;
+    gpu.events.state = [&](const Notification &n) { got.push_back(n); };
+    auto compare = [&](uint i) {
+        require(got == expected[i], "Sparse crowd event order mismatch");
+        got.clear();
+    };
+    for (uint i = 0; i < frames; ++i) {
+        gpu.frame.elapsed = i / 60.f;
+        gpu.frame.delta = i ? gpu.frame.elapsed - gpu.lastTime : -1.f;
+        gpu.lastTime = gpu.frame.elapsed;
+        gpu.animate();
+        gpu.submitAnimation();
+        gpu.submit(true);
+        compare(i);
+    }
+    gpu.clearEvents();
+    compare(frames);
+    require(gpu.transferBytes == bytes, "Sparse crowd byte count mismatch");
+    if (population == 10000)
+        require(gpu.grows && gpu.shrinks && gpu.liveRead == Gpu::depth * Gpu::page,
+                "Capped readback did not shrink");
+    if (population == 5003) {
+        require(gpu.grows && gpu.shrinks, "Burst did not exercise readback resizing");
+        auto prior = gpu.grows;
+        gpu.frame.delta = -1;
+        gpu.frame.elapsed = gpu.lastTime = 0;
+        gpu.animate();
+        gpu.submit();
+        compare(0);
+        require(gpu.grows > prior, "Missing second burst growth");
+        gpu.clearEvents();
+        compare(frames);
+        printf("Burst test: grows=%u shrinks=%u peakRead=%llu\n", gpu.grows, gpu.shrinks, gpu.peakRead);
+    }
+    printf("PASS spineboy-ess %zu run tracks, %u instances, %u frames plus clear, %llu bytes\n", m.queue.size(),
+           population, frames, bytes);
+}
+
+// Use an odd population so the second spill half starts mid-World.
+// Compare each in-flight burst to a fresh official CPU track at time zero.
+void checkOutputBursts(bool wide) {
+    constexpr uint population = 20003;
+    ReferenceEvents cpu;
+    Model m("spineboy-ess", false, "queue=run");
+    m.referenceEvents = &cpu;
+    m.startReference();
+    m.cpuState->update(0);
+    m.cpuState->apply(*m.skeleton);
+    auto reset = std::move(cpu.log);
+    cpu.log.clear();
+    m.cpuState->clearTracks();
+    auto clear = std::move(cpu.log);
+    require(reset.size() == 2 && clear.size() == 2, "Unexpected burst reference");
+    Gpu gpu(m, population, 320, 180);
+    gpu.enableEvents(m, wide);
+    std::vector<Notification> got;
+    gpu.events.state = [&](const Notification &n) { got.push_back(n); };
+    uint completed = 0;
+    UINT64 expectedBytes = 0;
+    auto step = [&](int delta) {
+        gpu.frame.delta = float(delta);
+        gpu.animate();
+        expectedBytes += 4 + UINT64(population) * gpu.recordBytes * (delta == -1 ? 2 : delta == -2 ? 1 : 0);
+        gpu.submitAnimation();
+        gpu.submit(true);
+        auto index = completed++;
+        if (!delta)
+            require(got.empty(), "Unexpected quiet frame event");
+        else {
+            auto &ref = delta == -1 ? reset : clear;
+            require(got.size() == population * ref.size(), "Lost burst callbacks");
+            size_t pos = 0;
+            for (uint id = 0; id < population; ++id)
+                for (auto n : ref) {
+                    n.instance = id;
+                    const auto &actual = got[pos++];
+                    if (!(n == actual)) {
+                        printf("Frame %u record %zu expected instance %u type %d got instance %u type %d\n", index,
+                               pos - 1, id, int(n.type), actual.instance, int(actual.type));
+                        throw std::runtime_error("Burst payload mismatch");
+                    }
+                }
+        }
+        got.clear();
+    };
+    for (int cycle = 0; cycle < 2; ++cycle) {
+        uint before = gpu.spills;
+        for (int i = 0; i < 8; ++i)
+            step(!wide && i % 2 ? -2 : -1);
+        step(-1);
+        for (int i = 0; i < 48; ++i)
+            step(0);
+        gpu.flush();
+        require(gpu.spills >= before + 2, "Both frame parities must spill");
+        for (auto &o : gpu.outputs)
+            require(o.buffer->GetDesc().Width == gpu.minOutput, "GPU output failed to shrink");
+    }
+    step(-2);
+    gpu.flush();
+    require(completed == 115 && gpu.transferBytes == expectedBytes && gpu.outGrows >= 4 && gpu.outShrinks >= 4,
+            "Incomplete GPU output resize cycle");
+    printf("PASS output bursts %u bytes/record frames=%u spills=%u grows=%u shrinks=%u peak=%llu bytes\n",
+           gpu.recordBytes, completed, gpu.spills, gpu.outGrows, gpu.outShrinks, gpu.peakOutput);
+}
+
 int checkEvents() {
     struct Case {
-        const char *model, *spec;
+        const char *model;
+        std::string spec;
+        bool force32 = false;
     };
-    const Case cases[] = {
+    std::vector<Case> cases = {
         {"spineboy-ess", "run"},
         {"spineboy-pro", "walk"},
         {"spineboy-pro", "run"},
@@ -2396,7 +3089,14 @@ int checkEvents() {
         {"spineboy-ess", "run:0:0:1:once:0"},
         {"spineboy-pro", "run:0:0:1::2/idle,walk:.2:.4"},
         {"spineboy-ess", "run::::::.5,walk:.25:.4"},
+        {"spineboy-ess", "run", true},
     };
+    for (int tracks : {12, 46}) {
+        std::string spec = "run";
+        for (int i = 1; i < tracks; ++i)
+            spec += tracks == 46 && i % 2 ? "/idle" : "/run";
+        cases.push_back({"spineboy-ess", spec});
+    }
     int failed = 0;
     for (auto &test : cases)
         try {
@@ -2405,7 +3105,7 @@ int checkEvents() {
             Model m(test.model, false, std::string("queue=") + test.spec, alien, alien ? 0 : -1);
             m.referenceEvents = &cpu;
             Gpu gpu(m, 1, 320, 180);
-            gpu.enableEvents(m);
+            gpu.enableEvents(m, test.force32);
             std::vector<Notification> got, local;
             for (auto &fn : gpu.events.entries)
                 fn = [&](const Notification &n) { local.push_back(n); };
@@ -2428,7 +3128,9 @@ int checkEvents() {
                 local.clear();
                 cpu.log.clear();
             };
-            auto matrices = gpu.buffer(gpu.poses->GetDesc().Width, D3D12_HEAP_TYPE_READBACK);
+            for (auto &slot : gpu.ring)
+                slot.matrices = gpu.buffer(gpu.poses->GetDesc().Width, D3D12_HEAP_TYPE_READBACK);
+            int completed = 0;
             int frames = std::string_view(test.spec).ends_with("hit:2:.4") ? 12 : 301;
             if (std::string_view(test.spec).ends_with("idle:2:.3"))
                 frames = 14;
@@ -2446,52 +3148,125 @@ int checkEvents() {
                 f.delta = i ? time - f.elapsed : -1;
                 f.elapsed = time;
                 gpu.lastTime = time;
-                m.steps.push_back(std::max(0.f, f.delta));
                 gpu.animate();
+                gpu.submitAnimation();
                 gpu.transition(gpu.poses.Get(), Gpu::poseRead, D3D12_RESOURCE_STATE_COPY_SOURCE);
-                gpu.cmd->CopyResource(matrices.Get(), gpu.poses.Get());
+                gpu.cmd->CopyResource(gpu.ring[gpu.current].matrices.Get(), gpu.poses.Get());
                 gpu.transition(gpu.poses.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, Gpu::poseRead);
-                gpu.submit();
-                void *memory;
-                check(matrices->Map(0, nullptr, &memory));
-                auto worlds = static_cast<World *>(memory);
-                m.queueReference(f, 0, worlds);
-                for (uint b = 0; b < f.bones; ++b) {
-                    auto bone = m.skeleton->getBones()[b];
-                    auto &v = worlds[b];
-                    require(fabsf(v.a - bone->getA()) < .0005f && fabsf(v.b - bone->getB()) < .0005f &&
-                                fabsf(v.c - bone->getC()) < .0005f && fabsf(v.d - bone->getD()) < .0005f &&
-                                fabsf(v.x - bone->getWorldX()) < .05f && fabsf(v.y - bone->getWorldY()) < .05f,
-                            "Event pose mismatch");
-                }
-                matrices->Unmap(0, nullptr);
-                compare(i);
+                gpu.submit(false, [&, f, i](Gpu::Slot &slot) {
+                    require(completed++ == i, "Frame order mismatch");
+                    m.steps.push_back(std::max(0.f, f.delta));
+                    auto &matrices = slot.matrices;
+                    void *memory;
+                    check(matrices->Map(0, nullptr, &memory));
+                    auto worlds = static_cast<World *>(memory);
+                    m.queueReference(f, 0, worlds);
+                    for (uint b = 0; b < f.bones; ++b) {
+                        auto bone = m.skeleton->getBones()[b];
+                        auto &v = worlds[b];
+                        require(fabsf(v.a - bone->getA()) < .0005f && fabsf(v.b - bone->getB()) < .0005f &&
+                                    fabsf(v.c - bone->getC()) < .0005f && fabsf(v.d - bone->getD()) < .0005f &&
+                                    fabsf(v.x - bone->getWorldX()) < .05f && fabsf(v.y - bone->getWorldY()) < .05f,
+                                "Event pose mismatch");
+                    }
+                    matrices->Unmap(0, nullptr);
+                    compare(i);
+                });
             }
+            gpu.flush();
+            require(completed == frames, "Missing frame on drain");
             m.cpuState->clearTracks();
             gpu.clearEvents();
             compare(frames);
             auto c = gpu.events.counts;
             printf(
                 "PASS %s/%s frames=%d start=%llu interrupt=%llu end=%llu complete=%llu dispose=%llu event=%llu\n",
-                test.model, test.spec, frames, c[0], c[1], c[2], c[3], c[4], c[5]);
+                test.model, test.spec.c_str(), frames, c[0], c[1], c[2], c[3], c[4], c[5]);
         } catch (const std::exception &e) {
-            fprintf(stderr, "FAIL %s/%s %s\n", test.model, test.spec, e.what());
+            fprintf(stderr, "FAIL %s/%s %s\n", test.model, test.spec.c_str(), e.what());
             ++failed;
         }
-    printf("Event tests: %zu cases, %d failed\n", std::size(cases), failed);
+    checkCrowdEvents(1025);
+    checkCrowdEvents(5003);
+    // A capped allocation can be smaller than two whole pages.
+    checkCrowdEvents(10000);
+    checkOutputBursts(false);
+    checkOutputBursts(true);
+    printf("Event tests: %zu cases, %d failed\n", std::size(cases) + 5, failed);
     return failed ? 1 : 0;
 }
 
-int eventBench() {
+int eventBench(bool asynchronous, bool fixed = false, bool adaptive = true, bool immediate = true,
+               bool paced = false, bool paired = false) {
     Model m("spineboy-ess", false, "queue=run");
-    for (uint n : {10000u, 50000u, 100000u}) {
+    // Spineboy ESS run at 41 speeds, 96 warmup frames and 512 timed frames.
+    struct Expected {
+        uint n, keyed, complete;
+    };
+    printf("Readback mode: %s, GPU output: %s\n", asynchronous ? "asynchronous" : "synchronous",
+           fixed      ? "four fixed"
+           : adaptive ? "adaptive"
+                      : "two fixed");
+    for (auto [n, keyed, complete] :
+         {Expected{10000, 213154, 107310}, Expected{50000, 1065810, 536569}, Expected{100000, 2131703, 1073169}}) {
         Gpu gpu(m, n, 1920, 1080);
         gpu.validate(m, nullptr);
-        gpu.enableEvents(m);
+        gpu.enableEvents(m, false, fixed, adaptive);
+        gpu.asynchronous = asynchronous;
+        gpu.lowLatency = immediate && asynchronous;
+        gpu.profileMemory = true;
+        gpu.reportMemory("init");
         uint64_t hash = 0;
         gpu.events.state = [&](const Notification &n) {
             hash += n.instance + 1 + uint(n.type) + (n.event ? n.event->getIntValue() : 0);
         };
+        auto selectPolicy = [&](uint mode) {
+            gpu.listening = mode != 0;
+            gpu.lowLatency = mode >= 2;
+            gpu.independent = mode == 3;
+        };
+        if (paired) {
+            for (int mode : {0, 1, 2, 3}) {
+                selectPolicy(mode);
+                gpu.benchmark(128, 1);
+            }
+            for (uint round = 0; round < 3; ++round) {
+                uint64_t reference = 0;
+                for (uint j = 0; j < 4; ++j) {
+                    uint mode = (round + j) % 4;
+                    selectPolicy(mode);
+                    hash = 0;
+                    printf("Latency comparison instances=%u round=%u mode=%u\n", n, round, mode);
+                    gpu.benchmark(512, 1);
+                    if (mode) {
+                        require(gpu.events.counts[5] == keyed && gpu.events.counts[3] == complete,
+                                "Paired count mismatch");
+                        if (reference)
+                            require(hash == reference, "Paired callback checksum mismatch");
+                        reference = hash;
+                        printf("Paired checksum %llu\n", hash);
+                    }
+                }
+            }
+            continue;
+        }
+        if (paced) {
+            uint64_t previous = 0;
+            for (uint mode : {1u, 2u, 3u}) {
+                selectPolicy(mode);
+                hash = 0;
+                printf("Paced 60 Hz instances=%u policy=%u\n", n, mode);
+                gpu.benchmark(180, 1, true);
+                printf("Paced checksum %llu\n", hash);
+                if (mode > 1)
+                    require(hash == previous, "Paced callback checksum mismatch");
+                previous = hash;
+            }
+            continue;
+        }
+        printf("Callback policy: %s\n", gpu.lowLatency ? "same frame, COPY payload"
+                                        : asynchronous ? "deferred"
+                                                       : "synchronous");
         // Exercise both pipeline variants before collecting paired measurements.
         for (bool on : {false, true}) {
             gpu.listening = on;
@@ -2502,7 +3277,8 @@ int eventBench() {
             gpu.listening = on;
             gpu.benchmark(512, 1);
             if (on)
-                require(gpu.events.counts[5] > 0 && gpu.events.counts[3] > 0, "No benchmark events");
+                require(gpu.events.counts[5] == keyed && gpu.events.counts[3] == complete,
+                        "Crowd event count mismatch");
         }
         printf("Callback checksum %llu\n", hash);
     }
@@ -2522,10 +3298,27 @@ int main(int argc, char **argv) try {
     }
     spine::DefaultSpineExtension extension;
     spine::SpineExtension::setInstance(&extension);
+    if (argc == 2 && std::string_view(argv[1]) == "--event-burst-check") {
+        checkOutputBursts(true);
+        checkOutputBursts(false);
+        return 0;
+    }
     if (argc == 2 && std::string_view(argv[1]) == "--event-check")
         return checkEvents();
     if (argc == 2 && std::string_view(argv[1]) == "--event-bench")
-        return eventBench();
+        return eventBench(true);
+    if (argc == 2 && std::string_view(argv[1]) == "--event-bench-deferred")
+        return eventBench(true, false, true, false);
+    if (argc == 2 && std::string_view(argv[1]) == "--event-latency")
+        return eventBench(true, false, true, true, false, true);
+    if (argc == 2 && std::string_view(argv[1]) == "--event-latency-60")
+        return eventBench(true, false, true, true, true);
+    if (argc == 2 && std::string_view(argv[1]) == "--event-bench-fixed")
+        return eventBench(true, true);
+    if (argc == 2 && std::string_view(argv[1]) == "--event-bench-fixed-output")
+        return eventBench(true, false, false);
+    if (argc == 2 && std::string_view(argv[1]) == "--event-bench-sync")
+        return eventBench(false);
     if (argc == 2 && std::string_view(argv[1]) == "--queue-check")
         return checkStates(true);
     if (argc == 2 && std::string_view(argv[1]) == "--p2-check")

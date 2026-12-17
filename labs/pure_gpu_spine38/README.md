@@ -110,7 +110,7 @@ The queue suite contains 24 official-rig cases across Spineboy ESS, Spineboy Pro
 
 python tests/phys/run_silent.py --exe $exe --timeout 240 --log build/sp38/queue.log -- --queue-check
 
-The implementation supports the timeline families present in these exports. See [event callbacks and benchmarks](events.md) for queue listeners, trigger semantics and readback timings. Queue changes requested by interactive input are represented by the same interruption state, while the menu uses the deterministic official-rig cases for validation.
+The implementation supports the timeline families present in these exports. See [event callbacks and benchmarks](events.md) for queue listeners, trigger semantics, sparse GPU event buffers, burst handling, dynamic GPU and readback capacity, independent Copy queue transfers, same-frame delivery and callback latency measurements. Queue changes requested by interactive input are represented by the same interruption state, while the menu uses the deterministic official-rig cases for validation.
 
 ## P2 AnimationState tests
 
