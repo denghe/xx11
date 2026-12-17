@@ -61,6 +61,7 @@ struct Menu {
     HBRUSH brush = CreateSolidBrush(background);
     std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> thumbnails{nullptr, stbi_image_free};
     std::future<Gpu::Result> task;
+    std::future<void> shaderWarmup;
     int model = 0, amount = 0, resolution = 0;
     bool smoke = false;
     bool previewing = false;
@@ -164,9 +165,17 @@ struct Menu {
         uint count = counts[amount], width = 1920u << resolution, height = 1080u << resolution;
         if (id == IDC_PREVIEW) {
             previewing = true;
-            ShowWindow(window, SW_HIDE);
+            status(L"Preparing model, GPU pipeline and texture...\\nThe menu will return after the preview closes.");
+            UpdateWindow(window);
+            if (shaderWarmup.valid())
+                shaderWarmup.wait();
+            auto started = Clock::now();
             Model data(scene.model, scene.aim, clip);
+            printf("menu preview prepare model_ms=%.3f\\n",
+                   std::chrono::duration<double, std::milli>(Clock::now() - started).count());
             Gpu gpu(data, count, width, height);
+            printf("menu preview prepare gpu_ms=%.3f\\n",
+                   std::chrono::duration<double, std::milli>(Clock::now() - started).count());
             auto label = std::wstring(scene.title) + L" / " + std::wstring(clip.begin(), clip.end());
             uint timeout = smoke ? 1u : 0u;
             if (testAll) {
@@ -175,6 +184,9 @@ struct Menu {
             }
             if (clip.starts_with("Events:"))
                 gpu.enableEvents(data);
+            ShowWindow(window, SW_HIDE);
+            printf("menu preview ready_ms=%.3f\\n",
+                   std::chrono::duration<double, std::milli>(Clock::now() - started).count());
             gpu.preview(timeout, label.c_str(), true);
             previewing = false;
             ShowWindow(window, SW_SHOW);
@@ -344,6 +356,7 @@ struct Menu {
     int run(bool test, bool all = false) {
         testAll = all;
         smoke = test;
+        shaderWarmup = std::async(std::launch::async, warmShaders);
         int w, h, n;
         auto data = resource(IDR_THUMBS, "Menu thumbnails");
         thumbnails.reset(stbi_load_from_memory(reinterpret_cast<const stbi_uc *>(data.data()), int(data.size()),

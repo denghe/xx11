@@ -1562,10 +1562,13 @@ struct Model {
     }
 };
 ComPtr<ID3DBlob> shader(const char *entry, const char *target, bool queued = false, bool withEvents = false) {
+    static std::mutex mutex;
+    std::lock_guard lock(mutex);
     static std::map<std::pair<std::string, std::string>, ComPtr<ID3DBlob>> cache;
     auto &code = cache[{entry, queued ? std::string(target) + (withEvents ? "E" : "Q") : target}];
     if (code)
         return code;
+    auto started = Clock::now();
     ComPtr<ID3DBlob> error;
     auto source = resource(IDR_SHADER, "spine.hlsl");
     D3D_SHADER_MACRO macros[] = {{"QUEUE", "1"},
@@ -1577,7 +1580,23 @@ ComPtr<ID3DBlob> shader(const char *entry, const char *target, bool queued = fal
     if (error)
         fprintf(stderr, "%s\n", (char *)error->GetBufferPointer());
     check(hr);
+    printf("shader compile entry=%s target=%s queued=%d events=%d ms=%.3f bytes=%zu\\n", entry, target,
+           int(queued), int(withEvents), std::chrono::duration<double, std::milli>(Clock::now() - started).count(),
+           code->GetBufferSize());
     return code;
+}
+
+// Compile all shader variants while the menu is idle so the first preview
+// does not hide the menu during the D3D compiler's initial optimization pass.
+void warmShaders() {
+    shader("Animate", "cs_5_1");
+    shader("VS", "vs_5_1");
+    shader("PS", "ps_5_1");
+    shader("Probe", "cs_5_1");
+    shader("Animate", "cs_5_1", true);
+    shader("Animate", "cs_5_1", true, true);
+    shader("VS", "vs_5_1", true);
+    shader("Probe", "cs_5_1", true);
 }
 
 struct Gpu {
