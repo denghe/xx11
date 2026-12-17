@@ -167,6 +167,21 @@ The compute shader evaluates rotation, scale, translation, shear, Bezier curves,
 
 The camera samples bounds at load time. Animation poses are evaluated from the keys at runtime. Rendering is scoped to these exports, with one atlas and one clipping polygon. Tank uses a weighted clipping polygon, two-color smoke and keyed draw order. The shader selects precomputed index streams for its draw-order keys. The skeleton uses identity global scale and origin. Arbitrary rig loading, live skin replacement and unrestricted track graphs remain outside this lab.
 
+## Current support boundaries
+
+The following boundaries are intentional and should be checked before using this prototype with a new export.
+
+- The loader consumes the generated SP38 packed binary and the embedded example assets. It is not a general JSON, binary, atlas or skin importer. One atlas and one clipping polygon are supported by the render path.
+- Region and mesh attachments are supported. Bounding-box attachments are ignored. Path attachments are consumed as path-constraint data, but are not rendered as ordinary attachments. Dynamic clipping-mask changes are rejected unless the mask is the only static choice for that slot.
+- IK commands accept one- and two-bone chains. Longer IK chains fail during packing. Constraints must be the supported 3.8 IK, transform and path types. Other update-cache objects are rejected.
+- Deform data is supported for the exported base, transition and queue layouts. A non-queue transition with more than two deform layers is rejected. Overlapping color or two-color tracks for the same slot are rejected rather than merged.
+- Bone inheritance modes 0 through 4 are implemented. Persistent rotation history is implemented for queued playback, but the validation suite does not cover arbitrary multi-revolution histories beyond the exported queues.
+- AnimationState supports the queue, additive, hold, interruption, event and constraint cases in the official fixtures. Unrestricted user-authored track graphs, runtime track edits from callbacks and recursive callback-driven submission are outside the prototype.
+- Event records use packed 32-bit float-compatible fields for GPU transport. Instance IDs below 100,000 and event indices below 2^24 are exact in the wide spill representation. Larger populations or event tables need a different encoding. The configured event stream also has a finite queue-bound capacity and fails fast on overflow.
+- Rendering has no culling, level-of-detail selection, pose baking, general multi-atlas batching, audio dispatch or physics simulation. These are separate production features rather than hidden fallbacks.
+
+These boundaries describe the current implementation. A fixture passing the comparison suite confirms behavior for that fixture and does not imply support for every Spine 3.8 feature outside these cases.
+
 ### Reproduce the Pro runs
 
 Use the Release executable defined above. The loop runs on isolated desktops and stores output under the build directory.
