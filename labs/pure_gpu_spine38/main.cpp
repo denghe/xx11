@@ -7,11 +7,14 @@
 #include <d3d12.h>
 #include <d3dcompiler.h>
 #include <dxgi1_6.h>
+#include <functional>
 #include <future>
 #include <map>
 #include <memory>
 #include <numeric>
 #include <spine/spine.h>
+#include <stb_image.h>
+#include <stb_image_write.h>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -19,11 +22,6 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <wrl/client.h>
-#define STBI_ONLY_PNG
-#define STB_IMAGE_IMPLEMENTATION
-#include <stb_image.h>
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include <stb_image_write.h>
 
 using Microsoft::WRL::ComPtr;
 using Resource = ComPtr<ID3D12Resource>;
@@ -37,7 +35,7 @@ struct Range {
 struct Bone {
     int parent;
     float x, y, rotation, sx, sy, hx, hy;
-    Range rotate, translate, scale;
+    Range rotate, translate, scale, shear;
     uint mode;
 };
 struct Key {
@@ -46,12 +44,18 @@ struct Key {
 struct Vertex {
     float u, v;
     uint first, count;
-    Range tint;
+    Range rg, ba, visible;
+    float red, green, blue, alpha;
+    uint additive, clipped;
+    Range alternate;
+    uint colorLayer, visibilityLayer;
+    Range darkRG, darkB;
+    float darkR, darkG, darkBlue;
 };
 struct Weight {
     float x, y, factor;
     uint bone;
-    Range deform;
+    Range deform, secondDeform;
 };
 struct World {
     float a, c, b, d, x, y;
@@ -70,6 +74,7 @@ struct Camera {
 struct PreviewInput {
     Camera &camera;
     POINT last{};
+    bool switchRequested = false;
 
     static LRESULT CALLBACK handle(HWND window, UINT msg, WPARAM w, LPARAM l) {
         if (msg == WM_NCCREATE) {
@@ -82,6 +87,8 @@ struct PreviewInput {
         POINT pos{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         switch (msg) {
         case WM_KEYDOWN:
+            if (w == VK_SPACE && !(l & (1LL << 30)))
+                self->switchRequested = true;
             if (w == VK_ESCAPE) {
                 DestroyWindow(window);
                 return 0;
@@ -118,15 +125,54 @@ struct PreviewInput {
     }
 };
 
+struct Bounds {
+    float x, y, w, h;
+};
+struct ProbePoint {
+    float x, y, visible, r, g, b, a, dr, dg, db;
+};
+// Track zero can alternate between two clips. Higher tracks replace keyed properties only.
+enum Playback : uint { Single, Transition, Overlay, Triple, TransitionOverlay, Queued };
 struct Frame {
     uint count, bones, columns, rows;
-    float seconds, duration, cw, ch;
+    float cycles, duration, cw, ch;
     Camera camera{};
     uint commandCount;
-    uint vertexCount, raptor, morphs;
+    uint vertexCount, clipBone, morphs, clipFirst;
+    Bounds bounds;
+    uint clipSize, scratch, sampleBase;
+    uint mode;
+    float secondDuration, thirdDuration, elapsed, fade;
+    float targetX, targetY;
+    int targetBone = -1;
+    float switchAt = -1, previousAt = -1;
+    uint reverse = 0;
+    float alpha = 1, firstSwitch = -1;
+    int followX = -1;
+    Range order{};
+    uint orderLayer = 0;
+    uint queueBase = 0, queueSize = 0, queueStart = 0;
+    float delta = -1;
+    uint eventStride = 0;
+    void switchClip(float now) {
+        if (mode != Transition && mode != TransitionOverlay)
+            return;
+        if (switchAt >= 0 && (now - switchAt) * (count == 1 ? 1.f : .8f) < fade)
+            return;
+        if (firstSwitch < 0)
+            firstSwitch = now;
+        previousAt = switchAt;
+        reverse = 1 - reverse;
+        switchAt = now;
+    }
+    void aimAt(int bone, float x, float y, float width, float height) {
+        targetBone = bone;
+        targetX = 2 * x / width - 1;
+        targetY = 1 - 2 * y / height;
+    }
 };
 constexpr uint frameWords = sizeof(Frame) / sizeof(uint);
-static_assert(sizeof(Bone) == 60 && sizeof(World) == 24 && sizeof(Frame) == 60);
+static_assert(sizeof(Bone) == 68 && sizeof(World) == 24 && sizeof(Frame) == 180 && sizeof(Vertex) == 108);
 
 void require(bool ok, const char *why) {
     if (!ok)
@@ -149,21 +195,444 @@ std::string_view resource(int id, const char *name) {
     return {bytes, size};
 }
 
+// Resource strings and blocks borrow the executable's read-only resource storage.
+struct TrackReader {
+    std::string_view bytes;
+    std::string_view take(size_t n) {
+        require(n <= bytes.size(), "Truncated track resource");
+        auto result = bytes.substr(0, n);
+        bytes.remove_prefix(n);
+        return result;
+    }
+    const char *text() {
+        auto n = bytes.find('\0');
+        require(n != bytes.npos, "Invalid track name");
+        return take(n + 1).data();
+    }
+    template <class T> T number() {
+        T value;
+        memcpy(&value, take(sizeof(T)).data(), sizeof(T));
+        return value;
+    }
+};
+struct PackedClip {
+    const char *model, *name;
+    int fixture;
+    std::string_view block;
+};
+const std::vector<PackedClip> &packedClips() {
+    static const auto clips = [] {
+        TrackReader reader{resource(IDR_TRACKS, "tracks.bin")};
+        require(reader.take(5) == "SP38\x01", "Invalid track format");
+        std::vector<PackedClip> entries;
+        while (!reader.bytes.empty()) {
+            auto model = reader.text();
+            auto name = reader.text();
+            int fixture = reader.number<signed char>();
+            auto length = reader.number<uint>();
+            entries.push_back({model, name, fixture, reader.take(length)});
+        }
+        require(!entries.empty(), "Empty track resource");
+        return entries;
+    }();
+    return clips;
+}
+
 struct Command {
     uint type, bone, child, target;
     float mix, bend, offset, length;
+    Range mixKeys;
+    float dx, dy, translateMix, scaleMix, shearMix;
+    Range extraKeys;
+    float softness, offsetScaleX, offsetScaleY, offsetShear;
+    uint flags;
+    int source = -1, otherSource = -1, save = -1, saveChild = -1;
+    float parentLength;
+    int rawShear = -1;
+    uint layer = 0;
 };
+static_assert(sizeof(Command) == 116);
+struct PathData {
+    struct Layer {
+        Range position, spacing, mix, deform, attachment;
+    };
+    Layer layers[3]{};
+    uint setup = 0;
+    float position, spacing, rotateMix, translateMix, offset;
+    uint spacingMode, rotateMode, percent, closed, constantSpeed;
+    uint points, vertices, curves, lengths;
+};
+static_assert(sizeof(PathData) == 180);
+
+struct Playlist {
+    const char *model, *label, *first, *second, *third;
+    Playback mode;
+    float fade = .35f, alpha = 1;
+};
+constexpr Playlist playlists[] = {
+    {"spineboy-ess", "walk > run", "walk", "run", nullptr, Transition},
+    {"spineboy-ess", "idle > walk", "idle", "walk", nullptr, Transition},
+    {"spineboy-ess", "walk > run (cut)", "walk", "run", nullptr, Transition, 0},
+    {"spineboy-ess", "walk + shoot", "walk", "shoot", nullptr, Overlay},
+    {"spineboy-ess", "walk + shoot (50%)", "walk", "shoot", nullptr, Overlay, .35f, .5f},
+    {"spineboy-ess", "walk > run + shoot", "walk", "run", "shoot", TransitionOverlay},
+    {"spineboy-pro", "walk > run", "walk", "run", nullptr, Transition},
+    {"spineboy-pro", "walk + aim", "walk", "aim", nullptr, Overlay},
+    {"spineboy-pro", "walk + aim + shoot", "walk", "aim", "shoot", Triple},
+    {"raptor-pro", "walk + gun-grab", "walk", "gun-grab", nullptr, Overlay},
+    {"raptor-pro", "walk + gun-holster", "walk", "gun-holster", nullptr, Overlay},
+    {"tank-pro", "drive + shoot", "drive", "shoot", nullptr, Overlay},
+    {"mix-and-match-pro", "walk + blink", "walk", "blink", nullptr, Overlay},
+    {"tank-pro", "shoot + drive (50%)", "shoot", "drive", nullptr, Overlay, .35f, .5f},
+    {"path-cases", "switch + override", "switch", "override", nullptr, Overlay, .35f, .4f},
+    {"path-cases", "switch > override", "switch", "override", nullptr, Transition},
+    {"path-cases", "switch + override + mix", "switch", "override", "mix", Triple, .35f, .6f},
+    {"path-cases", "switch > override + spacing", "switch", "override", "spacing", TransitionOverlay},
+};
+// Each slash starts a track. A comma appends an entry to its queue.
+struct QueueDemo {
+    const char *model, *label, *spec;
+};
+constexpr QueueDemo queueDemos[] = {
+    {"spineboy-ess", "Events: run", "run"},
+    {"spineboy-pro", "Events: walk > run > jump", "walk,run:1.5:.4,jump:1.2:.3:1:once,walk:0:.25"},
+    {"spineboy-ess", "Queue: walk > jump > run > idle", "walk,jump:0:.15:1:once,run:0:.18,idle:1:.25"},
+    {"spineboy-ess", "Additive: walk + shoot", "walk/shoot:0:0:.45:add"},
+    {"spineboy-ess", "Interrupt: walk > run > hit > jump > idle",
+     "walk,run:.35:.8,hit:.12:.65,jump:.09:.45,idle:.14:.5"},
+    {"spineboy-ess", "Queue: four tracks",
+     "walk,run:.6:.3,idle:1:.25/shoot:.12:0:.4:add,hit:.5:.3:.25:add/idle:0:0:.2/run:0:0:.15:add"},
+    {"spineboy-pro", "Additive: idle + shoot", "idle/shoot:0:0:.55:add"},
+    {"spineboy-pro", "Interrupt: idle > shoot > run-to-idle", "idle,shoot:.3:.7,run-to-idle:.12:.4,idle:.15:.6"},
+    {"mix-and-match-pro", "Additive: aware + idle", "aware/idle:0:0:.3:add"},
+    {"mix-and-match-pro", "Queue: idle > blink > aware", "idle,blink:.4:.5,aware:.12:.35,idle:.65:.25"},
+    {"spineboy-ess", "Queue: cut, hold, time scale",
+     "walk:::1::1.3,run:.32:0:1::0.7,jump:.31:.45:1:hold,idle:.11:.38,walk:.12:.2,hit:.1:.2,run:.1:.3"},
+    {"spineboy-pro", "Queue: walk > run > idle", "walk,run:.4:.6,idle:.15:.4"},
+    {"raptor-pro", "Queue: walk > roar > jump", "walk,roar:.4:.45,jump:.19:.6,walk:1:.4"},
+    {"raptor-pro", "Additive: walk + gun-grab", "walk/gun-grab:0:0:.4:add"},
+    {"mix-and-match-pro", "Queue: walk > dance > idle", "walk,dance:.25:.4,idle:.1:.65"},
+    {"tank-pro", "Additive: shoot + drive", "shoot/drive:0:0:.35:add"},
+    {"tank-pro", "Queue: drive > shoot > drive", "drive,shoot:.4:.5,drive:.2:.4"},
+    {"vine-pro", "Queue: grow > grow", "grow,grow:1.5:.7"},
+    {"stretchyman-pro", "Queue: sneak > sneak", "sneak,sneak:.8:.5"},
+    {"spineboy-ess", "Manual: walk > run > jump > hit > idle",
+     "walk,run:2:.75:1:set,jump:2:.6:1:set,hit:2:.55:1:set,idle:2:.3:1:set"},
+    {"raptor-pro", "Interrupt: roar > jump > walk",
+     "roar,jump:.4:.8:1:set,walk:.09:.7:1:set,roar:.08:.6:1:set,walk:.14:.45:1:set"},
+    {"spineboy-pro", "Interrupt: walk > run > idle + aim", "walk,run:.55:.65:1:set,idle:.13:.6:1:set/aim"},
+    {"raptor-pro", "Additive: walk + roar", "walk/roar:0:0:.38:add"},
+    {"spineboy-ess", "Queue: sparse tracks",
+     "idle,walk:-.08:.3,hit:.1:.3:1:set,run:.28:.25///shoot:.18:0:.45:add"},
+};
+struct Entry {
+    uint track;
+    spine::Animation *anim;
+    float delay = 0, fade = .25f, alpha = 1, speed = 1;
+    float threshold = 0;
+    bool loop = true, add = false, hold = false, interrupt = false;
+};
+std::vector<std::string> splitFields(std::string_view s, char delim) {
+    std::vector<std::string> result;
+    for (;;) {
+        auto n = s.find(delim);
+        result.emplace_back(s.substr(0, n));
+        if (n == s.npos)
+            return result;
+        s.remove_prefix(n + 1);
+    }
+}
+std::vector<Entry> parseQueue(spine::SkeletonData &data, std::string_view spec) {
+    std::vector<Entry> result;
+    uint track = 0;
+    for (auto &line : splitFields(spec, '/')) {
+        if (!line.empty())
+            for (auto &item : splitFields(line, ',')) {
+                auto parts = splitFields(item, ':');
+                require(!parts[0].empty() && parts.size() <= 7,
+                        "Expected clip:delay:mix:alpha:flags:speed:eventThreshold");
+                Entry e{track, data.findAnimation(parts[0].c_str())};
+                require(e.anim, "Unknown queue animation");
+                auto number = [&](size_t i, float &dest) {
+                    if (i >= parts.size() || parts[i].empty())
+                        return;
+                    size_t n;
+                    dest = std::stof(parts[i], &n);
+                    require(n == parts[i].size() && std::isfinite(dest), "Invalid queue number");
+                };
+                number(1, e.delay);
+                number(2, e.fade);
+                number(3, e.alpha);
+                number(5, e.speed);
+                number(6, e.threshold);
+                require(e.threshold >= 0 && e.threshold <= 1, "Invalid event threshold");
+                require(e.fade >= 0 && e.alpha >= 0 && e.alpha <= 1 && e.speed >= 0,
+                        "Invalid mix, weight or speed");
+                if (parts.size() > 4)
+                    for (auto &flag : splitFields(parts[4], '+')) {
+                        if (flag == "once")
+                            e.loop = false;
+                        else if (flag == "add")
+                            e.add = true;
+                        else if (flag == "set")
+                            e.interrupt = true;
+                        else if (flag == "hold")
+                            e.hold = true;
+                        else
+                            require(flag.empty(), "Unknown queue flag");
+                    }
+                require(!e.add || track, "Spine reserves track zero for First blending");
+                require(!e.interrupt || (!result.empty() && result.back().track == track && e.delay >= 0),
+                        "Set needs a preceding entry and nonnegative delay");
+                result.push_back(e);
+            }
+        ++track;
+    }
+    require(!result.empty(), "Empty queue");
+    return result;
+}
+
+struct Notification {
+    uint instance, track, entry;
+    spine::EventType type;
+    spine::Animation *animation;
+    spine::Event *event;
+    bool operator==(const Notification &) const = default;
+};
+
+struct EventSink {
+    using Listener = std::function<void(const Notification &)>;
+    Listener state;
+    std::vector<Listener> entries;
+    uint64_t counts[6]{};
+    double dispatchSeconds = 0;
+    void invoke(Notification n) {
+        ++counts[n.type];
+        if (entries[n.entry])
+            entries[n.entry](n);
+        if (state)
+            state(n);
+    }
+    void deliver(Notification n) {
+        invoke(n);
+        if (n.type == spine::EventType_End) {
+            n.type = spine::EventType_Dispose;
+            invoke(n);
+        }
+    }
+};
+
+struct ReferenceEvents : spine::AnimationStateListenerObject {
+    std::map<spine::TrackEntry *, uint> indices;
+    uint creating = 0;
+    std::vector<Notification> log;
+    void callback(spine::AnimationState *, spine::EventType type, spine::TrackEntry *t,
+                  spine::Event *event) override {
+        if (!indices.contains(t))
+            indices[t] = creating;
+        log.push_back({0, uint(t->getTrackIndex()), indices.at(t), type, t->getAnimation(), event});
+        if (type == spine::EventType_Dispose)
+            indices.erase(t);
+    }
+};
+
 struct Model {
-    std::string name;
+    ReferenceEvents *referenceEvents = nullptr;
+    std::vector<Notification> notifications;
+    uint eventStride = 1;
+    void packEvents() {
+        static_assert(spine::EventType_Start == 0 && spine::EventType_Interrupt == 1 &&
+                      spine::EventType_End == 2 && spine::EventType_Complete == 3 &&
+                      spine::EventType_Dispose == 4 && spine::EventType_Event == 5);
+        auto base = keys.size();
+        keys.resize(base + queue.size());
+        for (uint i = 0; i < queue.size(); ++i) {
+            auto &e = queue[i];
+            uint first = uint(notifications.size());
+            for (uint k = 0; k < 5; ++k)
+                notifications.push_back({0, e.track, i, spine::EventType(k), e.anim, nullptr});
+            uint start = uint(keys.size());
+            auto &ts = e.anim->getTimelines();
+            for (uint j = 0; j < ts.size(); ++j)
+                if (ts[j]->getRTTI().isExactly(spine::EventTimeline::rtti)) {
+                    auto &list = static_cast<spine::EventTimeline *>(ts[j])->getEvents();
+                    for (uint h = 0; h < list.size(); ++h) {
+                        keys.push_back({list[h]->getTime()});
+                        notifications.push_back({0, e.track, i, spine::EventType_Event, e.anim, list[h]});
+                    }
+                }
+            uint n = uint(keys.size()) - start;
+            require(notifications.size() < 16777216 && keys.size() < 16777216,
+                    "Event index exceeds float precision");
+            keys[base + i] = {e.threshold, float(n), float(first), float(start)};
+            // An entry can start, be interrupted, end, complete and cross each key at most once per update.
+            eventStride += (queue.size() == 1 ? 2 : 4) + n;
+        }
+    }
+
+    std::vector<Entry> queue;
+    uint queueBase = 0, historySize = 0;
+    std::vector<float> steps;
+    std::unique_ptr<spine::AnimationStateData> queueConfig;
+    std::unique_ptr<spine::AnimationState> cpuState;
+    std::vector<uint> pending;
+    void enqueueReference(uint start) {
+        auto track = queue[start].track;
+        pending[track] = UINT_MAX;
+        for (uint i = start; i < queue.size() && queue[i].track == track; i++) {
+            auto &e = queue[i];
+            if (i != start && e.interrupt) {
+                pending[track] = i;
+                break;
+            }
+            queueConfig->setDefaultMix(e.fade);
+            if (referenceEvents)
+                referenceEvents->creating = i;
+            auto t = e.interrupt ? cpuState->setAnimation(track, e.anim, e.loop)
+                                 : cpuState->addAnimation(track, e.anim, e.loop, e.delay);
+            if (referenceEvents)
+                referenceEvents->indices[t] = i;
+            t->setEventThreshold(e.threshold);
+            t->setAlpha(e.alpha);
+            t->setTimeScale(e.speed);
+            t->setHoldPrevious(e.hold);
+            t->setMixBlend(e.add ? spine::MixBlend_Add : spine::MixBlend_Replace);
+        }
+    }
+    void startReference() {
+        cpuState.reset();
+        queueConfig = std::make_unique<spine::AnimationStateData>(data.get());
+        cpuState = std::make_unique<spine::AnimationState>(queueConfig.get());
+        if (referenceEvents)
+            cpuState->setListener(referenceEvents);
+        pending.assign(queue.back().track + 1, UINT_MAX);
+        for (uint i = 0; i < queue.size(); ++i)
+            if (!i || queue[i - 1].track != queue[i].track)
+                enqueueReference(i);
+    }
+    void queueReference(Frame f, uint id, const World *result) {
+        float speed = f.count == 1 ? 1.f : .8f + (id % 41) * .01f;
+        bool restart = f.count != 1 || steps.size() == 1;
+        if (restart)
+            startReference();
+        for (size_t i = restart ? 0 : steps.size() - 1; i < steps.size(); ++i) {
+            skeleton->setToSetupPose();
+            if (i)
+                for (uint n : pending)
+                    if (n != UINT_MAX) {
+                        auto &e = queue[n];
+                        auto from = cpuState->getCurrent(e.track);
+                        if (!from->getNext() && from->getDelay() <= 0 &&
+                            (from->getTrackTime() >= e.delay || (f.reverse && e.track == 0)))
+                            enqueueReference(n);
+                    }
+            cpuState->update(steps[i] * speed);
+            cpuState->apply(*skeleton);
+        }
+        updateTarget(f, id);
+        for (uint j = 0; j < queue.size(); ++j) {
+            auto &e = queue[j];
+            if (j + 1 < queue.size() && queue[j + 1].track == e.track)
+                continue;
+            auto t = cpuState->getCurrent(e.track);
+            for (int k = int(j); k >= 0 && queue[k].track == e.track; --k) {
+                auto &w = result[(f.queueStart + 2 * k) * f.count + id];
+                require(std::isfinite(w.b) && std::isfinite(w.d), "Invalid queue link");
+                if (w.b < 0)
+                    continue;
+                require(t && t->getAnimation() == queue[k].anim &&
+                            fabsf(t->getTrackTime() - std::max(0.f, w.a)) < .00002f &&
+                            fabsf(t->getMixTime() - w.c) < .00002f,
+                        "Queue chain or clock mismatch");
+                t = t->getMixingFrom();
+            }
+            require(!t, "GPU dropped a mixing entry");
+        }
+    }
+
+    std::string name, clip;
+    Bounds bounds{};
+    uint clipBone = 0, clipFirst = 0, clipSize = 0;
+    struct Part {
+        spine::Slot *slot;
+        spine::Attachment *attachment;
+        uint first;
+    };
+    std::vector<Part> parts;
     bool aim, raptor;
     uint morphs = 0;
+    Range order{};
+    uint orderLayer = 0;
     std::string_view atlasText;
     spine::Atlas atlas;
     spine::SkeletonJson parser{&atlas};
     std::unique_ptr<spine::SkeletonData> data;
     std::unique_ptr<spine::Skeleton> skeleton;
-    spine::Animation *walk;
-    std::vector<spine::Timeline *> overlay;
+    spine::Animation *animation;
+    const Playlist *playlist = nullptr;
+    std::vector<spine::Animation *> layers = std::vector<spine::Animation *>(3);
+    uint layerCount = 1;
+    std::vector<Bone> packedBones;
+    std::map<std::string, uint> constraintLayer;
+    std::vector<std::map<std::string, Range>> layerCurves;
+    int aimBone = -1, followX = -1;
+    bool transitions() const {
+        return playlist && (playlist->mode == Transition || playlist->mode == TransitionOverlay);
+    }
+    void reference(Frame f, uint id) {
+        float phase = (id * 7919u % 10000u) * .0001f;
+        float speed = f.count == 1 ? 1.f : .8f + (id % 41) * .01f;
+        float clock = phase * 4 + f.elapsed * speed;
+        skeleton->setToSetupPose();
+        spine::AnimationStateData config(data.get());
+        spine::AnimationState state(&config);
+        if (transitions()) {
+            int interval = int(clock / 2);
+            float age = clock - interval * 2;
+            int to = interval % 2;
+            float oldTime = 2;
+            if (f.switchAt >= 0) {
+                float initial = phase * 4 + f.firstSwitch * speed;
+                to = (int(initial / 2) % 2) ^ f.reverse;
+                age = (f.elapsed - f.switchAt) * speed;
+                oldTime = f.previousAt >= 0 ? (f.switchAt - f.previousAt) * speed : std::fmod(initial, 2.f);
+                interval = 1;
+            }
+            if (interval && age < f.fade) {
+                state.setAnimation(0, layers[1 - to], true)->setTrackTime(oldTime);
+                state.apply(*skeleton);
+                state.setAnimation(0, layers[to], true)->setMixDuration(f.fade);
+                state.update(age);
+            } else
+                state.setAnimation(0, layers[to], true)->setTrackTime(age);
+        } else {
+            state.setAnimation(0, animation, true)->setTrackTime(clock);
+            if (layers[1]) {
+                auto entry = state.setAnimation(1, layers[1], true);
+                entry->setTrackTime(clock);
+                entry->setAlpha(f.alpha);
+            }
+        }
+        if (layers[2])
+            state.setAnimation(transitions() ? 1 : 2, layers[2], true)->setTrackTime(clock);
+        state.apply(*skeleton);
+        updateTarget(f, id);
+    }
+    void updateTarget(Frame f, uint id) {
+        if (f.targetBone >= 0) {
+            auto b = skeleton->getBones()[f.targetBone];
+            float scale = std::min(f.cw / f.bounds.w, f.ch / f.bounds.h);
+            float x = ((f.targetX - f.camera.x) / f.camera.zoom + 1) * .5f * f.columns - id % f.columns - .5f;
+            float y = (1 - (f.targetY - f.camera.y) / f.camera.zoom) * .5f * f.rows - id / f.columns - .5f;
+            auto root = b->getParent();
+            root->updateWorldTransform();
+            float lx, ly;
+            root->worldToLocal(f.bounds.x + x * f.cw / scale, f.bounds.y - y * f.ch / scale, lx, ly);
+            b->setX(lx);
+            b->setY(ly);
+        }
+        skeleton->updateWorldTransform();
+    }
     std::vector<Bone> defs;
     std::vector<Key> keys;
     std::vector<Vertex> vertices;
@@ -171,6 +640,11 @@ struct Model {
     std::vector<Command> commands;
     std::vector<unsigned short> indices;
     std::map<std::string, Range> curves;
+    using Tracks = std::pair<Range, Range>;
+    std::map<std::string, Tracks> ikTracks, transformTracks;
+    uint scratch = 0, sampleBase = 0;
+
+    std::vector<float> sampleTimes;
 
     void add(Range &r, Key k) {
         if (!r.count)
@@ -181,70 +655,350 @@ struct Model {
     }
     void apply(float t) {
         skeleton->setToSetupPose();
-        walk->apply(*skeleton, 0, t, false, nullptr, 1, spine::MixBlend_Setup, spine::MixDirection_In);
-        for (auto timeline : overlay)
-            timeline->apply(*skeleton, 0, 0, nullptr, 1, spine::MixBlend_Setup, spine::MixDirection_In);
+        // Replace on the freshly reset skeleton samples the current IK bend key in this 3.8 runtime.
+        animation->apply(*skeleton, 0, t, false, nullptr, 1, spine::MixBlend_Replace, spine::MixDirection_In);
+
         skeleton->updateWorldTransform();
     }
     static uint index(spine::Bone *b) { return uint(b->getData().getIndex()); }
-    void makeCommands() {
-        auto &cache = skeleton->getUpdateCacheList();
-        uint single = 0, pairs = 0, rotations = 0;
-        for (uint i = 0; i < cache.size(); i++) {
-            auto u = cache[i];
-            if (u->getRTTI().isExactly(spine::Bone::rtti)) {
-                commands.push_back({0, index(static_cast<spine::Bone *>(u))});
-            } else if (u->getRTTI().isExactly(spine::IkConstraint::rtti)) {
-                auto ik = static_cast<spine::IkConstraint *>(u);
-                if (ik->getMix() == 0)
+    struct PathTracks {
+        Range position, spacing, mix;
+    };
+    std::vector<std::map<std::string, PathTracks>> pathTracks;
+    std::vector<PathData> paths;
+    // Capture the controls before writing any constrained bone. A later constraint
+    // can reuse the same temporary region once the chain has finished.
+    uint pathScratch = 0;
+    using QueueTracks = std::map<std::string, std::vector<Tracks>>;
+    QueueTracks queuedIk, queuedTransform;
+    Range packTracks(const std::vector<Tracks> &table) {
+        Range r{};
+        for (auto [a, b] : table)
+            add(r, {0, float(a.start), float(a.count), float(b.start), float(b.count)});
+        return r;
+    }
+    // Each influence has a sparse table of curves. Reuse the curve interpolation of regular keys.
+    Range queueDeforms(const std::vector<Range> &ranges, const std::vector<spine::DeformTimeline *> &deforms,
+                       const Weight &w, uint di, bool weighted) {
+        if (std::none_of(deforms.begin(), deforms.end(), [](auto v) { return v != nullptr; }))
+            return {};
+        std::vector<Tracks> table(layerCount);
+        for (uint l = 0; l < layerCount; l++)
+            if (auto dt = deforms[l]) {
+                auto r = ranges[l];
+                for (uint k = 0; k < r.count; k++) {
+                    auto &v = dt->getVertices()[k];
+                    Key key = keys[r.start + k];
+                    key.x = v[di] - (weighted ? 0 : w.x);
+                    key.y = v[di + 1] - (weighted ? 0 : w.y);
+                    add(table[l].first, key);
+                }
+            }
+        return packTracks(table);
+    }
+    void makePath(spine::PathConstraint &pc) {
+        auto &d = pc.getData();
+        auto slot = pc.getTarget();
+        uint first = uint(paths.size());
+        std::vector<spine::Attachment *> candidates;
+        auto lookup = [&](spine::Attachment *a) -> uint {
+            if (!a || !a->getRTTI().isExactly(spine::PathAttachment::rtti))
+                return 0;
+            auto it = std::find(candidates.begin(), candidates.end(), a);
+            if (it == candidates.end()) {
+                candidates.push_back(a);
+                return uint(candidates.size());
+            }
+            return uint(it - candidates.begin()) + 1;
+        };
+        PathData base{};
+        std::vector<PathData::Layer> dynamic(layerCount);
+        auto &setup = slot->getData().getAttachmentName();
+        int slotIndex = slot->getData().getIndex();
+        base.setup = lookup(setup.isEmpty() ? nullptr : skeleton->getAttachment(slotIndex, setup));
+        for (uint l = 0; l < layerCount; l++) {
+            auto tracks = pathTracks[l][d.getName().buffer()];
+            auto &layer = queue.empty() ? base.layers[l] : dynamic[l];
+            layer = {tracks.position, tracks.spacing, tracks.mix};
+            auto &timelines = layers[l]->getTimelines();
+            for (uint j = 0; j < timelines.size(); j++) {
+                auto t = timelines[j];
+                if (!t->getRTTI().isExactly(spine::AttachmentTimeline::rtti))
                     continue;
-                auto &chain = ik->getBones();
-                bool pair = chain.size() == 2;
-                auto last = chain[chain.size() - 1];
-                require(!ik->getStretch() && !ik->getCompress() && !ik->getSoftness() &&
-                            (!pair || (defs[index(chain[0])].sx == 1 && defs[index(chain[0])].sy == 1 &&
-                                       ik->getMix() == 1)),
-                        "Unsupported IK configuration");
-                commands.push_back({pair ? 2u : 1u, index(chain[0]), index(last), index(ik->getTarget()),
-                                    ik->getMix(), float(ik->getBendDirection()), 0, last->getData().getLength()});
-                pair ? ++pairs : ++single;
-            } else {
-                require(u->getRTTI().isExactly(spine::TransformConstraint::rtti), "Unknown constraint");
-                auto tc = static_cast<spine::TransformConstraint *>(u);
-                require(!tc->getTranslateMix() && !tc->getScaleMix() && !tc->getShearMix(),
-                        "Unsupported transform");
-                if (!tc->getRotateMix())
+                auto at = static_cast<spine::AttachmentTimeline *>(t);
+                if (at->getSlotIndex() != slotIndex)
                     continue;
-                for (uint j = 0; j < tc->getBones().size(); j++) {
-                    commands.push_back({3, index(tc->getBones()[j]), 0, index(tc->getTarget()), tc->getRotateMix(),
-                                        0, tc->getData().getOffsetRotation()});
-                    ++rotations;
+                for (uint k = 0; k < at->getFrameCount(); k++) {
+                    auto &label = at->getAttachmentNames()[k];
+                    uint selected = lookup(label.isEmpty() ? nullptr : skeleton->getAttachment(slotIndex, label));
+                    add(layer.attachment, {at->getFrames()[k], float(selected), 0, -2});
                 }
             }
         }
-        printf("Update cache: %zu commands, IK single %u paired %u, active rotation constraints %u\n",
-               commands.size(), single, pairs, rotations);
+        if (!queue.empty()) {
+            std::vector<Tracks> position, spacing, mix, attachments;
+            for (auto &v : dynamic) {
+                position.emplace_back(v.position, Range{});
+                spacing.emplace_back(v.spacing, Range{});
+                mix.emplace_back(v.mix, Range{});
+                attachments.emplace_back(v.attachment, Range{});
+            }
+            base.layers[0] = {
+                packTracks(position), packTracks(spacing), packTracks(mix), {}, packTracks(attachments)};
+        }
+        if (candidates.empty())
+            return;
+        base.position = d.getPosition();
+        base.spacing = d.getSpacing();
+        base.rotateMix = d.getRotateMix();
+        base.translateMix = d.getTranslateMix();
+        base.offset = d.getOffsetRotation();
+        base.spacingMode = uint(d.getSpacingMode());
+        base.rotateMode = uint(d.getRotateMode());
+        base.percent = uint(d.getPositionMode());
+        for (auto a : candidates) {
+            auto path = static_cast<spine::PathAttachment *>(a);
+            auto p = base;
+            p.closed = path->isClosed();
+            p.constantSpeed = path->isConstantSpeed();
+            packControls(p, slot, path, false);
+        }
+        auto &chain = pc.getBones();
+        require(chain.size() > 0, "Empty path chain");
+        commands.push_back({5, first, uint(chain.size()), index(&slot->getBone())});
+        for (uint j = 0; j < chain.size(); j++) {
+            Command step{6, index(chain[j])};
+            step.length = chain[j]->getData().getLength();
+            commands.push_back(step);
+        }
+    }
+    void packControls(PathData p, spine::Slot *slot, spine::VertexAttachment *path, bool mask) {
+        p.vertices = uint(path->getWorldVerticesLength() / 2);
+        if (!mask) {
+            require(p.vertices >= (p.closed ? 3u : 6u) && p.vertices % 3 == 0, "Invalid path controls");
+            p.curves = p.vertices / 3 - (p.closed ? 0 : 1);
+            p.lengths = uint(keys.size());
+            for (uint j = 0; j < p.curves; ++j)
+                keys.push_back({0, static_cast<spine::PathAttachment *>(path)->getLengths()[j]});
+        }
+        std::vector<spine::DeformTimeline *> deforms(layerCount);
+        std::vector<Range> ranges(layerCount);
+        for (uint l = 0; l < layerCount; l++) {
+            auto &timelines = layers[l]->getTimelines();
+            for (uint j = 0; j < timelines.size(); j++) {
+                auto t = timelines[j];
+                if (!t->getRTTI().isExactly(spine::DeformTimeline::rtti))
+                    continue;
+                auto dt = static_cast<spine::DeformTimeline *>(t);
+                if (dt->getAttachment() != path)
+                    continue;
+                deforms[l] = dt;
+                auto &r = queue.empty() ? p.layers[l].deform : ranges[l];
+                r = layerCurves[l].at(std::string(slot->getData().getName().buffer()) + "/" +
+                                      path->getName().buffer());
+                require(r.count == dt->getVertices().size(), "Path deform size mismatch");
+                for (uint k = 0; k < r.count; k++)
+                    keys[r.start + k].x = float(k + 1);
+            }
+        }
+        p.points = uint(keys.size());
+        keys.resize(keys.size() + p.vertices);
+        auto &bones = path->getBones();
+        auto &xy = path->getVertices();
+        uint bi = 0, vi = 0, di = 0;
+        for (uint j = 0; j < p.vertices; j++) {
+            uint n = bones.size() ? uint(bones[bi++]) : 1;
+            keys[p.points + j] = {0, float(weights.size()), float(n)};
+            for (uint h = 0; h < n; h++) {
+                Weight w{xy[vi], xy[vi + 1], 1, index(&slot->getBone())};
+                vi += 2;
+                if (bones.size()) {
+                    w.bone = uint(bones[bi++]);
+                    w.factor = xy[vi++];
+                }
+                if (!queue.empty())
+                    w.deform = queueDeforms(ranges, deforms, w, di, bones.size() != 0);
+                else {
+                    // Pack the three optional deform streams consecutively per influence.
+                    w.deform.start = uint(keys.size());
+                    for (uint l = 0; l < layerCount; l++)
+                        if (auto deform = deforms[l]) {
+                            keys.push_back({});
+                            for (uint k = 0; k < p.layers[l].deform.count; k++) {
+                                auto &v = deform->getVertices()[k];
+                                keys.push_back(
+                                    {0, v[di] - (bones.size() ? 0 : w.x), v[di + 1] - (bones.size() ? 0 : w.y)});
+                            }
+                        }
+                }
+                weights.push_back(w);
+                di += 2;
+            }
+        }
+        require(vi == xy.size() && bi == bones.size(), "Invalid path weights");
+        pathScratch = std::max(pathScratch, p.vertices);
+        paths.push_back(p);
+    }
+    void makeCommands() {
+        auto &cache = skeleton->getUpdateCacheList();
+        for (uint i = 0; i < cache.size(); i++) {
+            auto u = cache[i];
+            if (u->getRTTI().isExactly(spine::Bone::rtti)) {
+                uint b = index(static_cast<spine::Bone *>(u));
+                commands.push_back({0, b});
+            } else if (u->getRTTI().isExactly(spine::IkConstraint::rtti)) {
+                auto ik = static_cast<spine::IkConstraint *>(u);
+                auto &d = ik->getData();
+                auto &chain = ik->getBones();
+                require(chain.size() == 1 || chain.size() == 2, "Unsupported IK chain");
+                auto last = chain[chain.size() - 1];
+                auto tracks = ikTracks[d.getName().buffer()];
+                Command op{uint(chain.size()), index(chain[0]), index(last), index(ik->getTarget())};
+                op.layer = constraintLayer[d.getName().buffer()];
+                op.mix = ik->getMix();
+                op.bend = float(ik->getBendDirection());
+                op.softness = ik->getSoftness();
+                op.flags = uint(ik->getCompress()) + 2u * ik->getStretch() + 4u * d.getUniform();
+                op.length = last->getData().getLength();
+                op.parentLength = chain[0]->getData().getLength();
+                op.mixKeys = tracks.first;
+                op.extraKeys = tracks.second;
+                commands.push_back(op);
+            } else if (u->getRTTI().isExactly(spine::TransformConstraint::rtti)) {
+                auto tc = static_cast<spine::TransformConstraint *>(u);
+                auto &d = tc->getData();
+                auto tracks = transformTracks[d.getName().buffer()];
+                if (!d.isLocal() && !tracks.first.count && !tc->getRotateMix() && !tc->getTranslateMix() &&
+                    !tc->getScaleMix() && !tc->getShearMix())
+                    continue;
+                for (uint j = 0; j < tc->getBones().size(); j++) {
+                    Command op{3, index(tc->getBones()[j]), 0, index(tc->getTarget())};
+                    op.layer = constraintLayer[d.getName().buffer()];
+                    op.flags = uint(d.isRelative()) + 2u * d.isLocal();
+                    op.mix = tc->getRotateMix();
+                    op.translateMix = tc->getTranslateMix();
+                    op.scaleMix = tc->getScaleMix();
+                    op.shearMix = tc->getShearMix();
+                    op.offset = d.getOffsetRotation();
+                    op.dx = d.getOffsetX();
+                    op.dy = d.getOffsetY();
+                    op.offsetScaleX = d.getOffsetScaleX();
+                    op.offsetScaleY = d.getOffsetScaleY();
+                    op.offsetShear = d.getOffsetShearY();
+                    op.mixKeys = tracks.first;
+                    op.extraKeys = tracks.second;
+                    commands.push_back(op);
+                }
+            } else {
+                require(u->getRTTI().isExactly(spine::PathConstraint::rtti), "Unsupported constraint");
+                makePath(*static_cast<spine::PathConstraint *>(u));
+            }
+        }
+        // Preserve applied values only when another constraint consumes them before a bone reset.
+        std::vector<int *> last(defs.size());
+        auto source = [&](uint b) {
+            int *slot = last[b];
+            if (!slot)
+                return -1;
+            if (*slot < 0)
+                *slot = int(scratch++);
+            return *slot;
+        };
+        // Absolute local transforms also mutate raw shear, observed on a later bone reset.
+        std::vector<int> rawShear(defs.size(), -1);
+        for (auto &op : commands) {
+            if (op.type == 5)
+                continue;
+            if (op.type == 3 && op.flags == 2) {
+                if (rawShear[op.bone] < 0) {
+                    rawShear[op.bone] = int(scratch++);
+                    op.flags |= 4; // First write in this update.
+                }
+                op.rawShear = rawShear[op.bone];
+            }
+            if (op.type == 2)
+                op.rawShear = rawShear[op.child];
+            if (!op.type) {
+                op.rawShear = rawShear[op.bone];
+                last[op.bone] = op.rawShear < 0 ? nullptr : &op.save;
+                continue;
+            }
+            op.source = source(op.bone);
+            if (op.type == 2)
+                op.otherSource = source(op.child);
+            if (op.type == 3 && (op.flags & 2))
+                op.otherSource = source(op.target);
+            last[op.bone] = &op.save;
+            if (op.type == 2)
+                last[op.child] = &op.saveChild;
+        }
     }
 
-    Model(std::string selected, bool useAim)
-        : name(selected), aim(useAim), raptor(name == "raptor-pro"),
-          atlasText(resource(raptor ? IDR_RAPTOR_ATLAS : IDR_ATLAS, "atlas")),
+    Model(std::string selected, bool useAim, std::string animationName = "walk", bool checkOnly = false,
+          int fixture = -1)
+        : name(selected), clip(animationName), aim(useAim), raptor(name == "raptor-pro"),
+          atlasText(resource(name == "stretchyman-pro"                      ? 306
+                             : name == "vine-pro"                           ? 310
+                             : name == "tank-pro"                           ? 312
+                             : name == "mix-and-match-pro"                  ? 314
+                             : fixture >= 0 && fixture != 3 && fixture != 7 ? 302 + 2 * fixture
+                             : raptor                                       ? IDR_RAPTOR_ATLAS
+                                                                            : IDR_ATLAS,
+                             "atlas")),
           atlas(atlasText.data(), int(atlasText.size()), "", nullptr, false),
-          data(parser.readSkeletonData(std::string(resource(raptor                   ? IDR_RAPTOR
-                                                            : name == "spineboy-pro" ? IDR_PRO
-                                                                                     : IDR_JSON,
+          data(parser.readSkeletonData(std::string(resource(name == "stretchyman-pro"     ? 305
+                                                            : name == "vine-pro"          ? 309
+                                                            : name == "tank-pro"          ? 311
+                                                            : name == "mix-and-match-pro" ? 313
+                                                            : fixture >= 0                ? 301 + 2 * fixture
+                                                            : raptor                      ? IDR_RAPTOR
+                                                            : name == "spineboy-pro"      ? IDR_PRO
+                                                                                          : IDR_JSON,
                                                             "json"))
                                            .c_str())) {
         require(data != nullptr, "Spine JSON parse failed");
         skeleton = std::make_unique<spine::Skeleton>(data.get());
-        walk = data->findAnimation("walk");
-        require(walk != nullptr, "Missing walk");
+        if (name == "mix-and-match-pro") {
+            skeleton->setSkin("full-skins/girl");
+            skeleton->setSlotsToSetupPose();
+        }
+        if (aim && clip == "walk")
+            clip = "walk + aim";
+        for (auto &p : playlists)
+            if (name == p.model && clip == p.label)
+                playlist = &p;
+        for (auto &d : queueDemos)
+            if (name == d.model && clip == d.label)
+                queue = parseQueue(*data, d.spec);
+        if (clip.starts_with("queue="))
+            queue = parseQueue(*data, clip.substr(6));
+        if (!queue.empty()) {
+            layerCount = uint(queue.size());
+            layers.resize(std::max(3u, layerCount));
+            for (uint l = 0; l < layerCount; l++) {
+                layers[l] = queue[l].anim;
+            }
+        }
+        if (playlist) {
+            layers[1] = data->findAnimation(playlist->second);
+            if (playlist->third)
+                layers[2] = data->findAnimation(playlist->third);
+            layerCount = playlist->third ? 3 : 2;
+            require(layers[1] && (layerCount == 2 || layers[2]), "Missing playlist clip");
+        }
+        if (name == "spineboy-pro" && clip.find("aim") != std::string::npos)
+            aimBone = int(index(skeleton->findBone("crosshair")));
+        layerCurves.resize(layerCount);
+        pathTracks.resize(layerCount);
+        layers[0] = animation =
+            !queue.empty() ? layers[0] : data->findAnimation(playlist ? playlist->first : clip.c_str());
+        require(animation != nullptr, "Unknown animation");
         auto &bones = skeleton->getBones();
         for (uint i = 0; i < bones.size(); ++i) {
             auto b = bones[i];
             int parent = b->getParent() ? int(index(b->getParent())) : -1;
             auto mode = uint(b->getData().getTransformMode());
-            require(parent < int(i) && mode <= 2, "Unsupported bone");
+            require(parent < int(i) && mode <= 4, "Unsupported bone");
             defs.push_back({parent,
                             b->getX(),
                             b->getY(),
@@ -256,132 +1010,489 @@ struct Model {
                             {},
                             {},
                             {},
+                            {},
                             mode});
         }
-#include "walk.h"
-        if (aim) {
-            auto &timelines = data->findAnimation("aim")->getTimelines();
-            for (uint i = 0; i < timelines.size(); i++) {
-                auto t = timelines[i];
-                if (t->getRTTI().isExactly(spine::IkConstraintTimeline::rtti) ||
-                    t->getRTTI().isExactly(spine::TransformConstraintTimeline::rtti))
-                    overlay.push_back(t);
+        auto setup = defs;
+        for (uint layer = 0; layer < layerCount; layer++) {
+            defs = setup;
+            curves.clear();
+            std::string clip = layers[layer]->getName().buffer();
+            std::map<std::string, Tracks> ikTracks, transformTracks;
+            auto &pathTracks = this->pathTracks[layer];
+            const auto &clips = packedClips();
+            auto entry = std::find_if(clips.begin(), clips.end(),
+                                      [&](const PackedClip &p) { return name == p.model && clip == p.name; });
+            require(entry != clips.end(), "Missing packed clip");
+            TrackReader reader{entry->block};
+            while (!reader.bytes.empty()) {
+                uint code = reader.number<unsigned char>();
+                auto target = reader.text();
+                auto count = reader.number<uint>();
+                Range *range = nullptr;
+                switch (code) {
+                case 0:
+                    range = &defs.at(std::stoul(target)).rotate;
+                    break;
+                case 1:
+                    range = &defs.at(std::stoul(target)).translate;
+                    break;
+                case 2:
+                    range = &defs.at(std::stoul(target)).scale;
+                    break;
+                case 3:
+                    range = &defs.at(std::stoul(target)).shear;
+                    break;
+                case 4:
+                    range = &pathTracks[target].position;
+                    break;
+                case 5:
+                    range = &pathTracks[target].spacing;
+                    break;
+                case 6:
+                    range = &pathTracks[target].mix;
+                    break;
+                case 7:
+                    range = &ikTracks[target].first;
+                    break;
+                case 8:
+                    range = &ikTracks[target].second;
+                    break;
+                case 9:
+                    range = &transformTracks[target].first;
+                    break;
+                case 10:
+                    range = &transformTracks[target].second;
+                    break;
+                case 11:
+                    range = &curves[target];
+                    break;
+                default:
+                    throw std::runtime_error("Unknown packed channel");
+                }
+                static_assert(sizeof(Key) == 28);
+                auto data = reader.take(size_t(count) * sizeof(Key));
+                require(count && !range->count, "Invalid packed key range");
+                *range = {uint(keys.size()), count};
+                keys.resize(keys.size() + count);
+                memcpy(keys.data() + range->start, data.data(), data.size());
             }
+            for (auto *group : {&ikTracks, &transformTracks}) {
+                auto &dest = group == &ikTracks ? this->ikTracks : this->transformTracks;
+                for (auto &[key, value] : *group) {
+                    if (!queue.empty()) {
+                        auto &table = (group == &ikTracks ? queuedIk : queuedTransform)[key];
+                        table.resize(layerCount);
+                        table[layer] = value;
+                        continue;
+                    }
+                    require(!dest.count(key), "Overlapping constraint tracks");
+                    dest[key] = value;
+                    constraintLayer[key] = layer;
+                }
+            }
+            layerCurves[layer] = curves;
+            packedBones.insert(packedBones.end(), defs.begin(), defs.end());
+        }
+        if (!queue.empty()) {
+            for (auto &[key, table] : queuedIk)
+                ikTracks[key].first = packTracks(table);
+            for (auto &[key, table] : queuedTransform)
+                transformTracks[key].first = packTracks(table);
+            queueBase = uint(keys.size());
+            for (uint l = 0; l < layerCount; ++l) {
+                auto &e = queue[l];
+                bool first = !l || queue[l - 1].track != e.track;
+                bool last = l + 1 == layerCount || queue[l + 1].track != e.track;
+                float delay = e.delay;
+                if (!first && !e.interrupt && delay <= 0) {
+                    float d = layers[l - 1]->getDuration();
+                    delay = d > 0 ? delay + d - e.fade : 0;
+                }
+                uint flags = first + 2 * e.loop + 4 * e.add + 8 * e.hold + 16 * last + 32 * e.interrupt;
+                keys.push_back({e.anim->getDuration(), delay, first ? 0.f : e.fade, e.alpha, e.speed, float(flags),
+                                float(e.track)});
+            }
+            packEvents();
+            for (auto &b : packedBones)
+                if (b.rotate.count)
+                    b.mode |= (++historySize) << 3;
+        }
+        defs.assign(packedBones.begin(), packedBones.begin() + setup.size());
+        if (checkOnly && !queue.empty()) {
+            skeleton->setToSetupPose();
+            makeCommands();
+            return;
+        }
+        if (checkOnly) {
+            apply(0);
+            makeCommands();
+            // Cover the entire clip plus both sides of stepped keys, including exact endpoints.
+            float duration = playlist ? 4.6f : animation->getDuration();
+            for (int k = 0; k <= 512; k++)
+                sampleTimes.push_back(duration * k / 512);
+            auto sampleAround = [&](float time) {
+                for (float delta : {-0.00001f, 0.f, 0.00001f})
+                    sampleTimes.push_back(std::clamp(time + delta, 0.f, duration));
+            };
+            for (auto key : keys)
+                sampleAround(key.time);
+            if (playlist) {
+                // Replay stepped keys around forward and reverse switches, including fade endpoints.
+                for (float start : {2.f, 4.f}) {
+                    sampleAround(start);
+                    sampleAround(start + playlist->fade);
+                    for (auto key : keys)
+                        sampleAround(start + key.time);
+                }
+            }
+            std::sort(sampleTimes.begin(), sampleTimes.end());
+            sampleTimes.erase(std::unique(sampleTimes.begin(), sampleTimes.end()), sampleTimes.end());
+            keys.push_back({});
+            sampleBase = uint(keys.size());
+            for (float time : sampleTimes)
+                keys.push_back({time});
+            return;
+        }
+        // The sneak clip travels over 1300 units per loop. Follow horizontal motion in the view only.
+        if (name == "stretchyman-pro")
+            followX = int(index(skeleton->findBone("hip")));
+        // Sample just the camera extent. Poses and attachments are evaluated live.
+        if (name == "tank-pro") {
+            followX = int(index(skeleton->findBone("tank-root")));
+            bounds = {0, 260, 2750, 1620};
+        } else if (!queue.empty() && name.starts_with("spineboy"))
+            bounds = {20, 440, 1050, 1230};
+        else if ((clip == "walk" || playlist) && name != "mix-and-match-pro")
+            bounds = raptor ? Bounds{-50, 460, 1830, 1270} : Bounds{20, 365, 680, 830};
+        else {
+            spine::Vector<float> scratch;
+            float left = 1e9f, right = -1e9f, bottom = 1e9f, top = -1e9f;
+            for (int j = 0; j <= 90; ++j) {
+                apply(animation->getDuration() * j / 90);
+                float x, y, w, h;
+                skeleton->getBounds(x, y, w, h, scratch);
+                if (followX >= 0)
+                    x -= skeleton->getBones()[followX]->getWorldX();
+                if (w <= 0 || h <= 0)
+                    continue;
+                left = std::min(left, x);
+                right = std::max(right, x + w);
+                bottom = std::min(bottom, y);
+                top = std::max(top, y + h);
+            }
+            bounds = {(left + right) / 2, (bottom + top) / 2, (right - left) * 1.1f, (top - bottom) * 1.1f};
+            require(bounds.w > 0 && bounds.h > 0, "Empty clip bounds");
         }
         apply(0);
+        if (!queue.empty())
+            skeleton->setToSetupPose();
         makeCommands();
         auto &slots = skeleton->getDrawOrder();
-        auto &timelines = walk->getTimelines();
+        if (playlist || !queue.empty())
+            skeleton->setToSetupPose();
         uint meshes = 0, weighted = 0, maxWeights = 1;
+        int clipEnd = -1;
+        std::vector<uint> boundaries;
         for (uint i = 0; i < slots.size(); i++) {
+            boundaries.push_back(uint(indices.size()));
             auto slot = slots[i];
-            auto a = slot->getAttachment();
-            if (!a)
-                continue;
             std::string slotName = slot->getData().getName().buffer();
-            uint base = uint(vertices.size()), bone = index(&slot->getBone());
-            Range tint{};
-            spine::DeformTimeline *deform = nullptr;
-            for (uint j = 0; j < timelines.size(); j++) {
-                auto t = timelines[j];
-                if (t->getRTTI().isExactly(spine::DeformTimeline::rtti)) {
-                    auto dt = static_cast<spine::DeformTimeline *>(t);
-                    if (dt->getAttachment() == a)
-                        deform = dt;
-                } else if (t->getRTTI().isExactly(spine::ColorTimeline::rtti)) {
-                    auto ct = static_cast<spine::ColorTimeline *>(t);
-                    if (ct->getSlotIndex() != int(i))
+            auto &setup = slot->getData().getColor();
+            Range rg{}, ba{}, darkRG{}, darkB{};
+            auto &dark = slot->getData().getDarkColor();
+            using Switches = std::vector<std::pair<float, spine::Attachment *>>;
+            std::vector<Switches> choices(queue.empty() ? 2 : layerCount);
+            std::vector<Range> colors(layerCount), alphas(layerCount), dark0(layerCount), dark1(layerCount);
+            std::vector<bool> hasSlot(layerCount);
+            for (auto &list : choices)
+                list.emplace_back(0.f, slot->getAttachment());
+            uint colorLayer = 0, visibilityLayer = 0;
+            bool secondary = false;
+            for (uint layer = 0; layer < layerCount; layer++) {
+                auto &timelines = layers[layer]->getTimelines();
+                for (uint j = 0; j < timelines.size(); j++) {
+                    auto t = timelines[j];
+                    if (t->getRTTI().isExactly(spine::AttachmentTimeline::rtti)) {
+                        auto at = static_cast<spine::AttachmentTimeline *>(t);
+                        if (at->getSlotIndex() != i)
+                            continue;
+                        bool basePair = transitions() && layer < 2;
+                        secondary = basePair;
+                        visibilityLayer = basePair ? 0 : layer;
+                        auto &list = choices[basePair || !queue.empty() ? layer : 0];
+                        if (!queue.empty()) {
+                            list.clear();
+                            hasSlot[layer] = true;
+                        }
+                        for (uint k = 0; k < at->getFrameCount(); k++) {
+                            auto &label = at->getAttachmentNames()[k];
+                            auto a = label.isEmpty() ? nullptr : skeleton->getAttachment(int(i), label);
+                            if (queue.empty() && at->getFrames()[k] == 0)
+                                list.front().second = a;
+                            else
+                                list.emplace_back(at->getFrames()[k], a);
+                        }
+                    } else if (t->getRTTI().isExactly(spine::TwoColorTimeline::rtti)) {
+                        if (static_cast<spine::TwoColorTimeline *>(t)->getSlotIndex() != i)
+                            continue;
+                        colorLayer = layer;
+                        auto &source = layerCurves[layer];
+                        rg = source.at(slotName + "/dual0");
+                        ba = source.at(slotName + "/dual1");
+                        darkRG = source.at(slotName + "/dual2");
+                        darkB = source.at(slotName + "/dual3");
+                        colors[layer] = rg;
+                        alphas[layer] = ba;
+                        dark0[layer] = darkRG;
+                        dark1[layer] = darkB;
+                    } else if (t->getRTTI().isExactly(spine::ColorTimeline::rtti)) {
+                        auto ct = static_cast<spine::ColorTimeline *>(t);
+                        if (ct->getSlotIndex() != int(i))
+                            continue;
+                        if (!queue.empty()) {
+                            rg = {};
+                            ba = {};
+                        }
+                        require(!rg.count, "Overlapping color tracks");
+                        colorLayer = layer;
+                        auto &f = ct->getFrames();
+                        Range range = layerCurves[layer].at(slotName + "/color");
+                        for (int pair = 0; pair < 2; pair++)
+                            for (uint k = 0; k < range.count; k++) {
+                                Key key = keys[range.start + k];
+                                key.x = f[5 * k + 1 + 2 * pair];
+                                key.y = f[5 * k + 2 + 2 * pair];
+                                add(pair ? ba : rg, key);
+                                colors[layer] = rg;
+                                alphas[layer] = ba;
+                            }
+                    }
+                }
+            }
+            std::vector<spine::Attachment *> candidates;
+            if (!queue.empty() && slot->getAttachment())
+                candidates.push_back(slot->getAttachment());
+            for (uint l = 0; l < (queue.empty() ? (secondary ? 2u : 1u) : layerCount); l++)
+                for (auto [time, a] : choices[l])
+                    if (a && std::find(candidates.begin(), candidates.end(), a) == candidates.end())
+                        candidates.push_back(a);
+            for (auto a : candidates) {
+                uint base = uint(vertices.size()), bone = index(&slot->getBone());
+                if (a->getRTTI().isExactly(spine::ClippingAttachment::rtti)) {
+                    auto mask = static_cast<spine::ClippingAttachment *>(a);
+                    require(!clipSize && choices[0].size() == 1, "Unsupported dynamic mask");
+                    clipBone = bone;
+                    clipFirst = uint(keys.size());
+                    clipSize = uint(mask->getVertices().size() / 2);
+                    clipEnd = mask->getEndSlot() ? mask->getEndSlot()->getIndex() : int(slots.size());
+                    if (mask->getBones().size()) {
+                        clipBone = UINT_MAX;
+                        clipSize = uint(mask->getWorldVerticesLength() / 2);
+                        commands.push_back({7, uint(paths.size())});
+                        packControls({}, slot, mask, true);
                         continue;
-                    auto &f = ct->getFrames();
-                    Range r = curves.at(slotName + "/color");
-                    for (uint k = 0; k < r.count; k++) {
-                        Key key = keys[r.start + k];
-                        require(f[5 * k + 1] == f[5 * k + 2] && f[5 * k + 2] == f[5 * k + 3],
-                                "Expected grayscale");
-                        key.x = f[5 * k + 1];
-                        key.y = f[5 * k + 4];
-                        add(tint, key);
+                    }
+                    for (uint k = 0; k < clipSize; k++)
+                        keys.push_back({0, mask->getVertices()[k * 2], mask->getVertices()[k * 2 + 1]});
+                    continue;
+                }
+                if (a->getRTTI().isExactly(spine::BoundingBoxAttachment::rtti) ||
+                    a->getRTTI().isExactly(spine::PathAttachment::rtti))
+                    continue;
+                parts.push_back({slot, a, base});
+                Range visible{}, alternate{};
+                if (!queue.empty()) {
+                    std::vector<Range> ranges(layerCount);
+                    for (uint l = 0; l < layerCount; l++)
+                        if (hasSlot[l])
+                            for (auto [time, obj] : choices[l])
+                                add(ranges[l], {time, float(obj == a), 0, -2});
+                    visible = {uint(keys.size()), uint(slot->getAttachment() == a)};
+                    for (uint l = 0; l < layerCount; l++)
+                        keys.push_back({0, float(ranges[l].start), float(ranges[l].count), float(colors[l].start),
+                                        float(colors[l].count), float(alphas[l].start), float(alphas[l].count)});
+                    std::vector<Tracks> light, darkKeys;
+                    for (uint l = 0; l < layerCount; ++l) {
+                        light.emplace_back(colors[l], alphas[l]);
+                        darkKeys.emplace_back(dark0[l], dark1[l]);
+                    }
+                    colorLayer = packTracks(light).start;
+                    visibilityLayer = packTracks(darkKeys).start;
+                    darkRG = {};
+                    darkB = {};
+                    rg = {};
+                    ba = {};
+                } else if (secondary || choices[0].size() > 1)
+                    for (uint l = 0; l <= (secondary ? 1u : 0u); l++)
+                        for (auto [time, attachment] : choices[l])
+                            add(l ? alternate : visible, {time, attachment == a ? 1.f : 0.f, 0, -2});
+                auto vertex = [&](float u, float v, uint n) {
+                    vertices.push_back({u,
+                                        v,
+                                        uint(weights.size()),
+                                        n,
+                                        rg,
+                                        ba,
+                                        visible,
+                                        setup.r,
+                                        setup.g,
+                                        setup.b,
+                                        setup.a,
+                                        uint(slot->getData().getBlendMode() == spine::BlendMode_Additive),
+                                        uint(int(i) <= clipEnd),
+                                        alternate,
+                                        colorLayer,
+                                        visibilityLayer,
+                                        darkRG,
+                                        darkB,
+                                        dark.r,
+                                        dark.g,
+                                        dark.b});
+                };
+                if (a->getRTTI().isExactly(spine::RegionAttachment::rtti)) {
+                    auto region = static_cast<spine::RegionAttachment *>(a);
+                    auto &pos = region->getOffset();
+                    auto &uv = region->getUVs();
+                    for (int j = 0; j < 4; ++j) {
+                        int k = (j + 3) % 4 * 2;
+                        vertex(uv[j * 2], uv[j * 2 + 1], 1);
+                        weights.push_back({pos[k], pos[k + 1], 1, bone});
+                    }
+                    for (int n : {0, 1, 2, 2, 3, 0})
+                        indices.push_back(static_cast<unsigned short>(base + n));
+                    continue;
+                }
+                require(a->getRTTI().isExactly(spine::MeshAttachment::rtti), "Unsupported attachment");
+                auto mesh = static_cast<spine::MeshAttachment *>(a);
+                auto &uv = mesh->getUVs();
+                auto &ids = mesh->getBones();
+                auto &xy = mesh->getVertices();
+                auto &tris = mesh->getTriangles();
+                meshes++;
+                weighted += ids.size() != 0;
+                std::vector<Range> ranges(std::max(2u, layerCount));
+                uint idsMorph[2]{};
+                std::vector<spine::DeformTimeline *> deforms(ranges.size());
+                for (uint layer = 0; layer < layerCount; layer++) {
+                    auto &timelines = layers[layer]->getTimelines();
+                    for (uint j = 0; j < timelines.size(); j++) {
+                        auto t = timelines[j];
+                        if (!t->getRTTI().isExactly(spine::DeformTimeline::rtti))
+                            continue;
+                        auto dt = static_cast<spine::DeformTimeline *>(t);
+                        if (dt->getAttachment() != a)
+                            continue;
+                        uint l = transitions() || !queue.empty() ? layer : 0;
+                        require(!queue.empty() || l < 2, "Unsupported deform layer");
+                        deforms[l] = dt;
+                        auto &r = ranges[l];
+                        r = layerCurves[layer].at(slotName + "/" + a->getName().buffer());
+                        require(dt->getVertices().size() == r.count, "Unexpected deform timeline");
+                        for (uint k = 0; k < r.count; k++)
+                            keys[r.start + k].x = float(k + 1);
+                        if (!queue.empty())
+                            continue;
+                        Command op{4, morphs++, r.start, r.count + 1};
+                        op.layer = layer;
+                        idsMorph[l] = morphs;
+                        commands.push_back(op);
                     }
                 }
-            }
-            if (a->getRTTI().isExactly(spine::RegionAttachment::rtti)) {
-                auto region = static_cast<spine::RegionAttachment *>(a);
-                auto &pos = region->getOffset();
-                auto &uv = region->getUVs();
-                for (int j = 0; j < 4; ++j) {
-                    int k = (j + 3) % 4 * 2;
-                    vertices.push_back({uv[j * 2], uv[j * 2 + 1], uint(weights.size()), 1, tint});
-                    weights.push_back({pos[k], pos[k + 1], 1, bone});
-                }
-                for (int n : {0, 1, 2, 2, 3, 0})
-                    indices.push_back(static_cast<unsigned short>(base + n));
-                continue;
-            }
-            require(a->getRTTI().isExactly(spine::MeshAttachment::rtti), "Unsupported attachment");
-            auto mesh = static_cast<spine::MeshAttachment *>(a);
-            auto &uv = mesh->getUVs();
-            auto &ids = mesh->getBones();
-            auto &xy = mesh->getVertices();
-            auto &tris = mesh->getTriangles();
-            meshes++;
-            weighted += ids.size() != 0;
-            Range r{};
-            if (deform)
-                r = curves.at(slotName + "/" + a->getName().buffer());
-            // A mesh shares a single curve lookup across all its vertex influences.
-            if (deform) {
-                require(deform->getVertices().size() == r.count && keys[r.start].time == 0,
-                        "Unexpected deform timeline");
-                for (uint k = 0; k < r.count; k++) {
-                    keys[r.start + k].x = float(k);
-                    keys[r.start + k].y = 0;
-                }
-                commands.push_back({4, morphs++, r.start, r.count});
-            }
-            uint bi = 0, vi = 0, di = 0;
-            for (uint j = 0; j < uv.size(); j += 2) {
-                uint n = ids.size() ? uint(ids[bi++]) : 1;
-                maxWeights = std::max(maxWeights, n);
-                vertices.push_back({uv[j], uv[j + 1], uint(weights.size()), n, tint});
-                for (uint h = 0; h < n; h++) {
-                    Weight w{xy[vi], xy[vi + 1], 1, bone};
-                    vi += 2;
-                    if (ids.size()) {
-                        w.bone = uint(ids[bi++]);
-                        w.factor = xy[vi++];
+                uint bi = 0, vi = 0, di = 0;
+                for (uint j = 0; j < uv.size(); j += 2) {
+                    uint n = ids.size() ? uint(ids[bi++]) : 1;
+                    maxWeights = std::max(maxWeights, n);
+                    vertex(uv[j], uv[j + 1], n);
+                    for (uint h = 0; h < n; h++) {
+                        Weight w{xy[vi], xy[vi + 1], 1, bone};
+                        vi += 2;
+                        if (ids.size()) {
+                            w.bone = uint(ids[bi++]);
+                            w.factor = xy[vi++];
+                        }
+                        if (!queue.empty())
+                            w.deform = queueDeforms(ranges, deforms, w, di, ids.size() != 0);
+                        else
+                            for (uint l = 0; l < 2; l++) {
+                                auto r = ranges[l];
+                                auto deform = deforms[l];
+                                for (uint k = 0; k < r.count; k++) {
+                                    auto &coords = deform->getVertices()[k];
+                                    Key key = keys[r.start + k];
+                                    key.x = coords[di] - (ids.size() ? 0 : w.x);
+                                    key.y = coords[di + 1] - (ids.size() ? 0 : w.y);
+                                    if (k == 0) {
+                                        (l ? w.secondDeform : w.deform) = {uint(keys.size()), idsMorph[l]};
+                                        keys.push_back({});
+                                    }
+                                    keys.push_back({0, key.x, key.y});
+                                }
+                            }
+                        di += 2;
+                        weights.push_back(w);
                     }
-                    for (uint k = 0; k < r.count; k++) {
-                        auto &coords = deform->getVertices()[k];
-                        Key key = keys[r.start + k];
-                        key.x = coords[di] - (ids.size() ? 0 : w.x);
-                        key.y = coords[di + 1] - (ids.size() ? 0 : w.y);
-                        if (k == 0)
-                            w.deform = {uint(keys.size()), morphs};
-                        keys.push_back({0, key.x, key.y});
-                    }
-                    di += 2;
-                    weights.push_back(w);
                 }
+                require(vi == xy.size() && bi == ids.size(), "Mesh layout mismatch");
+                for (uint j = 0; j < tris.size(); j++)
+                    indices.push_back(static_cast<unsigned short>(base + tris[j]));
             }
-            require(vi == xy.size() && bi == ids.size(), "Mesh layout mismatch");
-            for (uint j = 0; j < tris.size(); j++)
-                indices.push_back(static_cast<unsigned short>(base + tris[j]));
         }
-        printf("%s walk%s: %zu bones, %u meshes (%u weighted), %zu vertices, %zu influences (max %u), %zu "
+        boundaries.push_back(uint(indices.size()));
+        std::vector<Tracks> orders(layerCount);
+        for (uint l = 0; l < layerCount; l++) {
+            auto &ts = layers[l]->getTimelines();
+            for (uint j = 0; j < ts.size(); j++) {
+                if (!ts[j]->getRTTI().isExactly(spine::DrawOrderTimeline::rtti))
+                    continue;
+                auto dt = static_cast<spine::DrawOrderTimeline *>(ts[j]);
+                if (!queue.empty())
+                    order = {};
+                orderLayer = l;
+                for (uint k = 0; k < dt->getFrameCount(); k++) {
+                    auto &map = dt->getDrawOrders()[k];
+                    uint first = uint(keys.size());
+                    for (uint z = 0; z < slots.size(); z++) {
+                        uint slot = map.size() ? map[z] : z;
+                        for (uint h = boundaries[slot]; h < boundaries[slot + 1]; h++)
+                            keys.push_back({0, float(indices[h])});
+                    }
+                    require(keys.size() - first == indices.size(), "Invalid draw order");
+                }
+                uint first = uint(keys.size() - indices.size() * dt->getFrameCount());
+                for (uint k = 0; k < dt->getFrameCount(); k++)
+                    add(order, {dt->getFrames()[k], float(first + k * indices.size()), 0, -2});
+                uint original = uint(keys.size());
+                for (auto index : indices)
+                    keys.push_back({0, float(index)});
+                for (uint k = 0; k < order.count; k++)
+                    keys[order.start + k].y = float(original);
+                orders[l].first = order;
+            }
+        }
+        if (!queue.empty() && order.count)
+            order = packTracks(orders);
+        printf("%s %s%s: %zu bones, %u meshes (%u weighted), %zu vertices, %zu influences (max %u), %zu "
                "triangles, %.4fs\n",
-               name.c_str(), aim ? " + aim constraints" : "", defs.size(), meshes, weighted, vertices.size(),
-               weights.size(), maxWeights, indices.size() / 3, walk->getDuration());
+               name.c_str(), clip.c_str(), aimBone >= 0 ? " (mouse aim)" : "", defs.size(), meshes, weighted,
+               vertices.size(), weights.size(), maxWeights, indices.size() / 3, animation->getDuration());
     }
 
-    void validate(Frame f, const World *result, const float *points) {
+    void validate(Frame f, const World *result, const ProbePoint *points) {
         double worst = 0, position = 0, vertexError = 0;
         uint samples = std::min(f.count, 10000u);
         std::vector<float> cpu(vertices.size() * 2);
         const char *worstBone = "";
+        size_t checkedVertices = 0;
         for (uint n = 0; n < samples; n++) {
             uint id = n * (f.count - 1) / std::max(1u, samples - 1);
-            float t = (id * 7919u % 10000u) * 0.0001f + f.seconds * (0.8f + (id % 41) * 0.01f) / f.duration;
-            apply((t - floorf(t)) * f.duration);
+            float t = (id * 7919u % 10000u) * 0.0001f + f.cycles * (f.count == 1 ? 1.f : 0.8f + (id % 41) * 0.01f);
+            if (!queue.empty())
+                queueReference(f, id, result);
+            else if (playlist || f.targetBone >= 0)
+                reference(f, id);
+            else
+                apply(f.duration > 0 ? (t - floorf(t)) * f.duration : 0);
             auto diff = [](float x, float y) {
                 require(std::isfinite(x - y), "Invalid GPU value");
                 return std::abs(double(x) - y);
@@ -391,6 +1502,14 @@ struct Model {
                 auto w = result[id * f.bones + i];
                 auto error = std::max(
                     {diff(w.a, b->getA()), diff(w.b, b->getB()), diff(w.c, b->getC()), diff(w.d, b->getD())});
+                if (int(i) == f.targetBone) {
+                    float scale = std::min(f.cw / f.bounds.w, f.ch / f.bounds.h);
+                    float u = ((id % f.columns + .5f) + (w.x - f.bounds.x) * scale / f.cw) / f.columns;
+                    float v = ((id / f.columns + .5f) - (w.y - f.bounds.y) * scale / f.ch) / f.rows;
+                    require(diff((2 * u - 1) * f.camera.zoom + f.camera.x, f.targetX) < .0001 &&
+                                diff((1 - 2 * v) * f.camera.zoom + f.camera.y, f.targetY) < .0001,
+                            "Cursor projection mismatch");
+                }
                 if (error > worst) {
                     worst = error;
                     worstBone = b->getData().getName().buffer();
@@ -399,39 +1518,61 @@ struct Model {
             }
             if (n >= 64)
                 continue;
-            auto &slots = skeleton->getDrawOrder();
-            size_t offset = 0;
-            for (uint i = 0; i < slots.size(); i++) {
-                auto s = slots[i];
-                auto a = s->getAttachment();
-                if (!a)
+            for (auto part : parts) {
+                auto s = part.slot;
+                auto a = part.attachment;
+                auto gpu = points + n * vertices.size() + part.first;
+                bool active = a == s->getAttachment();
+                require(active == (gpu->visible > 0.5f), "GPU attachment mismatch");
+                if (!active)
                     continue;
-                if (a->getRTTI().isExactly(spine::RegionAttachment::rtti)) {
-                    static_cast<spine::RegionAttachment *>(a)->computeWorldVertices(s->getBone(), cpu.data(),
-                                                                                    offset, 2);
-                    offset += 8;
-                } else {
-                    auto mesh = static_cast<spine::MeshAttachment *>(a);
-                    auto length = mesh->getWorldVerticesLength();
-                    mesh->computeWorldVertices(*s, 0, length, cpu.data(), offset, 2);
-                    offset += length;
+                auto &color = s->getColor();
+                require(std::max({diff(gpu->r, color.r), diff(gpu->g, color.g), diff(gpu->b, color.b),
+                                  diff(gpu->a, color.a)}) < 0.0005,
+                        "GPU color mismatch");
+                if (s->getData().hasDarkColor()) {
+                    auto &dark = s->getDarkColor();
+                    require(std::max({diff(gpu->dr, dark.r), diff(gpu->dg, dark.g), diff(gpu->db, dark.b)}) <
+                                .0005,
+                            "Dark tint mismatch");
                 }
+                size_t length = 8;
+                if (a->getRTTI().isExactly(spine::RegionAttachment::rtti))
+                    static_cast<spine::RegionAttachment *>(a)->computeWorldVertices(s->getBone(), cpu.data(), 0,
+                                                                                    2);
+                else {
+                    auto mesh = static_cast<spine::MeshAttachment *>(a);
+                    length = mesh->getWorldVerticesLength();
+                    mesh->computeWorldVertices(*s, 0, length, cpu.data(), 0, 2);
+                }
+                if (diff(cpu[0], gpu->x) > .05 || diff(cpu[1], gpu->y) > .05)
+                    printf("vertex %s %.5f %.5f vs %.5f %.5f\n", a->getName().buffer(), cpu[0], cpu[1], gpu->x,
+                           gpu->y);
+                checkedVertices += length / 2;
+                for (size_t j = 0; j < length / 2; j++)
+                    vertexError =
+                        std::max({vertexError, diff(cpu[2 * j], gpu[j].x), diff(cpu[2 * j + 1], gpu[j].y)});
             }
-            require(offset == cpu.size(), "Attachment count changed");
-            for (size_t i = 0; i < offset; i++)
-                vertexError = std::max(vertexError, diff(cpu[i], points[n * offset + i]));
         }
         printf(
             "reference: %u matrices, max basis error %.7f (%s), translation %.7f, %zu vertices max error %.7f\n",
-            samples * f.bones, worst, worstBone, position, std::min(64u, samples) * vertices.size(), vertexError);
+            samples * f.bones, worst, worstBone, position, checkedVertices, vertexError);
         require(worst < 0.0005 && position < 0.05 && vertexError < 0.05, "GPU/CPU mismatch");
     }
 };
-ComPtr<ID3DBlob> shader(const char *entry, const char *target) {
-    ComPtr<ID3DBlob> code, error;
+ComPtr<ID3DBlob> shader(const char *entry, const char *target, bool queued = false, bool withEvents = false) {
+    static std::map<std::pair<std::string, std::string>, ComPtr<ID3DBlob>> cache;
+    auto &code = cache[{entry, queued ? std::string(target) + (withEvents ? "E" : "Q") : target}];
+    if (code)
+        return code;
+    ComPtr<ID3DBlob> error;
     auto source = resource(IDR_SHADER, "spine.hlsl");
-    HRESULT hr = D3DCompile(source.data(), source.size(), "spine.hlsl", nullptr, nullptr, entry, target,
-                            D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &error);
+    D3D_SHADER_MACRO macros[] = {{"QUEUE", "1"},
+                                 {std::string_view(entry) == "Animate" ? "QUEUE_COMPUTE" : "QUEUE_RENDER", "1"},
+                                 {withEvents ? "EVENT_PASS" : nullptr, withEvents ? "1" : nullptr},
+                                 {nullptr, nullptr}};
+    HRESULT hr = D3DCompile(source.data(), source.size(), "spine.hlsl", queued ? macros : nullptr, nullptr, entry,
+                            target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &error);
     if (error)
         fprintf(stderr, "%s\n", (char *)error->GetBufferPointer());
     check(hr);
@@ -449,10 +1590,11 @@ struct Gpu {
     ComPtr<ID3D12PipelineState> cs, probe, draw;
     ComPtr<ID3D12DescriptorHeap> srv, rtv;
     ComPtr<ID3D12QueryHeap> queries;
-    Resource commands, weights, target, texture, defs, keys, vertices, indices, poses, times;
+    Resource pathData, commands, weights, target, texture, defs, keys, vertices, indices, poses, times;
     UINT64 ticket = 0, hz = 0;
     uint width, height, indexCount;
     Frame frame{};
+    int aimIndex = -1;
     Gpu(Model &model, uint count, uint w, uint h) : width(w), height(h), indexCount(uint(model.indices.size())) {
         uint cols = uint(ceil(sqrt(double(count) * w / h * 0.85)));
         cols = std::min(cols, count);
@@ -462,14 +1604,37 @@ struct Gpu {
                  cols,
                  rows,
                  0,
-                 model.walk->getDuration(),
+                 model.animation->getDuration(),
                  float(w) / cols,
                  float(h) / rows,
                  {},
                  uint(model.commands.size()),
                  uint(model.vertices.size()),
-                 uint(model.raptor),
-                 model.morphs};
+                 model.clipBone,
+                 model.morphs,
+                 model.clipFirst,
+                 model.bounds,
+                 model.clipSize,
+                 model.scratch,
+                 model.sampleBase};
+        if (!model.queue.empty()) {
+            frame.mode = Queued;
+            frame.queueSize = model.layerCount;
+            frame.queueBase = model.queueBase;
+            frame.queueStart = frame.bones + model.pathScratch + frame.morphs + 2 * frame.scratch + 1;
+        }
+        if (model.playlist) {
+            frame.mode = model.playlist->mode;
+            frame.fade = model.playlist->fade;
+            frame.alpha = model.playlist->alpha;
+            frame.secondDuration = model.layers[1]->getDuration();
+            if (model.layers[2])
+                frame.thirdDuration = model.layers[2]->getDuration();
+        }
+        frame.order = model.order;
+        frame.orderLayer = model.orderLayer;
+        frame.followX = model.followX;
+        aimIndex = model.aimBone;
         check(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory)));
         ComPtr<IDXGIAdapter1> adapter;
         check(
@@ -492,6 +1657,61 @@ struct Gpu {
         pipeline();
         initResources(model);
     }
+    EventSink events;
+    Resource eventOutput, eventRead;
+    const std::vector<Notification> *eventTable = nullptr;
+    ComPtr<ID3D12PipelineState> eventCS;
+    bool listening = false, awaiting = false;
+    void enableEvents(Model &m) {
+        require(frame.mode == Queued, "Events require AnimationState queue playback");
+        if (!eventCS) {
+            auto code = shader("Animate", "cs_5_1", true, true);
+            D3D12_COMPUTE_PIPELINE_STATE_DESC cp{};
+            cp.pRootSignature = root.Get();
+            cp.CS = {code->GetBufferPointer(), code->GetBufferSize()};
+            check(device->CreateComputePipelineState(&cp, IID_PPV_ARGS(&eventCS)));
+            frame.eventStride = m.eventStride;
+            uint64_t words = uint64_t(frame.eventStride) * frame.count;
+            require(words <= UINT_MAX, "Event buffer too large");
+            eventOutput = buffer(words * 4, D3D12_HEAP_TYPE_DEFAULT);
+            eventRead = buffer(words * 4, D3D12_HEAP_TYPE_READBACK);
+            eventTable = &m.notifications;
+            events.entries.resize(m.queue.size());
+        }
+        listening = true;
+    }
+    void drainEvents() {
+        awaiting = false;
+        auto start = Clock::now();
+        void *memory;
+        check(eventRead->Map(0, nullptr, &memory));
+        auto words = static_cast<const uint *>(memory);
+        try {
+            for (uint id = 0; id < frame.count; ++id, words += frame.eventStride) {
+                uint n = words[0];
+                require(n < frame.eventStride, "GPU event slice overflow");
+                for (uint i = 1; i <= n; ++i) {
+                    auto message = eventTable->at(words[i]);
+                    message.instance = id;
+                    events.deliver(message);
+                }
+            }
+        } catch (...) {
+            eventRead->Unmap(0, nullptr);
+            throw;
+        }
+        eventRead->Unmap(0, nullptr);
+        events.dispatchSeconds += std::chrono::duration<double>(Clock::now() - start).count();
+    }
+    void clearEvents() {
+        if (!listening || lastTime < 0)
+            return;
+        frame.delta = -2;
+        animate();
+        submit();
+        lastTime = -1;
+    }
+
     void submit() {
         check(cmd->Close());
         ID3D12CommandList *lists[] = {cmd.Get()};
@@ -501,6 +1721,8 @@ struct Gpu {
         check(device->GetDeviceRemovedReason());
         check(allocator->Reset());
         check(cmd->Reset(allocator.Get(), nullptr));
+        if (awaiting)
+            drainEvents();
     }
     Resource create(D3D12_RESOURCE_DESC desc, D3D12_HEAP_TYPE type, D3D12_RESOURCE_STATES state) {
         Resource res;
@@ -535,7 +1757,7 @@ struct Gpu {
     }
 
     void pipeline() {
-        D3D12_ROOT_PARAMETER params[10]{};
+        D3D12_ROOT_PARAMETER params[11]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
         params[0].Constants = {0, 0, frameWords};
         for (uint i = 0; i < 4; i++) {
@@ -557,17 +1779,20 @@ struct Gpu {
         }
         params[9].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
         params[9].Descriptor = {1, 0};
-        D3D12_ROOT_SIGNATURE_DESC desc{10, params, 1, &sampler};
+        params[10].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+        params[10].Descriptor = {7, 0};
+        D3D12_ROOT_SIGNATURE_DESC desc{11, params, 1, &sampler};
         ComPtr<ID3DBlob> blob;
         check(D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, nullptr));
         check(
             device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&root)));
-        auto compute = shader("Animate", "cs_5_1"), vs = shader("VS", "vs_5_1"), ps = shader("PS", "ps_5_1");
+        auto compute = shader("Animate", "cs_5_1", frame.mode == Queued),
+             vs = shader("VS", "vs_5_1", frame.mode == Queued), ps = shader("PS", "ps_5_1");
         D3D12_COMPUTE_PIPELINE_STATE_DESC cp{};
         cp.pRootSignature = root.Get();
         cp.CS = {compute->GetBufferPointer(), compute->GetBufferSize()};
         check(device->CreateComputePipelineState(&cp, IID_PPV_ARGS(&cs)));
-        auto test = shader("Probe", "cs_5_1");
+        auto test = shader("Probe", "cs_5_1", frame.mode == Queued);
         cp.CS = {test->GetBufferPointer(), test->GetBufferSize()};
         check(device->CreateComputePipelineState(&cp, IID_PPV_ARGS(&probe)));
         D3D12_GRAPHICS_PIPELINE_STATE_DESC gp{};
@@ -579,7 +1804,7 @@ struct Gpu {
         gp.RasterizerState.DepthClipEnable = TRUE;
         gp.BlendState.RenderTarget[0] = {TRUE,
                                          FALSE,
-                                         D3D12_BLEND_SRC_ALPHA,
+                                         D3D12_BLEND_ONE,
                                          D3D12_BLEND_INV_SRC_ALPHA,
                                          D3D12_BLEND_OP_ADD,
                                          D3D12_BLEND_ONE,
@@ -596,12 +1821,27 @@ struct Gpu {
     }
     void initResources(Model &m) {
         commands = upload(m.commands.data(), m.commands.size());
-        weights = upload(m.weights.data(), m.weights.size());
-        defs = upload(m.defs.data(), m.defs.size());
+
+        defs = upload(m.packedBones.data(), m.packedBones.size());
         keys = upload(m.keys.data(), m.keys.size());
+
+        if (!m.paths.empty())
+            pathData = upload(m.paths.data(), m.paths.size());
+        if (!m.weights.empty())
+            weights = upload(m.weights.data(), m.weights.size());
+        poses = buffer(size_t(frame.count) *
+                           (frame.bones + m.pathScratch + frame.morphs + 2 * frame.scratch +
+                            (frame.mode != Single) + 2 * frame.queueSize + m.historySize) *
+                           sizeof(World),
+                       D3D12_HEAP_TYPE_DEFAULT);
+        transition(poses.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, poseRead);
+        if (m.sampleBase || m.vertices.empty()) {
+            submit();
+            return;
+        }
+
         vertices = upload(m.vertices.data(), m.vertices.size());
         indices = upload(m.indices.data(), m.indices.size());
-        poses = buffer(frame.count * (frame.bones + frame.morphs) * sizeof(World), D3D12_HEAP_TYPE_DEFAULT);
         D3D12_DESCRIPTOR_HEAP_DESC heap{D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1};
         check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&rtv)));
         heap = {D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1, D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE};
@@ -611,10 +1851,16 @@ struct Gpu {
         target = create(d, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_RENDER_TARGET);
         device->CreateRenderTargetView(target.Get(), nullptr, rtv->GetCPUDescriptorHandleForHeapStart());
         int w, h, n;
-        auto png = resource(m.raptor ? IDR_RAPTOR_PNG : IDR_PNG, "atlas PNG");
+        auto png = resource(m.name == "stretchyman-pro"     ? 308
+                            : m.name == "vine-pro"          ? IDR_VINE_PNG
+                            : m.name == "tank-pro"          ? IDR_TANK_PNG
+                            : m.name == "mix-and-match-pro" ? IDR_MIX_PNG
+                            : m.raptor                      ? IDR_RAPTOR_PNG
+                                                            : IDR_PNG,
+                            "atlas PNG");
         auto pixels =
             stbi_load_from_memory(reinterpret_cast<const stbi_uc *>(png.data()), int(png.size()), &w, &h, &n, 4);
-        require(pixels && w == 1024 && h == (m.raptor ? 512 : 256), "Invalid atlas image");
+        require(pixels && w > 0 && h > 0, "Invalid atlas image");
         auto temp = upload(pixels, w * h * 4);
         stbi_image_free(pixels);
         d.Width = w;
@@ -629,21 +1875,90 @@ struct Gpu {
         device->CreateShaderResourceView(texture.Get(), nullptr, srv->GetCPUDescriptorHandleForHeapStart());
         submit();
     }
-    void render(float seconds, uint q) {
-        frame.seconds = seconds;
-        cmd->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, q);
-        transition(poses.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-                   D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    static constexpr auto poseRead =
+        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+    void animate() {
+        transition(poses.Get(), poseRead, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         cmd->SetComputeRootSignature(root.Get());
-        cmd->SetPipelineState(cs.Get());
+        if (listening) {
+            require(!awaiting, "Submit each event frame before recording another");
+            transition(eventOutput.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            cmd->SetComputeRootUnorderedAccessView(9, eventOutput->GetGPUVirtualAddress());
+        }
+        cmd->SetPipelineState(listening ? eventCS.Get() : cs.Get());
         cmd->SetComputeRoot32BitConstants(0, frameWords, &frame, 0);
+        // Bind valid fallback buffers on rigs without path commands.
+        cmd->SetComputeRootShaderResourceView(10, (pathData ? pathData : defs)->GetGPUVirtualAddress());
+        cmd->SetComputeRootShaderResourceView(8, (weights ? weights : defs)->GetGPUVirtualAddress());
         cmd->SetComputeRootShaderResourceView(1, defs->GetGPUVirtualAddress());
         cmd->SetComputeRootShaderResourceView(2, keys->GetGPUVirtualAddress());
         cmd->SetComputeRootShaderResourceView(7, commands->GetGPUVirtualAddress());
         cmd->SetComputeRootUnorderedAccessView(5, poses->GetGPUVirtualAddress());
         cmd->Dispatch((frame.count + 63) / 64, 1, 1);
-        transition(poses.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-                   D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        transition(poses.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, poseRead);
+        if (listening) {
+            transition(eventOutput.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            cmd->CopyResource(eventRead.Get(), eventOutput.Get());
+            transition(eventOutput.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE,
+                       D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            awaiting = true;
+        }
+    }
+    void compareRig(Model &model) {
+        auto storage = buffer(poses->GetDesc().Width, D3D12_HEAP_TYPE_READBACK);
+        animate();
+        transition(poses.Get(), poseRead, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        cmd->CopyResource(storage.Get(), poses.Get());
+        submit();
+        void *memory;
+        check(storage->Map(0, nullptr, &memory));
+        float basis = 0, pos = 0, worst = 0, when = 0;
+        const char *label = "-";
+        auto &bones = model.skeleton->getBones();
+        for (uint i = 0; i < frame.count; i++) {
+            if (model.playlist) {
+                auto f = frame;
+                f.elapsed = model.sampleTimes[i];
+                f.count = 1;
+                model.reference(f, 0);
+            } else
+                model.apply(model.sampleTimes[i]);
+            for (uint j = 0; j < frame.bones; j++) {
+                auto b = bones[j];
+                auto w = static_cast<const World *>(memory)[i * frame.bones + j];
+                auto diff = [](float x, float y) { return std::isfinite(x - y) ? std::abs(x - y) : INFINITY; };
+                float e = std::max(
+                    {diff(w.a, b->getA()), diff(w.b, b->getB()), diff(w.c, b->getC()), diff(w.d, b->getD())});
+                float p = std::max(diff(w.x, b->getWorldX()), diff(w.y, b->getWorldY()));
+                if (e >= .0005f && i < 3)
+                    printf("Mismatch %s %.7f cpu %.9g %.9g %.9g %.9g gpu %.9g %.9g %.9g %.9g\n",
+                           b->getData().getName().buffer(), model.sampleTimes[i], b->getA(), b->getC(), b->getB(),
+                           b->getD(), w.a, w.c, w.b, w.d);
+                if (std::max(e, p / 100) > worst) {
+                    worst = std::max(e, p / 100);
+                    when = model.sampleTimes[i];
+                    label = b->getData().getName().buffer();
+                }
+                basis = std::max(basis, e);
+                pos = std::max(pos, p);
+            }
+        }
+        storage->Unmap(0, nullptr);
+        bool pass = basis < 0.0005f && pos < 0.05f;
+        printf("%s %s/%s samples=%u bones=%u/%u basis=%.8f position=%.8f worst=%s time=%.7f\n",
+               pass ? "PASS" : "FAIL", model.name.c_str(), model.clip.c_str(), frame.count, frame.bones,
+               frame.bones, basis, pos, label, when);
+        require(pass, "Constraint mismatch");
+    }
+    float lastTime = -1;
+    void render(float seconds, uint q) {
+        frame.delta = lastTime < 0 || seconds < lastTime ? -1.f : seconds - lastTime;
+        lastTime = seconds;
+        frame.elapsed = std::max(0.f, seconds);
+        frame.cycles = seconds < 0 ? seconds : (frame.duration > 0 ? seconds / frame.duration : 0);
+        cmd->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, q);
+        animate();
         cmd->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, q + 1);
         ID3D12DescriptorHeap *heaps[] = {srv.Get()};
         cmd->SetDescriptorHeaps(1, heaps);
@@ -666,11 +1981,14 @@ struct Gpu {
         D3D12_INDEX_BUFFER_VIEW ib{indices->GetGPUVirtualAddress(), indexCount * 2, DXGI_FORMAT_R16_UINT};
         cmd->IASetIndexBuffer(&ib);
         cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        cmd->DrawIndexedInstanced(indexCount, frame.count, 0, 0, 0);
+        if (frame.order.count)
+            cmd->DrawInstanced(indexCount, frame.count, 0, 0);
+        else
+            cmd->DrawIndexedInstanced(indexCount, frame.count, 0, 0, 0);
         cmd->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, q + 2);
     }
-    void validate(Model &m, const char *screenshot) {
-        auto sizePoints = 64 * frame.vertexCount * 8;
+    void validate(Model &m, const char *screenshot, bool sweep = false) {
+        auto sizePoints = 64 * frame.vertexCount * sizeof(ProbePoint);
         auto points = buffer(sizePoints, D3D12_HEAP_TYPE_DEFAULT);
         auto readPoints = buffer(sizePoints, D3D12_HEAP_TYPE_READBACK);
         auto matrices = buffer(poses->GetDesc().Width, D3D12_HEAP_TYPE_READBACK);
@@ -682,8 +2000,43 @@ struct Gpu {
         auto pixels = buffer(size, D3D12_HEAP_TYPE_READBACK);
         dst.pResource = pixels.Get();
         D3D12_TEXTURE_COPY_LOCATION src{target.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX};
-        for (float t : {0.f, 0.371f, 2.25f}) {
+        std::vector<float> samples{0.f, .371f, 2.25f};
+        if (sweep) {
+            for (int i = 0; i <= 96; i++)
+                samples.push_back(i / 20.f);
+            for (float t : {.1333f, .2333f, .3f, .3667f, .4667f, .6667f, 2.f, 2.35f, 4.f, 4.35f})
+                for (float dt : {-.00001f, 0.f, .00001f})
+                    samples.push_back(t + dt);
+        }
+        if (!m.queue.empty()) {
+            m.steps.clear();
+            lastTime = -1;
+            if (sweep) {
+                samples.clear();
+                for (int i = 0; i <= 300; i++)
+                    samples.push_back(float(i) / 60 + (i % 3 == 1 ? .004f : i % 3 == 2 ? -.002f : 0.f));
+            }
+        }
+        size_t automatic = samples.size();
+        if (sweep && m.transitions()) {
+            for (float start : {5.13f, 6.21f})
+                for (float dt : {0.f, .01f, .175f, .34999f, .35f, .351f, .6f})
+                    samples.push_back(start + dt);
+        }
+        for (size_t k = 0; k < samples.size(); k++) {
+            float t = samples[k];
+            if (k >= automatic && (k - automatic) % 7 == 0)
+                frame.switchClip(t);
+            if (sweep && aimIndex >= 0) {
+                frame.aimAt(aimIndex, 400 + 260 * cosf(t * 3), 225 - 157.5f * sinf(t * 2), 800, 450);
+                frame.camera = {1.4f, .1f, -.15f};
+            }
+            if (frame.mode == Queued)
+                frame.reverse =
+                    sweep && m.clip.starts_with("Manual:") && (k == 12 || k == 14 || k == 17 || k == 18);
             render(t, 0);
+            if (!m.queue.empty())
+                m.steps.push_back(std::max(0.f, frame.delta));
             transition(points.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
                        D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
             cmd->SetPipelineState(probe.Get());
@@ -696,22 +2049,27 @@ struct Gpu {
             cmd->CopyResource(readPoints.Get(), points.Get());
             transition(points.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE,
                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-            transition(poses.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
-                       D3D12_RESOURCE_STATE_COPY_SOURCE);
+            transition(poses.Get(), poseRead, D3D12_RESOURCE_STATE_COPY_SOURCE);
             cmd->CopyResource(matrices.Get(), poses.Get());
-            transition(poses.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE,
-                       D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            transition(poses.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, poseRead);
             submit();
             void *ptr;
             check(matrices->Map(0, nullptr, &ptr));
             void *xy;
             check(readPoints->Map(0, nullptr, &xy));
-            m.validate(frame, static_cast<World *>(ptr), static_cast<float *>(xy));
+            try {
+                m.validate(frame, static_cast<World *>(ptr), static_cast<ProbePoint *>(xy));
+            } catch (...) {
+                fprintf(stderr, "Mismatch at %.7fs\n", t);
+                throw;
+            }
             readPoints->Unmap(0, nullptr);
             matrices->Unmap(0, nullptr);
         }
-        auto capture = [&]() {
-            render(2.25f, 0);
+        if (sweep)
+            return;
+        auto capture = [&](float time) {
+            render(time, 0);
             transition(target.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
             cmd->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
             transition(target.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -722,7 +2080,7 @@ struct Gpu {
         };
         uint stride = dst.PlacedFootprint.Footprint.RowPitch;
         {
-            auto ptr = capture();
+            auto ptr = capture(2.25f);
             uint hits = 0;
             for (uint id = 0; id < frame.count; id++) {
                 uint col = id % frame.columns, row = id / frame.columns;
@@ -747,7 +2105,10 @@ struct Gpu {
         }
 
         // Inspect dense grids in tiles so small features survive pixel sampling.
-        float zoom = std::max(1.f, 12.f / std::min(frame.cw, frame.ch));
+        float zoom = std::max(1.f, (m.followX >= 0     ? 40.f
+                                    : m.clip == "walk" ? 12.f
+                                                       : 22.f) /
+                                       std::min(frame.cw, frame.ch));
         float cw = frame.cw * zoom, ch = frame.ch * zoom;
         uint cols = std::max(1u, uint(width / cw)), rows = std::max(1u, uint(height / ch));
         uint visible = 0;
@@ -755,7 +2116,8 @@ struct Gpu {
             for (uint left = 0; left < frame.columns; left += cols) {
                 frame.camera = {zoom, zoom * (1 - 2.f * left / frame.columns) - 1,
                                 1 - zoom * (1 - 2.f * top / frame.rows)};
-                auto ptr = capture();
+                // The portal closes and the vine starts at zero scale. Check coverage at a visible phase.
+                auto ptr = capture(m.queue.empty() && (m.clipSize || m.name == "vine-pro") ? -0.58f : 2.25f);
                 for (uint y = 0; y < rows && top + y < frame.rows; ++y) {
                     for (uint x = 0; x < cols && left + x < frame.columns; ++x) {
                         if ((top + y) * frame.columns + left + x >= frame.count)
@@ -783,6 +2145,7 @@ struct Gpu {
     void preview(uint seconds, const wchar_t *label = L"GPU walk", bool fromMenu = false) {
         WNDCLASSW wc{};
         wc.hInstance = GetModuleHandleW(nullptr);
+        lastTime = -1;
         PreviewInput input{frame.camera};
         wc.lpfnWndProc = PreviewInput::handle;
         wc.lpszClassName = L"Spine38Preview";
@@ -828,7 +2191,12 @@ struct Gpu {
             wchar_t title[128];
             std::swprintf(title, 128, L"Spine 3.8 | %ls | %.1f FPS | %u | %u x %u%ls", label, fps, frame.count,
                           width, height, fromMenu ? L" | Esc 返回菜单" : L"");
-            SetWindowTextW(window, title);
+            if (listening) {
+                wchar_t suffix[64];
+                std::swprintf(suffix, 64, L" | Events %llu", events.counts[5]);
+                SetWindowTextW(window, (std::wstring(title) + suffix).c_str());
+            } else
+                SetWindowTextW(window, title);
         };
         updateTitle(0);
         ShowWindow(window, seconds ? SW_SHOWNOACTIVATE : SW_SHOW);
@@ -848,6 +2216,20 @@ struct Gpu {
             elapsed = std::chrono::duration<double>(Clock::now() - start).count();
             if (!IsWindow(window) || (seconds && elapsed >= seconds))
                 break;
+            if (frame.mode == Queued)
+                frame.reverse = input.switchRequested;
+            else if (input.switchRequested)
+                frame.switchClip(float(elapsed));
+            input.switchRequested = false;
+            if (aimIndex >= 0) {
+                POINT cursor{};
+                RECT client{};
+                if (GetCursorPos(&cursor) && ScreenToClient(window, &cursor) && GetClientRect(window, &client) &&
+                    client.right && client.bottom) {
+                    frame.aimAt(aimIndex, float(cursor.x), float(cursor.y), float(client.right),
+                                float(client.bottom));
+                }
+            }
             render(float(elapsed), 0);
             auto back = backs[chain->GetCurrentBackBufferIndex()].Get();
             transition(target.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
@@ -871,6 +2253,7 @@ struct Gpu {
                 presented = 0;
             }
         }
+        clearEvents();
         printf("preview: %u Present calls in %.3f s, %.1f/s, %u occluded\n", frames, elapsed,
                frames / std::max(elapsed, 1e-6), occluded);
         if (IsWindow(window))
@@ -881,13 +2264,18 @@ struct Gpu {
         double animation, draw, total, fps;
     };
     Result benchmark(uint rounds, uint batch) {
+        lastTime = -1;
         const uint warmup = 96 / batch;
         printf("Frames per submission: %u\n", batch);
-        std::vector<double> anim, raster, total;
+        std::vector<double> anim, raster, total, frameWall;
         Clock::time_point start;
         for (uint r = 0; r < rounds + warmup; r++) {
-            if (r == warmup)
+            if (r == warmup) {
+                std::fill(std::begin(events.counts), std::end(events.counts), 0);
+                events.dispatchSeconds = 0;
                 start = Clock::now();
+            }
+            auto beginFrame = Clock::now();
             for (uint i = 0; i < batch; i++)
                 render(float(r * batch + i) / 60, 3 * i);
             cmd->ResolveQueryData(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 0, 3 * batch, times.Get(), 0);
@@ -903,6 +2291,8 @@ struct Gpu {
                 total.push_back((t[i + 2] - t[i]) * 1000.0 / hz);
             }
             times->Unmap(0, nullptr);
+            frameWall.push_back(std::chrono::duration<double, std::milli>(Clock::now() - beginFrame).count() /
+                                batch);
         }
         double wall = std::chrono::duration<double>(Clock::now() - start).count();
         printf("offscreen: 96 warmup, %zu timed frames, %.3f seconds, %.1f fps\n", total.size(), wall,
@@ -914,11 +2304,210 @@ struct Gpu {
                    values[values.size() * 95 / 100], values[values.size() * 99 / 100]);
             return mean;
         };
-        return {stats("animation", anim), stats("draw", raster), stats("GPU total", total), total.size() / wall};
+        Result result{stats("animation", anim), stats("draw", raster), stats("GPU total", total),
+                      total.size() / wall};
+        stats("submission per frame", frameWall);
+        printf("event timing enabled=%d gpu=%.6f wall=%.6f dispatch=%.6f keyed=%llu complete=%llu\n",
+               int(listening), result.total, wall * 1000 / total.size(),
+               events.dispatchSeconds * 1000 / total.size(), events.counts[5], events.counts[3]);
+        clearEvents();
+        return result;
     }
 };
 
 #include "menu.h"
+
+int checkConstraints(bool pathOnly = false) {
+    const auto &tests = packedClips();
+    int failed = 0;
+    int tested = 0;
+    for (auto test : tests) {
+        if (pathOnly && test.fixture != 2 && test.fixture < 4)
+            continue;
+        tested++;
+        try {
+            Model model(test.model, false, test.name, true, test.fixture);
+            Gpu gpu(model, uint(model.sampleTimes.size()), 128, 128);
+            if (pathOnly)
+                require(!model.paths.empty(), "Missing active path");
+            gpu.compareRig(model);
+        } catch (const std::exception &e) {
+            fprintf(stderr, "ERROR %s/%s: %s\n", test.model, test.name, e.what());
+            ++failed;
+        }
+    }
+    printf("Constraint comparisons: %d tests, %d failed\n", tested, failed);
+    return failed ? 1 : 0;
+}
+
+int checkStates(bool queued = false) {
+    int failed = 0;
+    auto run = [&](const char *model, const char *label) {
+        try {
+            if (std::string_view(model) == "path-cases") {
+                Model m(model, false, label, true, 7);
+                Gpu gpu(m, uint(m.sampleTimes.size()), 128, 128);
+                gpu.compareRig(m);
+                return;
+            }
+            Model m(model, false, label);
+            Gpu gpu(m, 1, 320, 180);
+            if (m.clip.starts_with("Events:"))
+                gpu.enableEvents(m);
+            gpu.validate(m, nullptr, true);
+            printf("PASS %s/%s %d samples\n", model, label, queued ? 301 : m.transitions() ? 144 : 130);
+        } catch (const std::exception &e) {
+            fprintf(stderr, "FAIL %s/%s: %s\n", model, label, e.what());
+            ++failed;
+        }
+    };
+    if (queued) {
+        for (auto &d : queueDemos)
+            run(d.model, d.label);
+        printf("Queue tests: %zu cases, %d failed\n", std::size(queueDemos), failed);
+        return failed ? 1 : 0;
+    }
+    for (auto &p : playlists)
+        run(p.model, p.label);
+    run("spineboy-pro", "aim");
+    printf("State tests: %zu cases, %d failed\n", std::size(playlists) + 1, failed);
+    return failed ? 1 : 0;
+}
+
+int checkEvents() {
+    struct Case {
+        const char *model, *spec;
+    };
+    const Case cases[] = {
+        {"spineboy-ess", "run"},
+        {"spineboy-pro", "walk"},
+        {"spineboy-pro", "run"},
+        {"spineboy-pro", "jump:0:0:1:once"},
+        {"alien-pro", "death"},
+        {"spineboy-ess", "run,idle:.25:.6"},
+        {"spineboy-ess", "run::::::1,idle:.25:.6"},
+        {"spineboy-pro", "walk,run:.45:.35,jump:.12:.5:1:set,walk:.13:.4:1:set"},
+        {"spineboy-ess", "walk//run:.2:0:.35:add"},
+        {"spineboy-pro", "walk/aim"},
+        {"spineboy-ess", "run,jump:.5:0,idle:8:.2"},
+        {"spineboy-ess", "run,walk:1:.2,hit:2:.4"},
+        {"spineboy-ess", "walk,run:.25:.3/run,idle:.25:.35:1:set"},
+        {"spineboy-pro", "walk,run:.1:.6,jump:.05:.5:1:set,idle:2:.3"},
+        {"spineboy-ess", "run:0:0:1:once:0"},
+        {"spineboy-pro", "run:0:0:1::2/idle,walk:.2:.4"},
+        {"spineboy-ess", "run::::::.5,walk:.25:.4"},
+    };
+    int failed = 0;
+    for (auto &test : cases)
+        try {
+            ReferenceEvents cpu;
+            bool alien = std::string_view(test.model) == "alien-pro";
+            Model m(test.model, false, std::string("queue=") + test.spec, alien, alien ? 0 : -1);
+            m.referenceEvents = &cpu;
+            Gpu gpu(m, 1, 320, 180);
+            gpu.enableEvents(m);
+            std::vector<Notification> got, local;
+            for (auto &fn : gpu.events.entries)
+                fn = [&](const Notification &n) { local.push_back(n); };
+            gpu.events.state = [&](const Notification &n) {
+                require(local.size() == got.size() + 1 && local.back() == n, "Listener order mismatch");
+                got.push_back(n);
+            };
+            auto compare = [&](int frame) {
+                if (got != cpu.log) {
+                    printf("Mismatch frame=%d", frame);
+                    for (auto list : {&cpu.log, &got}) {
+                        printf(" |");
+                        for (auto &v : *list)
+                            printf(" %u/%d@%.5f", v.entry, int(v.type), v.event ? v.event->getTime() : -1.f);
+                    }
+                    printf("\n");
+                    throw std::runtime_error("Event sequence mismatch");
+                }
+                got.clear();
+                local.clear();
+                cpu.log.clear();
+            };
+            auto matrices = gpu.buffer(gpu.poses->GetDesc().Width, D3D12_HEAP_TYPE_READBACK);
+            int frames = std::string_view(test.spec).ends_with("hit:2:.4") ? 12 : 301;
+            if (std::string_view(test.spec).ends_with("idle:2:.3"))
+                frames = 14;
+            for (int i = 0; i < frames; i++) {
+                auto &f = gpu.frame;
+                float time = i / 60.f;
+                if (i == 1)
+                    time = 0;
+                if (i == 26)
+                    time = .4333f;
+                if (i == 22)
+                    time = .3667f;
+                if (i == 68)
+                    time = 1.1333f;
+                f.delta = i ? time - f.elapsed : -1;
+                f.elapsed = time;
+                gpu.lastTime = time;
+                m.steps.push_back(std::max(0.f, f.delta));
+                gpu.animate();
+                gpu.transition(gpu.poses.Get(), Gpu::poseRead, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                gpu.cmd->CopyResource(matrices.Get(), gpu.poses.Get());
+                gpu.transition(gpu.poses.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, Gpu::poseRead);
+                gpu.submit();
+                void *memory;
+                check(matrices->Map(0, nullptr, &memory));
+                auto worlds = static_cast<World *>(memory);
+                m.queueReference(f, 0, worlds);
+                for (uint b = 0; b < f.bones; ++b) {
+                    auto bone = m.skeleton->getBones()[b];
+                    auto &v = worlds[b];
+                    require(fabsf(v.a - bone->getA()) < .0005f && fabsf(v.b - bone->getB()) < .0005f &&
+                                fabsf(v.c - bone->getC()) < .0005f && fabsf(v.d - bone->getD()) < .0005f &&
+                                fabsf(v.x - bone->getWorldX()) < .05f && fabsf(v.y - bone->getWorldY()) < .05f,
+                            "Event pose mismatch");
+                }
+                matrices->Unmap(0, nullptr);
+                compare(i);
+            }
+            m.cpuState->clearTracks();
+            gpu.clearEvents();
+            compare(frames);
+            auto c = gpu.events.counts;
+            printf(
+                "PASS %s/%s frames=%d start=%llu interrupt=%llu end=%llu complete=%llu dispose=%llu event=%llu\n",
+                test.model, test.spec, frames, c[0], c[1], c[2], c[3], c[4], c[5]);
+        } catch (const std::exception &e) {
+            fprintf(stderr, "FAIL %s/%s %s\n", test.model, test.spec, e.what());
+            ++failed;
+        }
+    printf("Event tests: %zu cases, %d failed\n", std::size(cases), failed);
+    return failed ? 1 : 0;
+}
+
+int eventBench() {
+    Model m("spineboy-ess", false, "queue=run");
+    for (uint n : {10000u, 50000u, 100000u}) {
+        Gpu gpu(m, n, 1920, 1080);
+        gpu.validate(m, nullptr);
+        gpu.enableEvents(m);
+        uint64_t hash = 0;
+        gpu.events.state = [&](const Notification &n) {
+            hash += n.instance + 1 + uint(n.type) + (n.event ? n.event->getIntValue() : 0);
+        };
+        // Exercise both pipeline variants before collecting paired measurements.
+        for (bool on : {false, true}) {
+            gpu.listening = on;
+            gpu.benchmark(128, 1);
+        }
+        printf("Paired runs %u\n", n);
+        for (bool on : {false, true, true, false, false, true}) {
+            gpu.listening = on;
+            gpu.benchmark(512, 1);
+            if (on)
+                require(gpu.events.counts[5] > 0 && gpu.events.counts[3] > 0, "No benchmark events");
+        }
+        printf("Callback checksum %llu\n", hash);
+    }
+    return 0;
+}
 
 int main(int argc, char **argv) try {
     setvbuf(stdout, nullptr, _IONBF, 0);
@@ -933,17 +2522,40 @@ int main(int argc, char **argv) try {
     }
     spine::DefaultSpineExtension extension;
     spine::SpineExtension::setInstance(&extension);
+    if (argc == 2 && std::string_view(argv[1]) == "--event-check")
+        return checkEvents();
+    if (argc == 2 && std::string_view(argv[1]) == "--event-bench")
+        return eventBench();
+    if (argc == 2 && std::string_view(argv[1]) == "--queue-check")
+        return checkStates(true);
+    if (argc == 2 && std::string_view(argv[1]) == "--p2-check")
+        return checkStates();
+    if (argc == 2 && std::string_view(argv[1]) == "--p1-check")
+        return checkConstraints();
+    if (argc == 2 && std::string_view(argv[1]) == "--p3-check")
+        return checkConstraints(true);
+    if (argc == 2 && std::string_view(argv[1]) == "--menu-all")
+        return Menu{}.run(true, true);
     if (argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--menu-smoke"))
         return Menu{}.run(argc == 2);
     uint count = 100000, w = 1920, h = 1080, rounds = 32, preview = 0, batch = maxBatch;
-    std::string selected = "spineboy-ess";
+    std::string selected = "spineboy-ess", clip = "walk";
     const char *png = nullptr;
+    bool listen = false;
     for (int i = 1; i < argc; i++) {
         std::string arg = argv[i];
+        if (arg == "--events") {
+            listen = true;
+            continue;
+        }
         require(i + 1 < argc, "Missing argument");
         const char *v = argv[++i];
         if (arg == "--count")
             count = std::stoul(v);
+        else if (arg == "--queue")
+            clip = std::string("queue=") + v;
+        else if (arg == "--animation")
+            clip = v;
         else if (arg == "--model")
             selected = v;
         else if (arg == "--width")
@@ -964,16 +2576,52 @@ int main(int argc, char **argv) try {
     require(count && count <= 100000 && w >= 64 && h >= 64 && w <= 8192 && h <= 8192 && rounds && rounds <= 10000,
             "Arguments out of range");
     require(batch == 1 || batch == maxBatch, "Use batch size 1 or 32");
+    if (selected == "stretchyman-pro" && clip == "walk")
+        clip = "sneak";
+    if (selected == "vine-pro" && clip == "walk")
+        clip = "grow";
+    if (selected == "tank-pro" && clip == "walk")
+        clip = "drive";
     bool aim = selected == "spineboy-aim";
     if (aim)
+        require(clip == "walk" || clip == "walk + aim" || clip == "walk + aim + shoot", "Unknown aim playlist");
+    if (aim)
         selected = "spineboy-pro";
-    require(selected == "spineboy-ess" || selected == "spineboy-pro" || selected == "raptor-pro", "Unknown model");
-    Model model(selected, aim);
+    require(selected == "spineboy-ess" || selected == "spineboy-pro" || selected == "raptor-pro" ||
+                selected == "stretchyman-pro" || selected == "vine-pro" || selected == "tank-pro" ||
+                selected == "mix-and-match-pro",
+            "Unknown model");
+    listen = listen || clip.starts_with("Events:");
+    if (listen && !clip.starts_with("queue=")) {
+        bool preset = false;
+        for (auto &d : queueDemos)
+            if (selected == d.model && clip == d.label)
+                preset = true;
+        if (!preset)
+            clip = "queue=" + clip;
+    }
+    Model model(selected, aim, clip);
     Gpu gpu(model, count, w, h);
     gpu.validate(model, png);
+    if (listen) {
+        gpu.enableEvents(model);
+        batch = 1;
+        gpu.events.state = [](const Notification &n) {
+            if (n.instance)
+                return;
+            const char *names[] = {"start", "interrupt", "end", "complete", "dispose", "event"};
+            printf("callback instance=%u track=%u entry=%u clip=%s %s", n.instance, n.track, n.entry,
+                   n.animation->getName().buffer(), names[n.type]);
+            if (auto e = n.event)
+                printf(" %s time=%.5f int=%d float=%g string=%s", e->getData().getName().buffer(), e->getTime(),
+                       e->getIntValue(), e->getFloatValue(),
+                       e->getStringValue().buffer() ? e->getStringValue().buffer() : "");
+            printf("\n");
+        };
+    }
     gpu.benchmark(rounds, batch);
     if (preview)
-        gpu.preview(preview);
+        gpu.preview(preview, std::wstring(clip.begin(), clip.end()).c_str());
     return 0;
 } catch (const std::exception &e) {
     fprintf(stderr, "ERROR: %s\n", e.what());

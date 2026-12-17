@@ -9,16 +9,59 @@ struct Menu {
     };
     static constexpr Scene scenes[] = {{"spineboy-ess", L"Spineboy ESS", L"基础骨骼动画", false},
                                        {"spineboy-pro", L"Spineboy Pro", L"网格变形 + IK", false},
-                                       {"spineboy-pro", L"Spineboy Aim", L"瞄准约束 + IK", true},
-                                       {"raptor-pro", L"Raptor Pro", L"骑乘动画 + IK", false}};
-    static constexpr uint counts[] = {10000, 50000, 100000};
+                                       {"spineboy-pro", L"Spineboy Aim", L"行走 + 瞄准约束", true},
+                                       {"raptor-pro", L"Raptor Pro", L"骑乘动画 + IK", false},
+                                       {"stretchyman-pro", L"Stretchyman", L"Path + IK", false},
+                                       {"vine-pro", L"Vine", L"Path grow", false},
+                                       {"tank-pro", L"Tank", L"Closed tread path", false},
+                                       {"mix-and-match-pro", L"Mix-and-Match", L"Four path chains", false}};
+    std::vector<PackedClip> catalog;
+    Menu() {
+        for (auto &clip : packedClips())
+            if (std::any_of(std::begin(scenes), std::end(scenes),
+                            [&](auto &scene) { return std::string_view(scene.model) == clip.model; }))
+                catalog.push_back(clip);
+    }
+    static constexpr uint counts[] = {1, 100, 10000, 50000, 100000};
+    std::string clips[8] = {"walk", "walk", "walk + aim", "walk", "sneak", "grow", "drive", "walk"};
+    bool testAll = false;
+    void populate() {
+        auto box = GetDlgItem(window, IDC_CLIP);
+        SendMessageW(box, CB_RESETCONTENT, 0, 0);
+        auto add = [&](const char *key, bool transition) {
+            std::wstring label(key, key + std::string_view(key).size());
+            if (std::string_view(key).find("aim") != std::string_view::npos)
+                label += L"   (mouse)";
+            if (transition)
+                label += L"   (Space)";
+            auto i = SendMessageW(box, CB_ADDSTRING, 0, (LPARAM)label.c_str());
+            SendMessageW(box, CB_SETITEMDATA, i, (LPARAM)key);
+            if (key == clips[model])
+                SendMessageW(box, CB_SETCURSEL, i, 0);
+        };
+        auto scene = scenes[model];
+        if (!scene.aim)
+            for (auto entry : catalog)
+                if (std::string_view(entry.model) == scene.model)
+                    add(entry.name, false);
+        for (auto &d : queueDemos)
+            if (!scene.aim && std::string_view(d.model) == scene.model)
+                add(d.label, std::string_view(d.spec).find(',') != std::string_view::npos);
+        for (auto &p : playlists) {
+            if (std::string_view(p.model) != scene.model)
+                continue;
+            if (scene.aim && std::string_view(p.label).find("aim") == std::string_view::npos)
+                continue;
+            add(p.label, p.mode == Transition || p.mode == TransitionOverlay);
+        }
+    }
     static constexpr COLORREF background = RGB(16, 24, 38);
     static constexpr COLORREF accent = RGB(92, 223, 196);
     HWND window{};
     HBRUSH brush = CreateSolidBrush(background);
     std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> thumbnails{nullptr, stbi_image_free};
     std::future<Gpu::Result> task;
-    int model = 0, amount = 2, resolution = 0;
+    int model = 0, amount = 0, resolution = 0;
     bool smoke = false;
     bool previewing = false;
     int step = 0;
@@ -27,7 +70,7 @@ struct Menu {
     void draw(const DRAWITEMSTRUCT &item) {
         auto dc = item.hDC;
         int id = int(item.CtlID);
-        bool card = id >= IDC_MODEL && id < IDC_MODEL + 4;
+        bool card = id >= IDC_MODEL && id < IDC_MODEL + std::size(scenes);
         bool selected = id == IDC_MODEL + model || id == IDC_COUNT + amount || id == IDC_RESOLUTION + resolution;
         bool primary = id == IDC_PREVIEW;
         bool disabled = item.itemState & ODS_DISABLED;
@@ -59,7 +102,7 @@ struct Menu {
             SetDCBrushColor(dc, RGB(14, 24, 40));
             FillRect(dc, &imageArea, (HBRUSH)GetStockObject(DC_BRUSH));
             BITMAPINFO bitmap{};
-            bitmap.bmiHeader = {sizeof(BITMAPINFOHEADER), 960, -270, 1, 32, BI_RGB};
+            bitmap.bmiHeader = {sizeof(BITMAPINFOHEADER), 1920, -270, 1, 32, BI_RGB};
             SetStretchBltMode(dc, HALFTONE);
             SetBrushOrgEx(dc, 0, 0, nullptr);
             StretchDIBits(dc, box.left + (width - w) / 2, box.top + (split - box.top - h) / 2, w, h, i * 240, 0,
@@ -88,9 +131,15 @@ struct Menu {
         }
     }
     void select(int id) {
-        if (id >= IDC_MODEL && id < IDC_MODEL + 4)
+        if (id >= IDC_MODEL && id < IDC_MODEL + std::size(scenes)) {
             model = id - IDC_MODEL;
-        else if (id >= IDC_COUNT && id < IDC_COUNT + 3)
+            populate();
+        } else if (id == IDC_CLIP) {
+            auto i = SendDlgItemMessageW(window, id, CB_GETCURSEL, 0, 0);
+            if (i == CB_ERR)
+                return;
+            clips[model] = reinterpret_cast<const char *>(SendDlgItemMessageW(window, id, CB_GETITEMDATA, i, 0));
+        } else if (id >= IDC_COUNT && id < IDC_COUNT + 5)
             amount = id - IDC_COUNT;
         else if (id >= IDC_RESOLUTION && id < IDC_RESOLUTION + 2)
             resolution = id - IDC_RESOLUTION;
@@ -111,13 +160,22 @@ struct Menu {
             return;
         }
         auto scene = scenes[model];
+        auto clip = clips[model];
         uint count = counts[amount], width = 1920u << resolution, height = 1080u << resolution;
         if (id == IDC_PREVIEW) {
             previewing = true;
             ShowWindow(window, SW_HIDE);
-            Model data(scene.model, scene.aim);
+            Model data(scene.model, scene.aim, clip);
             Gpu gpu(data, count, width, height);
-            gpu.preview(smoke ? 1 : 0, scene.title, true);
+            auto label = std::wstring(scene.title) + L" / " + std::wstring(clip.begin(), clip.end());
+            uint timeout = smoke ? 1u : 0u;
+            if (testAll) {
+                gpu.validate(data, nullptr);
+                timeout = uint(std::ceil(data.animation->getDuration() + 0.1f));
+            }
+            if (clip.starts_with("Events:"))
+                gpu.enableEvents(data);
+            gpu.preview(timeout, label.c_str(), true);
             previewing = false;
             ShowWindow(window, SW_SHOW);
             SetFocus(GetDlgItem(window, IDC_PREVIEW));
@@ -126,9 +184,11 @@ struct Menu {
         controls(false);
         status(L"正在验证骨骼和网格，随后测量 512 帧…");
         task = std::async(std::launch::async, [=] {
-            Model data(scene.model, scene.aim);
+            Model data(scene.model, scene.aim, clip);
             Gpu gpu(data, count, width, height);
             gpu.validate(data, nullptr);
+            if (clip.starts_with("Events:"))
+                gpu.enableEvents(data);
             return gpu.benchmark(512, 1);
         });
     }
@@ -158,7 +218,10 @@ struct Menu {
             std::swap(pixels[i], pixels[i + 2]);
             pixels[i + 3] = 255;
         }
-        int ok = stbi_write_png(path, w, h, 4, pixels, w * 4);
+        std::string filename = std::string(path) + "-" +
+                               std::to_string(std::chrono::system_clock::now().time_since_epoch().count()) +
+                               ".png";
+        int ok = stbi_write_png(filename.c_str(), w, h, 4, pixels, w * 4);
         SelectObject(dc, old);
         DeleteObject(bmp);
         DeleteDC(dc);
@@ -178,25 +241,51 @@ struct Menu {
             status(result);
             SetFocus(GetDlgItem(window, IDC_BENCH));
             if (smoke)
-                capture("menu-result.png");
+                capture("menu-result");
         }
         if (!smoke)
             return;
         if (step == 0) {
             ShowWindow(window, SW_SHOWNOACTIVATE);
-            capture("menu-smoke.png");
+            capture("menu-smoke");
         }
         // Invoke the same control callbacks without synthesizing user input.
-        if (step < 4) {
+        if (testAll) {
+            if (step == std::size(catalog)) {
+                require(step == 33, "Unexpected catalog size");
+                printf("All %d menu clips passed\n", step);
+                command(IDCANCEL);
+                return;
+            }
+            auto entry = catalog[step++];
+            int scene = 0;
+            while (scene < std::size(scenes) &&
+                   (scenes[scene].aim || std::string_view(scenes[scene].model) != entry.model))
+                scene++;
+            require(scene < std::size(scenes), "Missing scene");
+            SendDlgItemMessageW(window, IDC_MODEL + scene, BM_CLICK, 0, 0);
+            auto box = GetDlgItem(window, IDC_CLIP);
+            std::string key = entry.name;
+            std::wstring text(key.begin(), key.end());
+            auto i = SendMessageW(box, CB_FINDSTRING, -1, (LPARAM)text.c_str());
+            require(i != CB_ERR, "Missing clip");
+            SendMessageW(box, CB_SETCURSEL, i, 0);
+            SendMessageW(window, WM_COMMAND, MAKEWPARAM(IDC_CLIP, CBN_SELCHANGE), (LPARAM)box);
+            require(model == scene && clips[model] == key, "Clip selection mismatch");
+            SendDlgItemMessageW(window, IDC_PREVIEW, BM_CLICK, 0, 0);
+            return;
+        }
+        if (step < std::size(scenes)) {
             int i = step++;
             SendDlgItemMessageW(window, IDC_MODEL + i, BM_CLICK, 0, 0);
-            SendDlgItemMessageW(window, IDC_COUNT + i % 3, BM_CLICK, 0, 0);
+            SendDlgItemMessageW(window, IDC_COUNT + (i == 5 ? 0 : i % 3), BM_CLICK, 0, 0);
             SendDlgItemMessageW(window, IDC_RESOLUTION + (i == 1), BM_CLICK, 0, 0);
-            require(model == i && amount == i % 3 && resolution == (i == 1), "Menu selection failed");
+            require(model == i && amount == (i == 5 ? 0 : i % 3) && resolution == (i == 1),
+                    "Menu selection failed");
             SendDlgItemMessageW(window, i == 2 ? IDC_BENCH : IDC_PREVIEW, BM_CLICK, 0, 0);
             require(task.valid() == (i == 2), "Menu action failed");
         } else {
-            printf("Menu smoke passed: four models, three previews, one benchmark\n");
+            printf("Menu smoke passed: eight models, seven previews, one benchmark\n");
             command(IDCANCEL);
         }
     }
@@ -225,7 +314,9 @@ struct Menu {
                 self->draw(*reinterpret_cast<const DRAWITEMSTRUCT *>(l));
                 return TRUE;
             case WM_COMMAND:
-                if (HIWORD(w) == BN_CLICKED)
+                if (LOWORD(w) == IDC_CLIP && HIWORD(w) == CBN_SELCHANGE)
+                    self->select(IDC_CLIP);
+                else if (HIWORD(w) == BN_CLICKED)
                     self->command(LOWORD(w));
                 return TRUE;
             case WM_TIMER:
@@ -250,13 +341,14 @@ struct Menu {
         }
         return FALSE;
     }
-    int run(bool test) {
+    int run(bool test, bool all = false) {
+        testAll = all;
         smoke = test;
         int w, h, n;
         auto data = resource(IDR_THUMBS, "Menu thumbnails");
         thumbnails.reset(stbi_load_from_memory(reinterpret_cast<const stbi_uc *>(data.data()), int(data.size()),
                                                &w, &h, &n, 4));
-        require(thumbnails && w == 960 && h == 270, "Invalid menu thumbnails");
+        require(thumbnails && w == 1920 && h == 270, "Invalid menu thumbnails");
         for (int i = 0; i < w * h * 4; i += 4)
             std::swap(thumbnails.get()[i], thumbnails.get()[i + 2]);
         auto result = DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_MENU), nullptr, handle,

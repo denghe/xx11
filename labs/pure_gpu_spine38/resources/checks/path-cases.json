@@ -1,0 +1,1113 @@
+{
+  "skeleton": {
+    "spine": "3.8.55"
+  },
+  "bones": [
+    {
+      "name": "root"
+    },
+    {
+      "name": "mirror",
+      "parent": "root",
+      "scaleX": -1.1,
+      "scaleY": 0.87
+    },
+    {
+      "name": "p0b0",
+      "parent": "root",
+      "x": 0,
+      "length": 18,
+      "rotation": 13
+    },
+    {
+      "name": "p0b1",
+      "parent": "root",
+      "x": 18,
+      "length": 18,
+      "rotation": 13
+    },
+    {
+      "name": "p0b2",
+      "parent": "root",
+      "x": 36,
+      "length": 18,
+      "rotation": 13
+    },
+    {
+      "name": "p1b0",
+      "parent": "root",
+      "x": 0,
+      "length": 18,
+      "rotation": 13
+    },
+    {
+      "name": "p1b1",
+      "parent": "root",
+      "x": 18,
+      "length": 18,
+      "rotation": 13
+    },
+    {
+      "name": "p1b2",
+      "parent": "root",
+      "x": 36,
+      "length": 18,
+      "rotation": 13
+    },
+    {
+      "name": "p2b0",
+      "parent": "root",
+      "x": 0,
+      "length": 18,
+      "rotation": 13
+    },
+    {
+      "name": "p2b1",
+      "parent": "root",
+      "x": 18,
+      "length": 18,
+      "rotation": 13
+    },
+    {
+      "name": "p2b2",
+      "parent": "root",
+      "x": 36,
+      "length": 18,
+      "rotation": 13
+    },
+    {
+      "name": "p3b0",
+      "parent": "root",
+      "x": 0,
+      "length": 18,
+      "rotation": 13
+    },
+    {
+      "name": "p3b1",
+      "parent": "root",
+      "x": 18,
+      "length": 18,
+      "rotation": 13
+    },
+    {
+      "name": "p3b2",
+      "parent": "root",
+      "x": 36,
+      "length": 18,
+      "rotation": 13
+    }
+  ],
+  "slots": [
+    {
+      "name": "p0",
+      "bone": "mirror",
+      "attachment": "p0"
+    },
+    {
+      "name": "p1",
+      "bone": "root",
+      "attachment": "p1"
+    },
+    {
+      "name": "p2",
+      "bone": "root",
+      "attachment": "p2"
+    },
+    {
+      "name": "p3",
+      "bone": "root",
+      "attachment": "p3"
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": {
+        "p0": {
+          "p0": {
+            "type": "path",
+            "constantSpeed": false,
+            "closed": false,
+            "vertexCount": 9,
+            "lengths": [
+              61,
+              134,
+              265
+            ],
+            "vertices": [
+              -21,
+              -4,
+              0,
+              0,
+              20,
+              5,
+              32,
+              29,
+              58,
+              12,
+              81,
+              -5,
+              91,
+              -23,
+              120,
+              0,
+              142,
+              19
+            ]
+          },
+          "bend": {
+            "type": "path",
+            "vertexCount": 6,
+            "lengths": [
+              110,
+              175
+            ],
+            "vertices": [
+              -10,
+              1,
+              0,
+              10,
+              20,
+              50,
+              60,
+              -40,
+              82,
+              12,
+              103,
+              0
+            ]
+          }
+        },
+        "p1": {
+          "p1": {
+            "type": "path",
+            "constantSpeed": false,
+            "closed": true,
+            "vertexCount": 9,
+            "lengths": [
+              61,
+              134,
+              265
+            ],
+            "vertices": [
+              -21,
+              -4,
+              0,
+              0,
+              20,
+              5,
+              32,
+              29,
+              58,
+              12,
+              81,
+              -5,
+              91,
+              -23,
+              120,
+              0,
+              142,
+              19
+            ]
+          }
+        },
+        "p2": {
+          "p2": {
+            "type": "path",
+            "constantSpeed": true,
+            "closed": false,
+            "vertexCount": 9,
+            "lengths": [
+              61,
+              134,
+              265
+            ],
+            "vertices": [
+              -21,
+              -4,
+              0,
+              0,
+              20,
+              5,
+              32,
+              29,
+              58,
+              12,
+              81,
+              -5,
+              91,
+              -23,
+              120,
+              0,
+              142,
+              19
+            ]
+          }
+        },
+        "p3": {
+          "p3": {
+            "type": "path",
+            "constantSpeed": true,
+            "closed": false,
+            "vertexCount": 9,
+            "lengths": [
+              61,
+              134,
+              265
+            ],
+            "vertices": [
+              -21,
+              -4,
+              0,
+              0,
+              20,
+              5,
+              32,
+              29,
+              58,
+              12,
+              81,
+              -5,
+              91,
+              -23,
+              120,
+              0,
+              142,
+              19
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "path": [
+    {
+      "name": "p0",
+      "bones": [
+        "p0b0",
+        "p0b1",
+        "p0b2"
+      ],
+      "target": "p0",
+      "order": 0,
+      "positionMode": "fixed",
+      "spacingMode": "fixed",
+      "rotateMode": "tangent",
+      "rotation": 15,
+      "spacing": 10
+    },
+    {
+      "name": "p1",
+      "bones": [
+        "p1b0",
+        "p1b1",
+        "p1b2"
+      ],
+      "target": "p1",
+      "order": 1,
+      "positionMode": "percent",
+      "spacingMode": "percent",
+      "rotateMode": "chain",
+      "rotation": 0,
+      "spacing": 0.13
+    },
+    {
+      "name": "p2",
+      "bones": [
+        "p2b0",
+        "p2b1",
+        "p2b2"
+      ],
+      "target": "p2",
+      "order": 2,
+      "positionMode": "fixed",
+      "spacingMode": "length",
+      "rotateMode": "chainScale",
+      "rotation": 0,
+      "spacing": 10
+    },
+    {
+      "name": "p3",
+      "bones": [
+        "p3b0",
+        "p3b1",
+        "p3b2"
+      ],
+      "target": "p3",
+      "order": 3,
+      "positionMode": "percent",
+      "spacingMode": "fixed",
+      "rotateMode": "chain",
+      "rotation": 15,
+      "spacing": 10
+    }
+  ],
+  "animations": {
+    "position": {
+      "path": {
+        "p0": {
+          "position": [
+            {
+              "position": -20,
+              "curve": 0.3,
+              "c2": 0.11,
+              "c3": 0.65,
+              "c4": 0.9
+            },
+            {
+              "time": 1,
+              "position": 155
+            }
+          ]
+        },
+        "p1": {
+          "position": [
+            {
+              "position": -0.15,
+              "curve": 0.3,
+              "c2": 0.11,
+              "c3": 0.65,
+              "c4": 0.9
+            },
+            {
+              "time": 1,
+              "position": 1.15
+            }
+          ]
+        },
+        "p2": {
+          "position": [
+            {
+              "position": -20,
+              "curve": 0.3,
+              "c2": 0.11,
+              "c3": 0.65,
+              "c4": 0.9
+            },
+            {
+              "time": 1,
+              "position": 155
+            }
+          ]
+        },
+        "p3": {
+          "position": [
+            {
+              "position": -0.15,
+              "curve": 0.3,
+              "c2": 0.11,
+              "c3": 0.65,
+              "c4": 0.9
+            },
+            {
+              "time": 1,
+              "position": 1.15
+            }
+          ]
+        }
+      }
+    },
+    "spacing": {
+      "path": {
+        "p0": {
+          "spacing": [
+            {
+              "time": 0.12,
+              "spacing": 0,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.31,
+              "spacing": 5
+            },
+            {
+              "time": 1,
+              "spacing": 22
+            }
+          ]
+        },
+        "p1": {
+          "spacing": [
+            {
+              "time": 0.12,
+              "spacing": 0,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.31,
+              "spacing": 0.04
+            },
+            {
+              "time": 1,
+              "spacing": 0.25
+            }
+          ]
+        },
+        "p2": {
+          "spacing": [
+            {
+              "time": 0.12,
+              "spacing": 0,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.31,
+              "spacing": 5
+            },
+            {
+              "time": 1,
+              "spacing": 22
+            }
+          ]
+        },
+        "p3": {
+          "spacing": [
+            {
+              "time": 0.12,
+              "spacing": 0,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.31,
+              "spacing": 5
+            },
+            {
+              "time": 1,
+              "spacing": 22
+            }
+          ]
+        }
+      }
+    },
+    "mix": {
+      "path": {
+        "p0": {
+          "mix": [
+            {
+              "time": 0.07,
+              "rotateMix": 0,
+              "translateMix": 0
+            },
+            {
+              "time": 0.4,
+              "rotateMix": 0.6,
+              "translateMix": 0.35,
+              "curve": "stepped"
+            },
+            {
+              "time": 1,
+              "rotateMix": 0.9,
+              "translateMix": 0.82
+            }
+          ]
+        },
+        "p1": {
+          "mix": [
+            {
+              "time": 0.07,
+              "rotateMix": 0,
+              "translateMix": 0
+            },
+            {
+              "time": 0.4,
+              "rotateMix": 0.6,
+              "translateMix": 0.35,
+              "curve": "stepped"
+            },
+            {
+              "time": 1,
+              "rotateMix": 0.9,
+              "translateMix": 0.82
+            }
+          ]
+        },
+        "p2": {
+          "mix": [
+            {
+              "time": 0.07,
+              "rotateMix": 0,
+              "translateMix": 0
+            },
+            {
+              "time": 0.4,
+              "rotateMix": 0.6,
+              "translateMix": 0.35,
+              "curve": "stepped"
+            },
+            {
+              "time": 1,
+              "rotateMix": 0.9,
+              "translateMix": 0.82
+            }
+          ]
+        },
+        "p3": {
+          "mix": [
+            {
+              "time": 0.07,
+              "rotateMix": 0,
+              "translateMix": 0
+            },
+            {
+              "time": 0.4,
+              "rotateMix": 0.6,
+              "translateMix": 0.35,
+              "curve": "stepped"
+            },
+            {
+              "time": 1,
+              "rotateMix": 0.9,
+              "translateMix": 0.82
+            }
+          ]
+        }
+      }
+    },
+    "combined": {
+      "path": {
+        "p0": {
+          "position": [
+            {
+              "position": -20,
+              "curve": 0.3,
+              "c2": 0.11,
+              "c3": 0.65,
+              "c4": 0.9
+            },
+            {
+              "time": 1,
+              "position": 155
+            }
+          ],
+          "spacing": [
+            {
+              "time": 0.12,
+              "spacing": 0,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.31,
+              "spacing": 5
+            },
+            {
+              "time": 1,
+              "spacing": 22
+            }
+          ],
+          "mix": [
+            {
+              "time": 0.07,
+              "rotateMix": 0,
+              "translateMix": 0
+            },
+            {
+              "time": 0.4,
+              "rotateMix": 0.6,
+              "translateMix": 0.35,
+              "curve": "stepped"
+            },
+            {
+              "time": 1,
+              "rotateMix": 0.9,
+              "translateMix": 0.82
+            }
+          ]
+        },
+        "p1": {
+          "position": [
+            {
+              "position": -0.15,
+              "curve": 0.3,
+              "c2": 0.11,
+              "c3": 0.65,
+              "c4": 0.9
+            },
+            {
+              "time": 1,
+              "position": 1.15
+            }
+          ],
+          "spacing": [
+            {
+              "time": 0.12,
+              "spacing": 0,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.31,
+              "spacing": 0.04
+            },
+            {
+              "time": 1,
+              "spacing": 0.25
+            }
+          ],
+          "mix": [
+            {
+              "time": 0.07,
+              "rotateMix": 0,
+              "translateMix": 0
+            },
+            {
+              "time": 0.4,
+              "rotateMix": 0.6,
+              "translateMix": 0.35,
+              "curve": "stepped"
+            },
+            {
+              "time": 1,
+              "rotateMix": 0.9,
+              "translateMix": 0.82
+            }
+          ]
+        },
+        "p2": {
+          "position": [
+            {
+              "position": -20,
+              "curve": 0.3,
+              "c2": 0.11,
+              "c3": 0.65,
+              "c4": 0.9
+            },
+            {
+              "time": 1,
+              "position": 155
+            }
+          ],
+          "spacing": [
+            {
+              "time": 0.12,
+              "spacing": 0,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.31,
+              "spacing": 5
+            },
+            {
+              "time": 1,
+              "spacing": 22
+            }
+          ],
+          "mix": [
+            {
+              "time": 0.07,
+              "rotateMix": 0,
+              "translateMix": 0
+            },
+            {
+              "time": 0.4,
+              "rotateMix": 0.6,
+              "translateMix": 0.35,
+              "curve": "stepped"
+            },
+            {
+              "time": 1,
+              "rotateMix": 0.9,
+              "translateMix": 0.82
+            }
+          ]
+        },
+        "p3": {
+          "position": [
+            {
+              "position": -0.15,
+              "curve": 0.3,
+              "c2": 0.11,
+              "c3": 0.65,
+              "c4": 0.9
+            },
+            {
+              "time": 1,
+              "position": 1.15
+            }
+          ],
+          "spacing": [
+            {
+              "time": 0.12,
+              "spacing": 0,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.31,
+              "spacing": 5
+            },
+            {
+              "time": 1,
+              "spacing": 22
+            }
+          ],
+          "mix": [
+            {
+              "time": 0.07,
+              "rotateMix": 0,
+              "translateMix": 0
+            },
+            {
+              "time": 0.4,
+              "rotateMix": 0.6,
+              "translateMix": 0.35,
+              "curve": "stepped"
+            },
+            {
+              "time": 1,
+              "rotateMix": 0.9,
+              "translateMix": 0.82
+            }
+          ]
+        }
+      }
+    },
+    "switch": {
+      "slots": {
+        "p0": {
+          "attachment": [
+            {
+              "name": "p0"
+            },
+            {
+              "time": 0.2,
+              "name": "bend"
+            },
+            {
+              "time": 0.5,
+              "name": null
+            },
+            {
+              "time": 0.7,
+              "name": "p0"
+            },
+            {
+              "time": 0.9,
+              "name": "bend"
+            }
+          ]
+        }
+      },
+      "deform": {
+        "default": {
+          "p0": {
+            "p0": [
+              {
+                "offset": 4,
+                "vertices": [
+                  12,
+                  -2
+                ]
+              },
+              {
+                "time": 1,
+                "offset": 4,
+                "vertices": [
+                  -12,
+                  3
+                ]
+              }
+            ],
+            "bend": [
+              {
+                "offset": 4,
+                "vertices": [
+                  12,
+                  4
+                ]
+              },
+              {
+                "time": 1,
+                "offset": 4,
+                "vertices": [
+                  -12,
+                  7
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "path": {
+        "p0": {
+          "position": [
+            {
+              "position": -20,
+              "curve": 0.3,
+              "c2": 0.11,
+              "c3": 0.65,
+              "c4": 0.9
+            },
+            {
+              "time": 1,
+              "position": 155
+            }
+          ],
+          "spacing": [
+            {
+              "time": 0.12,
+              "spacing": 0,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.31,
+              "spacing": 5
+            },
+            {
+              "time": 1,
+              "spacing": 22
+            }
+          ],
+          "mix": [
+            {
+              "time": 0.07,
+              "rotateMix": 0,
+              "translateMix": 0
+            },
+            {
+              "time": 0.4,
+              "rotateMix": 0.6,
+              "translateMix": 0.35,
+              "curve": "stepped"
+            },
+            {
+              "time": 1,
+              "rotateMix": 0.9,
+              "translateMix": 0.82
+            }
+          ]
+        },
+        "p1": {
+          "position": [
+            {
+              "position": -0.15,
+              "curve": 0.3,
+              "c2": 0.11,
+              "c3": 0.65,
+              "c4": 0.9
+            },
+            {
+              "time": 1,
+              "position": 1.15
+            }
+          ],
+          "spacing": [
+            {
+              "time": 0.12,
+              "spacing": 0,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.31,
+              "spacing": 0.04
+            },
+            {
+              "time": 1,
+              "spacing": 0.25
+            }
+          ],
+          "mix": [
+            {
+              "time": 0.07,
+              "rotateMix": 0,
+              "translateMix": 0
+            },
+            {
+              "time": 0.4,
+              "rotateMix": 0.6,
+              "translateMix": 0.35,
+              "curve": "stepped"
+            },
+            {
+              "time": 1,
+              "rotateMix": 0.9,
+              "translateMix": 0.82
+            }
+          ]
+        },
+        "p2": {
+          "position": [
+            {
+              "position": -20,
+              "curve": 0.3,
+              "c2": 0.11,
+              "c3": 0.65,
+              "c4": 0.9
+            },
+            {
+              "time": 1,
+              "position": 155
+            }
+          ],
+          "spacing": [
+            {
+              "time": 0.12,
+              "spacing": 0,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.31,
+              "spacing": 5
+            },
+            {
+              "time": 1,
+              "spacing": 22
+            }
+          ],
+          "mix": [
+            {
+              "time": 0.07,
+              "rotateMix": 0,
+              "translateMix": 0
+            },
+            {
+              "time": 0.4,
+              "rotateMix": 0.6,
+              "translateMix": 0.35,
+              "curve": "stepped"
+            },
+            {
+              "time": 1,
+              "rotateMix": 0.9,
+              "translateMix": 0.82
+            }
+          ]
+        },
+        "p3": {
+          "position": [
+            {
+              "position": -0.15,
+              "curve": 0.3,
+              "c2": 0.11,
+              "c3": 0.65,
+              "c4": 0.9
+            },
+            {
+              "time": 1,
+              "position": 1.15
+            }
+          ],
+          "spacing": [
+            {
+              "time": 0.12,
+              "spacing": 0,
+              "curve": "stepped"
+            },
+            {
+              "time": 0.31,
+              "spacing": 5
+            },
+            {
+              "time": 1,
+              "spacing": 22
+            }
+          ],
+          "mix": [
+            {
+              "time": 0.07,
+              "rotateMix": 0,
+              "translateMix": 0
+            },
+            {
+              "time": 0.4,
+              "rotateMix": 0.6,
+              "translateMix": 0.35,
+              "curve": "stepped"
+            },
+            {
+              "time": 1,
+              "rotateMix": 0.9,
+              "translateMix": 0.82
+            }
+          ]
+        }
+      }
+    },
+    "override": {
+      "slots": {
+        "p0": {
+          "attachment": [
+            {
+              "time": 0.31,
+              "name": "bend"
+            },
+            {
+              "time": 0.63,
+              "name": "p0"
+            }
+          ]
+        }
+      },
+      "deform": {
+        "default": {
+          "p0": {
+            "p0": [
+              {
+                "offset": 4,
+                "vertices": [
+                  -7,
+                  -2
+                ]
+              },
+              {
+                "time": 1,
+                "offset": 4,
+                "vertices": [
+                  7,
+                  3
+                ]
+              }
+            ],
+            "bend": [
+              {
+                "offset": 4,
+                "vertices": [
+                  -7,
+                  4
+                ]
+              },
+              {
+                "time": 1,
+                "offset": 4,
+                "vertices": [
+                  7,
+                  7
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "path": {
+        "p0": {
+          "position": [
+            {
+              "position": 6
+            },
+            {
+              "time": 1,
+              "position": 19
+            }
+          ],
+          "spacing": [
+            {
+              "spacing": 9
+            },
+            {
+              "time": 1,
+              "spacing": 14
+            }
+          ],
+          "mix": [
+            {
+              "rotateMix": 0.21,
+              "translateMix": 0.41
+            },
+            {
+              "time": 1,
+              "rotateMix": 0.71,
+              "translateMix": 0.81
+            }
+          ]
+        }
+      }
+    }
+  }
+}

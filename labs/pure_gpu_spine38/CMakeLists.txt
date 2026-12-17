@@ -11,22 +11,32 @@ if(NOT TARGET spine)
 endif()
 set(assets "${CMAKE_CURRENT_BINARY_DIR}/assets")
 enable_language(RC)
-set_property(SOURCE resources/spine.rc PROPERTY OBJECT_DEPENDS
-    "${CMAKE_CURRENT_SOURCE_DIR}/spine.hlsl"
-    "${CMAKE_CURRENT_SOURCE_DIR}/resources/menu.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/resources/spineboy-pro.json"
-    "${CMAKE_CURRENT_SOURCE_DIR}/resources/raptor-pro.json"
-    "${CMAKE_CURRENT_SOURCE_DIR}/resources/raptor.atlas"
-    "${CMAKE_CURRENT_SOURCE_DIR}/resources/raptor.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/resources/spineboy-ess.json"
-    "${CMAKE_CURRENT_SOURCE_DIR}/resources/spineboy.atlas"
-    "${CMAKE_CURRENT_SOURCE_DIR}/resources/spineboy.png")
-add_custom_command(OUTPUT "${assets}/walk.h"
-    COMMAND "${CMAKE_COMMAND}" "-Ddir=${assets}" -P "${CMAKE_CURRENT_SOURCE_DIR}/assets.cmake"
-    DEPENDS assets.cmake resources/spineboy-ess.json resources/spineboy-pro.json resources/raptor-pro.json
+find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+set(rigs resources/spineboy-ess.json resources/spineboy-pro.json resources/raptor-pro.json)
+# Fixture indices follow the resource IDs in spine.rc.
+foreach(model alien-pro owl-pro stretchyman-pro constraint-cases vine-pro tank-pro mix-and-match-pro path-cases)
+    list(APPEND rigs "resources/checks/${model}.json")
+endforeach()
+list(TRANSFORM rigs PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+set(tracks "${assets}/tracks.bin")
+add_custom_command(OUTPUT "${tracks}"
+    COMMAND Python3::Interpreter "${CMAKE_CURRENT_SOURCE_DIR}/pack_tracks.py" "${tracks}" ${rigs}
+    DEPENDS pack_tracks.py ${rigs}
     ${XX11_NINJA_JOB_POOL_ARGS}
     VERBATIM)
-add_executable(${PROJECT_NAME} EXCLUDE_FROM_ALL main.cpp menu.h resources/spine.rc "${assets}/walk.h")
+file(GLOB check_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/checks/*.atlas"
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/checks/*.png")
+set_property(SOURCE resources/spine.rc PROPERTY OBJECT_DEPENDS
+    ${check_files} ${rigs} "${tracks}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/spine.hlsl"
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/menu.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/raptor.atlas"
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/raptor.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/spineboy.atlas"
+    "${CMAKE_CURRENT_SOURCE_DIR}/resources/spineboy.png")
+add_executable(${PROJECT_NAME} EXCLUDE_FROM_ALL main.cpp menu.h stb.cpp resources/spine.rc)
+add_custom_target(${PROJECT_NAME}_tracks DEPENDS "${tracks}")
+add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_tracks)
 target_include_directories(${PROJECT_NAME} PRIVATE "${assets}" "${root}/stb"
     "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/resources")
 target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_20)

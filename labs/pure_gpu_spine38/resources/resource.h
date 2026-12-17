@@ -15,3 +15,9 @@
 #define IDC_PREVIEW 240
 #define IDC_BENCH 241
 #define IDC_STATUS 242
+#define IDC_CLIP 243
+#define IDR_VINE_PNG 318
+#define IDR_TANK_PNG 321
+#define IDR_MIX_PNG 324
+
+#define IDR_TRACKS 110
