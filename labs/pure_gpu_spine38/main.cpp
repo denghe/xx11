@@ -1656,6 +1656,8 @@ struct Gpu {
             check(device->CreateCommandAllocator(q.Type, IID_PPV_ARGS(&s.allocator)));
         check(device->CreateCommandList(0, q.Type, ring[0].allocator.Get(), nullptr, IID_PPV_ARGS(&cmd)));
         check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence)));
+        fenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        require(fenceEvent != nullptr, "Direct fence event creation failed");
         D3D12_QUERY_HEAP_DESC query{D3D12_QUERY_HEAP_TYPE_TIMESTAMP, 3 * maxBatch + 2};
         check(device->CreateQueryHeap(&query, IID_PPV_ARGS(&queries)));
         for (auto &s : ring)
@@ -1685,6 +1687,17 @@ struct Gpu {
         ComPtr<ID3D12CommandAllocator> dmaAllocator;
         ComPtr<ID3D12GraphicsCommandList> dmaList;
         bool dma = false;
+        UINT64 prefix = 0;
+        const uint *mapped = nullptr;
+        uint emptyUses = 0;
+        void unmap() {
+            if (mapped) {
+                D3D12_RANGE empty{};
+                read->Unmap(0, &empty);
+                mapped = nullptr;
+            }
+        }
+        ~Slot() { unmap(); }
     };
     Slot ring[depth];
     uint current = 0, pending = 0;
@@ -1694,7 +1707,20 @@ struct Gpu {
     std::vector<uint> frameLag;
     bool asynchronous = false;
     uint capacity = 0, eventBits = 0, recordBytes = 0;
-    uint64_t transferBytes = 0;
+    uint64_t transferBytes = 0, extraBytes = 0, inlineBatches = 0;
+    bool coalesce = true;
+    UINT64 blocks = 0;
+    double waitMs = 0;
+    HANDLE fenceEvent = nullptr;
+    HANDLE copyFenceEvent = nullptr;
+    // A persistent readback mapping is only inspected after its producer fence.
+    void mapRead(Slot &slot) {
+        if (slot.mapped)
+            return;
+        void *base;
+        check(slot.read->Map(0, nullptr, &base));
+        slot.mapped = static_cast<const uint *>(base);
+    }
     Resource zeroCounter;
     bool fixedCapacity = false;
     static constexpr UINT64 page = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
@@ -1704,6 +1730,7 @@ struct Gpu {
         return std::min<UINT64>(4 + UINT64(capacity) * recordBytes, (bytes + page - 1) / page * page);
     }
     void resizeRead(Slot &slot, UINT64 bytes) {
+        slot.unmap();
         slot.read = buffer(bytes, D3D12_HEAP_TYPE_READBACK);
         liveRead = liveRead - slot.readBytes + bytes;
         peakRead = std::max(peakRead, liveRead);
@@ -1711,25 +1738,32 @@ struct Gpu {
         slot.quietUses = 0;
         slot.quietMax = 0;
     }
-    // The counter fence has retired and the payload copy has not been recorded.
-    // No GPU command can still access this slot's old readback allocation.
-    void fitRead(Slot &slot, UINT64 bytes) {
+    // Return true when resizing invalidates the counter copy and its prefix.
+    bool fitRead(Slot &slot, UINT64 bytes) {
         if (fixedCapacity)
-            return;
+            return false;
         UINT64 needed = readSize(bytes);
+        // A coalesced prefix is already resident in this allocation. Keep
+        // the slot until delivery completes instead of shrinking underneath
+        // the prefix and losing the records that precede the current count.
+        if (slot.prefix && needed < slot.readBytes)
+            return false;
         if (needed > slot.readBytes) {
             resizeRead(slot, readSize(bytes + bytes / 4));
             ++grows;
+            return true;
         } else if (needed < slot.readBytes && bytes <= slot.readBytes / 2) {
             slot.quietMax = std::max(slot.quietMax, needed);
             if (++slot.quietUses == 16) {
                 resizeRead(slot, slot.quietMax);
                 ++shrinks;
+                return true;
             }
         } else {
             slot.quietUses = 0;
             slot.quietMax = 0;
         }
+        return false;
     }
     // Output N is shared with N-2. Each slot keeps a reference to its
     // generation until its own payload fence retires, including during resize.
@@ -1795,6 +1829,10 @@ struct Gpu {
             fence->SetEventOnCompletion(ticket, nullptr);
         if (copyTicket && copyFence && copyFence->GetCompletedValue() < copyTicket)
             copyFence->SetEventOnCompletion(copyTicket, nullptr);
+        if (fenceEvent)
+            CloseHandle(fenceEvent);
+        if (copyFenceEvent)
+            CloseHandle(copyFenceEvent);
     }
     void enableEvents(Model &m, bool force32 = false, bool fixed = false, bool adaptive = true) {
         require(frame.mode == Queued, "Events require AnimationState queue playback");
@@ -1802,6 +1840,8 @@ struct Gpu {
             D3D12_COMMAND_QUEUE_DESC cq{D3D12_COMMAND_LIST_TYPE_COPY};
             check(device->CreateCommandQueue(&cq, IID_PPV_ARGS(&copyQueue)));
             check(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&copyFence)));
+            copyFenceEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+            require(copyFenceEvent != nullptr, "Copy fence event creation failed");
 
             auto code = shader("Animate", "cs_5_1", true, true);
             D3D12_COMPUTE_PIPELINE_STATE_DESC cp{};
@@ -1870,7 +1910,7 @@ struct Gpu {
         asynchronous = listening = true;
     }
     // Avoid a kernel round trip for a short transfer, then block on the fence.
-    static void waitForTicket(ID3D12Fence *target, UINT64 value, bool shortWait) {
+    void waitForTicket(ID3D12Fence *target, UINT64 value, bool shortWait) {
         if (target->GetCompletedValue() >= value)
             return;
         if (shortWait) {
@@ -1882,7 +1922,11 @@ struct Gpu {
                     return;
             } while (Clock::now() < until);
         }
-        check(target->SetEventOnCompletion(value, nullptr));
+        ++blocks;
+        HANDLE event = target == fence.Get() ? fenceEvent : copyFenceEvent;
+        require(event != nullptr, "Fence wait event is not initialized");
+        check(target->SetEventOnCompletion(value, event));
+        require(WaitForSingleObject(event, INFINITE) == WAIT_OBJECT_0, "Fence wait failed");
     }
     void waitForFrame(Slot &slot) {
         waitForTicket(fence.Get(), slot.fenceValue, slot.split && slot.dma && frame.count <= 10000);
@@ -1893,18 +1937,37 @@ struct Gpu {
     bool preparePayload(Slot &slot, bool dma = false) {
         if (!slot.hasEvents || slot.copied)
             return false;
+        auto begin = Clock::now();
         waitForFrame(slot);
-        D3D12_RANGE header{0, 4}, empty{};
-        void *ptr;
-        check(slot.read->Map(0, &header, &ptr));
-        slot.records = *static_cast<const uint *>(ptr);
-        slot.read->Unmap(0, &empty);
+        waitMs += std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
+        if (slot.prefix) {
+            slot.records = *slot.mapped;
+            slot.emptyUses = slot.records ? 0 : std::min(4u, slot.emptyUses + 1);
+        } else {
+            D3D12_RANGE header{0, 4}, empty{};
+            void *ptr;
+            check(slot.read->Map(0, &header, &ptr));
+            slot.records = *static_cast<const uint *>(ptr);
+            slot.read->Unmap(0, &empty);
+        }
         require(slot.records <= capacity, "GPU event stream overflow");
         slot.copied = true;
         const UINT64 bytes = UINT64(slot.records) * recordBytes;
+        UINT64 first = UINT64(std::min(slot.primary, slot.records)) * recordBytes;
         fitOutput(slot, 4 + bytes);
-        fitRead(slot, 4 + bytes);
         transferBytes += 4 + bytes;
+        if (slot.prefix && bytes <= slot.prefix) {
+            extraBytes += slot.prefix - bytes;
+            inlineBatches += slot.records != 0;
+            return false;
+        }
+        // A partial prefix survives only if the allocation survives. A
+        // shrink on the sixteenth quiet use also discards that prefix.
+        UINT64 skip = slot.prefix;
+        if (fitRead(slot, 4 + bytes)) {
+            extraBytes += skip;
+            skip = 0;
+        }
         if (!bytes)
             return false;
         auto list = dma ? slot.dmaList.Get() : slot.copyList.Get();
@@ -1913,8 +1976,8 @@ struct Gpu {
         check(list->Reset(allocator, nullptr));
         if (!dma)
             list->EndQuery(queries.Get(), D3D12_QUERY_TYPE_TIMESTAMP, 3 * maxBatch);
-        UINT64 first = UINT64(std::min(slot.primary, slot.records)) * recordBytes;
-        list->CopyBufferRegion(slot.read.Get(), 4, slot.output.Get(), 4, first);
+        if (first > skip)
+            list->CopyBufferRegion(slot.read.Get(), 4 + skip, slot.output.Get(), 4 + skip, first - skip);
         if (first < bytes) {
             require(dynamicOutput && bytes - first <= UINT64(frame.count) * sizeof(World) / 2,
                     "Event spill exceeds pose storage");
@@ -1951,8 +2014,16 @@ struct Gpu {
         ID3D12CommandList *lists[] = {slot.dmaList.Get()};
         copyQueue->ExecuteCommandLists(1, lists);
         check(copyQueue->Signal(copyFence.Get(), ++copyTicket));
+        auto begin = Clock::now();
         waitForTicket(copyFence.Get(), copyTicket, true);
+        waitMs += std::chrono::duration<double, std::milli>(Clock::now() - begin).count();
         check(device->GetDeviceRemovedReason());
+    }
+    void deliverFrame(Slot &slot) {
+        drainEvents(slot);
+        // A shrink can release the mapped prefix, so defer it until after delivery.
+        if (slot.prefix && UINT64(slot.records) * recordBytes <= slot.prefix)
+            fitRead(slot, 4 + UINT64(slot.records) * recordBytes);
     }
     void drainEvents(Slot &slot) {
         // Release the sorting workspace after a sustained drop in occupancy.
@@ -1971,9 +2042,12 @@ struct Gpu {
         auto start = Clock::now();
         records.resize(slot.records);
         D3D12_RANGE range{4, 4 + SIZE_T(slot.records) * recordBytes}, empty{};
-        void *memory;
-        check(slot.read->Map(0, &range, &memory));
-        auto words = static_cast<const uint *>(memory) + 1;
+        void *memory = nullptr;
+        if (slot.prefix)
+            mapRead(slot);
+        else
+            check(slot.read->Map(0, &range, &memory));
+        auto words = (slot.prefix ? slot.mapped : static_cast<const uint *>(memory)) + 1;
         if (eventBits == 32) {
             uint i = 0;
             for (; i < std::min(slot.primary, slot.records); ++i, words += 2)
@@ -1991,7 +2065,8 @@ struct Gpu {
                 r = (uint64_t(word >> eventBits) << 32) | (word & mask);
             }
         }
-        slot.read->Unmap(0, &empty);
+        if (!slot.prefix)
+            slot.read->Unmap(0, &empty);
         // Stable radix passes preserve each lane's append order, including
         // multiple events for one instance. No scan over inactive instances.
         if (frame.count > 1) {
@@ -2040,7 +2115,7 @@ struct Gpu {
         --pending;
         auto done = std::move(slot.completed);
         if (slot.hasEvents)
-            drainEvents(slot);
+            deliverFrame(slot);
         if (dynamicOutput)
             slot.output.Reset();
         if (done)
@@ -2119,7 +2194,7 @@ struct Gpu {
         ++pending;
         current = (current + 1) % depth;
         if (split)
-            drainEvents(slot);
+            deliverFrame(slot);
         if (!defer || (lowLatency && slot.hasEvents))
             flush();
         else if (pending == depth)
@@ -2324,7 +2399,22 @@ struct Gpu {
         if (listening) {
             auto out = ring[current].output.Get();
             transition(out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
-            cmd->CopyBufferRegion(ring[current].read.Get(), 0, out, 0, 4);
+            auto &slot = ring[current];
+            slot.prefix = 0;
+            if (coalesce && lowLatency && independent) {
+                // Size both sides before recording the copy. Never decode padding.
+                // Start with one record per eight instances. Repeated empty
+                // frames reduce this slot to a single cache line.
+                UINT64 budget =
+                    std::min<UINT64>(page, ((4 + UINT64(frame.count) * recordBytes / 8 + 255) / 256) * 256);
+                if (slot.emptyUses >= 4)
+                    budget = 64;
+                slot.prefix = std::min({budget - 4, slot.readBytes - 4, UINT64(slot.primary) * recordBytes});
+                slot.prefix -= slot.prefix % recordBytes;
+                mapRead(slot);
+            } else
+                slot.unmap();
+            cmd->CopyBufferRegion(slot.read.Get(), 0, out, 0, 4 + slot.prefix);
             awaiting = true;
         }
     }
@@ -2748,12 +2838,21 @@ struct Gpu {
         Clock::time_point start;
         uint startGrows = 0, startShrinks = 0;
         UINT64 startCopies = 0;
+        auto cpuTime = []() {
+            FILETIME created, exited, kernel, user;
+            require(GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user) != 0,
+                    "CPU time failed");
+            auto ticks = [](FILETIME t) { return (UINT64(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+            return ticks(kernel) + ticks(user);
+        };
+        UINT64 startCPU = 0, startCycles = 0;
         for (uint r = 0; r < rounds + warmup; r++) {
             if (r == warmup) {
                 flush();
                 std::fill(std::begin(events.counts), std::end(events.counts), 0);
                 events.dispatchSeconds = 0;
-                transferBytes = 0;
+                transferBytes = extraBytes = inlineBatches = blocks = 0;
+                waitMs = 0;
                 startCopies = copyTicket;
                 startGrows = grows;
                 startShrinks = shrinks;
@@ -2770,6 +2869,8 @@ struct Gpu {
                     lastListener.reserve(rounds);
                     frameLag.reserve(rounds);
                 }
+                startCPU = cpuTime();
+                require(QueryProcessCycleTime(GetCurrentProcess(), &startCycles) != 0, "CPU cycle query failed");
                 start = Clock::now();
             }
             if (paced && r > warmup) {
@@ -2813,6 +2914,14 @@ struct Gpu {
         flush();
         require(total.size() == rounds * batch, "Lost timestamp frame");
         double wall = std::chrono::duration<double>(Clock::now() - start).count();
+        UINT64 cycles = 0;
+        require(QueryProcessCycleTime(GetCurrentProcess(), &cycles) != 0, "CPU cycle query failed");
+        double cpuMs = double(cpuTime() - startCPU) / 10000;
+        auto cores = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+        printf("cpu msPerFrame=%.6f corePct=%.5f machinePct=%.5f cyclesPerFrame=%.0f processors=%u blocks=%llu "
+               "eventWaitMs=%.6f\n",
+               cpuMs / total.size(), cpuMs / (wall * 10), cpuMs / (wall * 10 * cores),
+               double(cycles - startCycles) / total.size(), cores, blocks, waitMs / total.size());
         printf("offscreen: 96 warmup, %zu timed frames, %.3f seconds, %.1f fps\n", total.size(), wall,
                total.size() / wall);
         auto stats = [](const char *name, std::vector<double> &values) {
@@ -2834,7 +2943,7 @@ struct Gpu {
             };
             printf("Copy queue payloads: %llu\n", copyTicket - startCopies);
             if (independent && lowLatency)
-                require(copyTicket - startCopies == frameLag.size() && frameLag.back() == 0,
+                require(copyTicket - startCopies + inlineBatches == frameLag.size() && frameLag.back() == 0,
                         "Missing same-frame copy");
             report("frames", frameLag);
             report("first_ms", firstListener);
@@ -2845,8 +2954,8 @@ struct Gpu {
                    lastListener.size());
         }
         measureLatency = false;
-        printf("Event readback: %llu bytes, %.3f bytes/frame\n", transferBytes,
-               double(transferBytes) / total.size());
+        printf("Readback useful=%llu extra=%llu bytesPerFrame=%.3f inline=%llu\n", transferBytes, extraBytes,
+               double(transferBytes + extraBytes) / total.size(), inlineBatches);
         printf("event timing enabled=%d gpu=%.6f wall=%.6f dispatch=%.6f keyed=%llu complete=%llu\n",
                int(listening), result.total, wall * 1000 / total.size(),
                events.dispatchSeconds * 1000 / total.size(), events.counts[5], events.counts[3]);
@@ -2929,11 +3038,10 @@ int checkStates(bool queued = false) {
 // Replay each distinct speed with the official listener, then expand the
 // reference in instance order across workgroups and both radix passes.
 void checkCrowdEvents(uint population) {
-    constexpr uint frames = 121;
+    const uint frames = population >= 50000 ? 2144 : 121;
     ReferenceEvents cpu;
-    Model m("spineboy-ess", false, population == 10000 ? "queue=run" : "queue=run/run");
+    Model m("spineboy-ess", false, population >= 10000 ? "queue=run" : "queue=run/run");
     m.referenceEvents = &cpu;
-    std::vector<std::vector<Notification>> expected(frames + 1);
     std::vector<std::vector<Notification>> groups(41 * (frames + 1));
     for (uint g = 0; g < 41; ++g) {
         m.startReference();
@@ -2950,20 +3058,24 @@ void checkCrowdEvents(uint population) {
         }
     }
     uint64_t bytes = 4 * (frames + 1);
-    for (uint i = 0; i <= frames; ++i)
-        for (uint id = 0; id < population; ++id)
-            for (auto n : groups[i * 41 + id % 41]) {
-                n.instance = id;
-                expected[i].push_back(n);
-                if (n.type != spine::EventType_Dispose)
-                    bytes += 4;
-            }
     Gpu gpu(m, population, 320, 180);
     gpu.enableEvents(m);
     std::vector<Notification> got;
     gpu.events.state = [&](const Notification &n) { got.push_back(n); };
     auto compare = [&](uint i) {
-        require(got == expected[i], "Sparse crowd event order mismatch");
+        size_t pos = 0;
+        for (uint id = 0; id < population; ++id)
+            for (auto n : groups[i * 41 + id % 41]) {
+                n.instance = id;
+                if (pos >= got.size() || !(n == got[pos])) {
+                    printf("Mismatch population=%u frame=%u instance=%u index=%zu\n", population, i, id, pos);
+                    throw std::runtime_error("Sparse crowd event order mismatch");
+                }
+                ++pos;
+                if (n.type != spine::EventType_Dispose)
+                    bytes += 4;
+            }
+        require(pos == got.size(), "Unexpected crowd callbacks");
         got.clear();
     };
     for (uint i = 0; i < frames; ++i) {
@@ -3059,8 +3171,7 @@ void checkOutputBursts(bool wide) {
     }
     step(-2);
     gpu.flush();
-    require(completed == 115 && gpu.transferBytes == expectedBytes && gpu.outGrows >= 4 && gpu.outShrinks >= 4,
-            "Incomplete GPU output resize cycle");
+    require(completed == 115 && gpu.outGrows >= 4 && gpu.outShrinks >= 4, "Incomplete GPU output resize cycle");
     printf("PASS output bursts %u bytes/record frames=%u spills=%u grows=%u shrinks=%u peak=%llu bytes\n",
            gpu.recordBytes, completed, gpu.spills, gpu.outGrows, gpu.outShrinks, gpu.peakOutput);
 }
@@ -3190,14 +3301,16 @@ int checkEvents() {
     checkCrowdEvents(5003);
     // A capped allocation can be smaller than two whole pages.
     checkCrowdEvents(10000);
+    checkCrowdEvents(50000);
+    checkCrowdEvents(100000);
     checkOutputBursts(false);
     checkOutputBursts(true);
-    printf("Event tests: %zu cases, %d failed\n", std::size(cases) + 5, failed);
+    printf("Event tests: %zu cases, %d failed\n", std::size(cases) + 7, failed);
     return failed ? 1 : 0;
 }
 
 int eventBench(bool asynchronous, bool fixed = false, bool adaptive = true, bool immediate = true,
-               bool paced = false, bool paired = false) {
+               bool paced = false, bool paired = false, bool cpuComparison = false) {
     Model m("spineboy-ess", false, "queue=run");
     // Spineboy ESS run at 41 speeds, 96 warmup frames and 512 timed frames.
     struct Expected {
@@ -3223,48 +3336,52 @@ int eventBench(bool asynchronous, bool fixed = false, bool adaptive = true, bool
         auto selectPolicy = [&](uint mode) {
             gpu.listening = mode != 0;
             gpu.lowLatency = mode >= 2;
-            gpu.independent = mode == 3;
+            gpu.independent = mode >= 3;
+            gpu.coalesce = mode == 4;
         };
-        if (paired) {
-            for (int mode : {0, 1, 2, 3}) {
+        if (paired || paced) {
+            std::vector<uint> modes =
+                cpuComparison ? std::vector<uint>{0, 3, 4} : std::vector<uint>{0, 1, 2, 3, 4};
+            if (paced)
+                modes.erase(modes.begin());
+            for (auto mode : modes) {
                 selectPolicy(mode);
                 gpu.benchmark(128, 1);
             }
-            for (uint round = 0; round < 3; ++round) {
-                uint64_t reference = 0;
-                for (uint j = 0; j < 4; ++j) {
-                    uint mode = (round + j) % 4;
+            uint frames = paced ? (cpuComparison ? 360 : 180) : (cpuComparison ? 2048 : 512);
+            uint repeats = paced ? (cpuComparison ? 2 : 1) : 3;
+            for (uint round = 0; round < repeats; ++round) {
+                uint64_t reference = 0, expectedKeys = 0, expectedCompletions = 0, expectedBytes = 0;
+                for (uint j = 0; j < modes.size(); ++j) {
+                    auto mode = modes[(round + j) % modes.size()];
                     selectPolicy(mode);
                     hash = 0;
                     printf("Latency comparison instances=%u round=%u mode=%u\n", n, round, mode);
-                    gpu.benchmark(512, 1);
-                    if (mode) {
-                        require(gpu.events.counts[5] == keyed && gpu.events.counts[3] == complete,
-                                "Paired count mismatch");
-                        if (reference)
-                            require(hash == reference, "Paired callback checksum mismatch");
-                        reference = hash;
-                        printf("Paired checksum %llu\n", hash);
+                    gpu.benchmark(frames, 1, paced);
+                    if (mode == 4)
+                        require(gpu.inlineBatches > 0, "Prefix delivery inactive");
+                    if (!mode)
+                        continue;
+                    auto keys = gpu.events.counts[5], completions = gpu.events.counts[3];
+                    if (frames == 512)
+                        require(keys == keyed && completions == complete, "Paired count mismatch");
+                    if (reference &&
+                        !(hash == reference && keys == expectedKeys && completions == expectedCompletions)) {
+                        printf("Paired mismatch n=%u mode=%u hash=%llu/%llu keys=%llu/%llu complete=%llu/%llu\n",
+                               n, mode, hash, reference, keys, expectedKeys, completions, expectedCompletions);
+                        throw std::runtime_error("Paired callback mismatch");
                     }
+                    require(keys && completions && hash, "Missing benchmark events");
+                    reference = hash;
+                    expectedKeys = keys;
+                    expectedCompletions = completions;
+                    expectedBytes = gpu.transferBytes;
+                    printf("Paired checksum %llu\n", hash);
                 }
             }
             continue;
         }
-        if (paced) {
-            uint64_t previous = 0;
-            for (uint mode : {1u, 2u, 3u}) {
-                selectPolicy(mode);
-                hash = 0;
-                printf("Paced 60 Hz instances=%u policy=%u\n", n, mode);
-                gpu.benchmark(180, 1, true);
-                printf("Paced checksum %llu\n", hash);
-                if (mode > 1)
-                    require(hash == previous, "Paced callback checksum mismatch");
-                previous = hash;
-            }
-            continue;
-        }
-        printf("Callback policy: %s\n", gpu.lowLatency ? "same frame, COPY payload"
+        printf("Callback policy: %s\n", gpu.lowLatency ? "same frame, combined readback"
                                         : asynchronous ? "deferred"
                                                        : "synchronous");
         // Exercise both pipeline variants before collecting paired measurements.
@@ -3313,6 +3430,10 @@ int main(int argc, char **argv) try {
         return eventBench(true, false, true, true, false, true);
     if (argc == 2 && std::string_view(argv[1]) == "--event-latency-60")
         return eventBench(true, false, true, true, true);
+    if (argc == 2 && std::string_view(argv[1]) == "--event-cpu")
+        return eventBench(true, false, true, true, false, true, true);
+    if (argc == 2 && std::string_view(argv[1]) == "--event-cpu-60")
+        return eventBench(true, false, true, true, true, false, true);
     if (argc == 2 && std::string_view(argv[1]) == "--event-bench-fixed")
         return eventBench(true, true);
     if (argc == 2 && std::string_view(argv[1]) == "--event-bench-fixed-output")

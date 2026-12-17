@@ -5,6 +5,8 @@ Select `Events: run` on Spineboy ESS or `Events: walk > run > jump` on Spineboy 
 Use the Release executable from [the build instructions](README.md). These commands run on a private desktop.
 
 ```powershell
+python tests/phys/run_silent.py --exe $exe --timeout 300 --log build/sp38/event-cpu.log -- --event-cpu
+python tests/phys/run_silent.py --exe $exe --timeout 300 --log build/sp38/event-cpu-60.log -- --event-cpu-60
 python tests/phys/run_silent.py --exe $exe --timeout 180 --log build/sp38/event-check.log -- --event-check
 python tests/phys/run_silent.py --exe $exe --timeout 240 --log build/sp38/event-deferred.log -- --event-bench-deferred
 python tests/phys/run_silent.py --exe $exe --timeout 240 --log build/sp38/event-comparison.log -- --event-latency
@@ -27,7 +29,7 @@ The event shader uses one atomic append per emitted notification. A record conta
 
 ## Sparse readback
 
-Four slots share two GPU output buffers. Each slot owns its readback buffer, timestamp storage and command allocators. Animation resets a GPU counter, appends records and copies only the four-byte counter to the CPU. The host checks the count against capacity before recording an exact-length `CopyBufferRegion`. An empty frame skips this second copy. The default path submits animation and the four-byte header on the Direct queue. It submits the draw before reading the header. CPU observation of the animation fence establishes the dependency before issuing the exact payload on the independent D3D12 Copy queue. The Copy list reads the primary and optional spill ranges. Buffer decay to COMMON at the execution boundary permits read-only access from both queues. The CPU observes a separate Copy fence before mapping or allowing the next animation write. The Direct draw fence still protects allocator reuse. This lets drawing overlap the payload and CPU callbacks. Empty frames skip the Copy queue. A bounded spin of up to 40 microseconds precedes a blocking payload wait. At up to 10,000 instances the header also uses this strategy. This trades CPU time for reduced wake-up latency. The CPU maps only the requested ranges. A stable radix sort by instance ID restores instance order while preserving each shader lane's append order. CPU work scales with emitted records and the radix bins.
+Four slots share two GPU output buffers. Each slot owns its readback buffer, timestamp storage and command allocators. Animation resets a GPU counter and appends records. By default the Direct queue copies the four-byte count and a bounded prefix of primary records together. The draw is submitted before the CPU reads the count. After observing the animation fence, the CPU validates the count and dispatches complete batches directly from the persistent mapping. Larger batches use the independent Copy queue to fetch any missing primary records and spill data. Buffer decay to COMMON at the execution boundary permits read-only access from both queues. The CPU observes a separate Copy fence before reading the payload or allowing the next animation write. The Direct draw fence still protects allocator reuse. This lets drawing overlap the payload and CPU callbacks. Empty frames skip the Copy queue. A bounded spin of up to 40 microseconds precedes a blocking payload wait. At up to 10,000 instances the header also uses this strategy. This trades CPU time for reduced wake-up latency. A stable radix sort by instance ID restores instance order while preserving each shader lane's append order. CPU work scales with emitted records and the radix bins.
 
 Callbacks run in order on the submitting thread during the source frame, before the next animation submission and before Present. This adds CPU waits. Zero intervening frames does not imply zero elapsed time or a real-time deadline. Draw completion and timing data can still be deferred. Use `gpu.flush()` before switching policies. `clearEvents()` drains the ring and clears tracks synchronously. Defer mutations to a later update and avoid recursive submission from a listener. The lab does not play audio or implement a general callback-driven queue editor.
 
@@ -74,6 +76,8 @@ A further test uses 1,025 instances of Spineboy ESS with two run tracks. It repl
 
 The same listener comparison also covers 5,003 two-track instances with a second burst after shrink and 10,000 single-track instances with a maximum readback size between one and two pages. The latter verifies that all four slots return to one page after the burst.
 
+The 50,000 and 100,000 instance cases run 2,144 frames plus clear, matching the full warmup and measured duration of the uncapped CPU benchmark. Each frame expands the 41 official CPU listener streams in instance order and checks every notification before advancing. Both passed, with 27,187,940 and 54,369,448 useful bytes respectively, including counters.
+
 Two additional burst tests use 20,003 instances, 115 frames per record width, repeated starts, clears, quiet frames and another burst after shrink. They compare every callback with the official Spineboy ESS run listener and verify transfer lengths, order and resizing. Four-byte records used the spill region in five frames. Eight-byte records used it in four frames. Both passed. Run these two alone with `--event-burst-check`.
 
 ## Event overhead on Radeon RX 9070
@@ -98,9 +102,43 @@ The native foreground check detected 10,000, 49,755 and 89,741 cells. The denses
 
 The timer starts immediately before ExecuteCommandLists for the source animation. First and last bracket CPU delivery from immediately before the first notification to immediately after the final listener returns. Each nonempty frame contributes one sample. Blank frames, warmup and the explicit exit clear are excluded. Frame lag counts subsequent animation submissions before delivery. Both policies use the same sparse readback, dynamic capacity and checksum listener. Every compared pair matched in callback checksum. Times are in milliseconds.
 
-### Uncapped throughput
+### Fence and counter readback optimization
 
-Run `--event-latency` for a same-process comparison. Three rounds rotate event-off (0), deferred Direct (1), same-frame Direct (2) and same-frame Copy (3). Each measured run uses 512 frames after 96 warmup frames. The 451 nonempty frames per enabled run include the tail drain. Copy mode checks one Copy submission per nonempty frame. Each entry is the median of three per-run statistics. Wall, GPU span and dispatch are means per frame. Compare wall times for throughput.
+Fence waits use reusable auto-reset Win32 events after a short bounded polling window. Direct and Copy queue fences have separate wait handles, so a blocking wait no longer uses a null event handle. The four-byte counter is read from the persistent mapping before any payload copy is scheduled. A small prefix is delivered inline when it contains the complete stream. This preserves same-frame callbacks while avoiding a second Copy queue submission for quiet or small event batches.
+
+Mode 4 enables prefix delivery at every population. Its budget starts near one record per eight instances, rounded to a 256-byte boundary including the header, capped by one page and both buffers. After four empty uses of a slot the budget falls to 64 bytes. Mode 3 retains the four-byte header and exact payload transfer for comparison.
+
+A partial batch may coincide with the sixteenth low-demand use of a slot. In a 50,000-instance reproduction, shrinking replaced the allocation containing the first 25,084 bytes of a 29,268-byte batch. Skipping those 6,271 records in the replacement left the start of the stream uninitialized. Both growth and shrink now invalidate the skip length. The Copy queue then fetches the full valid payload, charging the discarded prefix to extra bytes. Complete inline batches still shrink after delivery.
+
+### Paired prefix measurements on RX 9070
+
+Release at 1920 x 1080, offscreen Spineboy ESS run with 41 playback speeds. Each column uses the median of the per-run statistics. The uncapped test (`--event-cpu`) rotates modes 0, 3 and 4 over three rounds of 2,048 measured frames each after 96 warmup frames. Wall time includes the final drain. GPU span comes from Direct timestamps. Wait measures elapsed fence time, including blocked time. CPU is process kernel plus user time per frame from GetProcessTimes. Machine usage divides process CPU time by elapsed time and 28 logical processors. CPU accounting is coarse and individual runs vary. Use the paired rows for comparison as system load and clock speeds vary between sessions.
+
+| Instances | Policy | Wall ms | GPU ms | Wait ms | CPU ms | Machine % | Last P50/P95/P99 ms | Copy bytes/frame |
+|---:|---|---:|---:|---:|---:|---:|---|---:|
+| 10,000 | Copy | 1.126 | 0.250 | 1.011 | 0.214 | 0.677 | 0.822/2.612/3.971 | 2,503 |
+| 10,000 | Prefix | 0.899 | 0.255 | 0.803 | 0.107 | 0.455 | 0.762/1.906/2.549 | 5,222 |
+| 50,000 | Copy | 1.499 | 0.733 | 1.306 | 0.198 | 0.563 | 1.330/2.867/4.209 | 12,501 |
+| 50,000 | Prefix | 1.207 | 0.720 | 1.050 | 0.145 | 0.429 | 0.972/2.469/3.046 | 25,664 |
+| 100,000 | Copy | 1.898 | 1.196 | 1.484 | 0.298 | 0.560 | 1.674/3.649/5.997 | 24,999 |
+| 100,000 | Prefix | 1.597 | 1.071 | 1.220 | 0.221 | 0.460 | 1.257/2.709/4.944 | 52,136 |
+
+Mode 0 wall times were 0.327, 0.490 and 0.859 ms respectively. All three populations dispatched 1,609 of 1,733 nonempty batches inline per run. Prefix padding and replacement copies roughly doubled requested bytes but reduced Copy queue submissions to 124. All three paired rounds matched checksums of 6,853,001,855, 171,158,368,701 and 684,598,342,370 respectively.
+
+At 60 Hz (`--event-cpu-60`), two rounds reverse the policy order. Each run has 360 timed frames and 325 nonempty batches. Prefix delivery handled 312 inline. Both policies delivered all measured batches in the source frame within 16.67 ms.
+
+| Instances | Policy | CPU ms/frame | Machine % | Last P50/P95/P99 ms |
+|---:|---|---:|---:|---|
+| 10,000 | Copy | 0.282 | 0.061 | 1.938/4.285/4.938 |
+| 10,000 | Prefix | 0.195 | 0.042 | 0.997/2.467/2.763 |
+| 50,000 | Copy | 0.217 | 0.047 | 2.448/3.694/4.998 |
+| 50,000 | Prefix | 0.130 | 0.028 | 1.164/2.484/2.898 |
+| 100,000 | Copy | 0.456 | 0.098 | 2.430/4.793/5.510 |
+| 100,000 | Prefix | 0.282 | 0.061 | 1.856/2.852/4.740 |
+
+### Earlier uncapped throughput
+
+Run `--event-latency` for a same-process comparison. Three rounds rotate event-off (0), deferred Direct (1), same-frame Direct (2), same-frame Copy (3) and prefix (4). The historical tables below predate mode 4. Each measured run uses 512 frames after 96 warmup frames. The 451 nonempty frames per enabled run include the tail drain. Copy mode checks one Copy submission per nonempty frame. Each entry is the median of three per-run statistics. Wall, GPU span and dispatch are means per frame. Compare wall times for throughput.
 
 | Instances | Policy | Wall | GPU span | Dispatch | Frame lag | First P50 | Last P50 | Last P95 | Last P99 |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -117,7 +155,7 @@ Run `--event-latency` for a same-process comparison. Three rounds rotate event-o
 | 100,000 | Direct | 0.95052 | 0.93946 | 0.07143 | 0.00000 | 0.87560 | 0.93400 | 1.15410 | 1.67910 |
 | 100,000 | Copy | 0.88287 | 0.86112 | 0.06982 | 0.00000 | 0.81280 | 0.86790 | 1.07110 | 1.45150 |
 
-### Playback paced at 60 Hz
+### Earlier playback paced at 60 Hz
 
 Run `--event-latency-60` for 180 frames per policy after 96 warmup frames. A high-resolution waitable timer schedules submission deadlines. Each policy has 168 event batches, including final drain. This is offscreen time without presentation. The last column counts batches whose last listener returned more than one nominal period after submission.
 
