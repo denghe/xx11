@@ -1,0 +1,13 @@
+#include <winres.h>
+#include "resource.h"
+
+IDI_SNAKE ICON "snake.ico"
+IDR_SPRITES RCDATA "sprites.png"
+IDR_MATERIALS RCDATA "materials.png"
+IDR_CANVAS RCDATA "canvas.png"
+IDR_UI RCDATA "ui.png"
+IDR_FONT RCDATA "font.png"
+
+"LMDB_LICENSE" RCDATA "LICENSE"
+"LMDB_COPYRIGHT" RCDATA "COPYRIGHT"
+IDR_GAMEPADS RCDATA "gamecontrollerdb.txt.zst"
