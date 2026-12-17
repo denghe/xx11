@@ -8,7 +8,9 @@ namespace snake {
 
 class Audio {
 public:
-    explicit Audio(bool silent = false);
+    // Construction starts synthesis. Finish setup on the main thread before playback.
+    Audio();
+    void initialize(bool silent = false);
     ~Audio();
     Audio(const Audio&) = delete;
     Audio& operator=(const Audio&) = delete;

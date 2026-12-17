@@ -762,14 +762,36 @@ float3 PadCross(float2 p, uint i, float3 bg) {
     return Ui(fill);
 }
 
-float3 PadPrompt(float2 p, uint label, bool movement, float3 bg) {
-    float x = frame.language == LANG_ZH ? -34 : -46;
-    if (movement) {
-        bg = PadCross(p - float2(x - 20, 0), 4, bg);
-        x += 16;
-    }
+float3 PadStartPrompt(float2 p, float3 bg) {
+    float x = frame.language == LANG_ZH ? -18 : -30;
+    bg = PadCross(p - float2(x - 36, 0), 4, bg);
     bg = PadButton(p - float2(x, 0), 'B', bg);
-    return lerp(bg, Ui(cream), Caption(p - float2(x + 24, 0), label, 23, 110));
+    return lerp(bg, Ui(cream), Caption(p - float2(x + 24, 0), TXT_START, 23, 110));
+}
+
+float3 ResultActions(float2 p, float3 bg) {
+    if (abs(p.y) > 24) return bg;
+    bool canUndo = game[0].undoCount != 0;
+    float retryKey = frame.padHints ? 46 : ceil(CaptionWidth(TXT_SPACE, 28)) + 20;
+    float retryWidth = retryKey + 10 + CaptionWidth(TXT_RETRY, 32);
+    float undoWidth = 46 + 10 + CaptionWidth(TXT_UNDO, 32);
+    const float gap = 36;
+    p.x += round((retryWidth + (canUndo ? gap + undoWidth : 0)) * 0.5);
+    bool undo = canUndo && p.x >= retryWidth + gap * 0.5;
+    if (undo) p.x -= retryWidth + gap;
+    float width = undo ? 46 : retryKey;
+    float2 key = p - float2(width * 0.5, 0);
+    if (frame.padHints) {
+        bg = PadButton(key * (30.0 / 46), undo ? 'A' : 'B', bg);
+    } else {
+        float edge = min(width * 0.5 - abs(key.x), 22 - abs(key.y));
+        if (edge >= 0) {
+            if (edge < 2) return Ui(muted);
+            return lerp(Ui(float3(0.08, 0.14, 0.19)), Ui(cream),
+                        Caption(key, undo ? TXT_Q_KEY : TXT_SPACE, 28, width - 8, true));
+        }
+    }
+    return lerp(bg, Ui(cream), Caption(p - float2(width + 10, 0), undo ? TXT_UNDO : TXT_RETRY, 32, 160));
 }
 
 float3 KeyControl(float2 p, uint hit, float3 bg) {
@@ -1036,7 +1058,7 @@ float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout 
         isRim = isFood = false;
         if (edge >= -2) return Ui(mint * 0.52);
         float3 fill = Ui(float3(0.045, 0.105, 0.14));
-        if (frame.padHints) return PadPrompt(p, TXT_START, true, fill);
+        if (frame.padHints) return PadStartPrompt(p, fill);
         if (Control(p + float2(halfWidth - 20, 12), uint2(320, 176), uint2(18, 24)).a)
             return Palette(lerp(mint, lime, pulse), 340 + 160 * pulse);
         return lerp(fill, Ui(cream), Caption(p - float2(15, 0), TXT_PROMPT, 32, 380, true));
@@ -1050,7 +1072,9 @@ float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout 
     // Keep the result panel across the board from the head.
     p.y -= head / COLS < ROWS / 2 ? 153 : -153;
     float3 accent = mode == LOST ? coral : gold;
-    float4 panel = Control(p + float2(208, 86), 0, uint2(416, 172));
+    // Extend the flat center for the longer rewind label without stretching the corners.
+    float panelX = p.x - clamp(p.x, -32, 32);
+    float4 panel = Control(float2(panelX + 208, p.y + 86), 0, uint2(416, 172));
     if (!panel.a) {
         isRim = false;
         isFood = false;
@@ -1061,11 +1085,8 @@ float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout 
     float whiteNits = mode == LOST ? 700 : 500;
     if (panel.r > 0.5) return Palette(accent * 0.8, whiteNits);
     uint title = mode == LOST ? TXT_LOST : TXT_WON;
-    float a = Caption(p + float2(0, 24), title, 54, 370, true);
-    if (frame.padHints)
-        return PadPrompt(p - float2(0, 34), TXT_RETRY, false, lerp(Palette(panel.rgb), Palette(accent, whiteNits), a));
-    float b = Caption(p - float2(0, 34), TXT_AGAIN, 22, 370, true);
-    return lerp(lerp(Palette(panel.rgb), Palette(accent, whiteNits), a), Ui(cream), b);
+    float a = Caption(p + float2(0, 32), title, 54, 370, true);
+    return ResultActions(p - float2(0, 36), lerp(Palette(panel.rgb), Palette(accent, whiteNits), a));
 }
 
 float ScoreText(float2 p, uint points) {

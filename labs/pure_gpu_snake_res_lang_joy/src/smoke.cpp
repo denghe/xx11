@@ -1859,10 +1859,27 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     require(game.mode == LOST && game.lostMs == timeMs, "Self collision or missing death animation");
     require(game.soundEvents == SOUND_LOST, "Self collision sound missing");
     checkImage(shot, "lost.ppm", capture);
+    const auto lost = shot.state;
+    Frame result = localized;
+    result.padHints = 1;
+    gpu.submit(result, &shot);
+    require(game.undoCount && !uniformArea(500, 584, 70, 42) && !uniformArea(720, 584, 70, 42),
+            "Expected both retry and undo on the result panel");
+    checkImage(shot, "lost-pad-zh.ppm", capture);
+    auto noHistory = lost;
+    noHistory.header.undoCount = 0;
+    gpu.restoreState(noHistory);
+    gpu.submit(result, &shot);
+    require(uniformArea(500, 584, 70, 42) && uniformArea(720, 584, 70, 42) &&
+            !uniformArea(580, 584, 120, 42), "Retry should stand alone without undo history");
+    checkImage(shot, "lost-no-history.ppm", capture);
+    gpu.restoreState(lost);
     if (capture) {
+        result.language = LANG_EN;
+        gpu.submit(result, &shot);
+        checkImage(shot, "lost-pad.ppm", true);
         gpu.submit(localized, &shot);
         checkImage(shot, "lost-zh.ppm", true);
-        const auto lost = shot.state;
         auto won = lost;
         won.header.mode = WON;
         gpu.restoreState(won);

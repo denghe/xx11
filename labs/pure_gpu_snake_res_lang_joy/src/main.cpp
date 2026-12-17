@@ -601,7 +601,7 @@ Frame gameFrame(HWND window, PadInput pad) {
     return frame;
 }
 
-static void play(HWND window, Gpu& gpu, Gamepads& pads, int show) {
+static void play(HWND window, Gpu& gpu, Gamepads& pads, Audio& audio, int show) {
     using namespace std::chrono;
     const auto start = steady_clock::now();
     const auto seed = static_cast<uint>(start.time_since_epoch().count());
@@ -621,7 +621,7 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, int show) {
     input.language = loadLanguage(GetUserDefaultUILanguage());
     loadDisplaySettings(input);
     loadPlaySettings(input);
-    Audio audio;
+    audio.initialize();
     audio.setMuted(input.soundOff != 0);
     audio.setVolume(100 + input.volumeOffset);
     audio.setMusicVolume(DEFAULT_MUSIC_VOLUME + input.musicOffset);
@@ -761,6 +761,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     if (!snake::verifyTestDesktop()) return 1;
     SetProcessDPIAware();
     try {
+        std::optional<snake::Audio> audio;
+        if (!smoke && !benchmark) audio.emplace();
         HWND window = snake::createWindow(instance);
         {
             snake::Gamepads pads(window);
@@ -776,7 +778,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
                 snake::smokeDisplay(window, gpu);
                 gpu.checkDiagnostics();
             } else {
-                snake::play(window, gpu, pads, show);
+                snake::play(window, gpu, pads, *audio, show);
             }
         }
         DestroyWindow(window);

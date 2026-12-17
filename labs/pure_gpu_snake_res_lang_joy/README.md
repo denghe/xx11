@@ -150,7 +150,7 @@ Python nor Pillow is required to build or play.
 | Esc | Pause or resume |
 | Arrows or WASD | Steer while moving automatically. With safety on, hold to move and release to stop. |
 | Safety mode | Toggle safety. A new profile starts with safety off. |
-| Backspace, E or Q | Tap to undo one move. Hold to repeat after at least 150 ms, then rewind at the selected speed. The same timing applies to the footer button and gamepad. |
+| Backspace, E or Q | Tap to rewind one move. Hold to repeat after at least 150 ms, then rewind at the selected speed. The same timing applies to the footer button and gamepad. |
 | Restart game menu item | Reset to the ready screen and keep the session best |
 | Fullscreen menu item | Toggle borderless fullscreen on the current monitor and restore the previous window |
 | VSync menu item | Toggle VSync (on by default). The pause panel shows the current setting. |
@@ -176,7 +176,7 @@ the current item and Esc or B leaves the panel.
 
 Select Restart game, Restore defaults or Exit game and press A, Enter or Space. All three dialogs default to
 Cancel. Select the action on the right and confirm again to proceed.
-Restarting clears the current round and undo history while keeping the session best. B and Esc cancel.
+Restarting clears the current round and rewind history while keeping the session best. B and Esc cancel.
 Both choices also accept mouse clicks. Confirmed exit follows the usual
 window close path so the game can flush pending progress.
 
@@ -326,7 +326,7 @@ reflection reaches 350 nits and the snake head's upper highlight reaches
 about 494 nits in HDR. High settings can exceed the display's peak
 brightness. In SDR, the scene slider scales the calibrated look. High values can clip highlights.
 
-## Autosave and undo
+## Autosave and rewind
 
 Existing 33 by 16 boards and undo records load with an empty seventeenth
 row at the bottom. Each record is verified with its original checksum
@@ -340,11 +340,11 @@ Ready and finished rounds keep their respective prompts. Use Restart game in the
 
 Backspace, E or Q restores the previous board, score, growth, shell timers, tree
 and random seed. The best score and current safety setting survive undo.
-The pause panel undo count starts at zero and grows with each successful move up to
-1,000. Moving after undo starts a new branch. Reset and retry clear the
+The Rewind counter (Steps left) in the footer starts at zero and grows with each successful move up to
+1,000. Moving after rewinding starts a new branch. Reset and retry clear the
 history. A lost game can be rewound before retrying.
 
-LMDB stores the board and the bounded undo history in one write transaction
+LMDB stores the board and the bounded rewind history in one write transaction
 per change. It uses copy-on-write pages, alternating metadata pages and
 the default synchronous commit settings. The game reads both application
 checkpoints from one snapshot and verifies checksums on the chosen board
@@ -354,7 +354,7 @@ database untouched and shows Save failed. A stale second instance cannot
 commit over another game's newer transaction.
 
 When the new database is empty, the game imports a valid legacy
-`progress.bin` and its undo history in one transaction. The old file stays
+`progress.bin` and its rewind history in one transaction. The old file stays
 intact. The adjacent `progress.mdb-lock` is managed by LMDB. Close the
 game before copying the database for backup. Smoke tests use disposable
 databases and simulate aborted transactions and damaged records.
@@ -434,16 +434,31 @@ and restore one apple while preserving the session best.
 
 ## Music and sound effects
 
-Twenty-four original 16-bar chiptunes follow the snake's level. Levels 1 through
-5 each have a theme. From level 6 onward, a new theme is selected for every
-five-level band through level 100. The later themes are arranged variations
-with new transpositions, tempo and rhythmic emphasis, so the progression stays
-recognizable while providing substantial variety. During a level change, the
-old loop fades out while the new loop fades in over 400 ms. Loading a save,
-undoing a shed and restarting a run select the theme for the resulting level.
-Pausing and changing game speed leave the music
-alone. Note envelopes and zero-valued loop endpoints avoid clicks at loop
-boundaries.
+[src/music.cpp](src/music.cpp) defines 24 original stereo loops. Each score
+has an eight-bar melody and chord sequence followed by an eight-bar reprise
+with extra harmonies and accompaniment. Levels 1 through 5 each have a theme.
+From level 6 through level 100, the theme changes every five levels. Read
+down each column in order to follow the soundtrack.
+
+| Style | Tracks 1-8 | Tracks 9-16 | Tracks 17-24 |
+| --- | --- | --- | --- |
+| Forest | Orchard | Rain Canopy | Twig Dance |
+| Cafe | Corner Table | Last Train | Velvet Booth |
+| Moon | Pearl Lake | Fireflies | Silver Reeds |
+| Coast | Sandbar | Sailing Home | Lagoon |
+| Garden | Petal Path | Morning Dew | Wild Roses |
+| Neon | Night Tram | Crosswalk | Afterglow |
+| Sprint | Ridgeline | Slipstream | Summit |
+| Space | Blue Orbit | Pale Rings | Event Horizon |
+
+Each arrangement selects its own instruments, drum pattern, bass rhythm,
+swing and stereo delay. Each worker caches notes by instrument and pitch
+within one track. Note tails wrap around the loop and the two channels fade
+to zero at the endpoints. The full PCM music bank occupies about 155 MiB.
+
+[src/audio.cpp](src/audio.cpp) crossfades themes over 400 ms. Loading a save,
+rewinding a shed and restarting a run select the theme for the resulting level.
+Pausing and changing game speed leave the music alone.
 
 Seventeen short retro effects cover start/retry, quiet movement ticks, executed
 turns, eating apples, the extra-apple bonus, shedding, the first rotten
@@ -455,18 +470,23 @@ higher pitches and longer flourishes. Red ends on a high C. Pickup melodies
 continue to play alongside a simultaneous bonus or shed. A shed takes
 priority over the bonus cue when both trigger together.
 
-[src/audio.cpp](src/audio.cpp) synthesizes music and effects as 48 kHz, 16-bit
-mono PCM at startup and plays separate voices through Windows XAudio2. There
-are no extra audio files or downloads. Attack and release envelopes soften
+XAudio2 plays stereo music and mono effects at 48 kHz with 16-bit PCM.
+All samples are synthesized at startup without external audio files. Attack and release envelopes soften
 the tones, and movement ticks use a lower volume than milestone effects.
 If no audio output is available, the game continues without sound.
+
+Music synthesis starts before window creation and overlaps controller, GPU
+and audio device setup. The game uses one fewer worker than the reported
+logical processor count, with a minimum of one. Workers claim independent
+tracks and write separate PCM buffers. The main thread joins them before
+submitting music to XAudio2.
 
 Effects route through a stereo submix with equal-power panning. The leftmost
 board column maps to -1, the center to 0 and the rightmost to +1, using
 `pan = 2 * column / (COLS - 1) - 1`. Movement, turns, eating and shedding
 capture the new head position; collisions use the impact column. Skin decay
 uses the decaying segment's position. Each event keeps its own position even
-when later frames move the snake again. Music stays centered.
+when later frames move the snake again. Music uses its own stereo mix.
 `Audio::play(events, pan)` also accepts an explicit floating-point pan, clamps
 it to [-1, 1] and centers non-finite values. `Audio::play(SoundEvents)` accepts
 an independent pan for each event. Reused voices receive a fresh pan before
@@ -490,7 +510,7 @@ The CPU polls completed copies and drains a slot before reusing it. Repeated eve
 their latest emitting position, ordered by submission fence value. The
 standalone benchmark leaves this event readback disabled.
 
-The smoke test checks all seventeen effect waveforms, all eighty music bars, level changes,
+The smoke test checks all seventeen effect waveforms, all 384 music bars, stereo separation, level changes,
 peak levels and loop endpoints. A short music excerpt tests repeated XAudio2
 loop playback, independent channel gains and mute/resume while the mastering
 voice stays fixed at zero volume. Runs under `run_silent.py` also force

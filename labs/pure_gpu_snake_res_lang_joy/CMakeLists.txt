@@ -35,7 +35,8 @@ if(SNAKE_RES_BASELINE)
     set(entry src/baseline.cpp)
 else()
     set(entry src/fields.cpp src/atlas.cpp shaders/labels.h src/main.cpp src/window.h src/progress.h
-        src/smoke.cpp src/smoke_window.cpp src/capture.cpp src/capture.h src/audio.cpp src/audio.h)
+        src/smoke.cpp src/smoke_window.cpp src/capture.cpp src/capture.h src/audio.cpp src/audio.h
+        src/music.cpp src/music.h)
 endif()
 add_executable(${PROJECT_NAME} WIN32 ${entry} src/gpu.cpp src/gpu.h "${shaders}/game.h")
 if(SNAKE_RES_BASELINE)

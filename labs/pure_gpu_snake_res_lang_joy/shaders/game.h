@@ -135,9 +135,9 @@ static const uint STATE_SRV = 2, CELLS_SRV = 3;
 
 // Both hit testing and rendering use these logical canvas rectangles.
 static const uint FOOTER_COUNT = 13;
-static const uint KEY_X[FOOTER_COUNT] = {48, 124, 200, 276, 300, 816, 680, 600,
+static const uint KEY_X[FOOTER_COUNT] = {48, 124, 200, 276, 300, 792, 680, 600,
                                           400, 300, 680, 680, 680};
-static const uint KEY_WIDTH[FOOTER_COUNT] = {60, 60, 60, 60, 300, 424, 300, 176,
+static const uint KEY_WIDTH[FOOTER_COUNT] = {60, 60, 60, 60, 300, 456, 300, 176,
                                               160, 300, 300, 300, 300};
 static const uint ROW_TOP = MENU_TOP - 17;
 static const uint KEY_Y[FOOTER_COUNT] = {

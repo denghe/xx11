@@ -1,9 +1,14 @@
 #include "pch.h"
 #include "audio.h"
+#include "music.h"
+#include <atomic>
+#include <mutex>
+#include <thread>
 
 namespace snake {
 namespace {
-constexpr uint sampleRate = 48000;
+using soundtrack::sampleRate;
+using soundtrack::trackCount;
 using Samples = std::vector<std::int16_t>;
 struct Note {
     float hz, endHz, seconds, gain;
@@ -76,123 +81,6 @@ std::array<Samples, SOUND_COUNT> makeBank() {
     };
 }
 
-struct Score {
-    uint bpm;
-    int roots[8];
-    uint minorBars;
-    int melody[8][8]; // MIDI pitches in eighth notes. Zero leaves a rest.
-    int arp[8];
-    uint kicks; // One bit per eighth note.
-    int ending[2]{}; // Optional final two lead notes on the second pass.
-};
-
-constexpr Score scores[] = {
-    // Orchard
-    {120, {48, 48, 45, 45, 41, 41, 43, 43}, 0x0c, {
-        {72, 76, 79, 81, 79, 76, 74, 76}, {76, 79, 84, 83, 81, 79, 76, 74},
-        {69, 72, 76, 79, 76, 72, 71, 72}, {76, 81, 79, 76, 72, 76, 79, 76},
-        {77, 81, 84, 81, 79, 77, 76, 77}, {81, 79, 77, 76, 74, 72, 74, 76},
-        {79, 83, 86, 83, 81, 79, 76, 74}, {71, 74, 79, 81, 79, 76, 74, 71}
-    }, {0, 7, 12, 7, 4, 7, 12, 7}, 0x11, {74, 72}},
-    // Side Street
-    {125, {43, 47, 48, 50, 43, 40, 45, 50}, 0x62, {
-        {79, 0, 74, 76, 0, 79, 83, 81}, {78, 0, 74, 0, 71, 74, 78, 0},
-        {76, 0, 79, 84, 0, 83, 79, 76}, {74, 78, 81, 0, 78, 0, 76, 78},
-        {79, 0, 83, 86, 0, 83, 81, 79}, {76, 0, 71, 74, 0, 76, 79, 0},
-        {81, 79, 76, 0, 72, 76, 81, 0}, {78, 0, 81, 0, 86, 81, 78, 74}
-    }, {7, 12, 4, 12, 7, 12, 4, 7}, 0x29},
-    // Moonlit Pond
-    {128, {45, 41, 48, 43, 45, 40, 41, 40}, 0x31, {
-        {76, 0, 0, 72, 71, 0, 69, 0}, {72, 0, 77, 0, 76, 0, 72, 0},
-        {79, 0, 0, 76, 74, 0, 72, 76}, {71, 0, 74, 0, 79, 0, 0, 0},
-        {81, 0, 0, 79, 76, 0, 72, 0}, {71, 0, 76, 0, 79, 0, 76, 0},
-        {77, 0, 0, 76, 72, 0, 69, 72}, {71, 0, 0, 68, 71, 0, 76, 0}
-    }, {12, 7, 4, 0, 4, 7, 12, 7}, 0x21},
-    // Switchbacks
-    {144, {50, 45, 46, 41, 43, 50, 46, 45}, 0x33, {
-        {74, 77, 81, 0, 74, 81, 84, 0}, {81, 76, 72, 76, 69, 0, 72, 0},
-        {70, 74, 77, 0, 74, 77, 82, 0}, {81, 77, 72, 77, 69, 0, 72, 0},
-        {79, 82, 86, 0, 82, 79, 74, 0}, {77, 81, 86, 0, 84, 81, 77, 74},
-        {82, 0, 77, 74, 70, 74, 77, 0}, {76, 73, 69, 0, 81, 79, 76, 73}
-    }, {0, 12, 7, 4, 12, 7, 4, 7}, 0x49},
-    // Solar Sprint
-    {150, {41, 43, 40, 45, 41, 43, 48, 48}, 0x0c, {
-        {77, 0, 81, 84, 89, 84, 81, 77}, {79, 0, 83, 86, 88, 86, 83, 79},
-        {76, 79, 83, 0, 86, 83, 79, 76}, {81, 84, 88, 0, 86, 84, 81, 79},
-        {77, 81, 84, 81, 77, 0, 76, 77}, {79, 83, 86, 83, 79, 0, 81, 83},
-        {84, 0, 79, 76, 84, 0, 79, 76}, {72, 76, 79, 84, 88, 84, 79, 76}
-    }, {0, 4, 7, 12, 7, 4, 7, 12}, 0x55}
-};
-
-constexpr uint trackCount = 24;
-constexpr uint baseTrackCount = std::size(scores);
-constexpr uint bars = 16;
-
-Samples makeMusic(const Score& score, int transpose = 0, uint tempoScale = 100) {
-    const uint beatSamples = sampleRate * 60 * 100 / (score.bpm * tempoScale), barSamples = beatSamples * 4;
-    std::vector<float> mix(bars * barSamples);
-    auto note = [&](uint start, uint duration, int midi, float gain, bool bass) {
-        const double hz = 440 * std::pow(2.0, (midi - 69) / 12.0);
-        const uint count = std::min(duration, static_cast<uint>(mix.size()) - start);
-        for (uint i = 0; i < count; ++i) {
-            const double phase = 2 * std::numbers::pi * hz * i / sampleRate;
-            const float attack = std::min(float(i) / (sampleRate * .006f), 1.0f);
-            const float release = std::min(float(count - 1 - i) / (sampleRate * .025f), 1.0f);
-            const float decay = std::exp(-float(i) / count * (bass ? 2.5f : 1.8f));
-            const double wave = bass ? std::sin(phase) + .12 * std::sin(2 * phase) :
-                std::sin(phase) + .22 * std::sin(3 * phase) + .08 * std::sin(5 * phase);
-            mix[start + i] += static_cast<float>(wave * gain * attack * release * decay);
-        }
-    };
-    uint random = 0x6d757369;
-    auto drum = [&](uint start, uint duration, uint kind) {
-        const uint count = std::min(duration, static_cast<uint>(mix.size()) - start);
-        double phase = 0;
-        float previousNoise = 0;
-        for (uint i = 0; i < count; ++i) {
-            random = random * 1664525u + 1013904223u;
-            const float noise = float(random >> 8) / 8388607.5f - 1;
-            const float t = float(i) / sampleRate;
-            phase += 2 * std::numbers::pi * (kind == 0 ? 55 + 100 * std::exp(-t * 35) : 180) / sampleRate;
-            const float envelope = std::min(t / .002f, 1.0f) * std::exp(-t * (kind == 2 ? 85 : 25)) *
-                std::min(float(count - 1 - i) / (sampleRate * .008f), 1.0f);
-            const double wave = kind == 0 ? std::sin(phase) * .10 : kind == 1 ?
-                (noise * .8 + std::sin(phase) * .2) * .065 : (noise - previousNoise) * .018;
-            mix[start + i] += static_cast<float>(wave * envelope);
-            previousNoise = noise;
-        }
-    };
-    for (uint bar = 0; bar < bars; ++bar) {
-        const uint start = bar * barSamples;
-        const uint row = bar % 8;
-        const int root = score.roots[row] + transpose;
-        for (uint eighth = 0; eighth < 8; ++eighth) {
-            const uint at = start + eighth * beatSamples / 2;
-            int lead = score.melody[row][eighth] ? score.melody[row][eighth] + transpose : 0;
-            if (lead) {
-                if (bar >= 8 && eighth == 3) lead += lead <= 81 ? 12 : -12;
-                if (bar == bars - 1 && eighth >= 6 && score.ending[0]) lead = score.ending[eighth - 6];
-                const bool hold = eighth < 7 && !score.melody[row][eighth + 1];
-                note(at, beatSamples * (hold ? 86 : 43) / 100, lead, .115f, false);
-            }
-            int interval = score.arp[eighth];
-            if ((score.minorBars & (1u << row)) && interval == 4) interval = 3;
-            note(at, beatSamples / 3, root + 12 + interval, .028f, false);
-            drum(at, sampleRate * 6 / 100, 2);
-            if (score.kicks & (1u << eighth)) drum(at, sampleRate * 14 / 100, 0);
-        }
-        for (uint beat = 0; beat < 4; ++beat) {
-            note(start + beat * beatSamples, beatSamples * 82 / 100,
-                 root - 12 + (beat & 1 ? 7 : 0), .085f, true);
-            if (beat & 1) drum(start + beat * beatSamples, sampleRate * 14 / 100, 1);
-        }
-    }
-    Samples result(mix.size());
-    for (size_t i = 0; i < mix.size(); ++i)
-        result[i] = static_cast<std::int16_t>(std::clamp(mix[i], -.85f, .85f) * 32767);
-    return result;
-}
-
 uint selectSounds(uint events) {
     events &= SOUND_ALL;
     if (events & SOUND_LOST) return SOUND_LOST;
@@ -213,7 +101,7 @@ std::array<float, 2> panGains(float pan) {
 } // namespace
 
 struct Audio::Impl {
-    std::array<Samples, SOUND_COUNT> bank = makeBank();
+    std::array<Samples, SOUND_COUNT> bank;
     std::array<Samples, trackCount> music;
     uint track = trackCount, targetTrack = trackCount;
     IXAudio2SourceVoice* musicVoices[2]{};
@@ -225,6 +113,41 @@ struct Audio::Impl {
     IXAudio2MasteringVoice* master = nullptr;
     bool apartment = false, muted = false, silent = false;
     uint submitted = 0, volume = 100, musicVolume = DEFAULT_MUSIC_VOLUME;
+
+    std::atomic<uint> nextTrack{0};
+    std::once_flag failure;
+    std::exception_ptr synthesisError;
+    // Destroy workers first if window or GPU setup throws during synthesis.
+    std::vector<std::jthread> workers;
+
+    void synthesize() {
+        for (;;) {
+            const uint i = nextTrack.fetch_add(1, std::memory_order_relaxed);
+            if (i >= trackCount) return;
+            music[i] = soundtrack::render(i);
+        }
+    }
+
+    void startMusic() {
+        const uint processors = std::thread::hardware_concurrency();
+        const uint count = processors > 1 ? processors - 1 : 1;
+        workers.reserve(count);
+        for (uint i = 0; i < count; ++i) {
+            try {
+                workers.emplace_back([this] {
+                    try {
+                        synthesize();
+                    } catch (...) {
+                        std::call_once(failure, [this] { synthesisError = std::current_exception(); });
+                    }
+                });
+            } catch (const std::system_error&) {
+                // Existing workers can drain the queue even if thread creation fails.
+                if (workers.empty()) synthesize();
+                break;
+            }
+        }
+    }
 
     ~Impl() {
         release();
@@ -249,10 +172,7 @@ struct Audio::Impl {
     }
 
     void initialize(bool forceSilent) {
-        for (uint i = 0; i < trackCount; ++i) {
-            const uint base = i % baseTrackCount;
-            music[i] = makeMusic(scores[base], int(i / baseTrackCount) * 2 - 8, 96 + (i / baseTrackCount) * 3);
-        }
+        bank = makeBank();
         // A private desktop isolates windows but shares the audio endpoint.
         // Tests always force the mastering voice to zero before any source starts.
         silent = forceSilent || GetEnvironmentVariableW(L"XX11_SILENT_DESKTOP", nullptr, 0) != 0;
@@ -275,6 +195,9 @@ struct Audio::Impl {
             if (FAILED(hr)) break;
             hr = engine->CreateSourceVoice(&voice, &format, 0, XAUDIO2_DEFAULT_FREQ_RATIO, nullptr, &sends);
         }
+        format.nChannels = soundtrack::channels;
+        format.nBlockAlign = format.nChannels * sizeof(std::int16_t);
+        format.nAvgBytesPerSec = sampleRate * format.nBlockAlign;
         for (auto*& voice : musicVoices) {
             if (SUCCEEDED(hr)) hr = engine->CreateSourceVoice(&voice, &format);
         }
@@ -288,8 +211,14 @@ struct Audio::Impl {
     }
 };
 
-Audio::Audio(bool silent) : impl(std::make_unique<Impl>()) { impl->initialize(silent); }
+Audio::Audio() : impl(std::make_unique<Impl>()) { impl->startMusic(); }
 Audio::~Audio() = default;
+
+void Audio::initialize(bool silent) {
+    impl->initialize(silent);
+    impl->workers.clear();
+    if (impl->synthesisError) std::rethrow_exception(impl->synthesisError);
+}
 
 void Audio::setMuted(bool muted) {
     if (muted == impl->muted) return;
@@ -329,7 +258,7 @@ void Audio::setMusicVolume(uint percent) {
 }
 
 void Audio::setMusicLevel(uint level) {
-    uint selected = level <= 5 ? level - 1 : 5 + std::min((level - 6) / 5, 19u);
+    uint selected = level <= 5 ? level - 1 : std::min(5 + (level - 6) / 5, trackCount - 1);
     if (!impl->musicVoices[0] || selected >= trackCount || selected == impl->targetTrack) return;
     const uint next = impl->activeMusicVoice ^ 1u;
     auto* voice = impl->musicVoices[next];
@@ -417,25 +346,32 @@ void smokeAudio() {
     auto require = [](bool condition, const char* message) {
         if (!condition) throw std::runtime_error(message);
     };
-    Audio audio(true);
+    Audio audio;
+    audio.initialize(true);
     for (uint track = 0; track < trackCount; ++track) {
         const auto& music = audio.impl->music[track];
-        const uint group = track / baseTrackCount;
-        const uint barSamples = sampleRate * 60 * 100 / (scores[track % baseTrackCount].bpm * (96 + group * 3)) * 4;
-        require(music.size() == bars * barSamples && !music.front() && !music.back(),
-                "Music length or loop boundary is invalid");
-        double musicEnergy = 0;
-        for (uint bar = 0; bar < bars; ++bar) {
+        constexpr uint channels = soundtrack::channels;
+        const uint barSamples = channels * soundtrack::barFrames(track);
+        require(music.size() == soundtrack::bars * barSamples && !music[0] && !music[1] &&
+                !music[music.size()-2] && !music.back(), "Music length or loop boundary is invalid");
+        double musicEnergy = 0, stereoEnergy = 0;
+        for (uint bar = 0; bar < soundtrack::bars; ++bar) {
             double energy = 0;
             for (uint i = bar * barSamples; i < (bar + 1) * barSamples; ++i) {
                 const int sample = music[i];
                 require(std::abs(sample) < 16000, "Music clips or exceeds the volume budget");
-                if (i) require(std::abs(sample - music[i - 1]) < 6000, "Music contains a discontinuity");
+                if (i >= channels) require(std::abs(sample - music[i - channels]) < 6000,
+                                           "Music contains a discontinuity");
+                if (i % channels) {
+                    const double side = sample - music[i-1];
+                    stereoEnergy += side * side;
+                }
                 energy += double(sample) * sample;
             }
-            require(std::sqrt(energy / (barSamples)) > 300, "Music contains an empty bar");
+            require(std::sqrt(energy / barSamples) > 300, "Music contains an empty bar");
             musicEnergy += energy;
         }
+        require(stereoEnergy > .001 * musicEnergy, "Music has no stereo separation");
         require(std::sqrt(musicEnergy / music.size()) < 5000, "Music is too loud relative to effects");
     }
     for (const auto& samples : audio.impl->bank) {
@@ -554,7 +490,8 @@ void smokeAudio() {
         require(SUCCEEDED(audio.impl->engine->StartEngine()), "Cannot restart audio processing");
         // A short excerpt exercises the production loop submission in a bounded
         // test. The full arrangements were checked above.
-        audio.impl->music[0].resize(sampleRate / 10);
+        constexpr uint excerptFrames = sampleRate / 10;
+        audio.impl->music[0].resize(soundtrack::channels * excerptFrames);
         audio.setMuted(true);
         audio.setMusicLevel(1);
         audio.setMusicLevel(1);
@@ -567,9 +504,9 @@ void smokeAudio() {
         do {
             Sleep(10);
             audio.impl->musicVoice->GetState(&musicState);
-        } while (musicState.SamplesPlayed <= 3 * audio.impl->music[0].size() &&
+        } while (musicState.SamplesPlayed <= 3 * excerptFrames &&
                  std::chrono::steady_clock::now() < musicDeadline);
-        require(musicState.BuffersQueued == 1 && musicState.SamplesPlayed > 3 * audio.impl->music[0].size(),
+        require(musicState.BuffersQueued == 1 && musicState.SamplesPlayed > 3 * excerptFrames,
                 "Background music did not continue across loop boundaries");
         audio.setMuted(true);
         Sleep(40);
@@ -585,7 +522,7 @@ void smokeAudio() {
         audio.impl->musicVoice->GetState(&musicState);
         require(musicState.BuffersQueued == 1 && musicState.SamplesPlayed > pausedSample,
                 "Unmute restarted or discarded the music loop");
-        for (uint level : {2u, 3u, 4u, 5u, 6u, 5u, 50u, 1u}) {
+        for (uint level : {2u, 3u, 4u, 5u, 6u, 5u, 50u, 96u, 100u, 1u}) {
             audio.setMuted(level == 3);
             audio.setMusicLevel(level);
             audio.setMusicLevel(level);
@@ -593,7 +530,7 @@ void smokeAudio() {
             require(audio.impl->musicVoice != nullptr, "Music switch disabled audio");
             Sleep(20);
             audio.impl->musicVoice->GetState(&musicState);
-            const uint expected = level <= 5 ? level - 1 : 5 + std::min((level - 6) / 5, 19u);
+            const uint expected = level <= 5 ? level - 1 : std::min(5 + (level - 6) / 5, trackCount - 1);
             require(musicState.BuffersQueued == 1 && audio.impl->track == expected &&
                     (audio.impl->muted || musicState.pCurrentBufferContext == audio.impl->music[expected].data()),
                     "Level change selected the wrong loop");
