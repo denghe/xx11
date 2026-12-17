@@ -242,15 +242,12 @@ float PathPosition(uint cell, uint age, float2 local) {
     return position;
 }
 
-float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, float3 bg, inout bool isRim, float3 foodLight, bool preview = false) {
-    uint count = preview ? INITIAL_LENGTH : game[0].length;
+float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, float3 bg, inout bool isRim, float3 foodLight) {
+    uint count = game[0].length;
     float2 upright = local;
-    bool head = preview ? age == count : cell == game[0].head;
+    bool head = cell == game[0].head;
     uint row, index;
-    if (preview) {
-        row = head ? 1 : age == 1 ? 6 : 4;
-        index = head ? Loop(8, 12) : (Loop(8, 12) + count - age) % 8;
-    } else if (head) {
+    if (head) {
         uint dir = game[0].direction;
         if (dir & 1) local = local.yx;
         if (dir >= LEFT) local.x = -local.x;
@@ -267,11 +264,10 @@ float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, f
     if (!art.a) return bg;
     float4 mask = materials.Load(int3(pos, 0));
     float t = float(age) / count;
-    uint level = preview ? PreviewLevel(frame.previewOffset) : SnakeLevel(game[0].shedCount);
-    uint elapsed = preview ? EVOLUTION_MS : EvolutionAge();
-    float path = preview ? clamp(age + local.x / cellSize, 1.0, float(count)) :
-                 level >= 5 || elapsed < EVOLUTION_MS ? PathPosition(cell, age, upright) : age;
-    float phase = PrismPhase(path, preview);
+    uint level = SnakeLevel(game[0].shedCount);
+    uint elapsed = EvolutionAge();
+    float path = level >= 5 || elapsed < EVOLUTION_MS ? PathPosition(cell, age, upright) : age;
+    float phase = PrismPhase(path);
     float3 color = art.rgb;
     float flash = 0;
     if (mask.a > 0 || mask.r > 0) {
@@ -301,7 +297,7 @@ float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, f
             float2 facet = row == 4 ? float2(16, 16) :
                 float2(row == 10 || row == 12 ? 11 : 20, row == 11 || row == 12 ? 11 : 20);
             float2 d = abs(float2(pos % 64) / 2 - facet + float2(0, 2));
-            float gleam = pow(saturate(cos(6.2831853 * PrismPhase(age, preview))), 32) * reveal;
+            float gleam = pow(saturate(cos(6.2831853 * PrismPhase(age))), 32) * reveal;
             if (min(d.x, d.y) < 0.8 && max(d.x, d.y) < 5 * gleam) {
                 color = lerp(color, 1, gleam);
                 flash = max(flash, gleam);
@@ -428,11 +424,11 @@ struct PrismField {
     float weight;
 };
 
-void AddPrism(inout PrismField field, float d, float width, float path, bool preview) {
+void AddPrism(inout PrismField field, float d, float width, float path) {
     float f = saturate(1 - d / width);
     float w = f * f;
     // Blend colors, not phase angles, across the wrap and between nearby coils.
-    field.color += Prism(PrismPhase(path, preview)) * w;
+    field.color += Prism(PrismPhase(path)) * w;
     field.weight += w;
     field.distance = SmoothContour(field.distance, d, width, min(14, width * 0.45));
 }
@@ -509,7 +505,7 @@ float3 BoardGlow(uint cell, float2 local, float pulse, out float3 fruitLight, ou
             if (d < width) {
                 int other = int(cell) + offset.y * int(COLS) + offset.x;
                 float path = PathPosition(other, payload, clamp(delta, -cellSize * 0.5, cellSize * 0.5));
-                AddPrism(prism, d, width, path, false);
+                AddPrism(prism, d, width, path);
             }
         } else {
             float d = max(0, FieldDistance(slot, delta)) * scale;
@@ -700,14 +696,18 @@ float LevelText(float2 p, uint level, float em) {
                   level < 100 ? DynamicText(p, em, two) : DynamicText(p, em, three));
 }
 
+float CompactNumber(float2 p, float em, uint value) {
+    uint n = min(value, 9999u);
+    const uint digits[] = {n >= 1000 ? '0' + n / 1000 : ' ', n >= 100 ? '0' + n / 100 % 10 : ' ',
+                           n >= 10 ? '0' + n / 10 % 10 : ' ', '0' + n % 10};
+    float blanks = n >= 1000 ? 0 : n >= 100 ? 1 : n >= 10 ? 2 : 3;
+    p.x += blanks * (18 * em / 32);
+    return DynamicText(p, em, digits);
+}
+
 float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
     if (p.x < 80 && p.y < 38) {
-        uint fps = min(frame.fps, 9999u);
-        const uint digits[] = {fps >= 1000 ? '0' + fps / 1000 : ' ', fps >= 100 ? '0' + fps / 100 % 10 : ' ',
-                               fps >= 10 ? '0' + fps / 10 % 10 : ' ', '0' + fps % 10};
-        float blanks = fps >= 1000 ? 0 : fps >= 100 ? 1 : fps >= 10 ? 2 : 3;
-        float2 local = p - float2(12 - blanks * (18 * 18.0 / 32), 18);
-        return lerp(bg, ValueText(mint), DynamicText(local, 18, digits));
+        return lerp(bg, ValueText(mint), CompactNumber(p - float2(12, 18), 18, frame.fps));
     }
     bool ignoredFood = false;
     uint flag = FlagHit(int(p.x), int(p.y));
@@ -778,7 +778,9 @@ float3 KeyControl(float2 p, uint hit, float3 bg) {
     bool hot = frame.hover == hit;
     bool selectKey = frame.padHints && i == 7;
     bool pad = frame.padHints && !selectKey;
-    float width = selectKey ? 68 : pad ? 30 : i == 5 ? 122 : i == 8 ? 50 : 28;
+    bool startKey = hit == PRIMARY_HIT && UsesSpaceKey(game[0].mode);
+    const float undoWidth = 122 + 2 * 34;
+    float width = selectKey ? 68 : pad ? 30 : i == 5 ? undoWidth : startKey ? 68 : i == 8 ? 50 : 28;
     if (hot) bg = Ui(float3(0.07, 0.27, 0.29), 280);
     uint mode = game[0].mode;
     uint primaryId = mode == PLAYING ? TXT_PAUSE : mode == READY ? TXT_START :
@@ -803,7 +805,7 @@ float3 KeyControl(float2 p, uint hit, float3 bg) {
     if (FooterShortcut(hit) || hit == PRIMARY_HIT) {
         float content = width + 12 + CaptionWidth(ids[i - 4], 22);
         if (hit == UNDO_HIT) {
-            countX = content + 20;
+            countX = content + 14;
             content = countX + CaptionWidth(TXT_UNDO_COUNT, 20) + 10 + 48;
         }
         q.x -= (KEY_WIDTH[i] - content) * 0.5;
@@ -823,21 +825,33 @@ float3 KeyControl(float2 p, uint hit, float3 bg) {
             uint letter = i == 8 ? 'B' : 'A';
             return PadButton(center, letter, bg);
         }
+        // Each undo shortcut has its own keycap within one shared click target.
+        uint shortcut = 0;
+        if (hit == UNDO_HIT) {
+            width = 122;
+            if (q.x >= width) {
+                q.x -= width;
+                shortcut = q.x < 34 ? 'E' : 'Q';
+                q.x -= shortcut == 'E' ? 6 : 40;
+                if (q.x < 0) return bg;
+                width = 28;
+            }
+        }
         float edge = min(min(q.x, width - q.x), min(q.y - 2, 32 - q.y));
         if (edge < 1.5) return Ui(hot ? mint : muted * 0.76);
         bg = Ui(hot ? float3(0.12, 0.43, 0.40) : float3(0.08, 0.14, 0.19));
         const uint letters[] = {'A','W','S','D',' ',' ',' ','P',' ',' ',' ',' ',' '};
         float2 k = q - float2(width * 0.5, 17);
         float a;
-        if (i == 5 || i == 8) {
-            uint id = i == 5 ? TXT_BACKSPACE : TXT_ESC;
+        if ((i == 5 && !shortcut) || i == 8) {
+            uint id = i == 5 ? TXT_BACKSPACE : startKey ? TXT_SPACE : TXT_ESC;
             a = Caption(k, id, 20, width - 8, true);
         } else {
             // A single key may be wider than the fixed digit cell.
             float scale = 32.0 / 20;
             float2 local = k * scale + TILE_UNITS * 0.5;
             a = all(local >= 0) && all(local < TILE_UNITS) ?
-                TileAlpha(Lookup(letters[i], ASCII_ROW), local, scale) : 0;
+                TileAlpha(Lookup(shortcut ? shortcut : letters[i], ASCII_ROW), local, scale) : 0;
         }
         return lerp(bg, Ui(cream), a);
     }
@@ -855,12 +869,11 @@ float3 KeyControl(float2 p, uint hit, float3 bg) {
     if (alpha > 0) return lerp(bg, Ui(cream), alpha);
     if (i == 5) {
         float2 counter = q - float2(countX, 17);
-        float caption = Caption(counter, TXT_UNDO_COUNT, 20, 70);
+        float caption = Caption(counter, TXT_UNDO_COUNT, 20, 120);
         if (caption > 0) return lerp(bg, Ui(muted), caption);
         counter.x -= CaptionWidth(TXT_UNDO_COUNT, 20) + 10;
         uint n = game[0].undoCount;
-        const uint count[] = {'0' + n / 1000, '0' + n / 100 % 10, '0' + n / 10 % 10, '0' + n % 10};
-        return lerp(bg, ValueText(n ? mint : cream), DynamicText(counter, 21, count));
+        return lerp(bg, ValueText(n ? mint : cream), CompactNumber(counter, 21, n));
     }
     return bg;
 }
@@ -881,7 +894,7 @@ float3 Footer(float2 p, float3 bg) {
     }
     uint hit = KeyHit(int(p.x), int(p.y), false);
     if (hit) return KeyControl(p, hit, bg);
-    if (abs(p.y - 754) < 13 && (abs(p.x - 380) < 1 || abs(p.x - 580) < 1 || abs(p.x - 852) < 1))
+    if (abs(p.y - 754) < 13 && (abs(p.x - 380) < 1 || abs(p.x - 580) < 1 || abs(p.x - 796) < 1))
         return Ui(float3(0.14, 0.23, 0.27));
     float2 status = p - float2(523, 786);
     if (frame.saveError || (frame.captureStatus & SAVE_FAILED))
@@ -895,29 +908,6 @@ float3 Footer(float2 p, float3 bg) {
         return lerp(bg, ValueText(mint), a);
     }
     return bg;
-}
-
-float3 PrismPreview(float2 p, float3 bg, float pulse, inout bool isRim) {
-    // Fit the same ten animated atlas tiles used immediately after a shed.
-    p *= cellSize / 20.0;
-    float halfSpan = (INITIAL_LENGTH - 1) * cellSize * 0.5;
-    float x = clamp(p.x, -halfSpan, halfSpan);
-    float path = (x + halfSpan) / cellSize + 1;
-    uint level = PreviewLevel(frame.previewOffset);
-    float width = PrismRadius(level, INITIAL_LENGTH);
-    PrismField prism = {width, float3(0, 0, 0), 0};
-    for (uint j = 0; j < INITIAL_LENGTH; ++j) {
-        uint slot = j == 0 ? FIELD_TAIL + (Loop(8, 12) + INITIAL_LENGTH - 1) % 8 :
-                    j == INITIAL_LENGTH - 1 ? 8 + Loop(8, 12) : FIELD_BODY;
-        float2 delta = p + float2(halfSpan - j * cellSize, 0);
-        if (abs(delta.x) < width + cellSize * 0.5)
-            AddPrism(prism, FieldDistance(slot, delta), width, path, true);
-    }
-    bg += PrismGlow(prism, width, pulse, level);
-    if (abs(p.x) >= halfSpan + cellSize * 0.5 || abs(p.y) >= cellSize * 0.5) return bg;
-    uint age = uint(path + 0.5);
-    p.x += halfSpan - (age - 1) * cellSize;
-    return Segment(game, 0, age, p, bg, isRim, 0, true);
 }
 
 float3 ConfirmationDialog(float2 p, float3 bg) {
@@ -949,7 +939,7 @@ float3 ConfirmationDialog(float2 p, float3 bg) {
     return lerp(lerp(bg, Ui(cream), title), Ui(saveError ? coral : gold), note);
 }
 
-float3 PausePanel(float2 p, float3 board, float pulse, inout bool isRim, inout bool isFood) {
+float3 PausePanel(float2 p, float3 board, inout bool isRim, inout bool isFood) {
     float2 d = abs(p - float2(640, 416)) - float2(364, 228);
     float edge = length(max(d, 0)) + min(max(d.x, d.y), 0) - 16;
     if (edge > 0 && frame.pauseView == PAUSE_BRIGHTNESS) return board;
@@ -986,27 +976,28 @@ float3 PausePanel(float2 p, float3 board, float pulse, inout bool isRim, inout b
     if (p.y < 244) {
         if (p.x >= 300 && p.x < 326 && abs(p.y - 208) < 15)
             if (p.x < 309 || p.x >= 317) return Ui(mint);
-        if (abs(p.x - 596) < 120) return PrismPreview(p - float2(596, 208), bg, pulse, isRim);
         float a = Caption(p - float2(344, 208), TXT_PAUSED, 34, 220);
-        uint headerHit = PauseHeaderHit(int(p.x), int(p.y));
+        uint headerHit = PauseHeaderHit(int(p.x), int(p.y), frame.padHints);
         if (headerHit && frame.hover == headerHit) bg = Ui(float3(0.07, 0.27, 0.29), 280);
         if (frame.padHints) {
             bg = lerp(bg, Ui(mint), a);
             bg = PadButton(p - float2(748, 208), 'A', bg);
             bg = PadButton(p - float2(892, 208), 'B', bg);
             bg = lerp(bg, Ui(cream), Caption(p - float2(772, 208), TXT_CONFIRM, 22, 92));
-            return lerp(bg, Ui(cream), Caption(p - float2(916, 208), TXT_YES_EXIT, 22, 78));
+            return lerp(bg, Ui(cream), Caption(p - float2(916, 208), TXT_RESUME, 22, 78));
         }
         bg = lerp(bg, Ui(mint), a);
         if (!headerHit) return bg;
         bool confirm = headerHit == CONFIRM_HIT;
-        float2 local = p - float2(confirm ? 755 : 899, 208);
-        float halfWidth = confirm ? 28 : 23;
+        bool enter = confirm && p.x < 681;
+        float2 local = p - float2(enter ? 645 : confirm ? 720 : 899, 208);
+        float halfWidth = enter ? 31 : confirm ? 36 : 23;
+        uint key = enter ? TXT_ENTER : confirm ? TXT_SPACE_KEY : TXT_ESC;
         float edge = max(abs(local.x) - halfWidth, abs(local.y) - 15);
         if (edge < 0) return edge > -1.5 ? Ui(muted) :
-            lerp(Ui(ink), Ui(cream), Caption(local, confirm ? TXT_ENTER : TXT_ESC, 18, halfWidth * 2 - 6, true));
-        return lerp(bg, Ui(cream), Caption(local - float2(halfWidth + 8, 0),
-                    confirm ? TXT_CONFIRM : TXT_YES_EXIT, 21, confirm ? 74 : 64));
+            lerp(Ui(ink), Ui(cream), Caption(local, key, 18, halfWidth * 2 - 6, true));
+        return lerp(bg, Ui(cream), Caption(p - float2(confirm ? 768 : 930, 208),
+                    confirm ? TXT_CONFIRM : TXT_RESUME, 21, confirm ? 92 : 64));
     }
     if (p.y < 246 || (abs(p.x - 640) < 1 && p.y < 632 && p.y > 260))
         return Ui(float3(0.14, 0.26, 0.32));
@@ -1030,33 +1021,30 @@ float3 PausePanel(float2 p, float3 board, float pulse, inout bool isRim, inout b
 
 float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout bool isRim, inout bool isFood) {
     if (mode == READY) {
-        p.y -= 155;
-        if (frame.padHints) {
-            if (abs(p.x) < 100 && abs(p.y) < 17) {
-                isRim = false;
-                isFood = false;
-                return PadPrompt(p, TXT_START, true, board);
-            }
-            return board;
-        }
-        float a = Caption(p - float2(15, 0), TXT_PROMPT, 32, 380, true);
-        if (a > 0) {
-            isRim = false;
-            isFood = false;
-            return lerp(board, Ui(cream), a);
-        }
-        // A pulsing play glyph marks the start prompt.
-        if (Control(p + float2(frame.language == LANG_ZH ? 164 : 199, 12), uint2(320, 176), uint2(18, 24)).a) {
-            isRim = false;
-            isFood = false;
+        // Keep the entire tree visible even when a reset places it under the prompt.
+        float textWidth = min(380.0, CaptionWidth(TXT_PROMPT, 32));
+        float halfWidth = frame.padHints ? 104 : ceil(textWidth * 0.5) + 35;
+        uint tree = game[0].treeCenter;
+        float2 treePos = (float2(tree % COLS, tree / COLS) + 0.5) * cellSize - boardSize * 0.5;
+        float2 clearance = float2(halfWidth, 30) + 1.5 * cellSize + 8;
+        bool blocked = all(abs(treePos - float2(0, 155)) < clearance);
+        p.y -= blocked ? -155 : 155;
+        float2 d = abs(p) - float2(halfWidth, 30);
+        if (any(d >= 0)) return board;
+        float edge = max(max(d.x, d.y), d.x + d.y + 7);
+        if (edge >= 0) return board;
+        isRim = isFood = false;
+        if (edge >= -2) return Ui(mint * 0.52);
+        float3 fill = Ui(float3(0.045, 0.105, 0.14));
+        if (frame.padHints) return PadPrompt(p, TXT_START, true, fill);
+        if (Control(p + float2(halfWidth - 20, 12), uint2(320, 176), uint2(18, 24)).a)
             return Palette(lerp(mint, lime, pulse), 340 + 160 * pulse);
-        }
-        return board;
+        return lerp(fill, Ui(cream), Caption(p - float2(15, 0), TXT_PROMPT, 32, 380, true));
     }
 
     if (mode == PAUSED) {
         if (frame.pauseView == PAUSE_REWIND) return board;
-        return PausePanel(p + origin + boardSize * 0.5, board, pulse, isRim, isFood);
+        return PausePanel(p + origin + boardSize * 0.5, board, isRim, isFood);
     }
 
     // Keep the result panel across the board from the head.

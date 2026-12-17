@@ -53,6 +53,7 @@ void Decide(RWStructuredBuffer<Game> game) {
         game[0].turnState = 0;
     }
     uint mode = init ? READY : game[0].mode;
+    if (frame.actions & (UsesSpaceKey(mode) ? ACTION_START : ACTION_ESCAPE)) space = true;
     bool retry = (mode == WON || mode == LOST) && space && !blur;
     if (init || reset || retry) {
         if (init) {
@@ -142,9 +143,11 @@ void Decide(RWStructuredBuffer<Game> game) {
     uint period = MOVE_PERIOD_UNITS;
     bool immediate = !game[0].moving && (held || game[0].turnState || frame.direction < NONE);
     if (!immediate && !frame.deltaMs) return;
-    uint elapsed = !immediate ? game[0].elapsedUnits + MovementUnits(frame.deltaMs, frame.speedOffset) : period;
-    game[0].moving = 1;
+    bool firstRepeat = game[0].safety && game[0].moving == 2;
+    uint elapsed = immediate ? period : game[0].elapsedUnits +
+        MovementUnits(frame.deltaMs, frame.speedOffset, firstRepeat);
     bool tick = elapsed >= period;
+    game[0].moving = game[0].safety && (immediate || (firstRepeat && !tick)) ? 2 : 1;
     game[0].elapsedUnits = tick ? elapsed - period : elapsed;
     if (!tick) return;
     if (!game[0].safety && game[0].turnState) {

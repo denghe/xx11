@@ -912,7 +912,9 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     require(game.head == manual.header.head && !game.elapsedUnits, "Manual movement without a key");
     hold(RIGHT);
     hold(RIGHT);
-    require(game.head == manual.header.head + 1 && game.elapsedUnits == 7500, "Manual first step or speed");
+    require(game.head == manual.header.head + 1 && game.elapsedUnits == 5000, "Manual first step or speed");
+    hold(RIGHT);
+    require(game.head == manual.header.head + 1, "Manual repeat started too soon");
     hold(RIGHT);
     hold(NONE);
     hold(NONE);
@@ -930,7 +932,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     gpu.submit(quick, &shot);
     require(game.head == manual.header.head + 3 - COLS && !game.elapsedUnits, "Safety turn waited for the hold interval");
     hold(RIGHT);
-    require(game.head == manual.header.head + 3 - COLS && game.elapsedUnits == 7500, "Safety hold did not restart its timer");
+    require(game.head == manual.header.head + 3 - COLS && game.elapsedUnits == 5000, "Safety hold did not restart its timer");
     gpu.takeSoundEvents();
     load(beforeQuickTurn);
     hold(NONE, ACTION_SAFETY);
@@ -1017,6 +1019,10 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     uint fruitCell = 1;
     while (fruitCell < CELL_COUNT && shot.state.cells[fruitCell] != APPLE_CELL) ++fruitCell;
     require(fruitCell < CELL_COUNT, "Expected a white tree apple");
+    step();
+    step();
+    require(!game.treeSteps && game.head == orchard.header.head - COLS,
+            "Manual repeat delay advanced the tree or snake");
     for (uint i = 0; i < 4; ++i) step();
     require(game.treeSteps == 4 && game.appleCount == 2, "Premature second tree drop");
     step();
@@ -1456,6 +1462,21 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         gpu.submit(frame, &shot);
         checkBoard(shot.state);
     };
+    for (int percent : {50, 100, 300}) {
+        load(manual);
+        speedFrame(0, percent, RIGHT);
+        const uint delay = percent == 50 ? 300 : 150;
+        for (uint ms = 50; ms < delay; ms += 50) speedFrame(50, percent);
+        speedFrame(49, percent);
+        require(game.head == manual.header.head + 1, "Short hold moved more than one cell");
+        speedFrame(1, percent);
+        require(game.head == manual.header.head + 2, "First manual repeat was late");
+        if (percent == 300) {
+            speedFrame(50, percent);
+            require(game.head == manual.header.head + 3, "Manual repeat did not return to 3x");
+        }
+    }
+    std::puts("Manual repeat delay passed at 0.5x, 1x and 3x.");
     for (int percent : {10, 33, 100, 150, 300}) {
         auto state = fixture(INITIAL_LENGTH, 20);
         load(state);
@@ -1780,22 +1801,8 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
         }
         gpu.submit(localized, &shot);
     }
-    Frame preview = localized;
-    uint previewPixel = 208 * CANVAS_W + 596;
-    uint previewColor = shot.rgba[previewPixel];
-    const uint previewHalo = 224 * CANVAS_W + 596;
-    const uint baseHalo = shot.rgba[previewHalo];
-    const uint actualSheds = game.shedCount;
-    preview.previewOffset = PREVIEW_MAX - PREVIEW_MIN;
-    gpu.submit(preview, &shot);
-    require(shot.rgba[previewHalo] != baseHalo && game.shedCount == actualSheds &&
-            game.mode == PAUSED && game.undoCount == history, "Level preview changed progress or failed to expand");
-    checkImage(shot, "preview-100.ppm", capture);
-    preview.previewPhase = FLOW_PERIOD / 2;
-    gpu.submit(preview, &shot);
-    require(game.mode == PAUSED && game.undoCount == history && shot.rgba[previewPixel] != previewColor,
-            "Prism preview must animate at low levels without advancing the game");
-    gpu.submit(localized, &shot);
+    require(uniformArea(490, 188, 110, 40) && !uniformArea(620, 198, 50, 20) &&
+            !uniformArea(690, 198, 60, 20), "Expected Enter and Space in the pause header");
     auto peakGreen = [&](int x, int y, int width, int height) {
         uint peak = 0;
         for (int row = y; row < y + height; ++row)
@@ -1852,6 +1859,17 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     require(game.mode == LOST && game.lostMs == timeMs, "Self collision or missing death animation");
     require(game.soundEvents == SOUND_LOST, "Self collision sound missing");
     checkImage(shot, "lost.ppm", capture);
+    if (capture) {
+        gpu.submit(localized, &shot);
+        checkImage(shot, "lost-zh.ppm", true);
+        const auto lost = shot.state;
+        auto won = lost;
+        won.header.mode = WON;
+        gpu.restoreState(won);
+        gpu.submit(localized, &shot);
+        checkImage(shot, "won-zh.ppm", true);
+        gpu.restoreState(lost);
+    }
     advance(1, NONE, ACTION_SPACE);
     require(game.mode == PLAYING && game.head == cell(16, 7) && game.eatenCell == CELL_COUNT &&
             game.lostMs == 0, "Restart after loss");

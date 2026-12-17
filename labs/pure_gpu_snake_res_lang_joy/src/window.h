@@ -56,7 +56,7 @@ struct TurnBuffer {
     }
 
     void prepare(Frame& frame) {
-        if (frame.actions & (ACTION_RESET | ACTION_BLUR | ACTION_SPACE | ACTION_UNDO | ACTION_SAFETY)) {
+        if (frame.actions & (ACTION_RESET | ACTION_BLUR | ACTION_SPACE | ACTION_ESCAPE | ACTION_UNDO | ACTION_SAFETY)) {
             pending.clear();
             queued = 0;
         }

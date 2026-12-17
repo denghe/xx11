@@ -146,10 +146,11 @@ Python nor Pillow is required to build or play.
 
 | Input | Effect |
 | --- | --- |
-| Esc | Start, pause, resume or retry |
+| Space | Start, retry or confirm the selected pause menu item |
+| Esc | Pause or resume |
 | Arrows or WASD | Steer while moving automatically. With safety on, hold to move and release to stop. |
 | Safety mode | Toggle safety. A new profile starts with safety off. |
-| Backspace | Tap to undo one move. Hold the key or footer button to keep rewinding at the current Speed setting. |
+| Backspace, E or Q | Tap to undo one move. Hold to repeat after at least 150 ms, then rewind at the selected speed. The same timing applies to the footer button and gamepad. |
 | Restart game menu item | Reset to the ready screen and keep the session best |
 | Fullscreen menu item | Toggle borderless fullscreen on the current monitor and restore the previous window |
 | VSync menu item | Toggle VSync (on by default). The pause panel shows the current setting. |
@@ -167,7 +168,7 @@ Python nor Pillow is required to build or play.
 
 Press Esc during play to open the pause panel. The left column contains
 Restart game, Safety mode and four sliders. The right column contains
-Fullscreen, Sound, VSync, HDR, Exit game and Restore defaults. The footer shows Esc, P and Backspace
+Fullscreen, Sound, VSync, HDR, Exit game and Restore defaults. The footer shows Space before play and Esc during play, alongside P and the Backspace, E and Q shortcuts
 or B, Select and A for pause/resume, screenshot and undo, including while paused.
 Focus cycles through the twelve panel items. The dimmed header and footer ignore mouse clicks and hover.
 Enter, Space or A confirms
@@ -179,7 +180,7 @@ Restarting clears the current round and undo history while keeping the session b
 Both choices also accept mouse clicks. Confirmed exit follows the usual
 window close path so the game can flush pending progress.
 
-Holding Backspace or the undo button temporarily hides the panel and shows
+Holding Backspace, E, Q or the undo button temporarily hides the panel and shows
 the board at playing brightness. Release to restore the panel while staying
 paused. Dragging scene brightness keeps the panel visible and
 removes the pause dimming from the exposed board, header and footer until release.
@@ -218,14 +219,13 @@ straight segments and torn skin variants. The skin cuts and the rendered
 art use the same hash. Straight and corner body frames share silhouettes.
 
 After each simulation step the GPU bins nearby emitters per cell. The
-pixel shader composes the local fields for the current pose, including
-the pause preview. Apples use a two-pixel edge, a twelve-pixel inner glow
+pixel shader composes the local fields for the current pose. Apples use a two-pixel edge, a twelve-pixel inner glow
 and a soft skirt. Higher tiers emphasize the inner light. Each apple
 adds its weighted color and scalar energy. Edible skin contributes once
 using a smooth union of contour distances. The halo response divides
 the combined color by 1 + k times total energy, with k = 1.38 for linear
 scRGB and k = 1.65 for encoded SDR. This bounds the result even when a
-large number of apples overlap. The live snake and pause preview use
+large number of apples overlap. The live snake uses
 a smooth union with a blend width that tapers at the outer boundary.
 Colors of neighboring coils blend by squared distance falloff.
 
@@ -276,8 +276,8 @@ moving colors. Snake glow scales both the reflected light and the
 contour halo. The halo retains its level-dependent width and brightness.
 
 The game saves `Display/ScenePercent` in
-`%LOCALAPPDATA%\PureGpuSnakeResLang\settings.ini`. Existing glow, prism
-speed and preview level settings are still read. Restoring slider defaults
+`%LOCALAPPDATA%\PureGpuSnakeResLang\settings.ini`. Existing glow and prism
+speed settings are still read. Restoring slider defaults
 leaves those settings unchanged. The game converts older `Brightness` values to relative
 scene percentages and ignores legacy rim settings.
 
@@ -295,8 +295,9 @@ moving right, tap Up then Left to turn up on the next step and left on
 the following step. Repeated and opposite directions are ignored relative
 to the last queued turn. Releasing all keys keeps the snake moving forward.
 With safety on, each valid press takes one immediate step, even when
-tapping the same direction faster than the selected speed. Holding a key
-continues at the selected speed after the last press. Releasing all directions stops movement,
+tapping the same direction faster than the selected speed. The first repeat waits
+for at least 150 ms, or one movement interval at slower speeds.
+Further repeats follow the selected speed. Releasing all directions stops movement,
 including the tree and skin clocks. Safety checks walls, the live body,
 solid skin and the tree before committing a move. A blocked direction
 sounds once until released or changed. A blocked move consumes no history,
@@ -337,7 +338,7 @@ Loading clears held input and transient effects and preserves the saved
 safety setting. Active and paused games open with the pause panel visible.
 Ready and finished rounds keep their respective prompts. Use Restart game in the pause menu to reset a round.
 
-Backspace restores the previous board, score, growth, shell timers, tree
+Backspace, E or Q restores the previous board, score, growth, shell timers, tree
 and random seed. The best score and current safety setting survive undo.
 The pause panel undo count starts at zero and grows with each successful move up to
 1,000. Moving after undo starts a new branch. Reset and retry clear the
@@ -372,11 +373,7 @@ iridescent bands travel over the red base with a subtle halo. From level
 head, a forehead jewel and matching colors on the level label and popup.
 The spectrum repeats every 14 cells along the body, including bends.
 
-The pause panel uses the live head, body and tail sprites to preview a
-ten-segment snake at the selected level. The preview has its own animation
-clock and uses the same speed, brightness and radius calculations as the
-live snake. The settings file remembers `Display/PreviewLevel` independently
-of game progress and undo history. At the default slider settings,
+At the default slider settings,
 level 10 takes five seconds per color cycle and has 10% of the original
 halo brightness and outward radius. Each level starting at 11 adds 10%
 of the level 10 values to speed, brightness and base halo width. From
@@ -437,12 +434,16 @@ and restore one apple while preserving the session best.
 
 ## Music and sound effects
 
-An original 32-second chiptune loops at 120 BPM. Its 16-bar arrangement combines
-a bright melody, arpeggiated chords, bass, kick, snare and quiet hi-hats, with
-a variation in the second half. It starts when the game opens and continues
-across the ready screen, play, pause, reset and retry. Game speed does not
-change the music tempo. Note envelopes and zero-valued loop endpoints avoid
-clicks at the loop boundary.
+Twenty-four original 16-bar chiptunes follow the snake's level. Levels 1 through
+5 each have a theme. From level 6 onward, a new theme is selected for every
+five-level band through level 100. The later themes are arranged variations
+with new transpositions, tempo and rhythmic emphasis, so the progression stays
+recognizable while providing substantial variety. During a level change, the
+old loop fades out while the new loop fades in over 400 ms. Loading a save,
+undoing a shed and restarting a run select the theme for the resulting level.
+Pausing and changing game speed leave the music
+alone. Note envelopes and zero-valued loop endpoints avoid clicks at loop
+boundaries.
 
 Seventeen short retro effects cover start/retry, quiet movement ticks, executed
 turns, eating apples, the extra-apple bonus, shedding, the first rotten
@@ -489,7 +490,7 @@ The CPU polls completed copies and drains a slot before reusing it. Repeated eve
 their latest emitting position, ordered by submission fence value. The
 standalone benchmark leaves this event readback disabled.
 
-The smoke test checks all seventeen effect waveforms, all sixteen music bars,
+The smoke test checks all seventeen effect waveforms, all eighty music bars, level changes,
 peak levels and loop endpoints. A short music excerpt tests repeated XAudio2
 loop playback, independent channel gains and mute/resume while the mastering
 voice stays fixed at zero volume. Runs under `run_silent.py` also force
@@ -554,7 +555,7 @@ windowProc -> play -> Frame (28 x 32 bits) -> root constants at b0
 1. **Input.** [src/main.cpp](src/main.cpp) sends a direction, action bits,
    elapsed milliseconds, a seed, a visual clock, fullscreen dimensions,
    VSync, scene brightness, apple glow radius and brightness offsets, capture status, FPS, mute status,
-   effect volume, music volume, speed, hover, save status, the held direction, language, pause preview, prism speed, snake glow, preview level and separate game and preview phases. The GPU submission
+   effect volume, music volume, speed, hover, save status, the held direction, language, pause view, prism speed, snake glow and prism phase. The GPU submission
    code fills in the active HDR status.
    The shader accumulates
    time between frames.
@@ -651,7 +652,7 @@ python labs/pure_gpu_snake_res_lang_joy/tools/screenshots.py
 
 [src/smoke.cpp](src/smoke.cpp) checks animation, event timing and scene exposure and apple halo size in SDR and, when
 available, HDR. It verifies the HDR PNG encoder with known FP16 samples.
-The display test exercises slider callbacks in windowed and fullscreen modes
+[src/smoke_window.cpp](src/smoke_window.cpp) exercises slider callbacks in windowed and fullscreen modes
 and verifies old and new settings using a temporary file.
 With HDR enabled, `--capture` writes the initial GPU readback to
 `hdr-ready.png` and a timestamped JXR file.

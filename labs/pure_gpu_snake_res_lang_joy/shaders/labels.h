@@ -38,13 +38,13 @@ LABEL(25, HDR, "HDR", "HDR")
 LABEL(26, ON, "On", "开")
 LABEL(27, OFF, "Off", "关")
 LABEL(28, NA, "N/A", "不可用")
-LABEL(29, PROMPT, "Esc or move to start", "按 Esc 或移动键开始")
+LABEL(29, PROMPT, "Press Space to start", "按 空格 开始")
 LABEL(30, PAUSED, "Paused", "已暂停")
 LABEL(31, LOST, "Game over", "游戏结束")
 LABEL(32, WON, "You win", "胜利")
-LABEL(33, CONTINUE, "Press Esc to resume", "按 Esc 继续")
-LABEL(34, AGAIN, "Press Esc to retry", "按 Esc 重试")
-LABEL(35, UNDO_COUNT, "Count", "\u6b21\u6570")
+LABEL(33, SPACE, "Space", "空格")
+LABEL(34, AGAIN, "Press Space to retry", "按 空格 重试")
+LABEL(35, UNDO_COUNT, "Remaining", "\u5269\u4f59\u6b21\u6570")
 LABEL(36, BACKSPACE, "Backspace", "Backspace")
 LABEL(37, ESC, "Esc", "Esc")
 LABEL(38, LEVEL, "Level", "等级")
@@ -62,6 +62,7 @@ LABEL(49, RESET_NOTE, "This clears your progress and undo history.", "\u672c\u5c
 LABEL(50, DEFAULTS_QUESTION, "Restore defaults?", "\u786e\u5b9a\u6062\u590d\u9ed8\u8ba4\u503c\uff1f")
 LABEL(51, DEFAULTS_NOTE, "Only brightness, speed and volumes reset.", "\u4ec5\u6062\u590d\u753b\u9762\u4eae\u5ea6\u3001\u79fb\u52a8\u901f\u5ea6\u3001\u97f3\u6548\u548c\u97f3\u4e50\u97f3\u91cf\u3002")
 LABEL(52, RESTORE, "Restore", "\u6062\u590d")
+LABEL(53, SPACE_KEY, "Space", "Space")
 #undef LABEL
 #ifdef __cplusplus
 };
@@ -70,7 +71,7 @@ LABEL(52, RESTORE, "Restore", "\u6062\u590d")
 static const unsigned int GLYPH_SCALE = 4, TILE_UNITS = 40;
 static const unsigned int TILE_PX = TILE_UNITS * GLYPH_SCALE, ATLAS_COLS = 16;
 static const unsigned int ATLAS_WIDTH = TILE_PX * ATLAS_COLS, LOOKUP_Y = TILE_PX * 16;
-static const unsigned int ATLAS_HEIGHT = LOOKUP_Y + 108, ASCII_ROW = ATLAS_HEIGHT - 1;
+static const unsigned int ATLAS_HEIGHT = LOOKUP_Y + 110, ASCII_ROW = ATLAS_HEIGHT - 1;
 #ifdef __cplusplus
 } // namespace snake
 #endif

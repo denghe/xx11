@@ -264,6 +264,12 @@ static void smokeFooter(HWND window) {
     input.actions &= ~ACTION_UNDO;
     Frame fast{50, NONE};
     fast.speedOffset = 200;
+    if (undoDue(fast) || undoDue(fast)) throw std::runtime_error("Mouse undo repeated too early");
+    fast.deltaMs = 49;
+    if (undoDue(fast)) throw std::runtime_error("Mouse undo repeated before 150 ms");
+    fast.deltaMs = 1;
+    if (!undoDue(fast)) throw std::runtime_error("Mouse undo missed the first repeat");
+    fast.deltaMs = 50;
     if (!undoDue(fast)) throw std::runtime_error("Held undo button failed at 3x");
     mouse(WM_LBUTTONUP, 310, 345);
     if (pauseView() != PAUSE_NORMAL || undoDue(fast)) throw std::runtime_error("Undo continued after releasing outside the button");
@@ -289,9 +295,11 @@ static void smokeFooter(HWND window) {
     input.actions &= ~ACTION_SPACE;
     windowProc(window, WM_KEYDOWN, 'C', 0);
     if (input.actions || input.padHints) throw std::runtime_error("C shortcut still active");
-    mouse(WM_LBUTTONDOWN, 755, 208);
-    if (!confirmPending || input.actions) throw std::runtime_error("Enter prompt click failed");
-    confirmPending = false;
+    for (int x : {645, 720, 780}) {
+        mouse(WM_LBUTTONDOWN, x, 208);
+        if (!confirmPending || input.actions) throw std::runtime_error("Confirm prompt click failed");
+        confirmPending = false;
+    }
     mouse(WM_LBUTTONDOWN, 899, 208);
     mouse(WM_LBUTTONUP, 899, 208);
     if (!(input.actions & ACTION_SPACE)) throw std::runtime_error("Resume prompt click failed");
@@ -321,52 +329,68 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     // Exercise the actual callback without sending input to the desktop.
     Snapshot escape;
     gpu.submit({0, NONE, ACTION_INIT}, &escape);
-    auto checkEscape = [&](uint expected) {
-        windowProc(window, WM_KEYDOWN, VK_ESCAPE, 0);
+    auto checkKey = [&](WPARAM key, uint expected) {
+        windowProc(window, WM_KEYDOWN, key, 0);
         Frame frame = input;
         input.actions = 0;
-        windowProc(window, WM_KEYDOWN, VK_ESCAPE, 1LL << 30);
-        windowProc(window, WM_KEYUP, VK_ESCAPE, 0);
+        windowProc(window, WM_KEYDOWN, key, 1LL << 30);
+        windowProc(window, WM_KEYUP, key, 0);
         MSG message{};
-        if (frame.actions != ACTION_SPACE || input.actions ||
+        if (frame.actions != (key == VK_SPACE ? ACTION_START : ACTION_ESCAPE) || input.actions ||
             PeekMessageW(&message, nullptr, WM_QUIT, WM_QUIT, PM_NOREMOVE))
-            throw std::runtime_error("Esc binding, key repeat or quit handling failed");
+            throw std::runtime_error("Keyboard binding, key repeat or quit handling failed");
         gpu.submit(frame, &escape);
-        if (escape.state.header.mode != expected) throw std::runtime_error("Esc transition failed");
+        if (escape.state.header.mode != expected) throw std::runtime_error("Keyboard transition failed");
     };
-    windowProc(window, WM_KEYDOWN, VK_SPACE, 0);
-    windowProc(window, WM_KEYUP, VK_SPACE, 0);
-    if (input.actions) throw std::runtime_error("Space binding still active");
-    checkEscape(PLAYING);
-    checkEscape(PAUSED);
+    checkKey(VK_ESCAPE, READY);
+    checkKey(VK_SPACE, PLAYING);
+    checkKey(VK_SPACE, PLAYING);
+    checkKey(VK_ESCAPE, PAUSED);
     panelOpen = true;
-    checkEscape(PLAYING);
+    checkKey(VK_ESCAPE, PLAYING);
     panelOpen = false;
-    escape.state.header.mode = LOST;
-    gpu.restoreState(escape.state);
-    checkEscape(PLAYING);
+    for (uint result : {LOST, WON}) {
+        escape.state.header.mode = result;
+        gpu.restoreState(escape.state);
+        checkKey(VK_ESCAPE, result);
+        checkKey(VK_SPACE, PLAYING);
+        if (escape.state.header.soundEvents != SOUND_START)
+            throw std::runtime_error("Space did not restart the round");
+    }
     if (KeyHit(380, 754, false) || KeyHit(480, 754, false) != PRIMARY_HIT || KeyHit(716, 754, false) != SHOT_HIT)
         throw std::runtime_error("Unexpected footer action after Esc remap");
-    std::puts("Esc passed (start, pause, resume, retry, no quit, Space inactive outside pause).");
+    std::puts("Space start and retry after loss or win, Esc pause and resume passed.");
     windowProc(window, WM_KEYDOWN, 'G', 0);
     if (input.actions || input.direction != NONE) throw std::runtime_error("Unexpected G binding");
-    for (int percent : {10, 77, 100, 300}) {
-        windowProc(window, WM_KEYDOWN, VK_BACK, 0);
-        if (pauseView() != PAUSE_REWIND || !undoDue(input)) throw std::runtime_error("Backspace did not undo immediately");
-        input.actions = 0;
-        Frame held{17, NONE};
-        held.speedOffset = percent - 100;
-        uint repeats = 0;
-        for (uint ms = 17; ms <= 3400; ms += 17) {
-            windowProc(window, WM_KEYDOWN, VK_BACK, 1LL << 30);
-            if (input.actions || (repeats += undoDue(held)) != ms * percent / MOVE_PERIOD_UNITS)
-                throw std::runtime_error("Backspace repeat diverged from the movement clock");
+    for (WPARAM key : {VK_BACK, int('E'), int('Q')}) {
+        for (int percent : {10, 77, 100, 300}) {
+            windowProc(window, WM_KEYDOWN, key, 0);
+            if (pauseView() != PAUSE_REWIND || !undoDue(input)) throw std::runtime_error("Undo key did not undo immediately");
+            input.actions = 0;
+            Frame held{17, NONE};
+            held.speedOffset = percent - 100;
+            uint repeats = 0;
+            for (uint ms = 17; ms <= 3400; ms += 17) {
+                windowProc(window, WM_KEYDOWN, key, 1LL << 30);
+                const uint initialMs = std::min(ms, 153u); // Nine 17 ms frames cross the 150 ms threshold.
+                const uint units = initialMs * std::min(percent, 100) + (ms - initialMs) * percent;
+                if (input.actions || (repeats += undoDue(held)) != units / MOVE_PERIOD_UNITS)
+                    throw std::runtime_error("Undo key repeat diverged from the movement clock");
+            }
+            windowProc(window, WM_KEYUP, key, 0);
+            held.speedOffset = 200;
+            held.deltaMs = 50;
+            if (pauseView() != PAUSE_NORMAL || undoDue(held)) throw std::runtime_error("Undo key release failed");
         }
-        windowProc(window, WM_KEYUP, VK_BACK, 0);
-        held.speedOffset = 200;
-        held.deltaMs = 50;
-        if (pauseView() != PAUSE_NORMAL || undoDue(held)) throw std::runtime_error("Backspace release failed");
     }
+    windowProc(window, WM_KEYDOWN, 'Q', 0);
+    windowProc(window, WM_KEYDOWN, 'E', 0);
+    windowProc(window, WM_KEYUP, 'Q', 0);
+    if (!undoHeld()) throw std::runtime_error("Releasing Q cancelled held E");
+    windowProc(window, WM_KEYUP, 'E', 0);
+    if (undoHeld()) throw std::runtime_error("Undo keys stuck after release");
+    input.actions = 0;
+    std::puts("Backspace, E and Q passed (tap, hold, repeat speed, overlapping releases).");
     windowProc(window, WM_KEYDOWN, 'D', 0);
     windowProc(window, WM_KEYDOWN, VK_UP, 0);
     windowProc(window, WM_KEYUP, VK_UP, 0);
@@ -603,9 +627,9 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     if (!undoDue(gameFrame(window, {.undo = true, .undoHeld = true})) || pauseView() != PAUSE_REWIND)
         throw std::runtime_error("Gamepad undo failed");
     Frame repeat = gameFrame(window, {.undoHeld = true});
-    repeat.speedOffset = 0;
+    repeat.speedOffset = 200;
     repeat.deltaMs = 50;
-    if (undoDue(repeat) || undoDue(repeat) || !undoDue(repeat) ||
+    if (undoDue(repeat) || undoDue(repeat) || !undoDue(repeat) || !undoDue(repeat) ||
         undoDue(gameFrame(window, {})) || pauseView() == PAUSE_REWIND)
         throw std::runtime_error("Gamepad undo repeat or release failed");
     std::puts("Gamepad frame controls passed (GPU turn, release, pause, resume, undo clock).");
@@ -703,11 +727,11 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     WritePrivateProfileStringW(L"Audio", L"MusicPercent", L"101", temp);
     WritePrivateProfileStringW(L"Display", L"PrismSpeedPercent", L"401", temp);
     WritePrivateProfileStringW(L"Display", L"SnakeGlowPercent", L"-1", temp);
-    WritePrivateProfileStringW(L"Display", L"PreviewLevel", L"101", temp);
+
     WritePrivateProfileStringW(L"Display", L"AppleGlowBrightnessPercent", L"201", temp);
     Frame invalid{};
     loadPlaySettings(invalid);
-    if (invalid.volumeOffset || invalid.speedOffset || invalid.musicOffset || invalid.flowOffset != 100 || invalid.auraOffset || invalid.previewOffset != 90 ||
+    if (invalid.volumeOffset || invalid.speedOffset || invalid.musicOffset || invalid.flowOffset != 100 || invalid.auraOffset ||
         invalid.glowPowerOffset != -83)
         throw std::runtime_error("Invalid volume or speed setting was accepted");
     if (!DeleteFileW(temp)) throw std::runtime_error("Cannot clear invalid settings fixture");

@@ -141,7 +141,7 @@ void buildAtlas(BYTE* pixels, unsigned pitch) {
         }
     }
     // Dynamic text shares glyphs with the localized labels.
-    for (auto ch : std::wstring_view(L" AWSDCMPRFVHBXYx0123456789+./%"))
+    for (auto ch : std::wstring_view(L" AWSDEQCMPRFVHBXYx0123456789+./%"))
         atlas[ASCII_ROW * ATLAS_WIDTH + ch] = slot(ch);
     for (unsigned y = 0; y < ATLAS_HEIGHT; ++y)
         std::copy_n(atlas.data() + y * ATLAS_WIDTH, ATLAS_WIDTH, pixels + y * pitch);

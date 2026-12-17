@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <cstdio>
 #include <utility>
 
 namespace snake {
@@ -83,11 +84,20 @@ class Progress {
     bool failed = false;
     bool writable = false;
 
+    bool fail(const char* operation, int code) {
+        std::fprintf(stderr, "Progress %s failed: %s (%d), path=%s\n", operation, mdb_strerror(code), code, path.string().c_str());
+        failed = true;
+        return false;
+    }
+
     Transaction begin(unsigned flags, MDB_dbi& db) {
         MDB_txn* raw = nullptr;
-        if (!env || mdb_txn_begin(env.get(), nullptr, flags, &raw)) return {nullptr, mdb_txn_abort};
+        if (!env) return {nullptr, mdb_txn_abort};
+        const int beginError = mdb_txn_begin(env.get(), nullptr, flags, &raw);
+        if (beginError) { fail("transaction", beginError); return {nullptr, mdb_txn_abort}; }
         Transaction txn(raw, mdb_txn_abort);
-        if (mdb_dbi_open(raw, nullptr, 0, &db)) txn.reset();
+        const int dbError = mdb_dbi_open(raw, nullptr, 0, &db);
+        if (dbError) { fail("database", dbError); txn.reset(); }
         return txn;
     }
 
@@ -124,7 +134,8 @@ class Progress {
         MDB_dbi db{};
         auto txn = begin(0, db);
         // A second running game must not overwrite a newer branch.
-        if (!txn || mdb_txn_id(txn.get()) != revision + 1) return false;
+        if (!txn) return false;
+        if (mdb_txn_id(txn.get()) != revision + 1) return fail("revision", MDB_BAD_TXN);
         auto put = [&](uint slot, ProgressRecord& record) {
             record.checksum = record.digest();
             MDB_val key{sizeof(slot), &slot}, data{sizeof(record), &record};
@@ -171,14 +182,17 @@ public:
         current = {};
         if (path.empty()) return false;
         std::error_code ec;
+        if (std::filesystem::is_directory(path, ec)) path /= "data.mdb";
         std::filesystem::create_directories(path.parent_path(), ec);
         if (ec) return false;
         MDB_env* raw = nullptr;
         if (mdb_env_create(&raw)) return false;
         env.reset(raw);
         const auto name = path.u8string();
-        if (mdb_env_set_mapsize(raw, 32u << 20) ||
-            mdb_env_open(raw, reinterpret_cast<const char*>(name.c_str()), MDB_NOSUBDIR, 0600)) return false;
+        const int mapError = mdb_env_set_mapsize(raw, 32u << 20);
+        if (mapError) return fail("set map size", mapError);
+        const int openError = mdb_env_open(raw, reinterpret_cast<const char*>(name.c_str()), MDB_NOSUBDIR, 0600);
+        if (openError) return fail("open", openError);
 
         MDB_dbi db{};
         auto txn = begin(MDB_RDONLY, db);

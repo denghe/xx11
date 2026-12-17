@@ -155,12 +155,18 @@ namespace xx {
         std::unique_ptr<Impl> impl;
     };
 
-    // Structured buffers at t0..t1 and u0..u1, optional b0.
+    // Structured buffers at t0..t1 and u0..u3, optional b0.
     struct DX12Compute {
         void Init(std::string_view source);
         void Dispatch(UINT x, UINT y, std::initializer_list<DX12Buffer> srvs,
             std::initializer_list<DX12Buffer> uavs, void const* constants = nullptr, UINT bytes = 0);
+        // Dispatch using a GPU-written D3D12_DISPATCH_ARGUMENTS buffer.
+        void DispatchIndirect(DX12Buffer const& arguments,
+            std::initializer_list<DX12Buffer> srvs, std::initializer_list<DX12Buffer> uavs,
+            void const* constants = nullptr, UINT bytes = 0);
     private:
+        void BindCompute(std::initializer_list<DX12Buffer> srvs, std::initializer_list<DX12Buffer> uavs,
+            void const* constants, UINT bytes);
         Microsoft::WRL::ComPtr<ID3D12PipelineState> pso;
     };
 

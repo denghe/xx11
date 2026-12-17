@@ -18,7 +18,8 @@ public:
     void setMuted(bool muted);
     void setVolume(std::uint32_t percent);
     void setMusicVolume(std::uint32_t percent);
-    void startMusic();
+    void setMusicLevel(std::uint32_t level);
+    void updateMusicFade(std::uint32_t deltaMs);
 
 private:
     struct Impl;

@@ -1,7 +1,6 @@
 #include "pch.h"
 #include "gpu.h"
 
-
 // A hidden swap chain exercises the same submit path as the resource build.
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!snake::verifyTestDesktop()) return 1;

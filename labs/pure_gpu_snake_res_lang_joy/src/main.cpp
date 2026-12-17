@@ -128,7 +128,7 @@ void loadPlaySettings(Frame& frame) {
     };
     frame.flowOffset = visual(L"PrismSpeedPercent", 0, FLOW_MAX, DEFAULT_FLOW) - 100;
     frame.auraOffset = visual(L"SnakeGlowPercent", 0, EFFECT_MAX, 100) - 100;
-    frame.previewOffset = visual(L"PreviewLevel", PREVIEW_MIN, PREVIEW_MAX, 100) - PREVIEW_MIN;
+
     frame.glowPowerOffset = visual(L"AppleGlowBrightnessPercent", GLOW_MIN, GLOW_MAX, DEFAULT_GLOW_POWER) - 100;
     frame.soundOff = !settingsPath.empty() && GetPrivateProfileIntW(L"Audio", L"Muted", 0, settingsPath.c_str()) == 1;
 }
@@ -221,12 +221,16 @@ static constexpr WPARAM footerKeys[FOOTER_COUNT] = {
     'A', 'W', 'S', 'D', 0, VK_BACK, 0, 'P', VK_ESCAPE, 0, 0, 0, 0
 };
 uint mouseDirection = 0;
-static bool backspaceHeld = false, padUndoHeld = false;
+static uint heldUndoKeys = 0;
+static uint undoKeyMask(WPARAM key) {
+    return key == VK_BACK ? 1u : key == 'E' ? 2u : key == 'Q' ? 4u : 0u;
+}
 bool mouseUndoHeld = false;
+static bool padUndoHeld = false;
 static bool devicesChanged = false, resetPads = false;
 
 bool undoHeld() {
-    return backspaceHeld || mouseUndoHeld || padUndoHeld;
+    return heldUndoKeys || mouseUndoHeld || padUndoHeld;
 }
 
 // These views affect rendering only. The simulation remains paused.
@@ -239,13 +243,16 @@ uint pauseView() {
 // Use the movement clock instead of the operating system's keyboard repeat rate.
 bool undoDue(const Frame& frame) {
     static uint elapsed = 0;
+    static bool firstRepeat = false;
     if (frame.actions & ACTION_UNDO) {
         elapsed = 0;
+        firstRepeat = true;
         return true;
     }
     if (!undoHeld()) return false;
-    elapsed += MovementUnits(frame.deltaMs, frame.speedOffset);
+    elapsed += MovementUnits(frame.deltaMs, frame.speedOffset, firstRepeat);
     if (elapsed < MOVE_PERIOD_UNITS) return false;
+    firstRepeat = false;
     elapsed -= MOVE_PERIOD_UNITS;
     return true;
 }
@@ -262,7 +269,8 @@ static void setDialog(HWND window, uint action) {
     heldCount = input.heldDirection = input.hover = mouseDirection = 0;
     input.direction = NONE;
     input.actions &= ACTION_CHECK_DISPLAY | ACTION_BLUR;
-    backspaceHeld = mouseUndoHeld = padUndoHeld = false;
+    heldUndoKeys = 0;
+    mouseUndoHeld = padUndoHeld = false;
 }
 
 static void resolveDialog(HWND window, uint choice) {
@@ -285,7 +293,7 @@ static uint controlAt(HWND window, LPARAM position) {
     if (dialogChoice) return DialogHit(x, y);
     if (panelOpen) {
         if (y < int(BOARD_Y) || y >= int(FOOTER_Y) || pauseView() == PAUSE_REWIND) return 0;
-        if (uint hit = PauseHeaderHit(x, y)) return hit;
+        if (uint hit = PauseHeaderHit(x, y, input.padHints)) return hit;
     }
     return y < int(BOARD_Y) ? FlagHit(x, y) : KeyHit(x, y, panelOpen);
 }
@@ -296,8 +304,8 @@ static void activate(WPARAM key) {
         return;
     }
     switch (key) {
-    case VK_BACK: input.actions |= ACTION_UNDO; break;
-    case VK_ESCAPE: input.actions |= ACTION_SPACE; break;
+    case VK_ESCAPE: input.actions |= ACTION_ESCAPE; break;
+    case VK_SPACE: input.actions |= ACTION_START; break;
     case 'P': captureRequested = true; break;
     }
 }
@@ -308,6 +316,8 @@ static bool requiresConfirmation(uint hit) {
 
 void activateItem(HWND hwnd, uint hit) {
     switch (hit) {
+    case UNDO_HIT: input.actions |= ACTION_UNDO; break;
+    case PRIMARY_HIT: input.actions |= ACTION_SPACE; break;
     case 5: input.actions ^= ACTION_SAFETY; break;
     case 7: toggleSound(); break;
     case DEFAULTS_HIT:
@@ -336,13 +346,17 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags) {
             else if (key == VK_RIGHT || key == 'D' || key == VK_DOWN || key == 'S') dialogChoice = ACCEPT_HIT;
             return 0;
         }
-        if (key == VK_BACK) backspaceHeld = true;
+        if (uint mask = undoKeyMask(key)) {
+            heldUndoKeys |= mask;
+            input.actions |= ACTION_UNDO;
+            return 0;
+        }
         if (panelOpen && (key == VK_RETURN || key == VK_SPACE)) confirmPending = true;
         else if (panelOpen && key == VK_TAB) tabPending = !tabPending;
         else activate(key);
         return 0;
     case WM_KEYUP:
-        if (key == VK_BACK) backspaceHeld = false;
+        heldUndoKeys &= ~undoKeyMask(key);
         updateDirection(key, false);
         return 0;
     case WM_LBUTTONDOWN:
@@ -423,7 +437,8 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags) {
         padUndoHeld = false;
         previewPending = false;
         finishDrag(hwnd);
-        backspaceHeld = mouseUndoHeld = false;
+        heldUndoKeys = 0;
+        mouseUndoHeld = false;
         input.actions &= ~ACTION_UNDO;
         mouseDirection = input.hover = 0;
         heldCount = 0;
@@ -591,8 +606,18 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, int show) {
     const auto start = steady_clock::now();
     const auto seed = static_cast<uint>(start.time_since_epoch().count());
     wchar_t local[MAX_PATH]{};
-    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, local)))
+    if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, local)) && local[0]) {
         settingsPath = std::filesystem::path(local) / "PureGpuSnakeResLang" / "settings.ini";
+    } else {
+        DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
+        if (!length) length = GetEnvironmentVariableW(L"USERPROFILE", local, MAX_PATH);
+        if (length) settingsPath = std::filesystem::path(local) / "PureGpuSnakeResLang" / "settings.ini";
+    }
+    if (settingsPath.empty()) {
+        wchar_t module[MAX_PATH]{};
+        const DWORD length = GetModuleFileNameW(nullptr, module, MAX_PATH);
+        if (length) settingsPath = std::filesystem::path(module).parent_path() / "PureGpuSnakeResLang" / "settings.ini";
+    }
     input.language = loadLanguage(GetUserDefaultUILanguage());
     loadDisplaySettings(input);
     loadPlaySettings(input);
@@ -600,7 +625,6 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, int show) {
     audio.setMuted(input.soundOff != 0);
     audio.setVolume(100 + input.volumeOffset);
     audio.setMusicVolume(DEFAULT_MUSIC_VOLUME + input.musicOffset);
-    audio.startMusic();
     gpu.enableSoundEvents();
     Progress progress(settingsPath.empty() ? std::filesystem::path{} : settingsPath.parent_path() / "progress.mdb");
     TurnBuffer turns;
@@ -631,6 +655,7 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, int show) {
         gpu.restoreState(progress.state());
         initial.actions = ACTION_CHECK_DISPLAY;
     } else initial.actions = ACTION_INIT;
+    audio.setMusicLevel(SnakeLevel(progress.state().header.shedCount));
     initial.saveError = input.saveError = progress.error();
     initial.seed = seed;
     gpu.submit(initial);
@@ -670,8 +695,6 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, int show) {
         input.deltaMs = std::min(input.timeMs - previous, MAX_FRAME_MS);
         const uint level = SnakeLevel(progress.state().header.shedCount);
         input.flowPhase = AdvanceFlow(input.flowPhase, input.deltaMs, input.flowOffset, level);
-        input.previewPhase = AdvanceFlow(input.previewPhase, input.deltaMs, input.flowOffset,
-                                         PreviewLevel(input.previewOffset));
         previous = input.timeMs;
         Frame frame = gameFrame(window, pad);
         if (steady_clock::now() >= hideStatus || captureRequested) frame.captureStatus = input.captureStatus = 0;
@@ -700,7 +723,9 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, int show) {
         if (takeVolumePreview(input.timeMs)) audio.play(SOUND_APPLE);
         audio.play(gpu.takeSoundEvents());
         // Resolve mode changes before routing the next controller event.
-        saveProgress((frame.actions & (ACTION_SPACE | ACTION_RESET | ACTION_BLUR)) != 0);
+        saveProgress((frame.actions & (ACTION_SPACE | ACTION_ESCAPE | ACTION_START | ACTION_RESET | ACTION_BLUR)) != 0);
+        audio.setMusicLevel(SnakeLevel(progress.state().header.shedCount));
+        audio.updateMusicFade(input.deltaMs);
         rate.presented(steady_clock::now());
 
         if (request && !capture.valid()) {

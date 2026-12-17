@@ -97,6 +97,7 @@ namespace {
         UINT viewStep{}, samplerStep{};
         ComPtr<ID3D12DescriptorHeap> rtv, dsv;
         ComPtr<ID3D12RootSignature> computeRoot;
+        ComPtr<ID3D12CommandSignature> dispatchSignature;
         ComPtr<IDXGISwapChain1> swapChain;
         ComPtr<IDXGISwapChain3> swapChain3;
         DX12Texture output[frameCount], scene, target, depth;
@@ -993,11 +994,11 @@ void DX12Pipeline::DrawIndexed(UINT count, UINT instances, UINT start) {
 
 void DX12Compute::Init(std::string_view source) {
     if (!dx->computeRoot) {
-        std::vector<D3D12_ROOT_PARAMETER> params(5);
+        std::vector<D3D12_ROOT_PARAMETER> params(7);
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
-        for (UINT i = 0; i < 4; ++i) {
+        for (UINT i = 0; i < 6; ++i) {
             params[i + 1].ParameterType = i < 2 ? D3D12_ROOT_PARAMETER_TYPE_SRV : D3D12_ROOT_PARAMETER_TYPE_UAV;
-            params[i + 1].Descriptor.ShaderRegister = i % 2;
+            params[i + 1].Descriptor.ShaderRegister = i < 2 ? i : i - 2;
         }
         dx->computeRoot = RootSignature(params, false);
     }
@@ -1010,7 +1011,31 @@ void DX12Compute::Init(std::string_view source) {
 
 void DX12Compute::Dispatch(UINT x, UINT y, std::initializer_list<DX12Buffer> srvs,
     std::initializer_list<DX12Buffer> uavs, void const* constants, UINT bytes) {
-    if (!pso || srvs.size() > 2 || uavs.size() > 2) XX_THROW("Invalid compute pipeline bindings");
+    BindCompute(srvs, uavs, constants, bytes);
+    Commands()->Dispatch(x, y, 1);
+}
+
+void DX12Compute::DispatchIndirect(DX12Buffer const& arguments,
+    std::initializer_list<DX12Buffer> srvs, std::initializer_list<DX12Buffer> uavs,
+    void const* constants, UINT bytes) {
+    CheckBuffer(arguments, sizeof(D3D12_DISPATCH_ARGUMENTS), 0);
+    BindCompute(srvs, uavs, constants, bytes);
+    if (!dx->dispatchSignature) {
+        D3D12_COMMAND_SIGNATURE_DESC desc{};
+        D3D12_INDIRECT_ARGUMENT_DESC arg{};
+        arg.Type = D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH;
+        desc.ByteStride = sizeof(D3D12_DISPATCH_ARGUMENTS);
+        desc.NumArgumentDescs = 1;
+        desc.pArgumentDescs = &arg;
+        CheckDX(dx->device->CreateCommandSignature(&desc, nullptr, IID_PPV_ARGS(&dx->dispatchSignature)), "CreateCommandSignature");
+    }
+    auto object = UseResource(*arguments.resource, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+    Commands()->ExecuteIndirect(dx->dispatchSignature.Get(), 1, object, 0, nullptr, 0);
+}
+
+void DX12Compute::BindCompute(std::initializer_list<DX12Buffer> srvs,
+    std::initializer_list<DX12Buffer> uavs, void const* constants, UINT bytes) {
+    if (!pso || srvs.size() > 2 || uavs.size() > 4) XX_THROW("Invalid compute pipeline bindings");
     auto list = Commands();
     dx->slot->keep.emplace_back(pso.Get());
     list->SetPipelineState(pso.Get());
@@ -1029,7 +1054,6 @@ void DX12Compute::Dispatch(UINT x, UINT y, std::initializer_list<DX12Buffer> srv
         auto object = UseResource(*uav.resource, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         list->SetComputeRootUnorderedAccessView(index++, object->GetGPUVirtualAddress());
     }
-    list->Dispatch(x, y, 1);
 }
 
 void DX12Timestamps::Init(UINT n) {

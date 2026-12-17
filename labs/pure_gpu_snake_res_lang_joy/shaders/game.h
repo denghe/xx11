@@ -59,8 +59,6 @@ static const int MENU_TOP = 279, MENU_STEP = 66;
 static const int SCENE_Y = MENU_TOP + 2 * MENU_STEP + 11, SPEED_Y = SCENE_Y + MENU_STEP;
 static const int VOLUME_Y = SPEED_Y + MENU_STEP, MUSIC_Y = VOLUME_Y + MENU_STEP;
 static const int EFFECT_MAX = 200;
-static const int PREVIEW_MIN = 10, PREVIEW_MAX = 100;
-inline uint PreviewLevel(int offset) { return uint(PREVIEW_MIN + offset); }
 // A tenth of baseline speed is one step, including fractional slider settings.
 static const uint FLOW_PERIOD = 10000 * 1000;
 inline uint PrismSteps(uint level) { return level > 10 ? level : 10; }
@@ -69,7 +67,9 @@ inline uint AdvanceFlow(uint phase, uint ms, int offset, uint level) {
 }
 static const int VOLUME_MIN = 0, VOLUME_MAX = 100, SPEED_MIN = 10, SPEED_MAX = 300;
 static const uint MOVE_PERIOD_UNITS = MOVE_PERIOD_MS * 100;
-inline uint MovementUnits(uint deltaMs, int speedOffset) {
+// Manual movement and rewind both allow at least one normal interval for release.
+inline uint MovementUnits(uint deltaMs, int speedOffset, bool firstRepeat) {
+    if (firstRepeat && speedOffset > 0) speedOffset = 0;
     int percent = 100 + speedOffset;
     percent = percent < SPEED_MIN ? SPEED_MIN : percent > SPEED_MAX ? SPEED_MAX : percent;
     return (deltaMs < MAX_FRAME_MS ? deltaMs : MAX_FRAME_MS) * uint(percent);
@@ -104,10 +104,12 @@ static const int BRIGHTNESS_MIN = 10, BRIGHTNESS_MAX = 1000;
 // HDR calibration for the adjustable scene and fixed snake rim.
 static const int BASE_SCENE_PERCENT = 219, BASE_RIM_PERCENT = 20;
 static const uint READY = 0, PLAYING = 1, PAUSED = 2, LOST = 3, WON = 4;
+inline bool UsesSpaceKey(uint mode) { return mode == READY || mode == LOST || mode == WON; }
 static const uint TURN_CAPACITY = 14, TURN_COUNT_MASK = 15;
 static const uint RIGHT = 0, DOWN = 1, LEFT = 2, UP = 3, NONE = 4;
 static const uint ACTION_INIT = 1, ACTION_RESET = 2, ACTION_SPACE = 4, ACTION_BLUR = 8;
 static const uint ACTION_SAFETY = 64, ACTION_UNDO = 128;
+static const uint ACTION_START = 256, ACTION_ESCAPE = 512;
 static const uint ACTION_TOGGLE_HDR = 16, ACTION_CHECK_DISPLAY = 32;
 static const uint HDR_OFF = 0, HDR_ON = 1, HDR_UNAVAILABLE = 2;
 static const uint COPY_OK = 1, COPY_FAILED = 2;
@@ -133,9 +135,9 @@ static const uint STATE_SRV = 2, CELLS_SRV = 3;
 
 // Both hit testing and rendering use these logical canvas rectangles.
 static const uint FOOTER_COUNT = 13;
-static const uint KEY_X[FOOTER_COUNT] = {48, 124, 200, 276, 300, 872, 680, 600,
+static const uint KEY_X[FOOTER_COUNT] = {48, 124, 200, 276, 300, 816, 680, 600,
                                           400, 300, 680, 680, 680};
-static const uint KEY_WIDTH[FOOTER_COUNT] = {60, 60, 60, 60, 300, 368, 300, 232,
+static const uint KEY_WIDTH[FOOTER_COUNT] = {60, 60, 60, 60, 300, 424, 300, 176,
                                               160, 300, 300, 300, 300};
 static const uint ROW_TOP = MENU_TOP - 17;
 static const uint KEY_Y[FOOTER_COUNT] = {
@@ -171,8 +173,8 @@ inline bool MenuButtonHit(int x, int y, int cx, int cy) {
     return x >= cx - 150 && x < cx + 150 && y >= cy - 17 && y < cy + 17;
 }
 static const uint CONFIRM_HIT = ACCEPT_HIT + 1;
-inline uint PauseHeaderHit(int x, int y) {
-    if (x < 724 || x >= 996 || y < 188 || y >= 228) return 0;
+inline uint PauseHeaderHit(int x, int y, uint padHints) {
+    if (x < (padHints ? 724 : 610) || x >= 996 || y < 188 || y >= 228) return 0;
     return x < 868 ? CONFIRM_HIT : PRIMARY_HIT;
 }
 inline uint KeyHit(int x, int y, bool paused) {
@@ -217,8 +219,6 @@ struct Frame {
     int flowOffset;
     int auraOffset;
     uint flowPhase; // Microseconds at the effective speed.
-    uint previewPhase;
-    int previewOffset; // Relative to PREVIEW_MIN, independent of the saved snake.
     uint padHints;
     uint dialogAction; // Pending confirmation hit ID or zero.
     uint menuFocus; // Action hit ID or slider track Y, zero outside pad navigation.
@@ -247,7 +247,7 @@ struct Game {
     // Safety stores the blocked key. Automatic play packs a 4-bit count
     // followed by 2-bit directions in arrival order, oldest first.
     uint turnState;
-    uint moving;
+    uint moving; // 0 idle, 1 continuous movement, 2 waiting for the first manual repeat.
     uint popupCursor;
     ScorePopup popups[POPUP_COUNT];
     uint soundEvents;
@@ -269,15 +269,15 @@ struct SoundEvents {
 
 static_assert(MAX_FRAME_MS * SPEED_MAX <= MOVE_PERIOD_MS * 100);
 static_assert(CELL_COUNT - 9 - INITIAL_LENGTH <= SKIN_AGE_MASK);
-static_assert(sizeof(Frame) == 31 * sizeof(uint));
+static_assert(sizeof(Frame) == 29 * sizeof(uint));
 static_assert(sizeof(Game) == (22 + 3 * POPUP_COUNT + SOUND_COLUMNS) * sizeof(uint));
 static_assert(sizeof(GameState) == (22 + 3 * POPUP_COUNT + SOUND_COLUMNS + CELL_COUNT) * sizeof(uint));
 } // namespace snake
 #else
 ConstantBuffer<Frame> frame : register(b0);
 // A continuous spectrum travels from tail to head once every fourteen cells.
-float PrismPhase(float path, bool preview = false) {
-    return path / 14.0 - float(preview ? frame.previewPhase : frame.flowPhase) / FLOW_PERIOD;
+float PrismPhase(float path) {
+    return path / 14.0 - float(frame.flowPhase) / FLOW_PERIOD;
 }
 
 float3 Prism(float phase) {
