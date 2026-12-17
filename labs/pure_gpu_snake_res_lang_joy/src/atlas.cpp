@@ -1,12 +1,4 @@
-#include <windows.h>
-#include <dwrite.h>
-#include <wrl/client.h>
-#include <algorithm>
-#include <cmath>
-#include <cstdio>
-#include <stdexcept>
-#include <string>
-#include <vector>
+#include "pch.h"
 #include "labels.h"
 
 namespace snake {

@@ -1,0 +1,27 @@
+# Ninja schedules individual source files itself. Visual Studio batches them for cl.exe.
+include("${CMAKE_CURRENT_LIST_DIR}/../cmake/xx11-ninja-jobs.cmake")
+
+if(CMAKE_GENERATOR MATCHES "^Visual Studio")
+    add_compile_options("$<$<COMPILE_LANG_AND_ID:C,MSVC>:/MP>" "$<$<COMPILE_LANG_AND_ID:CXX,MSVC>:/MP>")
+endif()
+
+# Keep PCH creation independent of generated resources and shader headers.
+function(lab_reuse_pch target prefix)
+    if(NOT MSVC OR CMAKE_DISABLE_PRECOMPILE_HEADERS)
+        return()
+    endif()
+    set(producer "${target}_pch")
+    add_library(${producer} OBJECT EXCLUDE_FROM_ALL "${prefix}pch.cpp" "${prefix}pch.h")
+    foreach(prop IN ITEMS CXX_STANDARD CXX_STANDARD_REQUIRED CXX_EXTENSIONS CXX_SCAN_FOR_MODULES)
+        get_property(value TARGET ${target} PROPERTY ${prop})
+        if(DEFINED value)
+            set_property(TARGET ${producer} PROPERTY ${prop} "${value}")
+        endif()
+    endforeach()
+    target_compile_features(${producer} PRIVATE "$<TARGET_PROPERTY:${target},COMPILE_FEATURES>")
+    target_compile_definitions(${producer} PRIVATE "$<TARGET_PROPERTY:${target},COMPILE_DEFINITIONS>")
+    target_compile_options(${producer} PRIVATE "$<TARGET_PROPERTY:${target},COMPILE_OPTIONS>")
+    target_include_directories(${producer} PRIVATE "$<TARGET_PROPERTY:${target},INCLUDE_DIRECTORIES>")
+    target_precompile_headers(${producer} PRIVATE "${prefix}pch.h")
+    target_precompile_headers(${target} REUSE_FROM ${producer})
+endfunction()

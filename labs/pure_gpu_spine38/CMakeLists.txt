@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 4.0)
 project(labs_pure_gpu_spine38 LANGUAGES CXX)
+include("${CMAKE_CURRENT_LIST_DIR}/../msvc-parallel.cmake")
 if(NOT WIN32)
     return()
 endif()
@@ -22,7 +23,9 @@ set_property(SOURCE resources/spine.rc PROPERTY OBJECT_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/resources/spineboy.png")
 add_custom_command(OUTPUT "${assets}/walk.h"
     COMMAND "${CMAKE_COMMAND}" "-Ddir=${assets}" -P "${CMAKE_CURRENT_SOURCE_DIR}/assets.cmake"
-    DEPENDS assets.cmake resources/spineboy-ess.json resources/spineboy-pro.json resources/raptor-pro.json VERBATIM)
+    DEPENDS assets.cmake resources/spineboy-ess.json resources/spineboy-pro.json resources/raptor-pro.json
+    ${XX11_NINJA_JOB_POOL_ARGS}
+    VERBATIM)
 add_executable(${PROJECT_NAME} EXCLUDE_FROM_ALL main.cpp menu.h resources/spine.rc "${assets}/walk.h")
 target_include_directories(${PROJECT_NAME} PRIVATE "${assets}" "${root}/stb"
     "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/resources")
@@ -33,3 +36,5 @@ target_link_libraries(${PROJECT_NAME} PRIVATE spine d3d12 dxgi d3dcompiler)
 if(MSVC)
     target_compile_options(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")
 endif()
+
+lab_reuse_pch(${PROJECT_NAME} "")

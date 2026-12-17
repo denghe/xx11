@@ -1,23 +1,6 @@
+#include "pch.h"
 #include "gpu.h"
 #include "capture.h"
-
-#include <d3d11.h>
-#include <dwmapi.h>
-#include <shlwapi.h>
-#include <wincodec.h>
-#include <DirectXPackedVector.h>
-#include <winrt/Windows.Foundation.h>
-#include <winrt/Windows.Graphics.Capture.h>
-#include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
-#include <windows.graphics.capture.interop.h>
-#include <windows.graphics.directx.direct3d11.interop.h>
-#include <algorithm>
-#include <bit>
-#include <cmath>
-#include <cstdio>
-#include <cstring>
-#include <format>
-#include <optional>
 
 namespace snake {
 using winrt::check_hresult;

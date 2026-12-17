@@ -1,8 +1,5 @@
+#include "pch.h"
 #include "game.h"
-#include <algorithm>
-#include <bit>
-#include <cmath>
-#include <cstdint>
 
 namespace snake {
 namespace {

@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 4.0)
 
 get_filename_component(lab_name "${CMAKE_CURRENT_SOURCE_DIR}" NAME)
 project(labs_${lab_name} LANGUAGES CXX)
+include("${CMAKE_CURRENT_LIST_DIR}/../msvc-parallel.cmake")
 
 option(SNAKE_PCH "Precompile stable Windows and SDK headers for faster edits" ON)
 
@@ -30,7 +31,7 @@ endif()
 enable_language(RC)
 add_executable(${PROJECT_NAME} WIN32
 	src/main.cpp src/gpu.cpp src/gpu.h src/smoke.cpp src/capture.cpp src/capture.h
-	src/pch.h shaders/game.h
+	shaders/game.h
 	resources/snake.rc resources/resource.h resources/snake.ico)
 target_include_directories(${PROJECT_NAME} PRIVATE resources)
 set_property(SOURCE resources/snake.rc PROPERTY OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/snake.ico")
@@ -50,8 +51,7 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
 if(MSVC)
 	target_compile_options(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/utf-8;/Zc:preprocessor;/W4>")
 	if(SNAKE_PCH)
-		target_precompile_headers(${PROJECT_NAME} PRIVATE
-			$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/src/pch.h>)
+		lab_reuse_pch(${PROJECT_NAME} "src/")
 	endif()
 endif()
 
@@ -62,16 +62,21 @@ set(dxil "${CMAKE_CURRENT_BINARY_DIR}/dxil")
 file(MAKE_DIRECTORY "${dxil}")
 target_include_directories(${PROJECT_NAME} PRIVATE "${shaders}" "${dxil}")
 
+set(shader_outputs)
 function(snake_shader symbol source entry profile)
 	set(output "${dxil}/${symbol}.h")
 	add_custom_command(OUTPUT "${output}"
 		COMMAND "${SNAKE_DXC}" -T ${profile} -E ${entry} -HV 2021 -WX -O3
 			-Fh "${output}" -Vn ${symbol} "${shaders}/${source}"
 		DEPENDS "${SNAKE_DXC}" "${shaders}/${source}" "${shaders}/game.h" ${ARGN}
+		${XX11_NINJA_JOB_POOL_ARGS}
 		VERBATIM)
-	target_sources(${PROJECT_NAME} PRIVATE "${output}")
+	set(shader_outputs ${shader_outputs} "${output}" PARENT_SCOPE)
 endfunction()
 
 snake_shader(snakeCS simulate.hlsl Simulate cs_6_0)
 snake_shader(snakeVS render.hlsl Fullscreen vs_6_0 "${shaders}/font.hlsli")
 snake_shader(snakePS render.hlsl DrawGame ps_6_0 "${shaders}/font.hlsli")
+
+add_custom_target(${PROJECT_NAME}_shaders DEPENDS ${shader_outputs})
+add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_shaders)

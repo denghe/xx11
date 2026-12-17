@@ -1,15 +1,7 @@
+#include "pch.h"
 #include "gpu.h"
 #include "progress.h"
 #include "capture.h"
-
-#include <DirectXPackedVector.h>
-#include <wincodec.h>
-#include <algorithm>
-#include <cstdio>
-#include <cstring>
-#include <fstream>
-#include <functional>
-#include <stdexcept>
 
 namespace snake {
 

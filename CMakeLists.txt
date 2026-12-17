@@ -2,6 +2,8 @@
 
 project(xx11 LANGUAGES C CXX)
 
+include(cmake/xx11-ninja-jobs.cmake)
+
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)

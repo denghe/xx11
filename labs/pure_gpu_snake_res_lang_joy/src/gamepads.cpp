@@ -1,22 +1,6 @@
+#include "pch.h"
 #include "gamepads.h"
 #include "resource.h"
-#include <zstd.h>
-#define DIRECTINPUT_VERSION 0x0800
-#include <dinput.h>
-#include <xinput.h>
-#include <wrl/client.h>
-#include <algorithm>
-#include <array>
-#include <charconv>
-#include <bitset>
-#include <cstring>
-#include <cmath>
-#include <cstdio>
-#include <format>
-#include <stdexcept>
-#include <string_view>
-#include <unordered_map>
-#include <vector>
 
 namespace snake {
 namespace {

@@ -1,5 +1,8 @@
 build
-.idea
+.idea/
+!/.idea/
+/.idea/*
+!/.idea/cmake.xml
 cmake-build-*
 .vs
 .DS_Store

@@ -1,18 +1,6 @@
+#include "pch.h"
 #include "audio.h"
 #include "game.h"
-
-#include <windows.h>
-#include <xaudio2.h>
-#include <algorithm>
-#include <array>
-#include <chrono>
-#include <cmath>
-#include <cstdio>
-#include <initializer_list>
-#include <limits>
-#include <numbers>
-#include <stdexcept>
-#include <vector>
 
 namespace snake {
 namespace {
