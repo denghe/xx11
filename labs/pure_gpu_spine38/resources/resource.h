@@ -1,7 +1,6 @@
 #define IDR_JSON 101
 #define IDR_ATLAS 102
 #define IDR_PNG 103
-#define IDR_SHADER 104
 #define IDR_PRO 105
 #define IDR_RAPTOR 106
 #define IDR_RAPTOR_ATLAS 107

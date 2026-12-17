@@ -28,7 +28,6 @@ file(GLOB check_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/c
     "${CMAKE_CURRENT_SOURCE_DIR}/resources/checks/*.png")
 set_property(SOURCE resources/spine.rc PROPERTY OBJECT_DEPENDS
     ${check_files} ${rigs} "${tracks}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/spine.hlsl"
     "${CMAKE_CURRENT_SOURCE_DIR}/resources/menu.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/resources/raptor.atlas"
     "${CMAKE_CURRENT_SOURCE_DIR}/resources/raptor.png"
@@ -39,9 +38,18 @@ add_custom_target(${PROJECT_NAME}_tracks DEPENDS "${tracks}")
 add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_tracks)
 target_include_directories(${PROJECT_NAME} PRIVATE "${assets}" "${root}/stb"
     "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/resources")
-target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_20)
-target_compile_definitions(${PROJECT_NAME} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_link_libraries(${PROJECT_NAME} PRIVATE spine d3d12 dxgi d3dcompiler)
+set(common "${CMAKE_CURRENT_SOURCE_DIR}/../gpu_spine38")
+include("${common}/shaders.cmake")
+set(source "${common}/spine.hlsl")
+spine_shader(500 "${source}" Animate cs)
+spine_shader(501 "${source}" VS vs)
+spine_shader(502 "${source}" PS ps)
+spine_shader(503 "${source}" Probe cs)
+spine_shader(504 "${source}" Animate cs -DQUEUE=1 -DQUEUE_COMPUTE=1)
+spine_shader(505 "${source}" VS vs -DQUEUE=1 -DQUEUE_RENDER=1)
+spine_shader(506 "${source}" Probe cs -DQUEUE=1 -DQUEUE_RENDER=1)
+spine_shader(507 "${source}" Animate cs -DQUEUE=1 -DQUEUE_COMPUTE=1 -DEVENT_PASS=1)
+spine_runtime(${PROJECT_NAME})
 
 if(MSVC)
     target_compile_options(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")

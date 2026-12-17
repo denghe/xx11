@@ -47,6 +47,7 @@ struct World {
 struct Vertex {
     float2 uv;
     uint first, n;
+#ifndef MIXED_RIGS
     uint2 rg, ba, visible;
     float4 setup;
     uint additive, clipped;
@@ -54,12 +55,15 @@ struct Vertex {
     uint colorLayer, visibilityLayer;
     uint2 darkRG,darkB;
     float3 dark;
+#endif
 };
 struct Weight {
     float2 pos;
     float factor;
     uint bone;
+#ifndef MIXED_RIGS
     uint2 deform, secondDeform;
+#endif
 };
 struct Command {
     uint type, bone, child, target;
@@ -79,7 +83,18 @@ StructuredBuffer<Bone> defs : register(t0);
 StructuredBuffer<Key> keys : register(t1);
 StructuredBuffer<Vertex> vertices : register(t2);
 StructuredBuffer<World> poses : register(t3);
+#ifdef MIXED_RIGS
+struct Instance {
+    float2 base;
+    float scale, phase, speed, light;
+    uint first, bones, pose, layer;
+    float duration, flip;
+};
+StructuredBuffer<Instance> instances : register(t5);
+Texture2DArray atlas : register(t4);
+#else
 Texture2D atlas : register(t4);
+#endif
 StructuredBuffer<Command> commands : register(t5);
 StructuredBuffer<Weight> weights : register(t6);
 SamplerState linearClamp : register(s0);
@@ -720,6 +735,7 @@ LocalPose localPose(uint index,State st,uint id,int slot) {
         p.scale = b.scale * sampleTrack(b.scaling,t,1,false);
         p.pos = b.pos + sampleTrack(b.translate,t,0,false);
         p.shear = b.shear + sampleTrack(b.shearTrack,t,0,false);
+#ifndef MIXED_RIGS
         uint layers = playback==0 ? 1 : (playback>=3 ? 3 : 2);
         [loop] for(uint layer=1;layer<layers;layer++) {
             Bone next = defs[layer*boneCount+index];
@@ -738,6 +754,7 @@ LocalPose localPose(uint index,State st,uint id,int slot) {
             if(pair || (next.scaling.y && time>=keys[next.scaling.x].time)) p.scale=lerp(p.scale,sc,weight);
             if(pair || (next.shearTrack.y && time>=keys[next.shearTrack.x].time)) p.shear=lerp(p.shear,sh,weight);
         }
+#endif
 #endif
     }
     return p;
@@ -932,6 +949,7 @@ uint stateIndex(uint id) {
     return count*(boneCount+morphs+2*scratch)+id;
 }
 
+#ifndef MIXED_RIGS
 struct PathLayer {
     uint2 positionKeys, spacingKeys, mixKeys, deformKeys, attachment;
 };
@@ -1175,9 +1193,22 @@ void solvePath(uint id,uint first,Command header,State st) {
     }
 }
 
+#endif
 [numthreads(64,1,1)]
 void Animate(uint id : SV_DispatchThreadID) {
     if (id >= count) return;
+#ifdef MIXED_RIGS
+    // Heterogeneous instances with topologically sorted, unconstrained rigs.
+    Instance a=instances[id];
+    State st=(State)0;
+    st.times.x=frac(a.phase+elapsed*a.speed/a.duration)*a.duration;
+    for (uint i=0; i<a.bones; ++i) {
+        Bone b=defs[a.first+i];
+        World parent=(World)0;
+        if (b.parent>=0) parent=outputPose[a.pose+b.parent];
+        outputPose[a.pose+i]=compose(b,localPose(a.first+i,st,id,-1),parent);
+    }
+#else
     uint base = id * boneCount;
 #ifdef QUEUE
 #ifdef EVENT_PASS
@@ -1292,6 +1323,7 @@ void Animate(uint id : SV_DispatchThreadID) {
         savePose(id,op.save,p);
         outputPose[addr] = current;
     }
+#endif
 }
 
 // Skinning and the validation probe share the clocks resolved by Animate.
@@ -1320,11 +1352,20 @@ float2 deformation(uint id,uint2 range) {
 
 float2 skin(uint id, Vertex v,State st) {
     float2 p = 0;
+#ifdef MAX_INFLUENCES
+    [unroll(MAX_INFLUENCES)]
+#endif
     for (uint j=0; j<v.n; ++j) {
         Weight influence = weights[v.first+j];
+#ifdef MIXED_RIGS
+        World w = poses[id + influence.bone];
+#else
         World w = poses[id * boneCount + influence.bone];
+#endif
         float2 local = influence.pos;
-#ifdef QUEUE
+#ifdef MIXED_RIGS
+        float2 offset=0;
+#elif defined(QUEUE)
         float2 offset=0;
         if(influence.deform.y) offset=resolveDeform(id,influence.deform.x,v.visible.x,v.visible.y,1);
 #else
@@ -1344,6 +1385,7 @@ float2 skin(uint id, Vertex v,State st) {
     return p;
 }
 
+#ifndef MIXED_RIGS
 float4 tint(uint id,Vertex v,State st) {
 #ifdef QUEUE
     return resolveProperty(id,v.colorLayer,v.setup,false,false);
@@ -1471,3 +1513,5 @@ float4 PS(Pixel p) : SV_Target {
     // Premultiply once so additive slots can preserve destination intensity with zero source alpha.
     return float4(c.rgb*c.a,p.additive ? 0 : c.a);
 }
+
+#endif

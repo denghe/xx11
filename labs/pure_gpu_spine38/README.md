@@ -1,10 +1,10 @@
 # GPU Spine 3.8 animation lab
 
-This standalone D3D12 lab uses the repository's spine-runtimes-cpp-38 and the [official Spine exports](https://github.com/EsotericSoftware/spine-runtimes/tree/8b4844bd4b193ba9e54487ed397a777993cbad56/examples). The build embeds the JSON, atlas and PNG from `resources/` and the shader from `spine.hlsl` as Windows RCDATA. Rebuild after editing these files. See the upstream [Spine Runtimes license](https://github.com/EsotericSoftware/spine-runtimes/blob/3.8/LICENSE) and applicable example asset terms before redistribution.
+This standalone D3D12 lab uses the repository's spine-runtimes-cpp-38 and the [official Spine exports](https://github.com/EsotericSoftware/spine-runtimes/tree/8b4844bd4b193ba9e54487ed397a777993cbad56/examples). The build embeds the JSON, atlas and PNG from `resources/` and precompiled SM 6.0 DXIL from [the shared runtime](../gpu_spine38/) as Windows RCDATA. Rebuild after editing these files. See the upstream [Spine Runtimes license](https://github.com/EsotericSoftware/spine-runtimes/blob/3.8/LICENSE) and applicable example asset terms before redistribution.
 
 ## Build and run from the repository root
 
-Use Windows, CMake 4+, MSVC, Python 3.8+ and a D3D12 hardware adapter. Python is only needed at build time and uses the standard library. The executable can run without external Spine assets or shader files. The root build also discovers this target with XX_BUILD_LABS enabled.
+Use Windows, CMake 4+, MSVC, Python 3.8+ Windows SDK DXC and a D3D12 hardware adapter supporting SM 6.0. Python is only needed at build time and uses the standard library. The executable can run without external Spine assets or shader files. The root build also discovers this target with XX_BUILD_LABS enabled.
 
 ```powershell
 cmake -S labs/pure_gpu_spine38 -B build/sp38 -A x64
@@ -32,11 +32,11 @@ The preview uses wall time and a flip swap chain. A private desktop may report D
 
 ## Embedded tracks and incremental builds
 
-The build runs `pack_tracks.py` on the rig JSON files listed in CMake. It writes `assets/tracks.bin` only when the packed bytes change. The resource compiler embeds this file as `IDR_TRACKS` alongside the original exports and HLSL. Distribute only `labs_pure_gpu_spine38.exe`. The STB image decoder and PNG writer compile in `stb.cpp`. Neither the menu nor the test suite includes generated C++ headers.
+The build runs `pack_tracks.py` on the rig JSON files listed in CMake. It writes `assets/tracks.bin` only when the packed bytes change. The resource compiler embeds this file as `IDR_TRACKS` alongside the original exports. A separate resource script embeds the DXIL variants. Distribute only `labs_pure_gpu_spine38.exe`. The STB image decoder and PNG writer compile in `stb.cpp`. Neither the menu nor the test suite includes generated C++ headers.
 
 The binary starts with SP38 and version byte 1. Each clip stores two null-terminated UTF-8 names, a signed 8-bit fixture index and a little-endian 32-bit block length. Each channel has an 8-bit type, a null-terminated target, a little-endian 32-bit key count and seven little-endian floats per key. The loader copies only selected clips. The menu filters the same catalog by available scenes. The test runner reads all fixtures.
 
-On this machine, Release with CLion Ninja and MSVC took 4.067 s for a main.cpp rebuild, down from 46.344 s. The following single-run wall times include Ninja startup and linking where needed. Input timestamps were refreshed one at a time and restored.
+Before the shared DXIL build, Release with CLion Ninja and MSVC took 4.067 s for a main.cpp rebuild, down from 46.344 s. The following single-run wall times include Ninja startup and linking where needed. Input timestamps were refreshed one at a time and restored.
 
 | Input | Work | Seconds |
 |---|---|---:|
