@@ -436,9 +436,9 @@ and restore one apple while preserving the session best.
 
 [src/music.cpp](src/music.cpp) defines 24 original stereo loops. Each score
 has an eight-bar melody and chord sequence followed by an eight-bar reprise
-with extra harmonies and accompaniment. Levels 1 through 5 each have a theme.
-From level 6 through level 100, the theme changes every five levels. Read
-down each column in order to follow the soundtrack.
+with extra harmonies and accompaniment. Each launch starts at a
+random track. Each track plays three times in full before the next one starts.
+Read down each column in order. Track 24 leads back to track 1.
 
 | Style | Tracks 1-8 | Tracks 9-16 | Tracks 17-24 |
 | --- | --- | --- | --- |
@@ -456,9 +456,15 @@ swing and stereo delay. Each worker caches notes by instrument and pitch
 within one track. Note tails wrap around the loop and the two channels fade
 to zero at the endpoints. The full PCM music bank occupies about 155 MiB.
 
-[src/audio.cpp](src/audio.cpp) crossfades themes over 400 ms. Loading a save,
-rewinding a shed and restarting a run select the theme for the resulting level.
-Pausing and changing game speed leave the music alone.
+[src/audio.cpp](src/audio.cpp) queues the playlist on one XAudio2 voice.
+Each buffer repeats twice after its initial play. The buffer completion
+callback returns it to the end of the queue. Transitions follow the audio
+cursor, including while the window is minimized. Level changes, rewinding,
+restarting, pausing gameplay and changing game speed leave the playlist alone.
+
+A successful Rewind plays a centered descending sweep. Each additional
+step while held plays a quieter 44 ms pulse. Empty history stays silent.
+Both sounds use the Effects volume slider and the shared mute setting.
 
 Seventeen short retro effects cover start/retry, quiet movement ticks, executed
 turns, eating apples, the extra-apple bonus, shedding, the first rotten
@@ -510,9 +516,10 @@ The CPU polls completed copies and drains a slot before reusing it. Repeated eve
 their latest emitting position, ordered by submission fence value. The
 standalone benchmark leaves this event readback disabled.
 
-The smoke test checks all seventeen effect waveforms, all 384 music bars, stereo separation, level changes,
-peak levels and loop endpoints. A short music excerpt tests repeated XAudio2
-loop playback, independent channel gains and mute/resume while the mastering
+The smoke test checks all nineteen effect waveforms, all 384 music bars,
+stereo separation, peak levels and loop endpoints. Short excerpts exercise
+a full rotation, three plays per track, wraparound, independent channel
+gains and mute/resume while the mastering
 voice stays fixed at zero volume. Runs under `run_silent.py` also force
 zero output volume, since an isolated desktop shares the system audio
 endpoint. These checks never play through the speakers or change system

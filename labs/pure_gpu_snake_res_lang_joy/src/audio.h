@@ -17,11 +17,11 @@ public:
     // Pan ranges from -1 (left) through 0 (center) to 1 (right).
     void play(std::uint32_t events, float pan = 0);
     void play(const SoundEvents& sounds);
+    void playRewind(bool repeat);
     void setMuted(bool muted);
     void setVolume(std::uint32_t percent);
     void setMusicVolume(std::uint32_t percent);
-    void setMusicLevel(std::uint32_t level);
-    void updateMusicFade(std::uint32_t deltaMs);
+    void startPlaylist();
 
 private:
     struct Impl;

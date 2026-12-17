@@ -655,7 +655,7 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, Audio& audio, int show) 
         gpu.restoreState(progress.state());
         initial.actions = ACTION_CHECK_DISPLAY;
     } else initial.actions = ACTION_INIT;
-    audio.setMusicLevel(SnakeLevel(progress.state().header.shedCount));
+    audio.startPlaylist();
     initial.saveError = input.saveError = progress.error();
     initial.seed = seed;
     gpu.submit(initial);
@@ -704,13 +704,16 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, Audio& audio, int show) 
         // events first so new input stays pending for the next frame.
         frame.fps = rate.fps;
         const bool rewind = undoDue(frame);
+        const bool repeatRewind = !(frame.actions & ACTION_UNDO);
+        bool rewound = false;
         if (rewind || undoHeld()) {
             frame.direction = NONE;
             frame.heldDirection = 0;
         }
         if (rewind && ((frame.actions & ACTION_UNDO) || progress.state().header.undoCount)) {
             saveProgress(true);
-            if (progress.undo()) gpu.restoreState(progress.state());
+            rewound = progress.undo();
+            if (rewound) gpu.restoreState(progress.state());
         }
         if (undoHeld() || rewind) frame.actions |= ACTION_UNDO;
         turns.prepare(frame);
@@ -720,12 +723,11 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, Audio& audio, int show) 
         audio.setMuted(input.soundOff != 0);
         audio.setVolume(100 + input.volumeOffset);
         audio.setMusicVolume(DEFAULT_MUSIC_VOLUME + input.musicOffset);
+        if (rewound) audio.playRewind(repeatRewind);
         if (takeVolumePreview(input.timeMs)) audio.play(SOUND_APPLE);
         audio.play(gpu.takeSoundEvents());
         // Resolve mode changes before routing the next controller event.
         saveProgress((frame.actions & (ACTION_SPACE | ACTION_ESCAPE | ACTION_START | ACTION_RESET | ACTION_BLUR)) != 0);
-        audio.setMusicLevel(SnakeLevel(progress.state().header.shedCount));
-        audio.updateMusicFade(input.deltaMs);
         rate.presented(steady_clock::now());
 
         if (request && !capture.valid()) {

@@ -3,6 +3,7 @@
 #include "music.h"
 #include <atomic>
 #include <mutex>
+#include <random>
 #include <thread>
 
 namespace snake {
@@ -38,6 +39,16 @@ Samples synth(std::initializer_list<Note> notes) {
         }
     }
     return result;
+}
+
+// Reverse the envelope and pitch sweep for a soft intake followed by a quick release.
+// A held rewind uses a quieter pulse that fits inside the fastest repeat interval.
+Samples rewindCue(bool repeat) {
+    auto cue = repeat ? synth({{310, 740, .044f, .085f, .055f}}) :
+                        synth({{294, 587, .072f, .17f, .045f}, {587, 1174, .058f, .135f, .07f}});
+    std::reverse(cue.begin(), cue.end());
+    cue.front() = 0;
+    return cue;
 }
 
 std::array<Samples, SOUND_COUNT> makeBank() {
@@ -100,12 +111,14 @@ std::array<float, 2> panGains(float pan) {
 }
 } // namespace
 
-struct Audio::Impl {
+struct Audio::Impl final : IXAudio2VoiceCallback {
     std::array<Samples, SOUND_COUNT> bank;
+    Samples rewindTap, rewindRepeat;
     std::array<Samples, trackCount> music;
-    uint track = trackCount, targetTrack = trackCount;
-    IXAudio2SourceVoice* musicVoices[2]{};
-    uint activeMusicVoice = 0, fadeMs = 0;
+    static_assert(trackCount <= XAUDIO2_MAX_QUEUED_BUFFERS);
+    std::array<XAUDIO2_BUFFER, trackCount> playlist{};
+    bool playlistStarted = false;
+    std::atomic<bool> stopping{false};
     std::array<IXAudio2SourceVoice*, SOUND_COUNT> voices{};
     IXAudio2SubmixVoice* effectsBus = nullptr;
     IXAudio2SourceVoice* musicVoice = nullptr;
@@ -154,11 +167,22 @@ struct Audio::Impl {
         if (apartment) CoUninitialize();
     }
 
+    // Requeue each completed track at the tail, even when the window loop is asleep.
+    void STDMETHODCALLTYPE OnBufferEnd(void* context) override {
+        if (!stopping.load() && FAILED(musicVoice->SubmitSourceBuffer(static_cast<XAUDIO2_BUFFER*>(context))))
+            stopping.store(true);
+    }
+    void STDMETHODCALLTYPE OnVoiceError(void*, HRESULT) override { stopping.store(true); }
+    void STDMETHODCALLTYPE OnVoiceProcessingPassStart(UINT32) override {}
+    void STDMETHODCALLTYPE OnVoiceProcessingPassEnd() override {}
+    void STDMETHODCALLTYPE OnStreamEnd() override {}
+    void STDMETHODCALLTYPE OnBufferStart(void*) override {}
+    void STDMETHODCALLTYPE OnLoopEnd(void*) override {}
+
     void release() {
-        for (auto*& voice : musicVoices) if (voice) voice->DestroyVoice();
-        musicVoices[0] = musicVoices[1] = nullptr;
+        stopping.store(true);
+        if (musicVoice) musicVoice->DestroyVoice();
         musicVoice = nullptr;
-        track = targetTrack = trackCount;
         for (auto& voice : voices) {
             if (voice) voice->DestroyVoice();
             voice = nullptr;
@@ -171,8 +195,32 @@ struct Audio::Impl {
         engine = nullptr;
     }
 
+    void playEffect(const Samples& samples, float pan, float ratio) {
+        for (auto* voice : voices) {
+            XAUDIO2_VOICE_STATE state{};
+            voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
+            if (state.BuffersQueued) continue;
+            XAUDIO2_BUFFER buffer{};
+            buffer.Flags = XAUDIO2_END_OF_STREAM;
+            buffer.AudioBytes = static_cast<UINT32>(samples.size() * sizeof(samples[0]));
+            buffer.pAudioData = reinterpret_cast<const BYTE*>(samples.data());
+            const auto gains = panGains(pan);
+            if (FAILED(voice->SetFrequencyRatio(ratio)) ||
+                FAILED(voice->SetOutputMatrix(effectsBus, 1, 2, gains.data())) ||
+                FAILED(voice->SubmitSourceBuffer(&buffer)) || FAILED(voice->Start())) {
+                std::fputs("Sound playback failed; disabling audio.\n", stderr);
+                release();
+                return;
+            }
+            ++submitted;
+            break;
+        }
+    }
+
     void initialize(bool forceSilent) {
         bank = makeBank();
+        rewindTap = rewindCue(false);
+        rewindRepeat = rewindCue(true);
         // A private desktop isolates windows but shares the audio endpoint.
         // Tests always force the mastering voice to zero before any source starts.
         silent = forceSilent || GetEnvironmentVariableW(L"XX11_SILENT_DESKTOP", nullptr, 0) != 0;
@@ -198,12 +246,8 @@ struct Audio::Impl {
         format.nChannels = soundtrack::channels;
         format.nBlockAlign = format.nChannels * sizeof(std::int16_t);
         format.nAvgBytesPerSec = sampleRate * format.nBlockAlign;
-        for (auto*& voice : musicVoices) {
-            if (SUCCEEDED(hr)) hr = engine->CreateSourceVoice(&voice, &format);
-        }
-        musicVoice = musicVoices[0];
-        if (SUCCEEDED(hr)) hr = musicVoices[0]->SetVolume(musicVolume / 100.0f);
-        if (SUCCEEDED(hr)) hr = musicVoices[1]->SetVolume(0);
+        if (SUCCEEDED(hr)) hr = engine->CreateSourceVoice(&musicVoice, &format, 0, XAUDIO2_DEFAULT_FREQ_RATIO, this);
+        if (SUCCEEDED(hr)) hr = musicVoice->SetVolume(musicVolume / 100.0f);
         if (FAILED(hr)) {
             std::fprintf(stderr, "Sound unavailable (0x%08X); continuing without audio.\n", static_cast<uint>(hr));
             release();
@@ -227,13 +271,10 @@ void Audio::setMuted(bool muted) {
         voice->Stop();
         voice->FlushSourceBuffers();
     }
-    if (impl->track < trackCount) {
-        HRESULT musicResult = S_OK;
-        for (auto* voice : impl->musicVoices) if (voice) musicResult = muted ? voice->Stop() : voice->Start();
-        if (FAILED(musicResult)) {
+    if (impl->playlistStarted && impl->musicVoice &&
+        FAILED(muted ? impl->musicVoice->Stop() : impl->musicVoice->Start())) {
         std::fputs("Cannot toggle background music; disabling audio.\n", stderr);
-            impl->release();
-        }
+        impl->release();
     }
 }
 
@@ -251,57 +292,35 @@ void Audio::setMusicVolume(uint percent) {
     percent = std::min(percent, uint(VOLUME_MAX));
     if (percent == impl->musicVolume) return;
     impl->musicVolume = percent;
-    if (impl->musicVoices[0] && (FAILED(impl->musicVoices[0]->SetVolume(percent / 100.0f)) || FAILED(impl->musicVoices[1]->SetVolume(percent / 100.0f)))) {
+    if (impl->musicVoice && FAILED(impl->musicVoice->SetVolume(percent / 100.0f))) {
         std::fputs("Cannot adjust music volume; disabling audio.\n", stderr);
         impl->release();
     }
 }
 
-void Audio::setMusicLevel(uint level) {
-    uint selected = level <= 5 ? level - 1 : std::min(5 + (level - 6) / 5, trackCount - 1);
-    if (!impl->musicVoices[0] || selected >= trackCount || selected == impl->targetTrack) return;
-    const uint next = impl->activeMusicVoice ^ 1u;
-    auto* voice = impl->musicVoices[next];
-    auto& samples = impl->music[selected];
-    XAUDIO2_BUFFER buffer{};
-    buffer.AudioBytes = static_cast<UINT32>(samples.size() * sizeof(samples[0]));
-    buffer.pAudioData = reinterpret_cast<const BYTE*>(samples.data());
-    buffer.pContext = samples.data();
-    buffer.LoopCount = XAUDIO2_LOOP_INFINITE;
-    if (FAILED(voice->Stop()) || FAILED(voice->FlushSourceBuffers()) ||
-        FAILED(voice->SetVolume(0)) || FAILED(voice->SubmitSourceBuffer(&buffer)) ||
-        (!impl->muted && FAILED(voice->Start()))) {
-        std::fputs("Cannot switch background music; disabling audio.\n", stderr);
+void Audio::startPlaylist() {
+    if (!impl->musicVoice || impl->playlistStarted) return;
+    std::random_device random;
+    const uint first = std::uniform_int_distribution<uint>(0, trackCount - 1)(random);
+    HRESULT hr = S_OK;
+    for (uint i = 0; i < trackCount; ++i) {
+        const uint index = (first + i) % trackCount;
+        const auto& samples = impl->music[index];
+        auto& buffer = impl->playlist[index];
+        buffer.AudioBytes = static_cast<UINT32>(samples.size() * sizeof(samples[0]));
+        buffer.pAudioData = reinterpret_cast<const BYTE*>(samples.data());
+        buffer.pContext = &buffer;
+        buffer.LoopCount = 2; // The initial play plus two repeats.
+        hr = impl->musicVoice->SubmitSourceBuffer(&buffer);
+        if (FAILED(hr)) break;
+    }
+    if (SUCCEEDED(hr) && !impl->muted) hr = impl->musicVoice->Start();
+    if (FAILED(hr)) {
+        std::fputs("Cannot start music playlist; disabling audio.\n", stderr);
         impl->release();
         return;
     }
-    if (impl->track == trackCount) {
-        voice->SetVolume(impl->musicVolume / 100.0f);
-        impl->activeMusicVoice = next;
-        impl->musicVoice = voice;
-        impl->track = impl->targetTrack = selected;
-        return;
-    }
-    impl->targetTrack = selected;
-    impl->fadeMs = 1;
-}
-
-void Audio::updateMusicFade(uint deltaMs) {
-    if (impl->fadeMs == 0 || impl->targetTrack == impl->track) return;
-    impl->fadeMs = std::min(400u, impl->fadeMs + deltaMs);
-    const float t = impl->fadeMs / 400.0f;
-    auto* oldVoice = impl->musicVoices[impl->activeMusicVoice];
-    auto* newVoice = impl->musicVoices[impl->activeMusicVoice ^ 1u];
-    oldVoice->SetVolume((1 - t) * impl->musicVolume / 100.0f);
-    newVoice->SetVolume(t * impl->musicVolume / 100.0f);
-    if (t >= 1) {
-        oldVoice->Stop();
-        oldVoice->FlushSourceBuffers();
-        impl->activeMusicVoice ^= 1u;
-        impl->musicVoice = newVoice;
-        impl->track = impl->targetTrack;
-        impl->fadeMs = 0;
-    }
+    impl->playlistStarted = true;
 }
 
 void Audio::play(uint events, float pan) {
@@ -311,34 +330,21 @@ void Audio::play(uint events, float pan) {
     play(sounds);
 }
 
+void Audio::playRewind(bool repeat) {
+    if (!impl->engine || impl->muted || !impl->volume) return;
+    impl->playEffect(repeat ? impl->rewindRepeat : impl->rewindTap, 0.f, 1.f);
+}
+
 void Audio::play(const SoundEvents& sounds) {
     if (!impl->engine || impl->muted || !impl->volume) return;
     const uint events = selectSounds(sounds.events);
     for (uint i = 0; i < SOUND_COUNT; ++i) {
         if (!(events & (1u << i))) continue;
-        for (auto* voice : impl->voices) {
-            XAUDIO2_VOICE_STATE state{};
-            voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
-            if (state.BuffersQueued) continue;
-            const auto& samples = impl->bank[i];
-            XAUDIO2_BUFFER buffer{};
-            buffer.Flags = XAUDIO2_END_OF_STREAM;
-            buffer.AudioBytes = static_cast<UINT32>(samples.size() * sizeof(samples[0]));
-            buffer.pAudioData = reinterpret_cast<const BYTE*>(samples.data());
-            const auto gains = panGains(sounds.pans[i]);
-            // Raise the shed flourish a semitone per evolution. Reset pooled voices on every play.
-            const float ratio = (1u << i) == SOUND_SHED ?
-                std::exp2(float(std::clamp(sounds.shedLevel, 2u, 10u) - 2) / 12.0f) : 1.0f;
-            if (FAILED(voice->SetFrequencyRatio(ratio)) ||
-                FAILED(voice->SetOutputMatrix(impl->effectsBus, 1, 2, gains.data())) ||
-                FAILED(voice->SubmitSourceBuffer(&buffer)) || FAILED(voice->Start())) {
-                std::fputs("Sound playback failed; disabling audio.\n", stderr);
-                impl->release();
-                return;
-            }
-            ++impl->submitted;
-            break;
-        }
+        // Raise the shed flourish a semitone per evolution. Reset pooled voices on every play.
+        const float ratio = (1u << i) == SOUND_SHED ?
+            std::exp2(float(std::clamp(sounds.shedLevel, 2u, 10u) - 2) / 12.0f) : 1.0f;
+        impl->playEffect(impl->bank[i], sounds.pans[i], ratio);
+        if (!impl->engine) return;
     }
 }
 
@@ -374,7 +380,7 @@ void smokeAudio() {
         require(stereoEnergy > .001 * musicEnergy, "Music has no stereo separation");
         require(std::sqrt(musicEnergy / music.size()) < 5000, "Music is too loud relative to effects");
     }
-    for (const auto& samples : audio.impl->bank) {
+    auto checkEffect = [&](const Samples& samples) {
         require(samples.size() >= sampleRate / 50 && samples.size() <= sampleRate,
                 "Sound duration is outside the effect budget");
         double energy = 0;
@@ -384,7 +390,13 @@ void smokeAudio() {
         }
         require(samples.front() == 0 && std::abs(int(samples.back())) < 100 &&
                 std::sqrt(energy / samples.size()) > 100, "Silent effect or discontinuous envelope");
-    }
+    };
+    for (const auto& samples : audio.impl->bank) checkEffect(samples);
+    checkEffect(audio.impl->rewindTap);
+    checkEffect(audio.impl->rewindRepeat);
+    require(audio.impl->rewindTap.size() < sampleRate * MOVE_PERIOD_MS / 1000 &&
+            audio.impl->rewindRepeat.size() < sampleRate * MOVE_PERIOD_UNITS / (1000 * SPEED_MAX),
+            "Rewind cues overlap the next scheduled step");
     size_t previousLength = 0;
     double previousPitch = 0;
     for (uint level = WHITE; level <= RED; ++level) {
@@ -432,6 +444,7 @@ void smokeAudio() {
                     "Effects volume changed music gain");
             if (!percent) {
                 audio.play(SOUND_APPLE);
+                audio.playRewind(false);
                 require(!audio.impl->submitted, "Zero volume queued an effect");
             }
         }
@@ -488,53 +501,56 @@ void smokeAudio() {
         audio.setMuted(false);
         audio.impl->submitted = 0;
         require(SUCCEEDED(audio.impl->engine->StartEngine()), "Cannot restart audio processing");
-        // A short excerpt exercises the production loop submission in a bounded
-        // test. The full arrangements were checked above.
-        constexpr uint excerptFrames = sampleRate / 10;
-        audio.impl->music[0].resize(soundtrack::channels * excerptFrames);
+        // Shorten all tracks before submission so a full rotation fits in the smoke test.
+        constexpr uint excerptFrames = sampleRate / 25;
+        for (auto& track : audio.impl->music) track.resize(soundtrack::channels * excerptFrames);
         audio.setMuted(true);
-        audio.setMusicLevel(1);
-        audio.setMusicLevel(1);
+        audio.startPlaylist();
+        audio.startPlaylist();
+        require(audio.impl->musicVoice && audio.impl->playlistStarted, "Playlist failed to start");
         XAUDIO2_VOICE_STATE musicState{};
-        audio.impl->musicVoice->GetState(&musicState);
-        require(musicState.BuffersQueued == 1 && musicState.SamplesPlayed == 0,
-                "Muted startup played music or queued the loop twice");
+        auto readMusic = [&] { audio.impl->musicVoice->GetState(&musicState); };
+        readMusic();
+        require(musicState.BuffersQueued == trackCount && musicState.SamplesPlayed == 0,
+                "Muted startup played music or duplicated the playlist");
         audio.setMuted(false);
-        const auto musicDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+        const auto musicDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(6);
         do {
-            Sleep(10);
-            audio.impl->musicVoice->GetState(&musicState);
-        } while (musicState.SamplesPlayed <= 3 * excerptFrames &&
-                 std::chrono::steady_clock::now() < musicDeadline);
-        require(musicState.BuffersQueued == 1 && musicState.SamplesPlayed > 3 * excerptFrames,
-                "Background music did not continue across loop boundaries");
+            Sleep(5);
+            readMusic();
+        } while (!musicState.pCurrentBufferContext && std::chrono::steady_clock::now() < musicDeadline);
+        uint first = 0;
+        while (first < trackCount && musicState.pCurrentBufferContext != &audio.impl->playlist[first]) ++first;
+        require(first < trackCount, "No initial playlist track");
         audio.setMuted(true);
         Sleep(40);
-        audio.impl->musicVoice->GetState(&musicState);
+        readMusic();
         const auto pausedSample = musicState.SamplesPlayed;
         Sleep(40);
-        audio.impl->musicVoice->GetState(&musicState);
-        require(musicState.BuffersQueued == 1 && musicState.SamplesPlayed == pausedSample,
-                "Mute did not pause the music cursor");
+        readMusic();
+        require(musicState.SamplesPlayed == pausedSample, "Mute did not pause the music cursor");
         audio.setMusicVolume(0);
         audio.setMuted(false);
-        Sleep(40);
-        audio.impl->musicVoice->GetState(&musicState);
-        require(musicState.BuffersQueued == 1 && musicState.SamplesPlayed > pausedSample,
-                "Unmute restarted or discarded the music loop");
-        for (uint level : {2u, 3u, 4u, 5u, 6u, 5u, 50u, 96u, 100u, 1u}) {
-            audio.setMuted(level == 3);
-            audio.setMusicLevel(level);
-            audio.setMusicLevel(level);
-            for (uint fade = 0; fade < 450; fade += 25) audio.updateMusicFade(25);
-            require(audio.impl->musicVoice != nullptr, "Music switch disabled audio");
-            Sleep(20);
-            audio.impl->musicVoice->GetState(&musicState);
-            const uint expected = level <= 5 ? level - 1 : std::min(5 + (level - 6) / 5, trackCount - 1);
-            require(musicState.BuffersQueued == 1 && audio.impl->track == expected &&
-                    (audio.impl->muted || musicState.pCurrentBufferContext == audio.impl->music[expected].data()),
-                    "Level change selected the wrong loop");
+        std::bitset<trackCount> heard;
+        bool wrapped = false;
+        while (std::chrono::steady_clock::now() < musicDeadline) {
+            Sleep(5);
+            readMusic();
+            const auto played = musicState.SamplesPlayed;
+            const uint position = uint(played / (3 * excerptFrames));
+            // At an exact boundary XAudio2 can still report the previous buffer.
+            if (played % (3 * excerptFrames) == 0) continue;
+            const uint expected = (first + position) % trackCount;
+            require(musicState.pCurrentBufferContext == &audio.impl->playlist[expected],
+                    "Playlist did not advance in order after three plays");
+            heard.set(expected);
+            if (position == trackCount) {
+                wrapped = true;
+                break;
+            }
         }
+        require(heard.all() && wrapped && !audio.impl->stopping.load(), "Playlist did not wrap after 24 tracks");
+        std::printf("Playlist passed (first track %u, three plays each, full rotation, mute/resume).\n", first + 1);
         audio.setMusicVolume(DEFAULT_MUSIC_VOLUME);
         for (uint i = 0; i < SOUND_COUNT; ++i) audio.play(1u << i);
         require(audio.impl->submitted == SOUND_COUNT, "Not every sound reached XAudio2");
@@ -554,13 +570,17 @@ void smokeAudio() {
         audio.setMuted(true);
         const auto submitted = audio.impl->submitted;
         audio.play(SOUND_APPLE);
+        audio.playRewind(true);
         require(audio.impl->submitted == submitted, "Muted sound was queued");
         audio.setMuted(false);
         audio.play(SOUND_APPLE);
         require(audio.impl->submitted == submitted + 1, "Unmuting did not restore playback");
+        audio.playRewind(false);
+        audio.playRewind(true);
+        require(audio.impl->submitted == submitted + 3, "Rewind tap or repeat did not reach XAudio2");
         audio.impl->master->GetVolume(&volume);
         require(volume == 0, "Unmuting a silent test enabled speakers");
-        std::puts("Audio smoke passed (17 effects, six rising apple cues, stereo panning, voice reuse, twenty-four level themes, crossfaded loops, independent volumes, mute/resume, silent output).");
+        std::puts("Audio smoke passed (17 game effects, rewind tap and repeat, six rising apple cues, stereo panning, voice reuse, twenty-four stereo tracks, continuous playlist, independent volumes, mute/resume, silent output).");
     } else std::puts("Audio synthesis passed; output device unavailable, playback test skipped.");
 }
 
