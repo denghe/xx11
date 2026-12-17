@@ -58,6 +58,7 @@ bool takeVolumePreview(uint now) {
 int thumbPosition(const Slider& slider, int offset) {
     const double value = slider.origin + offset;
     return std::lround(slider.half * (slider.scale == SliderScale::Music ? 2 * MusicSliderPosition(float(value)) - 1 :
+        slider.scale == SliderScale::Grass ? GrassSliderPosition(float(value)) :
         slider.scale == SliderScale::Logarithmic ? std::log10(value / 100.0) :
         CenteredPosition(float(value), float(slider.minimum), float(slider.defaultValue), float(slider.maximum))));
 }
@@ -181,6 +182,7 @@ static void adjustSlider(HWND window, LPARAM position, bool start) {
         float(mark) + (step < mark ? -1.f : 1.f) * float(std::max(0, distance - snap) * transition) / (transition - snap);
     int value = slider.scale == SliderScale::Music ?
         std::lround(MusicSliderVolume((mapped + float(slider.half)) / float(2 * slider.half))) :
+        slider.scale == SliderScale::Grass ? std::lround(GrassSliderCount(mapped / slider.half)) :
         slider.scale == SliderScale::Logarithmic ? std::lround(100 * std::pow(10.0, double(mapped) / slider.half)) :
         std::lround(CenteredValue(mapped / float(slider.half), float(slider.minimum),
             float(slider.defaultValue), float(slider.maximum)));
@@ -236,7 +238,7 @@ bool undoHeld() {
 // These views affect rendering only. The simulation remains paused.
 uint pauseView() {
     if (undoHeld()) return PAUSE_REWIND;
-    bool exposure = draggedOffset == &input.brightnessOffset;
+    bool exposure = draggedOffset == &input.brightnessOffset || draggedOffset == &input.grassOffset;
     return exposure ? PAUSE_BRIGHTNESS : PAUSE_NORMAL;
 }
 
@@ -549,11 +551,12 @@ struct PauseMenu {
         } else if (tabPending || pad.leftShoulder != pad.rightShoulder ||
                    (turn && (held == LEFT || held == RIGHT) && menuItems[index] <= EXIT_HIT)) {
             commit();
-            bool right = tabPending ? index < menuRows :
+            bool right = tabPending ? index < rightColumn :
                          pad.leftShoulder != pad.rightShoulder ? pad.rightShoulder : held == RIGHT;
             // A held direction must not start adjusting a slider after crossing columns.
             held = NONE;
-            index = index % menuRows + (right ? menuRows : 0);
+            const auto row = index < rightColumn ? index : index - rightColumn;
+            index = right ? rightColumn + std::min(row, rightRows - 1) : row;
         } else if (tick && (held == DOWN || held == UP)) {
             constexpr size_t count = std::size(menuItems);
             index = (index + (held == DOWN ? 1 : count - 1)) % count;

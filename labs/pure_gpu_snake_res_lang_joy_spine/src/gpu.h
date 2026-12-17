@@ -9,6 +9,7 @@
 
 #include "game.h"
 
+
 namespace snake {
 
 using Microsoft::WRL::ComPtr;
@@ -73,9 +74,19 @@ private:
     ComPtr<ID3D12DescriptorHeap> renderTargets, views;
     ComPtr<ID3D12Resource> state, readback;
 #ifdef SNAKE_RES_BASELINE
-    static constexpr uint textureCount = 0;
+    static constexpr uint textureCount = 0, plantCount = 0;
 #else
-    static constexpr uint textureCount = 7;
+    static constexpr uint textureCount = 8; // Seven board assets and the live grass layer.
+    static constexpr uint plantCount = 6;
+    ComPtr<ID3D12Resource> plantTextures[plantCount];
+    ComPtr<ID3D12RootSignature> grassRoot;
+    ComPtr<ID3D12PipelineState> grassCompute, grassPipeline;
+    ComPtr<ID3D12DescriptorHeap> grassRtv;
+    ComPtr<ID3D12Resource> grassVertices, grassInstances, grassBones, grassKeys, grassWeights;
+    ComPtr<ID3D12Resource> grassIndices, grassPoses;
+    std::vector<uint> grassPrefix;
+    void createGrass(bool validate);
+    void drawGrass(float elapsed, uint count);
     ComPtr<ID3D12Resource> textures[textureCount];
 #endif
     ComPtr<ID3D12RootSignature> root;

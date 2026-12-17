@@ -4,6 +4,7 @@ get_filename_component(lab_name "${CMAKE_CURRENT_SOURCE_DIR}" NAME)
 project(labs_${lab_name} LANGUAGES CXX)
 include("${CMAKE_CURRENT_LIST_DIR}/../msvc-parallel.cmake")
 
+set(root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 option(SNAKE_PCH "Precompile stable Windows and SDK headers for faster edits" ON)
 
 if(WIN32)
@@ -36,13 +37,21 @@ if(SNAKE_RES_BASELINE)
 else()
     set(entry src/fields.cpp src/atlas.cpp shaders/labels.h src/main.cpp src/window.h src/progress.h
         src/smoke.cpp src/smoke_window.cpp src/capture.cpp src/capture.h src/audio.cpp src/audio.h
-        src/music.cpp src/music.h)
+        src/music.cpp src/music.h src/spine_grass.cpp src/spine_grass.h)
 endif()
 add_executable(${PROJECT_NAME} WIN32 ${entry} src/gpu.cpp src/gpu.h "${shaders}/game.h")
 if(SNAKE_RES_BASELINE)
     set_target_properties(${PROJECT_NAME} PROPERTIES OUTPUT_NAME "${PROJECT_NAME}_baseline")
 else()
     enable_language(RC)
+    if(NOT TARGET spine)
+        add_subdirectory("${root}/spine-runtimes-cpp-38" spine EXCLUDE_FROM_ALL)
+        target_compile_features(spine PRIVATE cxx_std_17)
+    endif()
+    set(common "${CMAKE_CURRENT_LIST_DIR}/../gpu_spine38")
+    target_include_directories(${PROJECT_NAME} PRIVATE "${common}")
+    target_link_libraries(${PROJECT_NAME} PRIVATE spine)
+    include("${common}/binary.cmake")
     if(NOT TARGET lmdb)
         enable_language(C)
         add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../lmdb" lmdb)
@@ -61,6 +70,11 @@ else()
     target_link_libraries(${PROJECT_NAME} PRIVATE xaudio2 lmdb imm32 dwrite xinput dinput8 dxguid ${decoder})
     set(assets resources/sprites.png resources/materials.png resources/canvas.png
         resources/ui.png resources/font.png resources/snake.ico resources/gamecontrollerdb.txt.zst)
+    foreach(plant grass_1 grass_2 grass_3 grass_4 flower_1 flower_2)
+        foreach(ext atlas skel png)
+            list(APPEND assets "resources/spines/${plant}.${ext}")
+        endforeach()
+    endforeach()
     target_sources(${PROJECT_NAME} PRIVATE resources/snake.rc resources/resource.h ${assets})
     target_include_directories(${PROJECT_NAME} PRIVATE resources)
     # Recompile and relink embedded resources whenever any asset changes.
@@ -68,12 +82,11 @@ else()
     set_property(SOURCE resources/snake.rc PROPERTY OBJECT_DEPENDS "${assets}")
 endif()
 # Show shader sources in the IDE. Only the DXC commands below compile them.
-set(shader_files "${shaders}/simulate.hlsl" "${shaders}/render.hlsl" "${shaders}/font.hlsli")
+set(shader_files "${shaders}/simulate.hlsl" "${shaders}/render.hlsl" "${shaders}/font.hlsli" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/grass.hlsl")
 set_source_files_properties(${shader_files} PROPERTIES HEADER_FILE_ONLY TRUE)
 target_sources(${PROJECT_NAME} PRIVATE ${shader_files})
 target_link_libraries(${PROJECT_NAME} PRIVATE d3d12 dxgi user32 shell32
     d3d11 dwmapi windowsapp windowscodecs ole32 shlwapi)
-
 # The PCH producer has no dependency on DXC outputs or game resources.
 set(snake_targets ${PROJECT_NAME})
 if(MSVC AND SNAKE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS)
@@ -105,7 +118,7 @@ foreach(snake_target IN LISTS snake_targets)
 endforeach()
 
 # DXC writes each DXIL program as a byte array (-Fh) with a C++ name (-Vn).
-# The executable embeds all three arrays, so running the game needs no shader files.
+# The executable embeds all shader arrays, so running the game needs no shader files.
 set(dxil "${CMAKE_CURRENT_BINARY_DIR}/dxil-${SNAKE_RES_BASELINE}")
 file(MAKE_DIRECTORY "${dxil}")
 target_include_directories(${PROJECT_NAME} PRIVATE "${shaders}" "${dxil}")
@@ -125,6 +138,11 @@ endfunction()
 snake_shader(snakeCS simulate.hlsl Simulate cs_6_0)
 snake_shader(snakeVS render.hlsl Fullscreen vs_6_0 "${shaders}/font.hlsli" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/labels.h" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/locale.hlsli")
 snake_shader(snakePS render.hlsl DrawGame ps_6_0 "${shaders}/font.hlsli" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/labels.h" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/locale.hlsli")
+if(NOT SNAKE_RES_BASELINE)
+    snake_shader(grassCS grass.hlsl Animate cs_6_0 "${common}/spine.hlsl")
+    snake_shader(grassVS grass.hlsl GrassVS vs_6_0 "${common}/spine.hlsl")
+    snake_shader(grassPS grass.hlsl GrassPS ps_6_0 "${common}/spine.hlsl")
+endif()
 
 # Schedule DXC alongside the PCH producer. Only the executable needs both.
 add_custom_target(${PROJECT_NAME}_shaders DEPENDS ${shader_outputs})

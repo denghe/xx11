@@ -277,7 +277,8 @@ World compose(Bone b, LocalPose p, World parent) {
             float2 a=parent.x*xAxis.x;
             float2 bTerm=parentY*xAxis.y;
             // Keep the sign through shader optimizations that canonicalize negative zero.
-            w.x=(a<0 && bTerm<0) ? -1e-30 : 0;
+            w.x=float2(a.x<0 && bTerm.x<0 ? -1e-30 : 0,
+                       a.y<0 && bTerm.y<0 ? -1e-30 : 0);
         } else w.x = transform(parent,w.x);
         w.y = transform(parent,w.y);
     }
@@ -801,7 +802,8 @@ void transformLocal(inout LocalPose p,LocalPose target,Command op,float4 m) {
     if (op.flags & 1) {
         p.rotation += (target.rotation+op.offset)*m.x;
         p.pos += (target.pos+op.shift)*m.y;
-        p.scale *= p.scale>0.00001 ? 1+(target.scale-1+offset)*m.z : 1;
+        float2 factor = 1+(target.scale-1+offset)*m.z;
+        p.scale *= float2(p.scale.x>0.00001 ? factor.x : 1, p.scale.y>0.00001 ? factor.y : 1);
         p.shear.y += (target.shear.y+op.offsetShear)*m.w;
     } else {
         float r = target.rotation-p.rotation+op.offset;

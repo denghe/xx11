@@ -9,6 +9,7 @@ Texture2D<float4> materials : register(t3);
 Texture2D<float4> canvasArt : register(t4);
 Texture2D<float4> controls : register(t5);
 Texture2D<float> fields : register(t8);
+Texture2D<float4> grassLayer : register(t9);
 SamplerState glyphSampler : register(s0);
 
 // Three vertices with clip-space positions (-1,1), (3,1), (-1,-3).
@@ -575,6 +576,11 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
     // Match white apple illumination on tiles. Rough foliage and scales
     // catch more of the pearl reflection. The shell never lights itself.
     float3 pearl = shellLight * saturate(1 - 0.60 * light);
+    // Composite the premultiplied layer below reflections, gameplay and overlays.
+    if (cells[cell] == 0) {
+        float4 grass = grassLayer.SampleLevel(glyphSampler, p / boardSize, 0);
+        if (grass.a > 0) bg = lerp(bg, Palette(saturate(grass.rgb / grass.a), 255), grass.a * .92);
+    }
     // Modulate the existing tile texture instead of washing out the grid.
     float3 bounce = frame.hdr == HDR_ON ? 0.064 + 1.4 * bg : 0.095 + 0.58 * bg;
     bg += (light + pearl * 0.07) * bounce + halo;
@@ -667,6 +673,22 @@ float3 PlaySlider(float2 p, float3 bg, uint kind) {
         CenteredPosition(value, 0, 100, EFFECTS_VOLUME_MAX);
     float mark = music ? SLIDER_HALF * (2 * MusicSliderPosition(DEFAULT_MUSIC_VOLUME) - 1) : 0;
     return SliderTrack(p, bg, accent, SLIDER_HALF * position, mark);
+}
+
+float3 GrassSlider(float2 p, float3 bg) {
+    p -= float2(SLIDER_X, GRASS_Y);
+    uint value = DEFAULT_GRASS + frame.grassOffset;
+    const uint digits[] = {value >= 100000 ? '0' + value / 100000 : ' ',
+                           value >= 10000 ? '0' + value / 10000 % 10 : ' ',
+                           value >= 1000 ? '0' + value / 1000 % 10 : ' ',
+                           value >= 100 ? '0' + value / 100 % 10 : ' ',
+                           value >= 10 ? '0' + value / 10 % 10 : ' ', '0' + value % 10};
+    float label = Caption(p + float2(SLIDER_HALF, 22), TXT_GRASS, menuTextSize, 205);
+    if (label > 0) return lerp(bg, Ui(cream), label);
+    float a = SliderValue(p, digits);
+    if (a > 0) return lerp(bg, ValueText(lime), a);
+    float thumb = SLIDER_HALF * GrassSliderPosition(value);
+    return SliderTrack(p, bg, lime, thumb, 0);
 }
 
 float3 DisplaySlider(float2 p, float3 bg) {
@@ -1023,10 +1045,11 @@ float3 PausePanel(float2 p, float3 board, inout bool isRim, inout bool isFood) {
     }
     if (p.y < 246 || (abs(p.x - 640) < 1 && p.y < 632 && p.y > 260))
         return Ui(float3(0.14, 0.26, 0.32));
-    if (p.x < 640 && p.y >= SCENE_Y - 36 && p.y < MUSIC_Y + 15) {
+    if (p.x < 640 && p.y >= SCENE_Y - 36 && p.y < GRASS_Y + 15) {
         if (p.y < SCENE_Y + 15) return DisplaySlider(p, bg);
         if (p.y < SPEED_Y + 15) return PlaySlider(p, bg, 1);
-        return PlaySlider(p, bg, p.y < VOLUME_Y + 15 ? 0 : 2);
+        if (p.y < MUSIC_Y + 15) return PlaySlider(p, bg, p.y < VOLUME_Y + 15 ? 0 : 2);
+        return GrassSlider(p, bg);
     }
     uint hit = KeyHit(int(p.x), int(p.y), true);
     if (hit == DEFAULTS_HIT || hit == EXIT_HIT) {

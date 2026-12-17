@@ -304,8 +304,10 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     skinPair.cells[skinCell + 8] = APPLE_CELL;
     ++skinPair.header.appleCount;
     restore(skinPair);
+    // Measure the halo on bare tiles so foliage cannot change the sampled luminance.
     for (int radius : {0, 100, 200}) {
         Frame sample{0, NONE, 0, 0, 1000};
+        sample.grassOffset = -DEFAULT_GRASS;
         sample.glowOffset = radius - 100;
         gpu.submit(sample, &shot);
         const uint x = BOARD_X + 6 * CELL_SIZE + CELL_SIZE / 2;
@@ -318,6 +320,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     float priorApple = 0, priorShell = 0;
     for (int power : {0, 100, 200}) {
         Frame sample{0, NONE, 0, 0, 1000};
+        sample.grassOffset = -DEFAULT_GRASS;
         sample.glowPowerOffset = power - 100;
         gpu.submit(sample, &shot);
         const uint x = BOARD_X + 6 * CELL_SIZE + CELL_SIZE / 2;
@@ -380,7 +383,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     gpu.submit({0, NONE, ACTION_SPACE});
     defaults.actions = ACTION_BLUR;
     gpu.submit(defaults, &shot);
-    for (int y : {SCENE_Y, SPEED_Y, VOLUME_Y}) {
+    for (int y : {SCENE_Y, SPEED_Y, VOLUME_Y, GRASS_Y}) {
         require(nits(SLIDER_X, y) < 2 && nits(SLIDER_X - 5, y) > 100 && nits(SLIDER_X + 5, y) > 100,
                 "Default display setting did not center the slider thumb");
     }
@@ -1279,6 +1282,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     }
     auto sampleHalo = [&](int radius, const char* name, int power = 100) {
         Frame frame{0, NONE, 0, 0, 0};
+        frame.grassOffset = -DEFAULT_GRASS;
         frame.glowOffset = radius - 100;
         frame.glowPowerOffset = power - 100;
         gpu.submit(frame, &shot);
@@ -1305,7 +1309,9 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
             "Adjacent skin halos accumulated brightness");
     auto bend = fixture(INITIAL_LENGTH, 0);
     bend.cells[0] = 0;
-    bend.cells[middle + 5] = APPLE_CELL;
+    // Match the tile parity at both halo probes.
+    constexpr uint separation = 8;
+    bend.cells[middle - 2 + separation] = APPLE_CELL;
     for (uint i = 1; i <= 4; ++i) {
         uint across = (1u << RIGHT) | (i == 4 ? 0u : 1u << LEFT);
         uint down = (1u << UP) | (i == 4 ? 0u : 1u << DOWN);
@@ -1320,7 +1326,8 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     for (int power : {0, 100, 200}) {
         sampleHalo(100, nullptr, power);
         const int skin = shot.rgba[haloPixel] & 255;
-        const int apple = shot.rgba[haloPixel + 7 * CELL_SIZE] & 255;
+        const int apple = shot.rgba[haloPixel + separation * CELL_SIZE] & 255;
+        if (!power) require(skin == apple, "Unequal red channel backgrounds under SDR halo probes");
         require(skin > lastSkin && apple > lastApple, "SDR food halo brightness did not increase");
         lastSkin = skin;
         lastApple = apple;
@@ -1329,7 +1336,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         sampleHalo(radius, radius == 100 ? "skin-bend.ppm" : "skin-bend-wide.ppm");
         // Compare equal offsets from a straight section and a white apple.
         const int skin = shot.rgba[haloPixel] & 255;
-        const int fruitHalo = shot.rgba[haloPixel + 7 * CELL_SIZE] & 255;
+        const int fruitHalo = shot.rgba[haloPixel + separation * CELL_SIZE] & 255;
         std::printf("SDR skin and apple halos at %d%%: %d, %d\n", radius, skin, fruitHalo);
         require(std::abs(skin - fruitHalo) <= 4, "Skin halo no longer matches white apple");
     }
@@ -1649,6 +1656,19 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     const uint treeX = (CANVAS_W - COLS * CELL_SIZE) / 2 + (game.treeCenter % COLS) * CELL_SIZE + CELL_SIZE / 2;
     const uint treeY = BOARD_Y + (game.treeCenter / COLS) * CELL_SIZE + CELL_SIZE / 2;
     require(changes(treeX, treeY - CELL_SIZE / 2) > 100, "Tree canopy did not sway");
+    // Compare empty cells far from the center prompt, fruit glow and tree canopy.
+    uint movingPlants = 0;
+    for (uint y = 0; y < ROWS; ++y) {
+        for (uint x = 0; x < COLS; ++x) {
+            if (x >= 9 && x < 25) continue;
+            if (shot.state.cells[cell(x, y)] != 0) continue;
+            const uint cx = BOARD_X + x * CELL_SIZE + CELL_SIZE / 2;
+            const uint cy = BOARD_Y + y * CELL_SIZE + CELL_SIZE / 2;
+            if (changes(cx, cy) > 20) ++movingPlants;
+        }
+    }
+    require(movingPlants > 30, "Spine plants did not move on empty tiles");
+    std::printf("Spine motion passed: %u moving outer tiles at 650 ms\n", movingPlants);
     std::puts("Sprite animation passed (head, body, tail, apple, tree canopy).");
     advance(1, NONE, ACTION_CHECK_DISPLAY);
     require(game.mode == READY && game.head == cell(16, 7) && game.length == 10 &&
@@ -1706,6 +1726,12 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
             "First automatic tick");
     advance(9);
     require(game.treeSteps == 4 && game.appleCount == 1, "Premature tree drop");
+    if (capture) {
+        Frame preview{0, NONE, 0, 0, timeMs};
+        preview.language = LANG_ZH;
+        gpu.submit(preview, &shot);
+        checkImage(shot, "spine-playing-zh.ppm", true);
+    }
     advance(3);
     require(game.head == cell(21, 7) && game.length == 11 && game.score == 1 && game.best == 1,
             "Eating and scoring");
@@ -1739,6 +1765,34 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     require(game.mode == PAUSED && game.head == cell(21, 7) && game.undoCount == history,
             "Language switch changed paused progress");
     checkImage(shot, "paused-zh.ppm", capture);
+    {
+        Frame density = localized;
+        density.pauseView = PAUSE_REWIND;
+        density.grassOffset = -DEFAULT_GRASS;
+        gpu.submit(density, &shot);
+        const auto bare = shot.rgba;
+        uint previousCoverage = 0;
+        for (int count : {1, 31, 32, 33, DEFAULT_GRASS, 65536, MAX_GRASS}) {
+            density.grassOffset = count - DEFAULT_GRASS;
+            gpu.submit(density, &shot);
+            uint coverage = 0;
+            for (size_t i = 0; i < bare.size(); ++i) coverage += shot.rgba[i] != bare[i];
+            std::printf("Spine scatter: %d plants, %u changed pixels\n", count, coverage);
+            require(coverage > previousCoverage,
+                    "Spine scatter lost plants across a batch boundary");
+            previousCoverage = coverage;
+        }
+        density.pauseView = PAUSE_BRIGHTNESS;
+        density.menuFocus = GRASS_Y;
+        gpu.submit(density, &shot);
+        checkImage(shot, "grass-max-zh.ppm", capture);
+        density.pauseView = PAUSE_REWIND;
+        density.grassOffset = -DEFAULT_GRASS;
+        gpu.submit(density, &shot);
+        require(shot.rgba == bare && game.mode == PAUSED && game.undoCount == history,
+                "Clearing grass left stale pixels or changed pause state");
+        gpu.submit(localized, &shot);
+    }
     auto uniformArea = [&](uint x, uint y, uint w, uint h) {
         const auto color = shot.rgba[y * CANVAS_W + x];
         for (uint row = y; row < y + h; ++row)
@@ -1785,7 +1839,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
             menu.hover = 0;
             gpu.submit(menu, &shot);
             checkImage(shot, language == LANG_ZH ? "menu-zh.ppm" : "menu-en.ppm", true);
-            menu.menuFocus = VOLUME_Y;
+            menu.menuFocus = GRASS_Y;
             gpu.submit(menu, &shot);
             checkImage(shot, language == LANG_ZH ? "sliders-zh.ppm" : "sliders-en.ppm", true);
             menu.dialogAction = EXIT_HIT;

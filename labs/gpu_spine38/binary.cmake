@@ -1,5 +1,6 @@
 # Compile a private instrumented reader against the unmodified vendored API.
-set(reader "${root}/spine-runtimes-cpp-38/src/spine/SkeletonBinary.cpp")
+# All consumers must register the same absolute path in Ninja's regeneration rule.
+get_filename_component(reader "${root}/spine-runtimes-cpp-38/src/spine/SkeletonBinary.cpp" ABSOLUTE)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${reader}")
 file(READ "${reader}" source)
 function(observe statement hook)

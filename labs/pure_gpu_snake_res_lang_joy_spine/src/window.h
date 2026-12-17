@@ -11,7 +11,7 @@
 
 namespace snake {
 
-enum class SliderScale { Centered, Logarithmic, Music };
+enum class SliderScale { Centered, Logarithmic, Music, Grass };
 struct Slider {
     // Frame offsets are relative to the shader origin, independent of the user defaults.
     int x, y, half, minimum, maximum, origin, defaultValue;
@@ -20,7 +20,7 @@ struct Slider {
     const wchar_t* key;
     SliderScale scale;
 };
-inline constexpr std::array<Slider, 4> sliders{{
+inline constexpr std::array<Slider, 5> sliders{{
     {SLIDER_X, SCENE_Y, SLIDER_HALF, BRIGHTNESS_MIN, BRIGHTNESS_MAX, 100, 100, &Frame::brightnessOffset,
      L"Display", L"ScenePercent", SliderScale::Logarithmic},
     {SLIDER_X, VOLUME_Y, SLIDER_HALF, VOLUME_MIN, EFFECTS_VOLUME_MAX, 100, 100, &Frame::volumeOffset,
@@ -29,6 +29,8 @@ inline constexpr std::array<Slider, 4> sliders{{
      L"Game", L"SpeedPercent", SliderScale::Centered},
     {SLIDER_X, MUSIC_Y, SLIDER_HALF, VOLUME_MIN, VOLUME_MAX, DEFAULT_MUSIC_VOLUME, DEFAULT_MUSIC_VOLUME, &Frame::musicOffset,
      L"Audio", L"MusicPercent", SliderScale::Music},
+    {SLIDER_X, GRASS_Y, SLIDER_HALF, 0, MAX_GRASS, DEFAULT_GRASS, DEFAULT_GRASS, &Frame::grassOffset,
+     L"Display", L"GrassCount", SliderScale::Grass},
 }};
 
 struct FrameRate {
@@ -73,11 +75,12 @@ struct TurnBuffer {
 // Traverse the visible columns in reading order. Slider Y values are unique
 // and outside the hit-ID range used by the clickable actions.
 inline constexpr uint menuItems[] = {
-    RESET_HIT, 5, SCENE_Y, SPEED_Y, VOLUME_Y, MUSIC_Y,
+    RESET_HIT, 5, SCENE_Y, SPEED_Y, VOLUME_Y, MUSIC_Y, GRASS_Y,
     11, 7, 12, 13, EXIT_HIT, DEFAULTS_HIT
 };
 
-inline constexpr size_t menuRows = std::size(menuItems) / 2;
+inline constexpr size_t rightColumn = 7;
+inline constexpr size_t rightRows = std::size(menuItems) - rightColumn;
 
 // Window state and callbacks exercised directly by the display smoke tests.
 extern Frame input;

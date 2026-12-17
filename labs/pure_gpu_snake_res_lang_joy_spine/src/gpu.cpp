@@ -9,6 +9,12 @@
 #include "snakeCS.h"
 #include "snakeVS.h"
 #include "snakePS.h"
+#ifndef SNAKE_RES_BASELINE
+#include "spine_grass.h"
+#include "grassCS.h"
+#include "grassVS.h"
+#include "grassPS.h"
+#endif
 
 namespace snake {
 
@@ -95,10 +101,197 @@ Gpu::Gpu(HWND window, bool validate) {
     check(commands->Close());
 #else
     uploadTextures();
+    createGrass(validate);
 #endif
 }
 
 #ifndef SNAKE_RES_BASELINE
+namespace {
+constexpr uint grassWidth = COLS * CELL_SIZE, grassHeight = ROWS * CELL_SIZE;
+enum GrassBinding : uint { Clock, Output, Bones, Keys, Vertices, Poses, Instances, Weights, Atlases, BindingCount };
+}
+
+void Gpu::createGrass(bool validate) {
+    GrassData data(validate ? 8317u : uint(GetTickCount64()));
+    auto upload = [&]<class T>(const std::vector<T>& values) {
+        const auto bytes = values.size() * sizeof(T);
+        if (!bytes || bytes > UINT_MAX) throw std::runtime_error("Invalid Spine buffer size");
+        auto r = buffer(device.Get(), uint(bytes), D3D12_HEAP_TYPE_UPLOAD,
+                        D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE);
+        void* dst = nullptr;
+        const D3D12_RANGE noReads{};
+        check(r->Map(0, &noReads, &dst));
+        std::memcpy(dst, values.data(), bytes);
+        r->Unmap(0, nullptr);
+        return r;
+    };
+    grassVertices = upload(data.vertices);
+    grassInstances = upload(data.instances);
+    grassBones = upload(data.bones);
+    grassKeys = upload(data.keys);
+    grassWeights = upload(data.weights);
+    grassIndices = upload(data.indices);
+    grassPrefix.assign(std::begin(data.prefix), std::end(data.prefix));
+    grassPoses = buffer(device.Get(), data.poseCount * sizeof(gpu38::World), D3D12_HEAP_TYPE_DEFAULT,
+                        D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+
+    // Render at twice the logical resolution. One bilinear sample resolves four subpixels.
+    D3D12_RESOURCE_DESC layer{D3D12_RESOURCE_DIMENSION_TEXTURE2D, 0, 2 * grassWidth, 2 * grassHeight,
+        1, 1, sdrFormat, {1, 0}, D3D12_TEXTURE_LAYOUT_UNKNOWN, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET};
+    D3D12_HEAP_PROPERTIES heap{};
+    heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D12_CLEAR_VALUE clear{sdrFormat};
+    auto& target = textures[textureCount - 1];
+    check(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &layer,
+        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(&target)));
+    D3D12_DESCRIPTOR_HEAP_DESC hd{D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1};
+    check(device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&grassRtv)));
+    device->CreateRenderTargetView(target.Get(), nullptr, grassRtv->GetCPUDescriptorHandleForHeapStart());
+    auto srv = views->GetCPUDescriptorHandleForHeapStart();
+    srv.ptr += (4 + textureCount - 1) * device->GetDescriptorHandleIncrementSize(views->GetDesc().Type);
+    device->CreateShaderResourceView(target.Get(), nullptr, srv);
+
+    D3D12_ROOT_PARAMETER params[BindingCount]{};
+    params[Clock].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    params[Clock].Constants = {0, 0, gpu38::frameWords};
+    params[Output].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+    auto bind = [&](GrassBinding binding, uint reg) {
+        params[binding].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+        params[binding].Descriptor = {reg, 0};
+    };
+    bind(Bones, 0);
+    bind(Keys, 1);
+    bind(Vertices, 2);
+    bind(Poses, 3);
+    bind(Instances, 5);
+    bind(Weights, 6);
+    D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, plantCount, 8};
+    params[Atlases].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    params[Atlases].DescriptorTable = {1, &range};
+    params[Atlases].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    D3D12_STATIC_SAMPLER_DESC sampler{};
+    sampler.Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+    sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+    sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+    D3D12_ROOT_SIGNATURE_DESC rs{BindingCount, params, 1, &sampler};
+    ComPtr<ID3DBlob> blob, errors;
+    HRESULT hr = D3D12SerializeRootSignature(&rs, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &errors);
+    if (FAILED(hr) && errors) throw std::runtime_error(static_cast<char*>(errors->GetBufferPointer()));
+    check(hr);
+    check(device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&grassRoot)));
+
+    D3D12_COMPUTE_PIPELINE_STATE_DESC cs{};
+    cs.pRootSignature = grassRoot.Get();
+    cs.CS = {grassCS, sizeof(grassCS)};
+    check(device->CreateComputePipelineState(&cs, IID_PPV_ARGS(&grassCompute)));
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
+    p.pRootSignature = grassRoot.Get();
+    p.VS = {grassVS, sizeof(grassVS)};
+    p.PS = {grassPS, sizeof(grassPS)};
+    p.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+    p.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+    p.RasterizerState.DepthClipEnable = TRUE;
+    auto& blend = p.BlendState.RenderTarget[0];
+    blend.BlendEnable = TRUE;
+    blend.SrcBlend = blend.SrcBlendAlpha = D3D12_BLEND_ONE;
+    blend.DestBlend = blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
+    blend.BlendOp = blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+    blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+    p.SampleMask = UINT_MAX;
+    p.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    p.NumRenderTargets = 1;
+    p.RTVFormats[0] = sdrFormat;
+    p.SampleDesc.Count = 1;
+    check(device->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&grassPipeline)));
+    if (!validate) return;
+
+    // Only smoke tests copy live GPU poses back for comparison with Spine C++.
+    const uint checkedBones = data.instances[DEFAULT_GRASS].pose;
+    const uint bytes = checkedBones * sizeof(gpu38::World);
+    auto probe = buffer(device.Get(), bytes, D3D12_HEAP_TYPE_READBACK,
+                        D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE);
+    for (float elapsed : {0.f, .137f, 3.719f}) {
+        auto* allocator = slots[0].allocator.Get();
+        check(allocator->Reset());
+        check(commands->Reset(allocator, nullptr));
+        ID3D12DescriptorHeap* heaps[] = {views.Get()};
+        commands->SetDescriptorHeaps(1, heaps);
+        drawGrass(elapsed, DEFAULT_GRASS);
+        transition(commands.Get(), grassPoses.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                   D3D12_RESOURCE_STATE_COPY_SOURCE);
+        commands->CopyBufferRegion(probe.Get(), 0, grassPoses.Get(), 0, bytes);
+        check(commands->Close());
+        ID3D12CommandList* lists[] = {commands.Get()};
+        queue->ExecuteCommandLists(1, lists);
+        check(queue->Signal(fence.Get(), ++submitted));
+        wait(submitted);
+        std::vector<gpu38::World> poses(checkedBones);
+        void* mapped = nullptr;
+        check(probe->Map(0, nullptr, &mapped));
+        std::memcpy(poses.data(), mapped, bytes);
+        const D3D12_RANGE noWrites{};
+        probe->Unmap(0, &noWrites);
+        data.verify(poses, elapsed);
+    }
+}
+
+void Gpu::drawGrass(float elapsed, uint count) {
+    auto* target = textures[textureCount - 1].Get();
+    transition(commands.Get(), target, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    auto rtv = grassRtv->GetCPUDescriptorHandleForHeapStart();
+    const float clear[4]{};
+    commands->ClearRenderTargetView(rtv, clear, 0, nullptr);
+    if (!count) {
+        transition(commands.Get(), target, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        return;
+    }
+    gpu38::Frame f{};
+    f.count = count;
+    f.columns = GrassData::batch;
+    f.elapsed = elapsed;
+    f.cw = float(grassWidth);
+    f.ch = float(grassHeight);
+    commands->SetComputeRootSignature(grassRoot.Get());
+    commands->SetPipelineState(grassCompute.Get());
+    commands->SetComputeRoot32BitConstants(Clock, gpu38::frameWords, &f, 0);
+    commands->SetComputeRootShaderResourceView(Bones, grassBones->GetGPUVirtualAddress());
+    commands->SetComputeRootShaderResourceView(Keys, grassKeys->GetGPUVirtualAddress());
+    commands->SetComputeRootShaderResourceView(Instances, grassInstances->GetGPUVirtualAddress());
+    commands->SetComputeRootUnorderedAccessView(Output, grassPoses->GetGPUVirtualAddress());
+    commands->Dispatch((f.count + 63) / 64, 1, 1);
+    transition(commands.Get(), grassPoses.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+               D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+
+    commands->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    const D3D12_VIEWPORT viewport{0, 0, 2 * grassWidth, 2 * grassHeight, 0, 1};
+    const D3D12_RECT scissor{0, 0, 2 * grassWidth, 2 * grassHeight};
+    commands->RSSetViewports(1, &viewport);
+    commands->RSSetScissorRects(1, &scissor);
+    commands->SetPipelineState(grassPipeline.Get());
+    commands->SetGraphicsRootSignature(grassRoot.Get());
+    commands->SetGraphicsRoot32BitConstants(Clock, gpu38::frameWords, &f, 0);
+    commands->SetGraphicsRootShaderResourceView(Vertices, grassVertices->GetGPUVirtualAddress());
+    commands->SetGraphicsRootShaderResourceView(Poses, grassPoses->GetGPUVirtualAddress());
+    commands->SetGraphicsRootShaderResourceView(Instances, grassInstances->GetGPUVirtualAddress());
+    commands->SetGraphicsRootShaderResourceView(Weights, grassWeights->GetGPUVirtualAddress());
+    auto table = views->GetGPUDescriptorHandleForHeapStart();
+    table.ptr += (4 + textureCount) * device->GetDescriptorHandleIncrementSize(views->GetDesc().Type);
+    commands->SetGraphicsRootDescriptorTable(Atlases, table);
+    const D3D12_INDEX_BUFFER_VIEW ib{grassIndices->GetGPUVirtualAddress(), grassPrefix.back() * 4, DXGI_FORMAT_R32_UINT};
+    commands->IASetIndexBuffer(&ib);
+    commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    const uint batches = count / GrassData::batch;
+    const uint tail = count % GrassData::batch;
+    if (batches) commands->DrawIndexedInstanced(grassPrefix.back(), batches, 0, 0, 0);
+    if (tail) {
+        f.clipFirst = batches * GrassData::batch;
+        commands->SetGraphicsRoot32BitConstants(Clock, gpu38::frameWords, &f, 0);
+        commands->DrawIndexedInstanced(grassPrefix[tail], 1, 0, 0, 0);
+    }
+    transition(commands.Get(), target, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+}
+
 std::filesystem::path executablePath() {
     std::wstring module(32768, L'\0');
     const DWORD length = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
@@ -119,20 +312,25 @@ void Gpu::uploadTextures() {
         {IDR_CANVAS, "canvas.png", CANVAS_W, CANVAS_H}, {IDR_UI, "ui.png", 512, 256},
         {IDR_FONT, "font.png", 96, 48},
         {0, "DirectWrite atlas", ATLAS_WIDTH, ATLAS_HEIGHT},
-        {0, "Sprite distance fields", FIELD_SIZE, FIELD_SIZE}
+        {0, "Sprite distance fields", FIELD_SIZE, FIELD_SIZE},
+        {IDR_GRASS_1_PNG, "grass_1.png", 1024, 1024}, {IDR_GRASS_2_PNG, "grass_2.png", 512, 512},
+        {IDR_GRASS_3_PNG, "grass_3.png", 512, 512}, {IDR_GRASS_4_PNG, "grass_4.png", 1024, 1024},
+        {IDR_FLOWER_1_PNG, "flower_1.png", 512, 512}, {IDR_FLOWER_2_PNG, "flower_2.png", 512, 512}
     };
-    static_assert(std::size(files) == textureCount);
+    constexpr uint boardAssets = textureCount - 1;
+    static_assert(std::size(files) == boardAssets + plantCount && plantCount == GrassData::species);
     check(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
     struct Apartment { ~Apartment() { CoUninitialize(); } } apartment;
     ComPtr<IWICImagingFactory> wic;
     check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)));
-    ComPtr<ID3D12Resource> staging[textureCount];
+    ComPtr<ID3D12Resource> staging[std::size(files)];
     auto handle = views->GetCPUDescriptorHandleForHeapStart();
     const auto step = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
     handle.ptr += (CELLS_SRV + 1) * step;
     std::vector<BYTE> sprites;
     const auto module = GetModuleHandleW(nullptr);
-    for (uint i = 0; i < textureCount; ++i, handle.ptr += step) {
+    for (uint i = 0; i < std::size(files); ++i, handle.ptr += step) {
+        if (i == boardAssets) handle.ptr += step; // t9 is rendered directly on the GPU.
         const auto [id, name, w, h] = files[i];
         ComPtr<IWICFormatConverter> rgba;
         if (id) {
@@ -162,8 +360,8 @@ void Gpu::uploadTextures() {
         desc.Height = h;
         desc.DepthOrArraySize = desc.MipLevels = 1;
         desc.SampleDesc.Count = 1;
-        desc.Format = id ? sdrFormat : i == textureCount - 1 ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM;
-        auto& texture = textures[i];
+        desc.Format = id ? sdrFormat : i == boardAssets - 1 ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM;
+        auto& texture = i < boardAssets ? textures[i] : plantTextures[i - boardAssets];
         check(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST,
                                                nullptr, IID_PPV_ARGS(&texture)));
         D3D12_TEXTURE_COPY_LOCATION src{}, dst{};
@@ -302,7 +500,7 @@ void Gpu::createState() {
     state = buffer(device.Get(), sizeof(GameState) + extraWords * sizeof(uint), D3D12_HEAP_TYPE_DEFAULT,
                    D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     check(state->SetName(L"Snake game state"));
-    D3D12_DESCRIPTOR_HEAP_DESC heap{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 4 + textureCount,
+    D3D12_DESCRIPTOR_HEAP_DESC heap{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 4 + textureCount + plantCount,
                                     D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE};
     check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&views)));
     auto at = [&](uint index) {
@@ -467,6 +665,10 @@ void Gpu::submit(Frame frame, Snapshot* snapshot) {
                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
     transition(commands.Get(), image, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
 
+#ifndef SNAKE_RES_BASELINE
+    drawGrass(frame.timeMs * .001f, std::clamp(DEFAULT_GRASS + frame.grassOffset, 0, MAX_GRASS));
+#endif
+
     // 3. Graphics and compute keep separate root bindings, even when the
     // signature is shared. Rebind the same frame constants for visual effects.
     commands->SetPipelineState(hdr == HDR_ON ? renderHdr.Get() : render.Get());
@@ -480,7 +682,6 @@ void Gpu::submit(Frame frame, Snapshot* snapshot) {
     commands->OMSetRenderTargets(1, &slot.rtv, FALSE, nullptr);
     commands->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     commands->DrawInstanced(3, 1, 0, 0);
-
     // 4. DXGI needs the texture back in PRESENT. The game buffer decays to
     // COMMON after this ExecuteCommandLists batch, ready for UAV promotion.
     if (snapshot) recordReadback(image);

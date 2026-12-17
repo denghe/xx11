@@ -4,6 +4,7 @@
 // One definition of the GPU memory layout, compiled by both C++ and DXC.
 // Keep fields 32-bit. In particular, C++ bool and HLSL bool differ in size.
 #ifdef __cplusplus
+#include <cmath>
 #include <cstdint>
 namespace snake {
 using uint = std::uint32_t;
@@ -56,8 +57,9 @@ inline uint Decay(uint value) { return (value & DECAY_MASK) >> DECAY_SHIFT; }
 // Brightness is logarithmic; music reserves most of its track for quiet levels.
 static const int SLIDER_X = 450, SLIDER_HALF = 144, DEFAULT_MUSIC_VOLUME = 20;
 static const int MENU_TOP = 279, MENU_STEP = 66;
-static const int SCENE_Y = MENU_TOP + 2 * MENU_STEP + 11, SPEED_Y = SCENE_Y + MENU_STEP;
-static const int VOLUME_Y = SPEED_Y + MENU_STEP, MUSIC_Y = VOLUME_Y + MENU_STEP;
+static const int SLIDER_STEP = 54, SCENE_Y = 409, SPEED_Y = SCENE_Y + SLIDER_STEP;
+static const int VOLUME_Y = SPEED_Y + SLIDER_STEP, MUSIC_Y = VOLUME_Y + SLIDER_STEP;
+static const int GRASS_Y = MUSIC_Y + SLIDER_STEP, DEFAULT_GRASS = 1000, MAX_GRASS = 100000;
 static const int EFFECT_MAX = 200;
 // A tenth of baseline speed is one step, including fractional slider settings.
 static const uint FLOW_PERIOD = 10000 * 1000;
@@ -85,6 +87,20 @@ inline float MusicSliderPosition(float percent) {
 inline float MusicSliderVolume(float position) {
     return position <= MUSIC_FINE_TRACK ? position / MUSIC_FINE_TRACK * MUSIC_FINE_MAX :
         MUSIC_FINE_MAX + (position - MUSIC_FINE_TRACK) / (1 - MUSIC_FINE_TRACK) * (VOLUME_MAX - MUSIC_FINE_MAX);
+}
+
+// Use a quadratic upper range to keep small changes near 1,000 accessible.
+inline float GrassSliderPosition(float count) {
+    if (count <= DEFAULT_GRASS) return count / DEFAULT_GRASS - 1;
+#ifdef __cplusplus
+    using std::sqrt;
+#endif
+    return sqrt((count - DEFAULT_GRASS) / (MAX_GRASS - DEFAULT_GRASS));
+}
+
+inline float GrassSliderCount(float position) {
+    return DEFAULT_GRASS + (position <= 0 ? position * DEFAULT_GRASS :
+        position * position * (MAX_GRASS - DEFAULT_GRASS));
 }
 
 static const int DEFAULT_RADIUS = 71, DEFAULT_GLOW_POWER = 17, DEFAULT_SPEED = 100;
@@ -221,6 +237,7 @@ struct Frame {
     uint flowPhase; // Microseconds at the effective speed.
     uint padHints;
     uint dialogAction; // Pending confirmation hit ID or zero.
+    int grassOffset; // Plant count relative to DEFAULT_GRASS.
     uint menuFocus; // Action hit ID or slider track Y, zero outside pad navigation.
 };
 
@@ -269,7 +286,7 @@ struct SoundEvents {
 
 static_assert(MAX_FRAME_MS * SPEED_MAX <= MOVE_PERIOD_MS * 100);
 static_assert(CELL_COUNT - 9 - INITIAL_LENGTH <= SKIN_AGE_MASK);
-static_assert(sizeof(Frame) == 29 * sizeof(uint));
+static_assert(sizeof(Frame) == 30 * sizeof(uint));
 static_assert(sizeof(Game) == (22 + 3 * POPUP_COUNT + SOUND_COLUMNS) * sizeof(uint));
 static_assert(sizeof(GameState) == (22 + 3 * POPUP_COUNT + SOUND_COLUMNS + CELL_COUNT) * sizeof(uint));
 } // namespace snake

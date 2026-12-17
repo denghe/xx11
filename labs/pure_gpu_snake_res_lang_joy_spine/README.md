@@ -1,4 +1,28 @@
-# Pure GPU Snake Res Lang Joy
+# Pure GPU Snake Res Lang Joy Spine
+
+## Live Spine foliage
+
+Each run scatters four grass species and two flower species on the grid. Occupied
+cells hide foliage. Each plant picks a cell independently, so several plants
+can share a tile. Setup bounds span 30% to 55% of a cell along the longer
+axis. Placement, playback speed and phase stay fixed as the count changes.
+The application registers the Spine allocator before opening embedded atlases.
+The shared [binary reader](../gpu_spine38/binary.cmake) preserves the original
+Spine 3.8 keys and Bezier control points from the six idle clips. Setup bounds
+fit each species to a cell. No animation frames or poses are baked.
+
+Each compute thread evaluates one plant with the shared
+[Spine evaluator](../gpu_spine38/spine.hlsl). The vertex shader skins all
+meshes in draw order. Each instanced draw repeats a group of 32 plants.
+One optional draw handles the remainder. At zero plants the renderer clears
+the layer and skips both animation and drawing. A transparent layer at twice the grid resolution
+feeds the board shader in SDR and HDR. The visual clock runs independently
+of snake movement. Plants never enter the game state or save file.
+
+Smoke tests fix the scatter seed, compare the default 1,000 plants against
+Spine C++ at three times and check motion on empty tiles. They also verify
+coverage across batch boundaries up to 100,000 and clear the layer again. Interactive play
+keeps the transforms on the GPU.
 
 ## Gamepad controls
 
@@ -9,8 +33,8 @@ pad or returning to the game window to enable input.
 
 Pause focus starts on Restart game. Use the D-pad, left stick, WASD or
 arrow keys to navigate. Up and Down cycle through both columns. LB and RB
-jump to the same row in the left and right columns. Tab switches columns
-without changing the row. Left and Right switch columns on non-slider items
+jump to the corresponding row in the left and right columns. Tab switches
+columns. From Grass count, switching right selects Restore defaults. Left and Right switch columns on non-slider items
 and adjust the selected slider. Hold to accelerate. Changes apply immediately and
 save on release. A, Enter or Space confirms the current item without moving focus.
 B, Start or Esc resumes play. Select (Back/View) takes a screenshot.
@@ -66,18 +90,18 @@ Shader Model 6.0 or newer.
 From the repository root, build the lab independently with these commands.
 
 ```powershell
-cmake -S labs/pure_gpu_snake_res_lang -B build/snake-lang
-cmake --build build/snake-lang --config Release --target labs_pure_gpu_snake_res_lang
+cmake -S labs/pure_gpu_snake_res_lang_joy_spine -B build/snake-joy-spine
+cmake --build build/snake-joy-spine --config Release --target labs_pure_gpu_snake_res_lang_joy_spine
 ```
 
-In CLion, open this directory directly or select `labs_pure_gpu_snake_res_lang` in the
+In CLion, open this directory directly or select `labs_pure_gpu_snake_res_lang_joy_spine` in the
 root project with `XX_BUILD_LABS=ON`. The lab has its own DX12 setup and
 does not use the engine's `XX_DX_VERSION` setting or headers.
 
 If DXC is missing from the search path, pass `-DSNAKE_DXC=C:/path/to/dxc.exe`
 when configuring. [CMakeLists.txt](CMakeLists.txt) compiles HLSL 2021 to
 `cs_6_0`, `vs_6_0` and `ps_6_0`. DXC writes byte arrays into generated
-headers. The EXE embeds the three shaders, all five PNG images and the icon.
+headers. The EXE embeds six shaders, eleven PNG images, six atlas and skeleton pairs and the icon.
 The EXE also links the repository's LMDB library and embeds the OpenLDAP
 license and copyright notice as resources. The EXE runs without external
 assets, shaders or an LMDB DLL. Changes to files in [resources](resources) rebuild the embedded
@@ -85,8 +109,8 @@ resources and relink the EXE.
 
 ## Embedded art
 
-WIC decodes five images directly from embedded resource memory at startup.
-One GPU copy batch uploads the five RGBA8 textures (12.42 MiB), the R8 glyph
+WIC decodes eleven images directly from embedded resource memory at startup.
+One GPU copy batch uploads the board and plant RGBA8 textures, the R8 glyph
 atlas and the R16_UNORM distance fields (7.03 MiB) before allocation alignment. The CPU
 releases staging memory after that batch. The window loads both icon sizes
 from the embedded `snake.ico`, which also supplies the EXE's file icon.
@@ -100,6 +124,7 @@ from the embedded `snake.ico`, which also supplies the EXE's file icon.
 | [font.png](resources/font.png) | 96 x 48 | t6 | ASCII glyphs in 16 columns of 6 x 8 cells |
 | Generated glyph atlas | 2560 x 2658 | t7 | DirectWrite glyphs and lookup rows |
 | Generated distance atlas | 1920 x 1920 | t8 | Signed sprite distances |
+| Live foliage | 2376 x 1224 | t9 | Premultiplied RGBA8 |
 | [snake.ico](resources/snake.ico) | Multi-size | Win32 | Window and taskbar icon |
 
 Replace files in `resources/` and rebuild to update the embedded art.
@@ -137,7 +162,7 @@ The apple halo and color gradients remain dynamic. Adjacent ages select
 connected segments, so a U-turn keeps neighboring lanes separate.
 
 The 140 frames and UI are reproducible with Python 3 and Pillow. Running
-`python labs/pure_gpu_snake_res_lang/tools/art.py` overwrites the two atlases,
+`python labs/pure_gpu_snake_res_lang_joy_spine/tools/art.py` overwrites the two atlases,
 canvas and UI in the source directory. Back up custom paint first. The font
 is an independent bitmap converted from the original lab's glyphs. Neither
 Python nor Pillow is required to build or play.
@@ -156,10 +181,11 @@ Python nor Pillow is required to build or play.
 | VSync menu item | Toggle VSync (on by default). The pause panel shows the current setting. |
 | HDR menu item | Toggle HDR output for the game (on by default when available). The pause panel shows On, Off or N/A. |
 | Sound menu item | Mute or unmute music and sound effects together. The pause panel shows Sound On or Off. |
-| Restore defaults | Apply and save all four slider defaults while paused. Game progress, language and toggles stay unchanged. |
+| Restore defaults | Apply and save all five slider defaults while paused. Game progress, language and toggles stay unchanged. |
 | Brightness slider | Adjust the board, interface and all game elements except the snake's upper highlights. |
 | Effects volume slider | Adjust sound effects from 0% to 200%. Changes apply while dragging and are saved on release. |
 | Music volume slider | Adjust background music from 0% to 100%; the first 80% of the track covers 0% to 20% for fine adjustment. The default is 20%. |
+| Grass count slider | Set the total number of grasses and flowers from 0 to 100,000. The default is 1,000. |
 | Speed slider | Adjust movement from 0.10x to 3.00x. Changes apply while dragging and are saved on release. |
 | Select, P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
 | Exit game | Open a confirmation dialog with Cancel selected. |
@@ -167,10 +193,10 @@ Python nor Pillow is required to build or play.
 | Loss of focus | Pause an active game |
 
 Press Esc during play to open the pause panel. The left column contains
-Restart game, Safety mode and four sliders. The right column contains
+Restart game, Safety mode and five sliders. The right column contains
 Fullscreen, Sound, VSync, HDR, Exit game and Restore defaults. The footer shows Space before play and Esc during play, alongside P and the Backspace, E and Q shortcuts
 or B, Select and A for pause/resume, screenshot and undo, including while paused.
-Focus cycles through the twelve panel items. The dimmed header and footer ignore mouse clicks and hover.
+Focus cycles through the thirteen panel items. The dimmed header and footer ignore mouse clicks and hover.
 Enter, Space or A confirms
 the current item and Esc or B leaves the panel.
 
@@ -182,7 +208,7 @@ window close path so the game can flush pending progress.
 
 Holding Backspace, E, Q or the undo button temporarily hides the panel and shows
 the board at playing brightness. Release to restore the panel while staying
-paused. Dragging scene brightness keeps the panel visible and
+paused. Dragging brightness or grass count keeps the panel visible and
 removes the pause dimming from the exposed board, header and footer until release.
 Outside the pause menu, each footer key and its label share a clickable area that lights up on hover.
 Direction buttons work like the arrow keys. The number in the upper-left corner shows
@@ -194,7 +220,7 @@ FP16 scRGB, the game starts in HDR. It falls back to RGBA8 SDR on other
 displays and remembers your HDR preference across monitors for the session.
 The game leaves system display settings unchanged.
 
-Brightness, effects volume and speed have centered defaults.
+Brightness, effects volume, speed and grass count have centered defaults.
 Music keeps its fine adjustment range. A triangle below each track marks its default.
 Dragging within five logical pixels snaps the slider to that value.
 Clicking or adjusting Effects volume previews the white apple sound at
@@ -275,7 +301,11 @@ not tint apple pickups, solid skin or the HUD. Prism speed controls the
 moving colors. Snake glow scales both the reflected light and the
 contour halo. The halo retains its level-dependent width and brightness.
 
-The game saves `Display/ScenePercent` in
+The left half of Grass count covers 0 to 1,000 plants. The right half uses
+a quadratic scale up to 100,000 for finer control near the default. Tap
+Left or Right to change the count by one. Zero hides all grass and flowers.
+
+The game saves `Display/ScenePercent` and `Display/GrassCount` in
 `%LOCALAPPDATA%\PureGpuSnakeResLang\settings.ini`. Existing glow and prism
 speed settings are still read. Restoring slider defaults
 leaves those settings unchanged. The game converts older `Brightness` values to relative
@@ -546,7 +576,7 @@ The same key press saves a file in the executable directory. With HDR on,
 the game writes the FP16 scRGB pixels as a lossless JPEG XR image.
 With HDR off or unavailable, it saves the exact sRGB PNG from the clipboard.
 The filename starts with the executable name without its extension, followed
-by a local timestamp with milliseconds, for example `labs_pure_gpu_snake_res_lang_20261215-192548-860.jxr`.
+by a local timestamp with milliseconds, for example `labs_pure_gpu_snake_res_lang_joy_spine_20261215-192548-860.jxr`.
 A numeric suffix prevents overwriting an existing capture. Open the file in
 HDR + WCG Image Viewer. The footer shows **JXR saved**, **PNG saved** or
 **Save failed** alongside the clipboard result.
@@ -568,13 +598,15 @@ Start at `Gpu::submit` in [src/gpu.cpp](src/gpu.cpp). Keep
 the same definitions of `Frame` and `Game`.
 
 ```text
-windowProc -> play -> Frame (28 x 32 bits) -> root constants at b0
+windowProc -> play -> Frame (30 x 32 bits) -> root constants at b0
                                              |
                        Dispatch(1, 1, 1) -> Simulate
                                              | write via u0 and u1 (UAV)
                                          Header and grid in GPU memory
                                              | transition UAV -> pixel SRV
-                       DrawInstanced(3)  -> DrawGame reads t0 through t8
+                       Dispatch          -> Animate evaluates live Spine poses
+                       DrawIndexedInstanced -> GrassVS and GrassPS fill the foliage layer
+                       DrawInstanced(3)  -> DrawGame reads t0 through t9
                                              |
                                       back buffer -> Present -> fence
 ```
@@ -597,9 +629,9 @@ windowProc -> play -> Frame (28 x 32 bits) -> root constants at b0
    The grid views also cover 561 temporary lists of 82 words after the
    prefix. Only the prefix participates in readback, undo and autosave.
    `Gpu::createPipelines` declares one descriptor table with a two-descriptor
-   UAV range and a nine-descriptor SRV range. Bind the heap, set the root
+   UAV range and a ten-descriptor SRV range. Bind the heap, set the root
    signature, then bind the table for each stage. The compute shader uses
-   `u0` and `u1`. The pixel shader reads `t0` through `t8`. The compute and
+   `u0` and `u1`. The pixel shader reads `t0` through `t9`. The compute and
    graphics stages each need their own root bindings.
 3. **Simulation.** [shaders/simulate.hlsl](shaders/simulate.hlsl) launches
    one group of 561 threads. Each thread owns the cell whose index is
@@ -674,7 +706,7 @@ Each filename includes the first 16 hex digits of the final PNG's SHA-256 hash.
 The script prints the paths to share. Use --exe for another build.
 
 ```powershell
-python labs/pure_gpu_snake_res_lang_joy/tools/screenshots.py
+python labs/pure_gpu_snake_res_lang_joy_spine/tools/screenshots.py
 ```
 
 [src/smoke.cpp](src/smoke.cpp) checks animation, event timing and scene exposure and apple halo size in SDR and, when
@@ -697,7 +729,7 @@ gradual decay, solid and edible collisions, repeated sheds, pause, reset and
 apple placement on a full board. The tests also exercise safety blocks, progressive shedding, autosave recovery and the 1,000-step history boundary.
 Speed tests cover the full multiplier range, submillisecond accumulation,
 fixed intervals after eating, manual turns, pause, collision and shedding at 3.00x.
-The display tests exercise the footer, pause panel and all four sliders, including exact setting reloads,
+The display tests exercise the footer, pause panel and all five sliders, including exact setting reloads,
 limits, unchanged thumb clicks, delayed saving and dragging across other tracks.
 The two audio tracks also verify that adjusting music preserves the effect volume.
 The optional `--capture` flag writes `ready.ppm`, `playing.ppm`, `paused.ppm`,
@@ -812,7 +844,7 @@ Lower medians in those cases do not establish a speedup.
 Run the Release build on an isolated desktop from the repository root.
 
 ```powershell
-python tests/phys/run_silent.py --exe build/snake-lang/Release/labs_pure_gpu_snake_res_lang.exe --log build/snake-lang/glow.log --timeout 90 -- --benchmark-glow
+python tests/phys/run_silent.py --exe build/snake-joy-spine/Release/labs_pure_gpu_snake_res_lang_joy_spine.exe --log build/snake-joy-spine/glow.log --timeout 90 -- --benchmark-glow
 ```
 
 On 2026-12-16 the same harness ran on an AMD Radeon RX 9070 with the
@@ -850,10 +882,10 @@ and shared game layout with the same D3D12 submission and query code.
 That build only runs the benchmark. Use these commands from the repository root.
 
 ```powershell
-cmake -S labs/pure_gpu_snake_res_lang -B build/snake-lang-base -DSNAKE_RES_BASELINE=ON
-cmake --build build/snake-lang-base --config Release --target labs_pure_gpu_snake_res_lang
-python tests/phys/run_silent.py --exe build/snake-lang-base/Release/labs_pure_gpu_snake_res_lang_baseline.exe --log build/snake-lang-base/bench.log --timeout 45 -- --benchmark
-python tests/phys/run_silent.py --exe build/snake-lang/Release/labs_pure_gpu_snake_res_lang.exe --log build/snake-lang/bench.log --timeout 45 -- --benchmark
+cmake -S labs/pure_gpu_snake_res_lang_joy_spine -B build/snake-joy-spine-base -DSNAKE_RES_BASELINE=ON
+cmake --build build/snake-joy-spine-base --config Release --target labs_pure_gpu_snake_res_lang_joy_spine
+python tests/phys/run_silent.py --exe build/snake-joy-spine-base/Release/labs_pure_gpu_snake_res_lang_joy_spine_baseline.exe --log build/snake-joy-spine-base/bench.log --timeout 45 -- --benchmark
+python tests/phys/run_silent.py --exe build/snake-joy-spine/Release/labs_pure_gpu_snake_res_lang_joy_spine.exe --log build/snake-joy-spine/bench.log --timeout 45 -- --benchmark
 ```
 
 D3D12 timestamps bracket the dispatch, resource transitions and fullscreen

@@ -14,7 +14,7 @@ static void smokeSliders(HWND window) {
         windowProc(window, message, message == WM_LBUTTONUP ? 0 : MK_LBUTTON, MAKELPARAM(x, y));
     };
     const auto checkDefaults = [](const Frame& frame) {
-        const int expected[] = {100, 100, 100, 20};
+        const int expected[] = {100, 100, 100, 20, DEFAULT_GRASS};
         for (size_t i = 0; i < sliders.size(); ++i)
             if (frame.*sliders[i].offset + sliders[i].origin != expected[i])
                 throw std::runtime_error("Incorrect slider defaults");
@@ -64,24 +64,24 @@ static void smokeSliders(HWND window) {
         mouse(WM_LBUTTONDOWN, defaultThumb, slider.y, slider.x);
         mouse(WM_LBUTTONUP, defaultThumb, slider.y, slider.x);
         if (input.*slider.offset != defaultOffset || playSaved(i) != baseline)
-            throw std::runtime_error("Default audio or speed setting changed on a thumb click");
+            throw std::runtime_error("Default slider value changed on a thumb click");
         mouse(WM_LBUTTONDOWN, -slider.half, slider.y, slider.x);
         mouse(WM_MOUSEMOVE, -slider.half - 40, SCENE_Y, slider.x);
         if (!draggedOffset || input.*slider.offset != slider.minimum - slider.origin || playSaved(i) != baseline ||
             input.brightnessOffset || input.glowOffset != DEFAULT_RADIUS - 100)
-            throw std::runtime_error("Volume or speed minimum, drag isolation or deferred save failed");
+            throw std::runtime_error("Slider minimum, drag isolation or deferred save failed");
         mouse(WM_LBUTTONUP, -slider.half - 40, SCENE_Y, slider.x);
         if (playSaved(i) != slider.minimum || draggedOffset)
-            throw std::runtime_error("Volume or speed minimum was not saved");
+            throw std::runtime_error("Slider minimum was not saved");
         mouse(WM_LBUTTONDOWN, slider.half + 8, slider.y, slider.x);
         mouse(WM_LBUTTONUP, slider.half + 40, slider.y, slider.x);
         if (input.*slider.offset != slider.maximum - slider.origin || playSaved(i) != slider.maximum)
-            throw std::runtime_error("Volume or speed maximum was not clamped and saved");
+            throw std::runtime_error("Slider maximum was not clamped and saved");
         mouse(WM_LBUTTONDOWN, 0, slider.y, slider.x);
         ReleaseCapture();
         const int midpoint = slider.scale == SliderScale::Music ? 13 : baseline;
         if (draggedOffset || playSaved(i) != midpoint)
-            throw std::runtime_error("Volume or speed capture loss did not save");
+            throw std::runtime_error("Slider capture loss did not save");
         const int exact = i == 2 ? 137 : 37;
         saveSetting(slider.section, slider.key, exact);
         loadPlaySettings(input);
@@ -89,13 +89,29 @@ static void smokeSliders(HWND window) {
         mouse(WM_LBUTTONDOWN, thumb + 3, slider.y, slider.x);
         mouse(WM_LBUTTONUP, thumb + 3, slider.y, slider.x);
         if (input.*slider.offset != exact - slider.origin || playSaved(i) != exact)
-            throw std::runtime_error("Clicking a loaded volume or speed thumb changed the exact value");
+            throw std::runtime_error("Clicking a loaded slider thumb changed the exact value");
         mouse(WM_LBUTTONDOWN, thumb + 3, slider.y, slider.x);
         mouse(WM_MOUSEMOVE, defaultThumb + 3, slider.y, slider.x);
         mouse(WM_LBUTTONUP, defaultThumb + 3, slider.y, slider.x);
         if (input.*slider.offset != defaultOffset || playSaved(i) != baseline)
-            throw std::runtime_error("Cannot restore default volume or normal speed");
+            throw std::runtime_error("Cannot restore the slider default");
     }
+
+    mouse(WM_LBUTTONDOWN, -SLIDER_HALF, GRASS_Y);
+    int previousCount = 0;
+    for (int dx = -SLIDER_HALF; dx <= SLIDER_HALF; ++dx) {
+        mouse(WM_MOUSEMOVE, dx, GRASS_Y);
+        int count = DEFAULT_GRASS + input.grassOffset;
+        if (pauseView() != PAUSE_BRIGHTNESS || count < previousCount || count > MAX_GRASS ||
+            (std::abs(dx) >= 25 && std::abs(thumbPosition(sliders[4], input.grassOffset) - dx) > 1))
+            throw std::runtime_error("Grass slider preview or thumb mapping failed");
+        previousCount = count;
+    }
+    mouse(WM_LBUTTONUP, SLIDER_HALF, GRASS_Y);
+    if (previousCount != MAX_GRASS || playSaved(4) != MAX_GRASS || pauseView() != PAUSE_NORMAL)
+        throw std::runtime_error("Grass slider did not save the maximum on release");
+    mouse(WM_LBUTTONDOWN, 0, GRASS_Y);
+    mouse(WM_LBUTTONUP, 0, GRASS_Y);
 
     mouse(WM_LBUTTONDOWN, -SLIDER_HALF, MUSIC_Y);
     mouse(WM_MOUSEMOVE, -SLIDER_HALF, VOLUME_Y);
@@ -505,13 +521,17 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     };
     keyMenu(VK_UP);
     keyMenu(VK_UP);
-    for (size_t row = 0; row < menuRows; ++row) {
-        if (keyMenu(VK_TAB).menuFocus != menuItems[row + menuRows])
+    for (size_t row = 0; row < rightRows; ++row) {
+        if (keyMenu(VK_TAB).menuFocus != menuItems[row + rightColumn])
             throw std::runtime_error("Tab lost the slider row");
         if (keyMenu(VK_TAB).menuFocus != menuItems[row])
             throw std::runtime_error("Tab lost the action row");
-        if (row + 1 < menuRows) keyMenu(VK_DOWN);
+        if (row + 1 < rightRows) keyMenu(VK_DOWN);
     }
+    if (keyMenu(VK_DOWN).menuFocus != GRASS_Y || keyMenu(VK_RIGHT).grassOffset != 1 ||
+        navigate(LEFT).grassOffset != 0 || keyMenu(VK_TAB).menuFocus != DEFAULTS_HIT ||
+        keyMenu(VK_TAB).menuFocus != MUSIC_Y || keyMenu(VK_DOWN).menuFocus != GRASS_Y)
+        throw std::runtime_error("Grass slider navigation failed");
     if (keyMenu(VK_DOWN).menuFocus != 11 || keyMenu(VK_TAB).menuFocus != RESET_HIT ||
         keyMenu(VK_UP).menuFocus != DEFAULTS_HIT || keyMenu(VK_DOWN).menuFocus != RESET_HIT)
         throw std::runtime_error("Keyboard focus left the pause panel");
@@ -729,10 +749,11 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     WritePrivateProfileStringW(L"Display", L"SnakeGlowPercent", L"-1", temp);
 
     WritePrivateProfileStringW(L"Display", L"AppleGlowBrightnessPercent", L"201", temp);
+    WritePrivateProfileStringW(L"Display", L"GrassCount", L"100001", temp);
     Frame invalid{};
     loadPlaySettings(invalid);
     if (invalid.volumeOffset || invalid.speedOffset || invalid.musicOffset || invalid.flowOffset != 100 || invalid.auraOffset ||
-        invalid.glowPowerOffset != -83)
+        invalid.grassOffset || invalid.glowPowerOffset != -83)
         throw std::runtime_error("Invalid volume or speed setting was accepted");
     if (!DeleteFileW(temp)) throw std::runtime_error("Cannot clear invalid settings fixture");
     if (input.brightnessOffset || input.glowOffset != -29 || std::filesystem::exists(settingsPath))
@@ -765,7 +786,7 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     smokeFooter(window);
     std::puts("Language selection passed (system, flags, settings, window and fullscreen).");
     std::puts("Footer controls passed (keyboard, clicks, hover, release, fullscreen).");
-    std::puts("Four sliders passed (window, fullscreen, bounds, mouse capture, legacy settings, independent music/effects, save and reload).");
+    std::puts("Five sliders passed (window, fullscreen, bounds, mouse capture, legacy settings, independent music/effects, save and reload).");
     choose(13);
     if (gpu.hdrStatus() != initialHdr) throw std::runtime_error("Restoring SDR failed");
     choose(11);

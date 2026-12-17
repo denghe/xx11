@@ -11,7 +11,7 @@ from PIL import Image
 
 
 ROOT = Path(__file__).resolve().parents[3]
-BUILD = ROOT / "build/snake-joy"
+BUILD = ROOT / "build/snake-joy-spine"
 PANEL = (252, 164, 1028, 668)
 
 
@@ -32,7 +32,7 @@ def export_png(image, directory, name):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--exe", type=Path, default=BUILD / "Release/labs_pure_gpu_snake_res_lang_joy.exe")
+    parser.add_argument("--exe", type=Path, default=BUILD / "Release/labs_pure_gpu_snake_res_lang_joy_spine.exe")
     parser.add_argument("--output", type=Path, default=BUILD / "previews")
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
