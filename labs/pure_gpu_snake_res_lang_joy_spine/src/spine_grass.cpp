@@ -109,7 +109,9 @@ GrassData::GrassData(unsigned seed) {
         const float y = place(float((cell / GRASS_COLS) * CELL_SIZE), plantH, float(GRASS_H));
         const float baseX = x + (flip < 0 ? plantW : 0.f) - r.x * size * flip;
         const float baseY = y + (r.y + r.height) * size;
-        instances.push_back({baseX, baseY, size, unit(), .65f + .55f * unit(), .98f + .19f * unit(),
+        // Each plant gets a random size, phase, speed and ±20% brightness; the
+        // random phase also seeds a ±20% hue shift in the grass shader.
+        instances.push_back({baseX, baseY, size, unit(), .65f + .55f * unit(), .8f + .4f * unit(),
                              r.first, r.count, poseCount, layer, r.duration, flip});
         poseCount += r.count;
     }

@@ -20,7 +20,10 @@ horizontal section of a bent snake still covers that section's lower edge.
 Each plant picks a field cell independently, so several plants can share a
 tile, and blades may cross cell borders to cover the seams. Setup bounds span
 6% to 11% of a cell along the longer axis, and each plant multiplies that fit
-by a random 0.5 to 1 size factor, so foliage spans 3% to 11% of a cell. The
+by a random 0.5 to 1 size factor, so foliage spans 3% to 11% of a cell. Each
+plant also gets a random brightness multiplier from 80% to 120% and a random
+hue offset up to ±20% of a quarter turn (about ±18°), seeded by its random
+phase, so nearby blades vary in tone and lightness. The
 Grass scale slider multiplies each plant around its root from 10% to 3000%.
 Placement, playback speed and phase stay fixed as the count or scale changes. The count slider sets the total
 number of plants over the field; roughly 84% of them land inside the board.

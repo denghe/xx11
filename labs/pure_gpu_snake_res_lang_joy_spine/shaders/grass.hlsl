@@ -13,6 +13,7 @@ struct GrassPixel {
     nointerpolation uint layer : TEXCOORD1;
     nointerpolation float light : TEXCOORD2;
     nointerpolation float rootY : TEXCOORD3;
+    nointerpolation float hue : TEXCOORD4;
 };
 
 struct GrassTargets {
@@ -35,15 +36,31 @@ GrassPixel GrassVS(uint code : SV_VertexID, uint batch : SV_InstanceID) {
     o.position = float4((xy - fieldOrigin) / boardSize * float2(2, -2) + float2(-1, 1), 0, 1);
     o.uv = v.uv;
     o.layer = plant.layer;
+    // Brightness comes from the scatter light value; phase seeds the hue shift.
     o.light = plant.light;
     o.rootY = saturate(rootY / cellHeight);
+    o.hue = plant.phase;
     return o;
+}
+
+float3 ShiftHue(float3 rgb, float seed) {
+    float maxc = max(rgb.r, max(rgb.g, rgb.b));
+    float minc = min(rgb.r, min(rgb.g, rgb.b));
+    float delta = maxc - minc;
+    if (delta <= 1e-5) return rgb;
+    float h = maxc == rgb.r ? (rgb.g - rgb.b) / delta :
+              maxc == rgb.g ? 2 + (rgb.b - rgb.r) / delta :
+                              4 + (rgb.r - rgb.g) / delta;
+    h = frac(h / 6 + (seed * 2 - 1) * 0.05);
+    float s = delta / maxc;
+    float3 p = saturate(abs(frac(h + float3(1, 2.0 / 3.0, 1.0 / 3.0)) * 6 - 3) - 1);
+    return (p * s + (1 - s)) * maxc;
 }
 
 GrassTargets GrassPS(GrassPixel p) {
     float4 c = plants[NonUniformResourceIndex(p.layer)].SampleLevel(linearClamp, p.uv, 0);
     GrassTargets o;
-    o.color = float4(c.rgb * p.light * c.a, c.a);
+    o.color = float4(ShiftHue(c.rgb, p.hue) * p.light * c.a, c.a);
     // Max blending keeps the front-most (largest) root Y under each pixel.
     o.root = c.a > 0.002 ? p.rootY : 0;
     return o;
