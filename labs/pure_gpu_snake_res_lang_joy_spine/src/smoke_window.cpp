@@ -20,10 +20,10 @@ static void smokeSliders(HWND window) {
                 throw std::runtime_error("Incorrect slider defaults");
     };
     checkDefaults(input);
-    panelOpen = false;
+    syncMode(window, PLAYING);
     mouse(WM_LBUTTONDOWN, 0, SCENE_Y);
     if (draggedOffset) throw std::runtime_error("Hidden slider accepted input");
-    panelOpen = true;
+    syncMode(window, PAUSED);
     auto saved = [](int scene, int glow) {
         Frame restored{};
         loadDisplaySettings(restored);
@@ -213,14 +213,14 @@ static void smokeFooter(HWND window) {
     for (uint mode : {PLAYING, FROZEN}) {
         syncMode(window, mode);
         for (int x : {MENU_LEFT + 20, FREEZE_LEFT + 110, FULLSCREEN_LEFT + 20, SHOT_LEFT + 20, REWIND_LEFT + 20}) {
-            mouse(WM_MOUSEMOVE, x, 754);
-            if (input.hover != FooterHit(x, 754, mode))
+            mouse(WM_MOUSEMOVE, x, FOOTER_CENTER);
+            if (input.hover != FooterHit(x, FOOTER_CENTER, mode))
                 throw std::runtime_error("Incorrect inline footer hit area");
         }
-        mouse(WM_MOUSEMOVE, 85, 786);
+        mouse(WM_MOUSEMOVE, 150, 786);
         if (input.hover) throw std::runtime_error("Stale Space hit area");
-        mouse(WM_LBUTTONDOWN, FREEZE_LEFT + 35, 754);
-        mouse(WM_LBUTTONUP, FREEZE_LEFT + 35, 754);
+        mouse(WM_LBUTTONDOWN, FREEZE_LEFT + 35, FOOTER_CENTER);
+        mouse(WM_LBUTTONUP, FREEZE_LEFT + 35, FOOTER_CENTER);
         if (input.hover != FREEZE_HIT || input.actions != ACTION_START || panelOpen)
             throw std::runtime_error("Space footer click failed");
         input.actions = 0;
@@ -235,8 +235,8 @@ static void smokeFooter(HWND window) {
         sx = double(client.right) / CANVAS_W;
         sy = double(client.bottom) / CANVAS_H;
         if (input.fullscreenWidth) sx = sy = std::min(sx, sy);
-        mouse(WM_LBUTTONDOWN, FULLSCREEN_LEFT + 32, 754);
-        mouse(WM_LBUTTONUP, FULLSCREEN_LEFT + 32, 754);
+        mouse(WM_LBUTTONDOWN, FULLSCREEN_LEFT + 32, FOOTER_CENTER);
+        mouse(WM_LBUTTONUP, FULLSCREEN_LEFT + 32, FOOTER_CENTER);
     };
     fullClick();
     if (bool(input.fullscreenWidth) == bool(fullscreen))
@@ -273,14 +273,30 @@ static void smokeFooter(HWND window) {
             }
         }
         panelOpen = false;
-        mouse(WM_LBUTTONDOWN, KEY_X[PRIMARY_HIT - 1] + 12, 754);
+        mouse(WM_LBUTTONDOWN, KEY_X[PRIMARY_HIT - 1] + 12, FOOTER_CENTER);
         if (!(input.actions & ACTION_SPACE)) throw std::runtime_error("Pause footer click failed");
         input.actions &= ~ACTION_SPACE;
-        mouse(WM_LBUTTONDOWN, KEY_X[SHOT_HIT - 1] + 12, 754);
+        mouse(WM_LBUTTONDOWN, KEY_X[SHOT_HIT - 1] + 12, FOOTER_CENTER);
         if (!captureRequested) throw std::runtime_error("Screenshot footer click failed");
         captureRequested = false;
     }
-    for (uint i = 0; i < FOOTER_COUNT; ++i) {
+    constexpr uint directions[] = {LEFT, UP, DOWN, RIGHT};
+    constexpr int padDx[] = {-18, 0, 0, 18}, padDy[] = {0, -18, 18, 0};
+    for (uint i = 0; i < 4; ++i) {
+        int x = PAD_X + padDx[i], y = FOOTER_CENTER + padDy[i];
+        mouse(WM_MOUSEMOVE, x, y);
+        if (input.hover != i + 1) throw std::runtime_error("D-pad hover failed");
+        mouse(WM_LBUTTONDOWN, x, y);
+        if (input.direction != directions[i] || mouseDirection != directions[i] + 1)
+            throw std::runtime_error("D-pad direction failed");
+        mouse(WM_LBUTTONUP, x, y);
+        if (mouseDirection) throw std::runtime_error("D-pad release failed");
+    }
+    input.direction = NONE;
+    for (int dx : {-20, 0, 20})
+        for (int dy : {-20, 0, 20})
+            if ((!dx) == (!dy)) blocked(PAD_X + dx, FOOTER_CENTER + dy);
+    for (uint i = 4; i < FOOTER_COUNT; ++i) {
         if (KEY_Y[i] < FOOTER_Y) continue;
         for (uint dx : {8u, KEY_WIDTH[i] - 10}) {
             mouse(WM_MOUSEMOVE, KEY_X[i] + dx, KEY_Y[i] + 17);
@@ -308,7 +324,7 @@ static void smokeFooter(HWND window) {
     mouse(WM_LBUTTONUP, 310, 345);
     if (input.actions & ACTION_SAFETY) throw std::runtime_error("Safety row click failed");
     panelOpen = false;
-    mouse(WM_LBUTTONDOWN, KEY_X[UNDO_HIT - 1] + 140, 754);
+    mouse(WM_LBUTTONDOWN, KEY_X[UNDO_HIT - 1] + 140, FOOTER_CENTER);
     if (pauseView() != PAUSE_REWIND || !undoDue(input)) throw std::runtime_error("Undo label click failed");
     input.actions &= ~ACTION_UNDO;
     Frame fast{50, NONE};
@@ -356,9 +372,21 @@ static void smokeFooter(HWND window) {
     panelOpen = false;
     mouse(WM_LBUTTONDOWN, 388, 345);
     if (input.hover || (input.actions & ACTION_SAFETY)) throw std::runtime_error("Hidden panel accepted click");
-    mouse(WM_LBUTTONDOWN, 306, 754);
-    if (mouseDirection != RIGHT + 1) throw std::runtime_error("Mouse direction failed");
-    mouse(WM_LBUTTONUP, 306, 754);
+    for (uint i = 0; i < 4; ++i) {
+        mouse(WM_MOUSEMOVE, KEY_X[i] + 8, KEY_Y[i] + 12);
+        if (input.hover != i + 1) throw std::runtime_error("WASD hover failed");
+        const int x = KEY_X[i] + MOVE_SIZE / 2, y = KEY_Y[i] + MOVE_SIZE / 2;
+        mouse(WM_LBUTTONDOWN, x, y);
+        if (mouseDirection != directions[i] + 1 || input.direction != directions[i])
+            throw std::runtime_error("Mouse direction failed");
+        mouse(WM_LBUTTONUP, x, y);
+        if (mouseDirection) throw std::runtime_error("Direction stuck on release");
+    }
+    if (KEY_X[1] != KEY_X[2] || KEY_Y[1] + MOVE_SIZE != KEY_Y[2] ||
+        KEY_X[0] + MOVE_SIZE != KEY_X[2] || KEY_X[2] + MOVE_SIZE != KEY_X[3] ||
+        KEY_Y[0] != KEY_Y[2] || KEY_Y[3] != KEY_Y[2] ||
+        KeyHit(KEY_X[0] + 13, MOVE_TOP + 13, false) || KeyHit(KEY_X[3] + 13, MOVE_TOP + 13, false))
+        throw std::runtime_error("Invalid WASD layout");
     input.direction = NONE;
     windowProc(window, WM_MOUSELEAVE, 0, 0);
     if (input.hover || mouseDirection) throw std::runtime_error("Stuck mouse control");
@@ -391,20 +419,32 @@ void smokeDisplay(HWND window, Gpu& gpu) {
         gpu.submit(frame, &escape);
         if (escape.state.header.mode != expected) throw std::runtime_error("Keyboard transition failed");
     };
+    auto pressX = [&](uint expected) {
+        syncMode(window, escape.state.header.mode);
+        auto frame = gameFrame(window, {.freeze = true, .activity = true});
+        if (!frame.padHints || frame.actions != (ShowFreeze(escape.state.header.mode) ? ACTION_START : 0u))
+            throw std::runtime_error("Unexpected gamepad X action");
+        gpu.submit(frame, &escape);
+        if (escape.state.header.mode != expected) throw std::runtime_error("Gamepad X transition failed");
+    };
+    pressX(READY);
     checkKey(VK_ESCAPE, READY);
     checkKey(VK_SPACE, PLAYING);
+    pressX(FROZEN);
+    pressX(PLAYING);
     checkKey(VK_SPACE, FROZEN);
     checkKey(VK_SPACE, PLAYING);
     checkKey(VK_SPACE, FROZEN);
     checkKey(VK_ESCAPE, FROZEN_MENU);
-    panelOpen = true;
+    pressX(FROZEN_MENU);
     checkKey(VK_ESCAPE, FROZEN);
-    panelOpen = false;
+    syncMode(window, FROZEN);
     checkKey(VK_SPACE, PLAYING);
     checkKey(VK_ESCAPE, PAUSED);
-    panelOpen = true;
-    checkKey(VK_ESCAPE, PLAYING);
-    panelOpen = false;
+    syncMode(window, PAUSED);
+    checkKey(VK_ESCAPE, FROZEN);
+    pressX(PLAYING);
+    syncMode(window, PLAYING);
     for (uint result : {LOST, WON}) {
         escape.state.header.mode = result;
         gpu.restoreState(escape.state);
@@ -413,9 +453,9 @@ void smokeDisplay(HWND window, Gpu& gpu) {
         if (escape.state.header.soundEvents != SOUND_START)
             throw std::runtime_error("Space did not restart the round");
     }
-    if (FooterHit(380, 754, READY) != PRIMARY_HIT || FooterHit(620, 754, READY) != FULLSCREEN_HIT || FooterHit(780, 754, READY) != SHOT_HIT)
+    if (FooterHit(380, FOOTER_CENTER, READY) != PRIMARY_HIT || FooterHit(620, FOOTER_CENTER, READY) != FULLSCREEN_HIT || FooterHit(780, FOOTER_CENTER, READY) != SHOT_HIT)
         throw std::runtime_error("Unexpected footer action after Esc remap");
-    std::puts("Space start, freeze, resume and retry, Esc menu from freeze passed.");
+    std::puts("Space start, freeze, resume and retry, gamepad X freeze and resume, Esc menu from freeze passed.");
     windowProc(window, WM_KEYDOWN, 'G', 0);
     if (input.actions || input.direction != NONE) throw std::runtime_error("Unexpected G binding");
     for (WPARAM key : {'E', 'Q'}) {
@@ -525,7 +565,7 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     auto selected = gameFrame(window, {.activity = true});
     if (selected.menuFocus != RESET_HIT) throw std::runtime_error("Pause menu initial focus failed");
     gpu.submit(selected, &padView);
-    if (!changed(287, 258, 12)) throw std::runtime_error("Action highlight missing");
+    if (!changed(288, MENU_TOP, 12)) throw std::runtime_error("Action highlight missing");
     if (navigate(DOWN).menuFocus != 5) throw std::runtime_error("Safety row missing");
     auto safety = gameFrame(window, {.undo = true, .undoHeld = true, .activity = true});
     if (safety.actions != ACTION_SAFETY) throw std::runtime_error("Action confirmation failed");
@@ -533,7 +573,7 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     selected = navigate(DOWN);
     if (selected.menuFocus != SCENE_Y) throw std::runtime_error("Brightness row missing");
     gpu.submit(selected, &padView);
-    if (!changed(276, SCENE_Y - 23, 16) || padView.state.header.mode != PAUSED)
+    if (!changed(SLIDER_X - SLIDER_HALF - 24, SCENE_Y - 23, 16) || padView.state.header.mode != PAUSED)
         throw std::runtime_error("Slider focus missing or navigation resumed the game");
     int brightness = input.brightnessOffset;
     if (gameFrame(window, {.rightShoulder = true, .activity = true}).menuFocus != 12 ||
@@ -679,8 +719,12 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     auto back = gameFrame(window, {.pause = true, .activity = true});
     if (back.actions != ACTION_SPACE || undoHeld()) throw std::runtime_error("Back triggered rewind");
     gpu.submit(back, &controls);
-    panelOpen = false;
+    syncMode(window, controls.state.header.mode);
+    if (panelOpen || controls.state.header.mode != FROZEN)
+        throw std::runtime_error("Gamepad Back did not close the menu into freeze");
     input = beforeMenu;
+    gpu.submit(gameFrame(window, {.freeze = true, .activity = true}), &controls);
+    syncMode(window, controls.state.header.mode);
     gameFrame(window, {.undoHeld = true});
     if (undoHeld() || controls.state.header.mode != PLAYING)
         throw std::runtime_error("Gamepad resume failed or held B triggered undo");

@@ -89,9 +89,9 @@ static const uint DECAY_SHIFT = 14, DECAY_MASK = 1023u << DECAY_SHIFT, ID_SHIFT 
 static const uint SKIN_ID_MASK = 31u << ID_SHIFT;
 inline uint Decay(uint value) { return (value & DECAY_MASK) >> DECAY_SHIFT; }
 // Brightness is logarithmic; music reserves most of its track for quiet levels.
-static const int SLIDER_X = 450, SLIDER_HALF = 144, DEFAULT_MUSIC_VOLUME = 20;
-static const int MENU_TOP = 279, MENU_STEP = 66;
-static const int SLIDER_STEP = 54, SCENE_Y = 409, SPEED_Y = SCENE_Y + SLIDER_STEP;
+static const int SLIDER_X = 460, SLIDER_HALF = 160, DEFAULT_MUSIC_VOLUME = 20;
+static const int MENU_TOP = 279, MENU_STEP = 60;
+static const int SLIDER_STEP = MENU_STEP, SCENE_Y = MENU_TOP + 2 * MENU_STEP + 11, SPEED_Y = SCENE_Y + SLIDER_STEP;
 static const int VOLUME_Y = SPEED_Y + SLIDER_STEP, MUSIC_Y = VOLUME_Y + SLIDER_STEP;
 // The meadow is a fixed landscape feature now: the count never changes and only
 // the stage and level decide how large the plants grow. The frame still carries
@@ -226,19 +226,40 @@ static const uint STATE_SRV = 2, CELLS_SRV = 3;
 
 // Both hit testing and rendering use these logical canvas rectangles.
 static const uint FOOTER_COUNT = 13;
-static const uint KEY_X[FOOTER_COUNT] = {48, 124, 200, 276, 300, 902, 680, 756,
-                                          340, 300, 680, 680, 680};
-static const uint KEY_WIDTH[FOOTER_COUNT] = {60, 60, 60, 60, 300, 346, 300, 146,
-                                              120, 300, 300, 300, 300};
+// A, W, S, D share a three-column grid with W directly above S.
+static const int FOOTER_CENTER = (FOOTER_Y + CANVAS_H) / 2, ACTION_TOP = FOOTER_CENTER - 17;
+static const uint MOVE_SIZE = 26, MOVE_TOP = FOOTER_CENTER - MOVE_SIZE, MOVE_BOTTOM = FOOTER_CENTER;
+static const uint MOVE_LEFT = 54, MOVE_MIDDLE = MOVE_LEFT + MOVE_SIZE;
+static const int PAD_X = MOVE_MIDDLE + MOVE_SIZE / 2, PAD_RADIUS = 26, PAD_ARM = 10;
+
+// Match the four footer direction IDs. The central hub is neutral.
+inline uint PadHit(int x, int y) {
+    int dx = x - PAD_X, dy = y - FOOTER_CENTER;
+    int ax = dx < 0 ? -dx - 1 : dx, ay = dy < 0 ? -dy - 1 : dy;
+    int along = ax > ay ? ax : ay, across = ax > ay ? ay : ax;
+    if (along < PAD_ARM || along >= PAD_RADIUS || across >= PAD_ARM ||
+        along + across >= PAD_RADIUS + PAD_ARM - 3) return 0;
+    return ax > ay ? (dx < 0 ? 1 : 4) : (dy < 0 ? 2 : 3);
+}
+static const int MENU_LEFT = 170, FREEZE_LEFT = 340, FULLSCREEN_LEFT = 540;
+static const int SHOT_LEFT = 730, REWIND_LEFT = 920, FOOTER_RIGHT = 1260;
+static const uint KEY_X[FOOTER_COUNT] = {
+    MOVE_LEFT, MOVE_MIDDLE, MOVE_MIDDLE, MOVE_MIDDLE + MOVE_SIZE, 300, REWIND_LEFT, 700,
+    SHOT_LEFT, MENU_LEFT, 300, 700, 700, 700
+};
+static const uint KEY_WIDTH[FOOTER_COUNT] = {
+    MOVE_SIZE, MOVE_SIZE, MOVE_SIZE, MOVE_SIZE, 320, FOOTER_RIGHT - REWIND_LEFT, 280,
+    REWIND_LEFT - SHOT_LEFT, FREEZE_LEFT - MENU_LEFT, 320, 280, 280, 280
+};
 static const uint ROW_TOP = MENU_TOP - 17;
 static const uint KEY_Y[FOOTER_COUNT] = {
-    737, 737, 737, 737, ROW_TOP + MENU_STEP, 737, ROW_TOP + MENU_STEP, 737,
-    737, ROW_TOP, ROW_TOP, ROW_TOP + 2 * MENU_STEP, ROW_TOP + 3 * MENU_STEP
+    MOVE_BOTTOM, MOVE_TOP, MOVE_BOTTOM, MOVE_BOTTOM, ROW_TOP + MENU_STEP, ACTION_TOP, ROW_TOP + MENU_STEP, ACTION_TOP,
+    ACTION_TOP, ROW_TOP, ROW_TOP, ROW_TOP + 2 * MENU_STEP, ROW_TOP + 3 * MENU_STEP
 };
 static const uint LANG_EN = 0, LANG_ZH = 1;
 static const uint FLAG_CN = FOOTER_COUNT + 1, FLAG_US = FOOTER_COUNT + 2;
-static const int CN_X = 387, US_X = 481, FLAG_Y = 61;
-static const int FLAG_HALF_W = 36, FLAG_HALF_H = 23;
+static const int CN_X = 1138, US_X = 1210, FLAG_Y = 52;
+static const int FLAG_HALF_W = 27, FLAG_HALF_H = 18;
 inline uint FlagHit(int x, int y) {
     if (y < FLAG_Y - FLAG_HALF_H - 5 || y >= FLAG_Y + FLAG_HALF_H + 5) return 0;
     int w = FLAG_HALF_W + 5;
@@ -249,7 +270,7 @@ inline uint FlagHit(int x, int y) {
 static const uint UNDO_HIT = 6;
 static const uint SHOT_HIT = 8, PRIMARY_HIT = 9, RESET_HIT = 10, DEFAULTS_HIT = FOOTER_COUNT + 3;
 inline bool FooterShortcut(uint hit) { return hit == SHOT_HIT || hit == UNDO_HIT; }
-static const int EXIT_X = 830, EXIT_Y = MENU_TOP + 4 * MENU_STEP;
+static const int EXIT_X = 840, EXIT_Y = MENU_TOP + 4 * MENU_STEP;
 static const int DEFAULTS_X = EXIT_X, DEFAULTS_Y = EXIT_Y + MENU_STEP;
 static const uint EXIT_HIT = DEFAULTS_HIT + 1, CANCEL_HIT = EXIT_HIT + 1, ACCEPT_HIT = EXIT_HIT + 2;
 static const int CANCEL_X = 505, ACCEPT_X = 775, CHOICE_Y = 484;
@@ -261,18 +282,19 @@ inline uint DialogHit(int x, int y) {
     return 0;
 }
 inline bool MenuButtonHit(int x, int y, int cx, int cy) {
-    return x >= cx - 150 && x < cx + 150 && y >= cy - 17 && y < cy + 17;
+    return x >= cx - 140 && x < cx + 140 && y >= cy - 21 && y < cy + 21;
 }
 static const uint CONFIRM_HIT = ACCEPT_HIT + 1, FREEZE_HIT = CONFIRM_HIT + 1;
 static const uint FULLSCREEN_HIT = FREEZE_HIT + 1;
 inline bool ShowFreeze(uint mode) { return mode == PLAYING || mode == FROZEN; }
-static const int MENU_LEFT = 340, FREEZE_LEFT = 460, FULLSCREEN_LEFT = 610;
-static const int SHOT_LEFT = 756, REWIND_LEFT = 902, FOOTER_RIGHT = 1248;
+// Share the available space equally when the freeze action is hidden.
+inline int FullscreenLeft(uint mode) { return ShowFreeze(mode) ? FULLSCREEN_LEFT : MENU_LEFT + (REWIND_LEFT - MENU_LEFT) / 3; }
+inline int ShotLeft(uint mode) { return ShowFreeze(mode) ? SHOT_LEFT : REWIND_LEFT - (REWIND_LEFT - MENU_LEFT) / 3; }
 inline uint FooterHit(int x, int y, uint mode) {
-    if (y >= 737 && y < 771 && x >= MENU_LEFT && x < FOOTER_RIGHT) {
+    if (y >= ACTION_TOP && y < ACTION_TOP + 34 && x >= MENU_LEFT && x < FOOTER_RIGHT) {
         if (x < FREEZE_LEFT) return PRIMARY_HIT;
-        if (x < FULLSCREEN_LEFT) return ShowFreeze(mode) ? FREEZE_HIT : 0;
-        if (x < SHOT_LEFT) return FULLSCREEN_HIT;
+        if (x < FullscreenLeft(mode)) return ShowFreeze(mode) ? FREEZE_HIT : PRIMARY_HIT;
+        if (x < ShotLeft(mode)) return FULLSCREEN_HIT;
         return x < REWIND_LEFT ? SHOT_HIT : UNDO_HIT;
     }
     return 0;
@@ -287,7 +309,7 @@ inline uint KeyHit(int x, int y, bool paused) {
     for (uint i = 0; i < FOOTER_COUNT; ++i) {
         int top = int(KEY_Y[i]);
         if (top < int(FOOTER_Y) && !paused) continue;
-        if (x >= int(KEY_X[i]) && x < int(KEY_X[i] + KEY_WIDTH[i]) && y >= top && y < top + 34)
+        if (x >= int(KEY_X[i]) && x < int(KEY_X[i] + KEY_WIDTH[i]) && y >= top && y < top + (i < 4 ? int(MOVE_SIZE) : 34))
             return i + 1;
     }
     return 0;

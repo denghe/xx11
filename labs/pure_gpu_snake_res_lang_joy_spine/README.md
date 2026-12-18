@@ -65,7 +65,7 @@ the layer again. Interactive play keeps the transforms on the GPU.
 ## Gamepad controls
 
 Use the D-pad or left stick to turn. B or Start starts, pauses, or retries
-the game. Hold A during play to rewind. Safety mode and Sound are menu actions without dedicated shortcuts.
+the game. Press X during play to freeze the board or resume without opening the menu. Hold A during play to rewind. Safety mode and Sound are menu actions without dedicated shortcuts.
 These labels follow the Xbox layout. Release the controls after connecting a
 pad or returning to the game window to enable input.
 
@@ -75,7 +75,7 @@ jump to the corresponding row in the left and right columns. Tab switches
 columns. From the last slider of either column, switching right selects Restore defaults. Left and Right switch columns on non-slider items
 and adjust the selected slider. Hold to accelerate. Changes apply immediately and
 save on release. A, Enter or Space confirms the current item without moving focus.
-B, Start or Esc resumes play. Select (Back/View) takes a screenshot.
+B, Start or Esc closes the menu and leaves the board frozen. Select (Back/View) takes a screenshot.
 
 Hints start in keyboard mode. A fresh controller input switches the footer
 and prompts to controller icons. A new key press or disconnecting the last
@@ -101,7 +101,7 @@ leaves 40 pixels on each side.
 
 The initial language follows the Windows user interface language. All Chinese
 variants select Simplified Chinese. Other languages select English. Click
-the Chinese or US flag next to the wordmark to change language immediately.
+the Chinese or US flag at the right end of the header to change language immediately.
 The selection persists in `[Interface]` as `Language=zh-CN` or `Language=en`.
 Set `Language=auto` to follow Windows again.
 
@@ -211,7 +211,7 @@ Python nor Pillow is required to build or play.
 | Input | Effect |
 | --- | --- |
 | Space | Start, freeze or resume play, retry, or confirm the selected menu item |
-| Esc | Open the pause menu from play or a frozen frame, or resume from the menu |
+| Esc | Open the pause menu from play or a frozen frame, or close it and stay frozen |
 | Arrows or WASD | Steer while moving automatically. With safety on, hold to move and release to stop. Direction keys also dismiss a Space-frozen frame without adding a footer hint. |
 | Safety mode | Toggle safety. A new profile starts with safety off. |
 | Backspace, E or Q | Tap to rewind one move. Hold to repeat after at least 150 ms, then rewind at the selected speed. The same timing applies to the footer button and gamepad. |
@@ -230,11 +230,11 @@ Python nor Pillow is required to build or play.
 | Window close button or Alt+F4 | Exit |
 | Loss of focus | Pause an active game |
 
-Press Space during play to freeze the board at full brightness, including
-Spine plants and sprite animations. Press Space again or any direction key to
+Press Space or gamepad X during play to freeze the board at full brightness, including
+Spine plants and sprite animations. Press Space, X on the gamepad or any direction key to
 continue; the footer does not add a direction-key hint. The
-Space hint between Menu and Screenshot also accepts clicks. Esc opens the pause panel
-from either view. Saved frozen games reopen with the pause panel visible.
+pause and fullscreen hints also accept clicks. Esc opens the pause panel
+from either view. Closing the panel always leaves the board frozen until a new resume or direction input. Saved frozen games reopen with the pause panel visible.
 
 Press Esc during play to open the pause panel. The left column contains
 Restart game, Safety mode and four sliders. The right column contains
@@ -440,7 +440,7 @@ Skins follow the stage rather than the level. Stages one to six use the first
 six skins, and the endless stage keeps the full-spectrum crystal skin. Levelling
 there shows up as a wider, brighter halo and a faster spectrum flow instead of a
 new palette. The header shows the current stage as "Stage" plus its number and
-seven diamonds under the wordmark.
+seven diamonds to the right of the wordmark.
 
 The last fixed stage needs seven sheds and ends with a 24-segment snake, about
 110 apples, and the whole campaign costs about 340 apples. The endless stage has

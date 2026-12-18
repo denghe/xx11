@@ -48,10 +48,10 @@ struct FrameRate {
     }
 };
 
-inline void advanceClock(Frame& frame, uint elapsed, uint mode, uint flowSteps) {
+inline void advanceClock(Frame& frame, uint elapsed, uint mode, uint flowSteps, bool padFreeze = false) {
     // Keep input repeat timing independent of the frozen animation clock.
     frame.deltaMs = std::min(elapsed, MAX_FRAME_MS);
-    if (ClockFrozen(mode) || (mode == PLAYING && (frame.actions & ACTION_START))) return;
+    if (ClockFrozen(mode) || (mode == PLAYING && (padFreeze || (frame.actions & ACTION_START)))) return;
     frame.timeMs += elapsed;
     frame.flowPhase = AdvanceFlow(frame.flowPhase, frame.deltaMs, frame.flowOffset, flowSteps);
 }

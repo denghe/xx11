@@ -154,16 +154,12 @@ void Decide(RWStructuredBuffer<Game> game) {
         }
         return;
     }
-    // A held key from before the pause cannot dismiss the panel.
-    bool resumeMove = game[0].safety && frame.direction < NONE && frame.direction != (game[0].direction ^ 2u);
     if (mode == PLAYING && (space || freezeKey)) {
         mode = space ? PAUSED : FROZEN;
         EmitSound(SOUND_PAUSE, game[0].head);
-    } else if (mode == FROZEN_MENU && space) {
+    } else if (MenuOpen(mode) && space) {
+        // Closing either panel reveals the board without resuming simulation.
         mode = FROZEN;
-    } else if (mode == PAUSED && (space || resumeMove)) {
-        mode = PLAYING;
-        EmitSound(SOUND_RESUME, game[0].head);
     } else if (mode == READY && (space || frame.direction != NONE)) {
         mode = PLAYING;
         EmitSound(SOUND_START, game[0].head);

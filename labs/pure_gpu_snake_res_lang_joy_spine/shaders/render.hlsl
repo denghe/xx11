@@ -776,36 +776,29 @@ float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
     bool ignoredFood = false;
     uint flag = FlagHit(int(p.x), int(p.y));
     if (flag) return Flag(p, flag, bg);
-    p.y -= 25;
+    p.y -= 17;
     if (LogoText(p - float2(108, 21), 4, gpuLabel)) return Ui(mint, 300);
     if (LogoText(p - float2(190, 21), 4, titleLabel)) return Ui(cream);
-    // The campaign cell sits under the wordmark: stage number and seven pips.
-    if (p.x >= 92 && p.x < 330) {
-        uint stage = game[0].stage ? min(game[0].stage, STAGE_COUNT) : 1;
-        float label = Caption(p - float2(100, 60), TXT_STAGE, 16, 50);
-        if (label > 0) return lerp(bg, Ui(cream), label);
+    if (p.x >= 340 && p.x < 480) {
+        uint stage = clamp(game[0].stage, 1u, STAGE_COUNT);
         const uint count[] = {'0' + stage, '/', '0' + STAGE_COUNT};
-        float value = DynamicText(p - float2(154, 57), 20, count);
-        if (value > 0) return lerp(bg, ValueText(gold), value);
+        float label = Caption(p - float2(354, 15), TXT_STAGE, 21, 62);
+        float value = DynamicText(p - float2(422, 15), 22, count);
         for (uint i = 0; i < STAGE_COUNT; ++i) {
-            float2 q = abs(p - float2(206 + i * 15, 67));
-            float edge = q.x + q.y;
-            if (edge >= 4.6) continue;
-            bool cleared = i + 1 < stage, running = i + 1 == stage;
-            if (edge > 3.2) return Ui(cleared || running ? gold : muted * .5);
-            return Ui(cleared ? gold : running ? lerp(gold, cream, .5) : muted * .45);
+            float2 q = abs(p - float2(361 + i * 16, 51));
+            if (q.x + q.y < 6) return Ui(i < stage ? gold : muted * .48);
         }
-        return bg;
+        return lerp(lerp(bg, Ui(cream), label), ValueText(gold), value);
     }
-    float alpha = Caption(p - float2(558, 14), TXT_LEVEL, 22, 110)
-                + Caption(p - float2(678, 14), TXT_LENGTH, 22, 152)
-                + Caption(p - float2(944, 14), TXT_SCORE, 22, 110)
-                + Caption(p - float2(1160, 14), TXT_BEST, 22, 110);
+    float alpha = Caption(p - float2(492, 15), TXT_LEVEL, 22, 110)
+                + Caption(p - float2(606, 15), TXT_LENGTH, 22, 152)
+                + Caption(p - float2(826, 15), TXT_SCORE, 22, 110)
+                + Caption(p - float2(984, 15), TXT_BEST, 22, 110);
     if (alpha > 0) return lerp(bg, Ui(cream), alpha);
-    if (p.x >= 558 && p.x < 670) {
+    if (p.x >= 492 && p.x < 596) {
         uint level = SnakeLevel(game[0].shedCount);
-        float a = LevelText(p - float2(558, 52), level, 32);
-        return lerp(bg, Ui(lerp(LevelInk(PaintLevel(game[0].stage), p.x - 558), cream, 0.16), 340), a);
+        float a = LevelText(p - float2(492, 51), level, 32);
+        return lerp(bg, Ui(lerp(LevelInk(PaintLevel(game[0].stage), p.x - 492), cream, 0.16), 340), a);
     }
     uint length = game[0].length;
     uint goal = ShedLength(game[0].shedCount);
@@ -813,13 +806,13 @@ float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
         '0' + length % 10, '/', '0' + goal / 10 % 10, '0' + goal % 10};
     const uint longInfo[] = {length >= 100 ? '0' + length / 100 : ' ', '0' + length / 10 % 10,
         '0' + length % 10, '/', '0' + goal / 100, '0' + goal / 10 % 10, '0' + goal % 10};
-    float2 pos = p - float2(678, 52);
-    float a = goal >= 100 ? DynamicText(pos, 36, longInfo) : DynamicText(pos, 36, lengthInfo);
+    float2 pos = p - float2(606, 51);
+    float a = goal >= 100 ? DynamicText(pos, 32, longInfo) : DynamicText(pos, 32, lengthInfo);
     if (a > 0) return lerp(bg, ValueText(mint), a);
-    if (p.x >= 1160) return lerp(bg, ValueText(gold), Number(p - float2(1160, 52), game[0].best));
-    if (p.x >= 944) return lerp(bg, Ui(cream), Number(p - float2(944, 52), game[0].score));
+    if (p.x >= 984) return lerp(bg, ValueText(gold), Number(p - float2(984, 51), game[0].best));
+    if (p.x >= 826) return lerp(bg, Ui(cream), Number(p - float2(826, 51), game[0].score));
 
-    return Apple(p - float2(908, 34), bg, false, ignoredFood);
+    return Apple(p - float2(794, 34), bg, false, ignoredFood);
 }
 
 // Controller icons use the same canvas coordinates and hit regions as the keys.
@@ -835,18 +828,23 @@ float3 PadButton(float2 p, uint letter, float3 bg) {
     return lerp(bg, Ui(lerp(face, ink, a)), saturate(15 - r));
 }
 
-float3 PadCross(float2 p, uint i, float3 bg) {
+float3 PadCross(float2 p, uint hit, float3 bg) {
     float2 d = abs(p);
-    float edge = max(max(d.x, d.y) - 14, min(d.x, d.y) - 5);
+    float along = max(d.x, d.y), across = min(d.x, d.y);
+    float edge = max(max(along - PAD_RADIUS, across - PAD_ARM),
+                     (along + across - (PAD_RADIUS + PAD_ARM - 3)) * .7071);
     if (edge > 0) return bg;
-    float along = i == 0 ? -p.x : i == 1 ? -p.y : i == 2 ? p.y : p.x;
-    float3 fill = i < 4 && along > 4 ? mint : edge > -1.5 ? muted : ink;
-    return Ui(fill);
+    bool hot = hit && frame.hover == hit;
+    float3 face = hot ? mint : float3(.11, .19, .25);
+    if (edge > -1.6) return Ui(hot ? mint : muted * .88);
+    if (abs(along - 19) < 1.5 && across < 4) return Ui(hot ? ink : mint);
+    if (length(p) < 5) return Ui(ink);
+    return Ui(face);
 }
 
 float3 PadStartPrompt(float2 p, float3 bg) {
     float x = frame.language == LANG_ZH ? -18 : -30;
-    bg = PadCross(p - float2(x - 36, 0), 4, bg);
+    bg = PadCross((p - float2(x - 36, 0)) * (PAD_RADIUS / 14.0), 0, bg);
     bg = PadButton(p - float2(x, 0), 'B', bg);
     return lerp(bg, Ui(cream), Caption(p - float2(x + 24, 0), TXT_START, 23, 110));
 }
@@ -909,14 +907,32 @@ float3 KeyControl(float2 p, uint hit, float3 bg) {
     uint i = (freeze || fullscreen ? PRIMARY_HIT : hit) - 1;
     uint mode = game[0].mode;
     float left = KEY_X[i], span = KEY_WIDTH[i];
+    if (hit == PRIMARY_HIT && !ShowFreeze(mode)) span = FullscreenLeft(mode) - MENU_LEFT;
     if (freeze || fullscreen) {
-        left = freeze ? FREEZE_LEFT : FULLSCREEN_LEFT;
-        span = (freeze ? FULLSCREEN_LEFT : SHOT_LEFT) - left;
+        left = freeze ? FREEZE_LEFT : FullscreenLeft(mode);
+        span = (freeze ? FULLSCREEN_LEFT : ShotLeft(mode)) - left;
+    } else if (hit == SHOT_HIT) {
+        left = ShotLeft(mode);
+        span = REWIND_LEFT - left;
     }
     float2 q = p - float2(left, KEY_Y[i]);
     bool hot = frame.hover == hit;
+    if (i < 4) {
+        // Draw shared edges once so the four cells form a single inverted T.
+        float2 key = q - MOVE_SIZE * .5;
+        bool outer = (q.x < 1 && i < 2) || (q.x >= MOVE_SIZE - 1 && (i == 1 || i == 3)) ||
+                     (q.y < 1 && i != 2) || (q.y >= MOVE_SIZE - 1 && i != 1);
+        if (outer) return Ui(muted * .85);
+        if (q.x < 1 || q.y < 1) return Ui(muted * .48);
+        float3 face = Ui(hot ? float3(.12, .43, .40) : float3(.08, .14, .19));
+        const uint letters[] = {'A', 'W', 'S', 'D'};
+        float2 local = key * 2 + TILE_UNITS * .5;
+        float a = all(local >= 0) && all(local < TILE_UNITS) ?
+            TileAlpha(Lookup(letters[i], ASCII_ROW), local, 2) : 0;
+        return lerp(face, Ui(hot ? mint : cream), a);
+    }
     bool selectKey = frame.padHints && i == 7;
-    bool pad = frame.padHints && !selectKey && !freeze && !fullscreen;
+    bool pad = frame.padHints && !selectKey;
     bool startKey = freeze || (hit == PRIMARY_HIT && UsesSpaceKey(mode));
     const float undoWidth = 2 * 28 + 6;
     float width = fullscreen ? 28 : selectKey ? 68 : pad ? 30 : i == 5 ? undoWidth : startKey ? 68 : i == 8 ? 50 : 28;
@@ -928,20 +944,21 @@ float3 KeyControl(float2 p, uint hit, float3 bg) {
                         TXT_FULL, TXT_SYNC, TXT_HDR};
     if (KEY_Y[i] < FOOTER_Y) {
         float2 row = q - float2(0, 17);
-        if (hit == RESET_HIT)
-            return lerp(bg, Ui(cream), Caption(row - float2(span * 0.5, 0), ids[i - 4], menuTextSize, span, true));
         bool enabled = i == 4 ? game[0].safety != 0 : i == 6 ? !frame.soundOff :
                        i == 10 ? frame.fullscreenWidth != 0 : i == 11 ? !frame.vsyncOff : frame.hdr == HDR_ON;
         bool unavailable = i == 12 && frame.hdr == HDR_UNAVAILABLE;
         uint state = unavailable ? TXT_NA : enabled ? TXT_ON : TXT_OFF;
-        float right = span - CaptionWidth(state, menuTextSize);
+        float right = span - 74;
+        float2 badge = row - float2(span - 37, 0);
+        if (length(float2(max(abs(badge.x) - 21, 0), badge.y)) <= 16)
+            bg = Ui((unavailable ? muted : enabled ? mint : gold) * .25);
         float name = Caption(row, ids[i - 4], menuTextSize, right - 12);
-        float value = Caption(row - float2(right, 0), state, menuTextSize, span);
+        float value = Caption(badge, state, 20, 66, true);
         return lerp(lerp(bg, Ui(cream), name), ValueText(unavailable ? cream : enabled ? mint : gold), value);
     }
     float countX = 0;
     float em = freeze || fullscreen || hit == PRIMARY_HIT || hit == SHOT_HIT ? 20 : 22;
-    if (selectKey) em = 17;
+    if (selectKey) em = 19;
     if (FooterShortcut(hit) || hit == PRIMARY_HIT || freeze || fullscreen) {
         // Reserve the same label width so the Space key stays fixed on resume.
         float captionWidth = freeze ? max(CaptionWidth(TXT_FREEZE, em), CaptionWidth(TXT_RESUME, em)) :
@@ -963,9 +980,9 @@ float3 KeyControl(float2 p, uint hit, float3 bg) {
             return lerp(Ui(ink), Ui(cream), Caption(local, TXT_SELECT, 17, 56, true));
         }
         if (pad) {
+            if (fullscreen) return PadButton(q - float2(15, 17), 'Y', bg);
             float2 center = q - float2(15, 17);
-            if (i < 4) return PadCross(center, i, bg);
-            uint letter = i == 8 ? 'B' : 'A';
+            uint letter = freeze ? 'X' : i == 8 ? 'B' : 'A';
             return PadButton(center, letter, bg);
         }
         // Each undo shortcut has its own keycap within one shared click target.
@@ -979,7 +996,6 @@ float3 KeyControl(float2 p, uint hit, float3 bg) {
         float edge = min(min(q.x, width - q.x), min(q.y - 2, 32 - q.y));
         if (edge < 1.5) return Ui(hot ? mint : muted * 0.76);
         bg = Ui(hot ? float3(0.12, 0.43, 0.40) : float3(0.08, 0.14, 0.19));
-        const uint letters[] = {'A','W','S','D',' ',' ',' ','P',' ',' ',' ',' ',' '};
         float2 k = q - float2(width * 0.5, 17);
         float a;
         if (i == 8 && !fullscreen) {
@@ -990,19 +1006,11 @@ float3 KeyControl(float2 p, uint hit, float3 bg) {
             float scale = 32.0 / 20;
             float2 local = k * scale + TILE_UNITS * 0.5;
             a = all(local >= 0) && all(local < TILE_UNITS) ?
-                TileAlpha(Lookup(fullscreen ? 'F' : shortcut ? shortcut : letters[i], ASCII_ROW), local, scale) : 0;
+                TileAlpha(Lookup(fullscreen ? 'F' : shortcut ? shortcut : 'P', ASCII_ROW), local, scale) : 0;
         }
         return lerp(bg, Ui(cream), a);
     }
     float2 label = q - float2(width + 12, 10);
-    if (i < 4) {
-        float2 d = label - float2(9, 7);
-        if (i == 1 || i == 2) d = d.yx;
-        if (i == 0 || i == 1) d.x = -d.x;
-        if ((abs(d.y) < 1.5 && abs(d.x) < 8) ||
-            (d.x >= 0 && abs(abs(d.y) + d.x - 7) < 2)) return Ui(hot ? cream : mint);
-        return bg;
-    }
     float available = span - width - 12;
     float alpha = Caption(label - float2(0, 7), ids[i - 4], em, available);
     if (alpha > 0) return lerp(bg, Ui(freeze ? (mode == FROZEN ? gold : mint) : cream), alpha);
@@ -1022,29 +1030,29 @@ float3 Footer(float2 p, float3 bg) {
     bg = Ui(float3(0.026, 0.049, 0.077));
     if (frame.dialogAction) {
         if (frame.padHints) {
-            bg = PadButton(p - float2(510, 754), 'A', bg);
-            bg = PadButton(p - float2(700, 754), 'B', bg);
+            bg = PadButton(p - float2(510, FOOTER_CENTER), 'A', bg);
+            bg = PadButton(p - float2(700, FOOTER_CENTER), 'B', bg);
         } else {
-            bg = lerp(bg, Ui(mint), Caption(p - float2(500, 754), TXT_ENTER, 21, 60, true));
-            bg = lerp(bg, Ui(mint), Caption(p - float2(700, 754), TXT_ESC, 21, 48, true));
+            bg = lerp(bg, Ui(mint), Caption(p - float2(500, FOOTER_CENTER), TXT_ENTER, 21, 60, true));
+            bg = lerp(bg, Ui(mint), Caption(p - float2(700, FOOTER_CENTER), TXT_ESC, 21, 48, true));
         }
-        bg = lerp(bg, Ui(cream), Caption(p - float2(542, 754), TXT_CONFIRM, 22, 135));
-        return lerp(bg, Ui(cream), Caption(p - float2(732, 754), TXT_CANCEL, 22, 135));
+        bg = lerp(bg, Ui(cream), Caption(p - float2(542, FOOTER_CENTER), TXT_CONFIRM, 22, 135));
+        return lerp(bg, Ui(cream), Caption(p - float2(732, FOOTER_CENTER), TXT_CANCEL, 22, 135));
     }
+    if (frame.padHints && p.x < MENU_LEFT)
+        return PadCross(p - float2(PAD_X, FOOTER_CENTER), PadHit(int(p.x), int(p.y)), bg);
     uint hit = FooterHit(int(p.x), int(p.y), game[0].mode);
     if (!hit) hit = KeyHit(int(p.x), int(p.y), false);
     if (hit) return KeyControl(p, hit, bg);
-    if (!ShowFreeze(game[0].mode) && abs(p.y - 754) < 13 && (abs(p.x - 380) < 1 || abs(p.x - 580) < 1))
-        return Ui(float3(0.14, 0.23, 0.27));
-    float2 status = p - float2(523, 786);
+    float2 status = p - float2(523, 790);
     if (frame.saveError || (frame.captureStatus & SAVE_FAILED))
-        return lerp(bg, ValueText(coral), Caption(status, TXT_SAVE_FAILED, 20, 230));
+        return lerp(bg, ValueText(coral), Caption(status, TXT_SAVE_FAILED, 16, 230));
     if (frame.captureStatus & COPY_FAILED)
-        return lerp(bg, ValueText(coral), Caption(status, TXT_COPY_FAILED, 20, 230));
+        return lerp(bg, ValueText(coral), Caption(status, TXT_COPY_FAILED, 16, 230));
     if (frame.captureStatus) {
-        float a = (frame.captureStatus & COPY_OK) ? Caption(status, TXT_COPIED, 20, 92) : 0;
+        float a = (frame.captureStatus & COPY_OK) ? Caption(status, TXT_COPIED, 16, 92) : 0;
         if (frame.captureStatus & (PNG_SAVED | JXR_SAVED))
-            a += Caption(status - float2(94, 0), (frame.captureStatus & PNG_SAVED) ? TXT_PNG : TXT_JXR, 20, 140);
+            a += Caption(status - float2(94, 0), (frame.captureStatus & PNG_SAVED) ? TXT_PNG : TXT_JXR, 16, 140);
         return lerp(bg, ValueText(mint), a);
     }
     return bg;
@@ -1080,27 +1088,27 @@ float3 ConfirmationDialog(float2 p, float3 bg) {
 }
 
 float3 PausePanel(float2 p, float3 board, inout bool isRim, inout bool isFood) {
-    // Keep the top edge fixed and extend the panel downward for the sixth slider.
-    float2 d = abs(p - float2(640, 443)) - float2(364, 255);
+    float2 d = abs(p - float2(640, 400)) - float2(364, 212);
     float edge = length(max(d, 0)) + min(max(d.x, d.y), 0) - 16;
     if (edge > 0 && frame.pauseView == PAUSE_BRIGHTNESS) return board;
     isRim = false;
     isFood = false;
     if (edge > 0) return board * PauseScale();
     if (edge > -2) return Ui(mint * 0.65);
-    float3 bg = Ui(float3(0.045, 0.085, 0.135));
+    float3 bg = Ui(float3(0.07, 0.115, 0.17));
+    if (p.y >= 244 && p.x >= 660) bg = Ui(float3(0.10, 0.17, 0.22));
     // Keep controller focus distinct from the mouse hover and clear of the text.
     uint focusId = frame.menuFocus;
     if (frame.dialogAction) return ConfirmationDialog(p, bg);
     if (focusId != 0) {
         bool slider = focusId > EXIT_HIT;
         float2 center = float2(SLIDER_X, float(focusId) - 11);
-        float2 halfSize = float2(174, 26);
+        float2 halfSize = float2(SLIDER_HALF + 24, 27);
         if (!slider) {
             if (focusId == DEFAULTS_HIT) center = float2(DEFAULTS_X, DEFAULTS_Y);
             else if (focusId == EXIT_HIT) center = float2(EXIT_X, EXIT_Y);
-            else center = float2(KEY_X[focusId - 1] + 150, KEY_Y[focusId - 1] + 17);
-            halfSize = float2(163, 20);
+            else center = float2(KEY_X[focusId - 1] + KEY_WIDTH[focusId - 1] * .5, KEY_Y[focusId - 1] + 17);
+            halfSize = float2(focusId == RESET_HIT || focusId == 5 ? 172 : 152, 25);
         }
         float2 local = p - center;
         float2 border = abs(local) - halfSize + 5;
@@ -1109,7 +1117,7 @@ float3 PausePanel(float2 p, float3 board, inout bool isRim, inout bool isFood) {
             if (distance > -2.2 || local.x < 6 - halfSize.x) return Ui(mint, 310);
             bg = Ui(float3(0.045, 0.24, 0.27));
             if (slider) {
-                float2 arrow = float2(abs(local.x) - 162, local.y);
+                float2 arrow = float2(abs(local.x) - (SLIDER_HALF + 14), local.y);
                 if (abs(arrow.y) <= 5 && abs(arrow.x + abs(arrow.y) - 2) < 1.6) return Ui(cream);
             }
         }
@@ -1125,7 +1133,7 @@ float3 PausePanel(float2 p, float3 board, inout bool isRim, inout bool isFood) {
             bg = PadButton(p - float2(748, 208), 'A', bg);
             bg = PadButton(p - float2(892, 208), 'B', bg);
             bg = lerp(bg, Ui(cream), Caption(p - float2(772, 208), TXT_CONFIRM, 22, 92));
-            return lerp(bg, Ui(cream), Caption(p - float2(916, 208), game[0].mode == FROZEN_MENU ? TXT_CLOSE_MENU : TXT_RESUME, 22, 78));
+            return lerp(bg, Ui(cream), Caption(p - float2(916, 208), TXT_CLOSE_MENU, 22, 78));
         }
         bg = lerp(bg, Ui(mint), a);
         if (!headerHit) return bg;
@@ -1138,24 +1146,29 @@ float3 PausePanel(float2 p, float3 board, inout bool isRim, inout bool isFood) {
         if (edge < 0) return edge > -1.5 ? Ui(muted) :
             lerp(Ui(ink), Ui(cream), Caption(local, key, 18, halfWidth * 2 - 6, true));
         return lerp(bg, Ui(cream), Caption(p - float2(confirm ? 768 : 930, 208),
-                    confirm ? TXT_CONFIRM : game[0].mode == FROZEN_MENU ? TXT_CLOSE_MENU : TXT_RESUME, 21, confirm ? 92 : 64));
+                    confirm ? TXT_CONFIRM : TXT_CLOSE_MENU, 21, confirm ? 92 : 64));
     }
-    if (p.y < 246 || (abs(p.x - 640) < 1 && p.y < 698 && p.y > 260))
-        return Ui(float3(0.14, 0.26, 0.32));
-    if (p.x < 640 && p.y >= SCENE_Y - 36 && p.y < MUSIC_Y + 15) {
+    if (p.y < 246 || (abs(p.x - 660) < 1 && p.y < 612))
+        return Ui(float3(0.18, 0.33, 0.37));
+    if (p.x < 660 && p.y >= SCENE_Y - 36 && p.y < MUSIC_Y + 15) {
         if (p.y < SCENE_Y + 15) return DisplaySlider(p, bg);
         if (p.y < SPEED_Y + 15) return PlaySlider(p, bg, 1);
         return PlaySlider(p, bg, p.y < VOLUME_Y + 15 ? 0 : 2);
     }
     uint hit = KeyHit(int(p.x), int(p.y), true);
-    if (hit == DEFAULTS_HIT || hit == EXIT_HIT) {
+    if (hit == DEFAULTS_HIT || hit == EXIT_HIT || hit == RESET_HIT) {
         bool quit = hit == EXIT_HIT;
-        float2 q = p - float2(quit ? EXIT_X : DEFAULTS_X, quit ? EXIT_Y : DEFAULTS_Y);
+        bool restart = hit == RESET_HIT;
+        float2 q = p - (restart ? float2(SLIDER_X, MENU_TOP) :
+                        float2(EXIT_X, quit ? EXIT_Y : DEFAULTS_Y));
         bool focus = frame.hover == hit || focusId == hit;
-        float3 tint = quit ? coral : mint;
-        if (abs(q.x) >= 149 || abs(q.y) >= 16) return Ui(tint * (focus ? 1 : 0.48));
+        float3 tint = quit ? coral : restart && !focus ? gold : mint;
+        float2 corner = abs(q) - float2(restart ? 152 : 132, restart ? 9 : 13);
+        float dist = length(max(corner, 0));
+        if (dist > 8) return bg;
+        if (dist > 6.5) return Ui(tint * (focus ? 1 : 0.68));
         float3 fill = Ui(focus ? tint * 0.27 : float3(0.055, 0.14, 0.18));
-        return lerp(fill, Ui(focus ? cream : tint), Caption(q, quit ? TXT_EXIT_GAME : TXT_DEFAULTS, 21, 280, true));
+        return lerp(fill, Ui(focus || restart ? cream : tint), Caption(q, restart ? TXT_RESET : quit ? TXT_EXIT_GAME : TXT_DEFAULTS, 21, 280, true));
     }
     return hit ? KeyControl(p, hit, bg) : bg;
 }
@@ -1281,9 +1294,12 @@ float4 DrawGame(float4 position : SV_Position) : SV_Target {
     float pulse = 0.5 + 0.5 * sin((frame.timeMs % 2000) * 0.003141593);
     bool isRim = false;
     bool isFood = false;
-    // Center the existing wordmark and crown in the taller header.
+    // Reuse the mascot and move the baked crown beside the best score.
     float2 artPos = p;
-    if (p.y < BOARD_Y - BOARD_BORDER) artPos.y = max(0, p.y - 25);
+    if (p.y < BOARD_Y - BOARD_BORDER) {
+        artPos.y = max(0, p.y - 17);
+        if (p.x >= 330) artPos.x = abs(p.x - 950) < 22 ? p.x + 168 : 340;
+    }
     float3 art = canvasArt.Load(int3(uint2(artPos), 0)).rgb;
     float3 color;
     if (all(abs(center) < boardSize * 0.5)) {

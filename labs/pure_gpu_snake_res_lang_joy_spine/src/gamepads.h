@@ -9,6 +9,8 @@ struct PadInput {
     bool turn = false;
     bool pause = false;
     bool start = false;
+    bool freeze = false;
+    bool fullscreen = false;
     bool undo = false;
     bool undoHeld = false;
     bool select = false;

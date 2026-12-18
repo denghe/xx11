@@ -58,9 +58,9 @@ Binding parse(View text) {
     return {};
 }
 
-enum Control { East, South, West, North, LX, LY, PX, NX, PY, NY, A, B, Start, Select, LB, RB, Count };
+enum Control { East, South, West, North, LX, LY, PX, NX, PY, NY, A, B, X, Y, Start, Select, LB, RB, Count };
 constexpr View keys[]{"dpright","dpdown","dpleft","dpup","leftx","lefty",
-                      "+leftx","-leftx","+lefty","-lefty","a","b","start","back","leftshoulder","rightshoulder"};
+                      "+leftx","-leftx","+lefty","-lefty","a","b","x","y","start","back","leftshoulder","rightshoulder"};
 static_assert(std::size(keys) == Count);
 using Mapping = std::array<Binding, Count>;
 using Database = std::unordered_map<std::string, Mapping>;
@@ -176,7 +176,7 @@ struct Tracker {
             else if (*best >= .55f) next = uint(best - strength);
         }
         unsigned buttons = (read(A) > .5f ? 1u : 0u) | (read(Start) > .5f ? 16u : 0u)
-                         | (read(B) > .5f ? 2u : 0u)
+                         | (read(B) > .5f ? 2u : 0u) | (read(X) > .5f ? 4u : 0u) | (read(Y) > .5f ? 8u : 0u)
                          | (read(Select) > .5f ? 32u : 0u)
                          | (read(LB) > .5f ? 64u : 0u) | (read(RB) > .5f ? 128u : 0u);
         // Devices must return to neutral on attachment or focus regain.
@@ -190,6 +190,8 @@ struct Tracker {
         out.direction = next;
         out.turn = next != NONE && next != direction;
         out.pause = (edges & 2) != 0;
+        out.freeze = (edges & 4) != 0;
+        out.fullscreen = (edges & 8) != 0;
         out.start = (edges & 16) != 0;
         out.undo = (edges & 1) != 0;
         out.undoHeld = (buttons & 1) != 0;
@@ -330,6 +332,8 @@ PadInput Gamepads::poll(bool focused, bool devicesChanged) {
         result.activity |= p.activity;
         result.turn |= p.turn;
         result.pause |= p.pause;
+        result.freeze |= p.freeze;
+        result.fullscreen |= p.fullscreen;
         result.start |= p.start;
         result.select |= p.select;
         result.leftShoulder |= p.leftShoulder;
@@ -383,10 +387,12 @@ void Gamepads::smoke() {
     auto first = sample(XINPUT_GAMEPAD_A);
     auto held = sample(XINPUT_GAMEPAD_A);
     check(first.undo && held.undoHeld && !held.undo && !sample(0).undoHeld);
-    for (WORD button : std::array<WORD, 2>{XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y}) {
-        auto unbound = sample(button);
-        check(unbound.activity && !unbound.pause && !unbound.undo && !unbound.start && !unbound.select);
-    }
+    auto freeze = sample(XINPUT_GAMEPAD_X);
+    check(freeze.activity && freeze.freeze && !freeze.pause && !freeze.undo && !freeze.start && !freeze.select);
+    check(!sample(XINPUT_GAMEPAD_X).freeze && !sample(0).freeze && sample(XINPUT_GAMEPAD_X).freeze);
+    auto fullscreen = sample(XINPUT_GAMEPAD_Y);
+    check(fullscreen.activity && fullscreen.fullscreen && !fullscreen.freeze && !fullscreen.pause && !fullscreen.undo && !fullscreen.start && !fullscreen.select);
+    check(!sample(XINPUT_GAMEPAD_Y).fullscreen && !sample(0).fullscreen);
     check(sample(XINPUT_GAMEPAD_DPAD_RIGHT).turn);
     check(sample(XINPUT_GAMEPAD_DPAD_RIGHT | XINPUT_GAMEPAD_DPAD_UP).direction == UP);
     check(!sample(XINPUT_GAMEPAD_DPAD_UP).turn);

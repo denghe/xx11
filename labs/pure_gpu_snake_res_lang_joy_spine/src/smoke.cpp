@@ -192,11 +192,11 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     // The wordmark and the footer keycap text apply the 2x UI gain to paper white.
     auto keyPeak = [&]() {
         float peak = 0;
-        for (int y = 744; y < 764; ++y)
+        for (int y = FOOTER_CENTER - 10; y < FOOTER_CENTER + 10; ++y)
             for (int x = 4; x < int(KEY_WIDTH[PRIMARY_HIT - 1]) - 4; ++x) peak = std::max(peak, nits(KEY_X[PRIMARY_HIT - 1] + x, y));
         return peak;
     };
-    const float wordmark = nits(198, 48), footerKey = keyPeak();
+    const float wordmark = nits(198, 40), footerKey = keyPeak();
     std::printf("HDR (nits): board %.2f, head %.1f, head rim %.1f, body rim %.1f, apple %.1f, "
                 "wordmark %.1f, footer %.1f\n",
                 board, head, rim, bodyRim, glint, wordmark, footerKey);
@@ -237,7 +237,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
             return std::abs(sample / (base * percent / 100.0f) - 1) < 0.002f;
         };
         require(scaled(nits(622, 402), board, scenePercent) && scaled(nits(640, 380), head, scenePercent) &&
-                scaled(nits(814, 378), glint, scenePercent) && scaled(nits(198, 48), wordmark, scenePercent) &&
+                scaled(nits(814, 378), glint, scenePercent) && scaled(nits(198, 40), wordmark, scenePercent) &&
                 scaled(keyPeak(), footerKey, scenePercent), "Incorrect HDR scene brightness");
         require(scaled(nits(636, 366), rim, 100) && scaled(nits(604, 370), bodyRim, 100),
                 "Incorrect HDR snake rim brightness");
@@ -412,7 +412,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
                 "Default display setting did not center the slider thumb");
     }
     require(shot.state.header.mode == PAUSED && std::abs(nits(130, 400) - corner * 0.12f) < 0.01f &&
-                std::abs(nits(198, 48) - wordmark * 0.12f) < 0.05f &&
+                std::abs(nits(198, 40) - wordmark * 0.12f) < 0.05f &&
                 std::abs(keyPeak() - footerKey * 0.12f) < 0.05f,
             "Expected matching HDR dimming on the board, header and footer");
 }
@@ -722,6 +722,8 @@ static void checkProgress(Gpu& gpu, bool capture) {
     require(restored.state.header.mode == PAUSED && restored.state.header.head == frames.back().header.head,
             "A move dismissed the panel with safety disabled");
     gpu.submit({0, NONE, ACTION_SPACE}, &restored);
+    require(restored.state.header.mode == FROZEN, "Restored game resumed on menu close");
+    gpu.submit({0, NONE, ACTION_START}, &restored);
     require(restored.state.header.mode == PLAYING, "Resume action did not restart the restored game");
     progress.observe(restored.state);
     std::vector<GameState> framesAfterResume;
@@ -1108,6 +1110,8 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     gpu.submit(resumeKey, &shot);
     require(game.mode == PAUSED, "A stale held direction resumed play");
     checkImage(shot, "safe-zh.ppm", capture);
+    gpu.submit({0, NONE, ACTION_ESCAPE}, &shot);
+    require(game.mode == FROZEN && game.head == pausedSafe.header.head, "Safety menu close moved the snake");
     resumeKey.direction = UP;
     gpu.submit(resumeKey, &shot);
     require(game.mode == PLAYING && game.head == pausedSafe.header.head - COLS &&
@@ -1967,6 +1971,10 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     require(game.mode == PAUSED && game.head == paused.header.head &&
             game.elapsedUnits == paused.header.elapsedUnits, "Speed changes advanced a paused game");
     speedFrame(0, 300, NONE, ACTION_SPACE);
+    speedFrame(50, 300);
+    require(game.mode == FROZEN && game.head == paused.header.head &&
+            game.elapsedUnits == paused.header.elapsedUnits, "Menu close advanced the movement clock");
+    speedFrame(0, 300, NONE, ACTION_START);
     require(game.mode == PLAYING && game.head == paused.header.head &&
             game.elapsedUnits == paused.header.elapsedUnits, "Resume discarded fractional simulation time");
 
@@ -2071,7 +2079,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     const uint neutralBoard = shot.rgba.at(402 * CANVAS_W + 622);
     const uint neutralRim = shot.rgba.at(366 * CANVAS_W + 636);
     const uint neutralWordmark = shot.rgba.at(68 * CANVAS_W + 278);
-    const uint neutralFooter = shot.rgba.at(754 * CANVAS_W + 214);
+    const uint neutralFooter = shot.rgba.at((KEY_Y[2] + MOVE_SIZE / 2) * CANVAS_W + KEY_X[2] + MOVE_SIZE / 2);
     const uint neutralApple = shot.rgba.at(378 * CANVAS_W + 822);
     require(((neutralBoard >> 8) & 255) < 40, "SDR scene is washed out at 100%");
     require((neutralRim & 255) > 180, "SDR snake rim is too dark at 100%");
@@ -2178,19 +2186,19 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
                 count += english[y * CANVAS_W + x] != shot.rgba[y * CANVAS_W + x];
         return count;
     };
-    require(game.mode == READY && !changedArea(108, 30, 306, 58) &&
-            changedArea(CN_X - 41, 33, US_X + 41, 89) > 80, "Language switch changed logo or missed flag selection");
+    require(game.mode == READY && !changedArea(108, 30, 306, 90) &&
+            changedArea(350, 18, 420, 46) > 40 && changedArea(CN_X - 32, 29, US_X + 32, 75) > 80, "Language switch changed logo or missed flag selection");
     Frame restored{0, NONE};
     restored.fps = 1234;
     gpu.submit(restored, &shot);
     require(changedArea(0, 0, 80, 38) > 30, "Missing upper-left frame rate");
     require(!changedArea(80, 0, CANVAS_W, 110) && !changedArea(0, FOOTER_Y, CANVAS_W, CANVAS_H),
             "English labels failed to restore after switching languages");
-    require(KeyHit(830, 609, true) == DEFAULTS_HIT && KeyHit(830, 543, true) == EXIT_HIT &&
-            KeyHit(830, 279, true) == 11 && KeyHit(830, 345, true) == 7 &&
-            KeyHit(830, 411, true) == 12 && KeyHit(830, 477, true) == 13,
+    require(KeyHit(840, 579, true) == DEFAULTS_HIT && KeyHit(840, 519, true) == EXIT_HIT &&
+            KeyHit(830, 279, true) == 11 && KeyHit(840, 339, true) == 7 &&
+            KeyHit(840, 399, true) == 12 && KeyHit(840, 459, true) == 13,
             "Pause column hit regions incorrect");
-    require(KeyHit(310, 277, true) == RESET_HIT && KeyHit(388, 345, true) == 5 && !KeyHit(932, 577, true) &&
+    require(KeyHit(310, 277, true) == RESET_HIT && KeyHit(388, 345, true) == 5 && !KeyHit(932, 549, true) &&
             KeyHit(960, 754, false) == UNDO_HIT && KeyHit(960, 754, true) == UNDO_HIT &&
             !KeyHit(388, 277, false),
             "Footer key or label hit testing failed");
@@ -2222,9 +2230,9 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
         gpu.submit(preview, &shot);
         require(game.mode == FROZEN && game.soundEvents == SOUND_PAUSE &&
                 std::equal(playing.begin(), playing.begin() + FOOTER_Y * CANVAS_W, shot.rgba.begin()) &&
-                !std::equal(playing.begin() + 737 * CANVAS_W, playing.begin() + 771 * CANVAS_W,
-                            shot.rgba.begin() + 737 * CANVAS_W) &&
-                std::equal(playing.begin() + 771 * CANVAS_W, playing.end(), shot.rgba.begin() + 771 * CANVAS_W),
+                !std::equal(playing.begin() + ACTION_TOP * CANVAS_W, playing.begin() + (ACTION_TOP + 34) * CANVAS_W,
+                            shot.rgba.begin() + ACTION_TOP * CANVAS_W) &&
+                std::equal(playing.begin() + (ACTION_TOP + 34) * CANVAS_W, playing.end(), shot.rgba.begin() + (ACTION_TOP + 34) * CANVAS_W),
                 "Freeze changed the board or failed to update the footer");
         checkImage(shot, "frozen-zh.ppm", capture);
         const auto frozen = shot.rgba;
@@ -2615,16 +2623,16 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
         for (uint hit : {5u, 7u, RESET_HIT, 11u, 12u, 13u}) {
             focus.menuFocus = hit;
             gpu.submit(focus, &shot);
-            require(!uniformArea(KEY_X[PRIMARY_HIT - 1], 737, 150, 34) &&
-                    !uniformArea(KEY_X[SHOT_HIT - 1], 737, 220, 34) &&
-                    !uniformArea(KEY_X[UNDO_HIT - 1], 737, 160, 34) && !uniformArea(1090, 737, 80, 34),
+            require(!uniformArea(MENU_LEFT, ACTION_TOP, FullscreenLeft(PAUSED) - MENU_LEFT, 34) &&
+                    !uniformArea(ShotLeft(PAUSED), ACTION_TOP, REWIND_LEFT - ShotLeft(PAUSED), 34) &&
+                    !uniformArea(KEY_X[UNDO_HIT - 1], ACTION_TOP, 160, 34) && !uniformArea(1090, ACTION_TOP, 80, 34),
                     "Incorrect paused footer hints");
             const uint x = KEY_X[hit - 1], y = KEY_Y[hit - 1];
             if (hit == RESET_HIT) {
-                require(uniformArea(x, y, 70, 34) && !uniformArea(x + 125, y, 50, 34) &&
-                        uniformArea(x + 230, y, 70, 34), "Action label not centered");
+                require(uniformArea(x + 10, y + 3, 60, 28) && !uniformArea(x + 135, y, 50, 34) &&
+                        uniformArea(x + 250, y + 3, 60, 28), "Action label not centered");
             } else {
-                require(!uniformArea(x, y, 24, 34) && !uniformArea(x + 276, y, 24, 34) &&
+                require(!uniformArea(x, y, 24, 34) && !uniformArea(x + KEY_WIDTH[hit - 1] - 55, y + 5, 36, 24) &&
                         uniformArea(x + 130, y, 40, 34), "Toggle label or state not aligned to edge");
             }
             if (hit == 7) checkImage(shot, pad ? "sound-pad.ppm" : "sound-keyboard.ppm", capture);
@@ -2677,7 +2685,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
         return peak;
     };
     const uint logoWhite = peakGreen(190, 46, 116, 28);
-    const uint pausedKey = peakGreen(48, 737, 28, 34);
+    const uint pausedKey = peakGreen(KEY_X[0], KEY_Y[0], MOVE_SIZE, MOVE_SIZE);
     const uint panelWhite = peakGreen(306, 261, 160, 32);
     require(panelWhite > logoWhite && peakGreen(680, 261, 160, 32) > logoWhite,
             "Pause labels should remain brighter than the dimmed header");
@@ -2687,7 +2695,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     gpu.submit(previewFrame, &shot);
     checkImage(shot, "rewind-zh.ppm", capture);
     const uint previewLogo = peakGreen(190, 46, 116, 28);
-    const uint previewKey = peakGreen(48, 737, 28, 34);
+    const uint previewKey = peakGreen(KEY_X[0], KEY_Y[0], MOVE_SIZE, MOVE_SIZE);
     require(previewLogo > logoWhite && previewKey > pausedKey && panelWhite >= previewLogo * 95 / 100,
             "Pause must dim both UI bars without dimming the panel");
     const auto boardPreview = shot.rgba;
@@ -2700,11 +2708,14 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     checkImage(shot, "brightness-zh.ppm", capture);
     require(game.mode == PAUSED && shot.rgba[center] == pausedPixels[center] &&
             shot.rgba[outside] == boardPreview[outside] && peakGreen(190, 46, 116, 28) == previewLogo &&
-            peakGreen(48, 737, 28, 34) == previewKey, "Brightness preview must restore board and UI exposure");
+            peakGreen(KEY_X[0], KEY_Y[0], MOVE_SIZE, MOVE_SIZE) == previewKey, "Brightness preview must restore board and UI exposure");
     gpu.submit(localized, &shot);
     require(shot.rgba == pausedPixels && game.undoCount == history && game.mode == PAUSED,
             "Preview release did not restore the paused view");
     advance(1, NONE, ACTION_SPACE);
+    require(game.mode == FROZEN && !game.soundEvents && !gpu.takeSoundEvents().events,
+            "Closing the menu should leave the board frozen and silent");
+    advance(1, NONE, ACTION_START);
     require(game.mode == PLAYING, "Resume");
     require(game.soundEvents == SOUND_RESUME && gpu.takeSoundEvents().events == SOUND_RESUME, "Resume sound missing");
     advance(4, NONE, ACTION_BLUR);

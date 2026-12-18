@@ -300,6 +300,7 @@ static uint controlAt(HWND window, LPARAM position) {
         if (y < int(BOARD_Y) || y >= int(FOOTER_Y) || pauseView() == PAUSE_REWIND) return 0;
         if (uint hit = PauseHeaderHit(x, y, input.padHints)) return hit;
     }
+    if (input.padHints && y >= int(FOOTER_Y) && x < MENU_LEFT) return PadHit(x, y);
     if (uint hit = FooterHit(x, y, currentMode)) return hit;
     return y < int(BOARD_Y) ? FlagHit(x, y) : KeyHit(x, y, panelOpen);
 }
@@ -616,6 +617,7 @@ Frame gameFrame(HWND window, PadInput pad) {
     if (pad.activity) input.padHints = 1;
     else if (pad.disconnected) input.padHints = 0;
     pauseMenu.update(window, pad);
+    if (pad.fullscreen) activateItem(window, FULLSCREEN_HIT);
     if (pad.select) captureRequested = true;
     padUndoHeld = pad.undoHeld && (pad.undo || padUndoHeld);
     Frame frame = input;
@@ -625,6 +627,7 @@ Frame gameFrame(HWND window, PadInput pad) {
         frame.heldDirection = 0;
     }
     if (pad.pause || pad.start) frame.actions |= ACTION_SPACE;
+    else if (pad.freeze && !panelOpen && ShowFreeze(currentMode)) frame.actions |= ACTION_START;
     if (pad.undo) frame.actions |= ACTION_UNDO;
     if (pad.turn && frame.direction == NONE) frame.direction = pad.direction;
     if (!frame.heldDirection && pad.direction != NONE) frame.heldDirection = pad.direction + 1;
@@ -717,7 +720,7 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, Audio& audio, int show) 
         // The endless stage speeds the spectrum up as the level rises.
         const uint stage = std::max(1u, progress.state().header.stage);
         const uint level = SnakeLevel(progress.state().header.shedCount);
-        advanceClock(input, now - previous, currentMode, FlowSteps(stage, level));
+        advanceClock(input, now - previous, currentMode, FlowSteps(stage, level), pad.freeze && !pad.pause && !pad.start);
         previous = now;
         // The meadow is fixed: 20,000 plants, sized by the stage and the endless level.
         const int grassTarget = GrassScaleForStage(stage, level);
