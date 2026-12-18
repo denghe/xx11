@@ -98,18 +98,19 @@ static const int VOLUME_Y = SPEED_Y + SLIDER_STEP, MUSIC_Y = VOLUME_Y + SLIDER_S
 // offsets relative to these origins so the rendering tests can vary both.
 static const int DEFAULT_GRASS = 20000, MAX_GRASS = 100000;
 static const int DEFAULT_GRASS_SCALE = 800, GRASS_SCALE_MIN = 10, GRASS_SCALE_MAX = 3000;
-// The six fixed stages ramp the plants from 10% to 300%, about (3 - 0.1) / 6 per
-// stage, and the endless stage adds 10% for every level up to the 800% ceiling.
-static const int GRASS_SCALE_START = 10, GRASS_SCALE_STAGE_TOP = 300, GRASS_ENDLESS_STEP = 10;
+// The six fixed stages ramp the plants from 20% by 80 percentage points per
+// stage (20%, 100%, 180%, 260%, 340%, 420%). The endless stage keeps its own
+// ramp: 300% plus 10% for every level up to the 800% ceiling.
+static const int GRASS_SCALE_START = 20, GRASS_SCALE_STAGE_STEP = 80;
+static const int GRASS_SCALE_ENDLESS_START = 420, GRASS_ENDLESS_STEP = 20;
 inline int GrassScaleForStage(uint stage, uint level) {
     if (EndlessStage(stage)) {
-        int grown = GRASS_SCALE_STAGE_TOP + GRASS_ENDLESS_STEP * int(level > 0 ? level - 1 : 0);
+        int grown = GRASS_SCALE_ENDLESS_START + GRASS_ENDLESS_STEP * int(level > 0 ? level - 1 : 0);
         return grown < DEFAULT_GRASS_SCALE ? grown : DEFAULT_GRASS_SCALE;
     }
     uint step = stage > 0 ? stage - 1 : 0;
     if (step > FIXED_STAGES) step = FIXED_STAGES;
-    return GRASS_SCALE_START +
-           (GRASS_SCALE_STAGE_TOP - GRASS_SCALE_START) * int(step) / int(FIXED_STAGES);
+    return GRASS_SCALE_START + GRASS_SCALE_STAGE_STEP * int(step);
 }
 static const int EFFECT_MAX = 200;
 // A tenth of baseline speed is one step, including fractional slider settings.

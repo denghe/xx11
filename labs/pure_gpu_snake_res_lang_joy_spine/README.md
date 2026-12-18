@@ -26,9 +26,9 @@ hue offset up to ±40% of a quarter turn (about ±36°), seeded by its random
 phase, so nearby blades vary in tone and lightness. Foliage density is fixed at
 20,000 plants and every plant is placed once per run; placement, playback speed
 and phase never depend on the stage. The crop keeps roughly 84% of them inside
-the board. Plant scale follows the campaign: the six fixed stages ramp from 10%
-to 251% (10% plus 290/6 percentage points per stage), and the endless stage
-starts at 300% and adds 10% per snake level, capped at 800% from level 51.
+the board. Plant scale follows the campaign: the six fixed stages start at 20% and add
+80 percentage points per stage (20%, 100%, 180%, 260%, 340%, 420%), and the
+endless stage keeps 300% plus 10% per snake level, capped at 800% from level 51.
 The pause panel has no foliage sliders, so the meadow is entirely stage driven.
 The application registers the Spine allocator before opening embedded atlases.
 The shared [binary reader](../gpu_spine38/binary.cmake) preserves the original
@@ -349,9 +349,9 @@ brightness with the level.
 
 Foliage density is fixed at 20,000 plants over the field, so the pause panel
 offers no count control. Plant scale follows the campaign from `game.h`:
-`GrassScaleForStage` returns 10% plus 290/6 percentage points per fixed stage
-(10%, 58%, 106%, 155%, 203%, 251%) and, in the endless stage, 300% plus 10% per
-level, capped at 800% from level 51. The vertex shader multiplies every plant
+`GrassScaleForStage` returns 20% plus 80 percentage points per fixed stage
+(20%, 100%, 180%, 260%, 340%, 420%) and, in the endless stage, keeps 300% plus
+10% per level, capped at 800% from level 51. The vertex shader multiplies every plant
 around its root by that value. Grass and
 occupants are depth-sorted per pixel: the foliage layer stores each pixel's
 front-most root Y over the foliage field height, and the board shader compares

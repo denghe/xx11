@@ -1737,14 +1737,21 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     }
     std::puts("Progressive shedding passed (29, 277, 533).");
 
-    // The meadow grows with the campaign: 10% at stage one, 300% at the endless
-    // stage, then 10% per level until the 800% ceiling.
+    // The meadow grows with the campaign: 20% at stage one, then 80 percentage
+    // points per fixed stage (20%, 100%, 180%, 260%, 340%, 420%). The endless
+    // stage keeps 300% plus 10% per level until the 800% ceiling.
     require(GrassScaleForStage(1, 1) == GRASS_SCALE_START &&
+            GrassScaleForStage(1, 1) == 20 &&
             GrassScaleForStage(1, 19) == GRASS_SCALE_START &&
-            GrassScaleForStage(2, 1) > GrassScaleForStage(1, 1) &&
-            GrassScaleForStage(STAGE_COUNT - 1, 19) < GRASS_SCALE_STAGE_TOP &&
-            GrassScaleForStage(STAGE_COUNT, 1) == GRASS_SCALE_STAGE_TOP &&
-            GrassScaleForStage(STAGE_COUNT, 2) == GRASS_SCALE_STAGE_TOP + GRASS_ENDLESS_STEP &&
+            GrassScaleForStage(2, 1) == 100 &&
+            GrassScaleForStage(3, 1) == 180 &&
+            GrassScaleForStage(4, 1) == 260 &&
+            GrassScaleForStage(5, 1) == 340 &&
+            GrassScaleForStage(6, 1) == 420 &&
+            GrassScaleForStage(STAGE_COUNT - 1, 19) ==
+                GRASS_SCALE_START + GRASS_SCALE_STAGE_STEP * int(FIXED_STAGES - 1) &&
+            GrassScaleForStage(STAGE_COUNT, 1) == GRASS_SCALE_ENDLESS_START &&
+            GrassScaleForStage(STAGE_COUNT, 2) == GRASS_SCALE_ENDLESS_START + GRASS_ENDLESS_STEP &&
             GrassScaleForStage(STAGE_COUNT, 60) == DEFAULT_GRASS_SCALE &&
             GrassScaleForStage(STAGE_COUNT, 400) == DEFAULT_GRASS_SCALE,
             "The meadow must ramp with the stage and then with the endless level");
@@ -1842,7 +1849,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     milestone(STAGE_COUNT, 2, false);
     milestone(STAGE_COUNT, 60, false);
     std::puts("Stage campaign passed (2..7 sheds per stage, continue clears, extra tree, endless).");
-    // The live game drives the foliage with the stage; the first stage runs at 10%.
+    // The live game drives the foliage with the stage; the first stage runs at 20%.
     load(fixture(INITIAL_LENGTH, 0));
     Frame sprout{0, NONE, 0, 0, clock};
     sprout.language = LANG_ZH;
