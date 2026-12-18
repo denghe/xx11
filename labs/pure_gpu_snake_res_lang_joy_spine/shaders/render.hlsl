@@ -630,16 +630,17 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
         pivot = float(bottomRow + 1) * cellSize;
     }
     // Y-sort each plant by its root-bone Y against the occupant's bottom pivot.
-    // A root lower on screen (larger Y) belongs in front of the occupant.
+    // A root lower on screen (larger Y) belongs in front of the occupant. The
+    // foliage field adds a one-cell apron on every side; the depth layer stores
+    // root Y over the field height, so roots in the bottom apron sit below the
+    // board edge, sort in front of the bottom row and are clipped off the board.
     if (grass.a > 0) {
         float3 blade = Palette(saturate(grass.rgb / grass.a), 255);
         float3 bladeBounce = frame.hdr == HDR_ON ? 0.064 + 1.4 * blade : 0.095 + 0.58 * blade;
         blade += (light + pearl * 0.07) * bladeBounce + halo;
         float grassA = grass.a * .92;
-        float grassRaw = floor(grassDepth.SampleLevel(glyphSampler, p / boardSize, 0) * 65535.0 + 0.5);
-        float grassY = floor(grassRaw * 0.5) / 32767.0 * boardSize.y;
-        bool rootOnSnake = frac(grassRaw * 0.5) > 0.25;
-        bool front = grassY > pivot && !(rootOnSnake && kind == 0 && value != 0);
+        float grassY = grassDepth.SampleLevel(glyphSampler, p / boardSize, 0) * (boardSize.y + 2 * cellSize) - cellSize;
+        bool front = grassY > pivot;
         bg = front ? lerp(Over(bg, paint), blade, grassA) : Over(lerp(bg, blade, grassA), paint);
     } else {
         bg = Over(bg, paint);

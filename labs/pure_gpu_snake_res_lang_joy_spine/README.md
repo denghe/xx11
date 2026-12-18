@@ -2,22 +2,28 @@
 
 ## Live Spine foliage
 
-Each run scatters four grass species and two flower species on the grid. Foliage
-is composited onto the lit tiles of every cell, including occupied cells, and
-each plant is depth-sorted against snakes, apples and trees by screen Y. A
-plant's Y is its rig root bone; an occupant's Y is its bottom pivot: the bottom
-of a snake cell's contiguous vertical run in the same column, the cell bottom
-for horizontal snake pieces, apples and skin, and the 3x3 block bottom for the
-tree. A root below a pivot draws in front of that occupant, and a root above it
-stays behind. Roots inside snake cells stay behind the whole snake, so grass
-under a vertical body never crosses its upper segments, while grass in empty
-cells below each horizontal section of a bent snake still covers that section's
-lower edge.
-Each plant picks a cell independently, so several plants can share a tile, and
-blades may cross cell borders to cover the seams. Setup bounds span 6% to 11% of
-a cell along the longer axis. The Grass scale slider multiplies each plant
-around its root from 10% to 3000%. Placement, playback speed and phase stay fixed
-as the count or scale changes.
+Each run scatters four grass species and two flower species over a 35 x 19-cell
+foliage field that extends one cell past each board edge. The visible board is
+a crop of that field, so plants may root outside it and blades are cut at the
+board border instead of piling up along it. Foliage is composited onto the lit
+tiles of every cell, including occupied cells, and each plant is depth-sorted
+against snakes, apples and trees by screen Y. A plant's Y is its rig root bone;
+an occupant's Y is its bottom pivot: the bottom of a snake cell's contiguous
+vertical run in the same column, the cell bottom for horizontal snake pieces,
+apples and skin, and the 3x3 block bottom for the tree. A root below a pivot
+draws in front of that occupant, and a root above it stays behind. Roots in the
+bottom apron sit below the board edge, so they sort in front of bottom-row
+occupants while the crop keeps every root off the board; only their blades
+cover the snake's lower edge. Grass in cells between the segments of a vertical
+run stays behind the whole snake, while grass in empty cells below each
+horizontal section of a bent snake still covers that section's lower edge.
+Each plant picks a field cell independently, so several plants can share a
+tile, and blades may cross cell borders to cover the seams. Setup bounds span
+6% to 11% of a cell along the longer axis, and each plant multiplies that fit
+by a random 0.5 to 1 size factor, so foliage spans 3% to 11% of a cell. The
+Grass scale slider multiplies each plant around its root from 10% to 3000%.
+Placement, playback speed and phase stay fixed as the count or scale changes. The count slider sets the total
+number of plants over the field; roughly 84% of them land inside the board.
 The application registers the Spine allocator before opening embedded atlases.
 The shared [binary reader](../gpu_spine38/binary.cmake) preserves the original
 Spine 3.8 keys and Bezier control points from the six idle clips. Setup bounds
@@ -28,9 +34,11 @@ Each compute thread evaluates one plant with the shared
 meshes in draw order. Each instanced draw repeats a group of 32 plants.
 One optional draw handles the remainder. At zero plants the renderer clears
 the layer and skips both animation and drawing. The foliage pass renders two
-targets at twice the grid resolution: a premultiplied color layer (t9) and an
-R16_UNORM layer holding a packed key of the front-most plant root Y and a flag
-for roots inside snake cells per pixel (t10), combined with max blending. The
+targets at twice the grid resolution, covering the visible board: a premultiplied
+color layer (t9) and an R16_UNORM layer holding the front-most plant root Y per
+pixel over the field height (t10), combined with max blending. The vertex shader
+maps the field into the board crop and the rasterizer clips the apron, so the
+targets stay board-sized. The
 board shader uses both in SDR and HDR. The visual clock
 runs independently of snake movement. Plants never enter the game state or save
 file.
@@ -41,8 +49,11 @@ coverage across batch boundaries up to 100,000, confirm foliage stays visible in
 occupied cells, check that grass rooted above an occupant's pivot stays behind
 it while grass rooted below draws over its lower edge, verify occlusion at the
 default 800% scale, confirm a vertical snake keeps upper segments clean while a
-U-shaped snake receives front grass on both horizontal rows, fills the seams at
-maximum density, rescales through the grass scale slider, and clears
+U-shaped snake receives front grass on both horizontal rows, check that
+bottom-row grass draws over a bottom-row snake at the default and maximum
+counts and that no root paints over it at minimum scale, fills the seams at
+maximum density, rescales through the grass scale
+slider, and clears
 the layer again. Interactive play keeps the transforms on the GPU.
 
 ## Gamepad controls
@@ -146,7 +157,7 @@ from the embedded `snake.ico`, which also supplies the EXE's file icon.
 | Generated glyph atlas | 2560 x 2658 | t7 | DirectWrite glyphs and lookup rows |
 | Generated distance atlas | 1920 x 1920 | t8 | Signed sprite distances |
 | Live foliage | 2376 x 1224 | t9 | Premultiplied RGBA8 |
-| Foliage root depth | 2376 x 1224 | t10 | R16_UNORM packed root Y and snake-cell root flag |
+| Foliage root depth | 2376 x 1224 | t10 | R16_UNORM front-most plant root Y over the field height |
 | [snake.ico](resources/snake.ico) | Multi-size | Win32 | Window and taskbar icon |
 
 Replace files in `resources/` and rebuild to update the embedded art.
@@ -208,7 +219,7 @@ Python nor Pillow is required to build or play.
 | Effects volume slider | Adjust sound effects from 0% to 200%. Changes apply while dragging and are saved on release. |
 | Music volume slider | Adjust background music from 0% to 100%; the first 80% of the track covers 0% to 20% for fine adjustment. The default is 20%. |
 | Grass count slider | Set the total number of grasses and flowers from 0 to 100,000. The default is 1,000. |
-| Grass scale slider | Scale every plant from 10% to 3000% around its root. The default is 800%. Grass and occupants sort by Y, using the plant root and the occupant bottom pivot; vertical snake runs sort as a column and roots inside snake cells stay behind the snake. |
+| Grass scale slider | Scale every plant from 10% to 3000% around its root. The default is 800%. Grass and occupants sort by Y, using the plant root and the occupant bottom pivot; vertical snake runs sort as a column, and roots in the one-cell apron below the board sort in front of bottom-row occupants while the crop keeps them off the board. |
 | Speed slider | Adjust movement from 0.10x to 3.00x. Changes apply while dragging and are saved on release. |
 | Select, P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
 | Exit game | Open a confirmation dialog with Cancel selected. |
@@ -336,10 +347,12 @@ Left or Right to change the count by one. Zero hides all grass and flowers.
 Grass scale uses a centered **10% to 3000%** range with an 800% baseline and
 multiplies every plant around its root in the vertex shader. Grass and
 occupants are depth-sorted per pixel: the foliage layer stores each pixel's
-front-most root Y and a flag for roots inside snake cells, and the board shader
-compares them with the cell's bottom pivot (or the bottom of a contiguous
-vertical snake run). Roots larger than the pivot draw in front, except roots
-inside snake cells stay behind the snake; smaller roots stay behind.
+front-most root Y over the foliage field height, and the board shader compares
+it with the cell's bottom pivot (or the bottom of a contiguous vertical snake
+run). Roots larger than the pivot draw in front and smaller roots stay behind.
+Plants scatter over the field, which extends one cell past each board edge; the
+board crops it, so bottom-row front grass roots below the board edge and only
+its blades enter the board.
 
 The game saves `Display/ScenePercent`, `Display/GrassCount` and
 `Display/GrassScalePercent` in

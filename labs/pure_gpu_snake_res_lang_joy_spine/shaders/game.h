@@ -13,6 +13,9 @@ using uint = std::uint32_t;
 static const uint COLS = 33, ROWS = 17, CELL_COUNT = COLS * ROWS;
 static const uint CANVAS_W = 1280, CANVAS_H = 800;
 static const uint CELL_SIZE = 36, START_X = COLS / 2;
+// The foliage field extends one cell past each board edge; the board is a crop.
+static const uint GRASS_MARGIN = CELL_SIZE, GRASS_COLS = COLS + 2, GRASS_ROWS = ROWS + 2;
+static const uint GRASS_W = GRASS_COLS * CELL_SIZE, GRASS_H = GRASS_ROWS * CELL_SIZE;
 static const uint BOARD_X = (CANVAS_W - COLS * CELL_SIZE) / 2;
 static const uint BOARD_Y = 416 - ROWS * CELL_SIZE / 2, BOARD_BORDER = 6;
 static const uint FOOTER_Y = BOARD_Y + ROWS * CELL_SIZE + BOARD_BORDER;

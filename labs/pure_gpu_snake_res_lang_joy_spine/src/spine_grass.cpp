@@ -88,19 +88,25 @@ GrassData::GrassData(unsigned seed) {
     for (unsigned i = 0; i < MAX_GRASS; ++i) {
         const unsigned layer = layers[i % batch];
         const auto& r = rigs[layer];
-        const unsigned cell = rng() % CELL_COUNT;
-        const float size = CELL_SIZE * (.06f + .05f * unit()) / std::max(r.width, r.height);
+        // Scatter over the virtual field, which adds a one-cell apron on every
+        // side of the board. The board crops it, so roots in the bottom apron
+        // sit below the bottom edge and sort in front of the bottom row.
+        const unsigned cell = rng() % (GRASS_COLS * GRASS_ROWS);
+        // Each plant gets a random 0.5 to 1 size multiplier on top of the
+        // species bounds fit, so foliage varies more in height and footprint.
+        const float sizeJitter = .5f + .5f * unit();
+        const float size = CELL_SIZE * (.06f + .05f * unit()) * sizeJitter / std::max(r.width, r.height);
         const float flip = unit() < .5f ? -1.f : 1.f;
         // Allow each plant to cross its cell borders so foliage covers the seams.
         const float plantW = r.width * size, plantH = r.height * size;
         const float spill = CELL_SIZE * .5f;
-        auto place = [&](float cellOrigin, float plantSpan, float boardSpan) {
+        auto place = [&](float cellOrigin, float plantSpan, float fieldSpan) {
             const float lo = cellOrigin - spill;
             const float hi = cellOrigin + CELL_SIZE + spill - plantSpan;
-            return std::clamp(lo + unit() * (hi - lo), 0.f, boardSpan - plantSpan);
+            return std::clamp(lo + unit() * (hi - lo), 0.f, fieldSpan - plantSpan);
         };
-        const float x = place(float((cell % COLS) * CELL_SIZE), plantW, float(COLS * CELL_SIZE));
-        const float y = place(float((cell / COLS) * CELL_SIZE), plantH, float(ROWS * CELL_SIZE));
+        const float x = place(float((cell % GRASS_COLS) * CELL_SIZE), plantW, float(GRASS_W));
+        const float y = place(float((cell / GRASS_COLS) * CELL_SIZE), plantH, float(GRASS_H));
         const float baseX = x + (flip < 0 ? plantW : 0.f) - r.x * size * flip;
         const float baseY = y + (r.y + r.height) * size;
         instances.push_back({baseX, baseY, size, unit(), .65f + .55f * unit(), .98f + .19f * unit(),

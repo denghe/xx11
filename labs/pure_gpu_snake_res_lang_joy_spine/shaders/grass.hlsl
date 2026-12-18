@@ -3,16 +3,16 @@
 #include "../../gpu_spine38/spine.hlsl"
 
 Texture2D<float4> plants[6] : register(t8);
-StructuredBuffer<uint> cells : register(t7);
-// Cell layout mirrors shaders/game.h.
-static const uint COLS = 33, ROWS = 17, CELL_SIZE = 36, CELL_KIND_MASK = 0xe0000000u;
+// Board layout mirrors shaders/game.h. The virtual field adds a one-cell apron
+// on every side; the rasterizer crops it to the visible board.
+static const float2 boardSize = float2(33, 17) * 36;
+static const float2 fieldOrigin = float2(36, 36);
 struct GrassPixel {
     float4 position : SV_Position;
     float2 uv : TEXCOORD0;
     nointerpolation uint layer : TEXCOORD1;
     nointerpolation float light : TEXCOORD2;
     nointerpolation float rootY : TEXCOORD3;
-    nointerpolation float onSnake : TEXCOORD4;
 };
 
 struct GrassTargets {
@@ -27,17 +27,16 @@ GrassPixel GrassVS(uint code : SV_VertexID, uint batch : SV_InstanceID) {
     // Gpu::drawGrass stores the user's size multiplier in the unused fade field.
     float scale = plant.scale * fade;
     float2 xy = plant.base + skin(plant.pose, v, (State)0) * float2(plant.flip, -1) * scale;
-    // Depth is the screen Y of the rig root bone, normalized by the board height.
+    // Depth is the screen Y of the rig root bone in the virtual field, normalized
+    // by the field height (cw/ch) so apron roots keep values past the board edge.
     float rootY = plant.base.y - poses[plant.pose].pos.y * scale;
     GrassPixel o;
-    o.position = float4(xy / float2(cellWidth, cellHeight) * float2(2, -2) + float2(-1, 1), 0, 1);
+    // Center the visible board inside the field; anything in the apron is clipped.
+    o.position = float4((xy - fieldOrigin) / boardSize * float2(2, -2) + float2(-1, 1), 0, 1);
     o.uv = v.uv;
     o.layer = plant.layer;
     o.light = plant.light;
     o.rootY = saturate(rootY / cellHeight);
-    int2 rootCell = clamp(int2(plant.base / CELL_SIZE), int2(0, 0), int2(COLS - 1, ROWS - 1));
-    uint rootValue = cells[rootCell.y * COLS + rootCell.x];
-    o.onSnake = rootValue != 0 && (rootValue & CELL_KIND_MASK) == 0 ? 1.0 : 0.0;
     return o;
 }
 
@@ -45,9 +44,7 @@ GrassTargets GrassPS(GrassPixel p) {
     float4 c = plants[NonUniformResourceIndex(p.layer)].SampleLevel(linearClamp, p.uv, 0);
     GrassTargets o;
     o.color = float4(c.rgb * p.light * c.a, c.a);
-    // Pack root Y (15 bits) and the snake-cell root flag (1 bit) into one
-    // monotonic key so max blending keeps the flag of the front-most root.
-    uint key = uint(floor(p.rootY * 32767.0)) * 2u + uint(p.onSnake > 0.5);
-    o.root = c.a > 0.002 ? float(key) / 65535.0 : 0;
+    // Max blending keeps the front-most (largest) root Y under each pixel.
+    o.root = c.a > 0.002 ? p.rootY : 0;
     return o;
 }

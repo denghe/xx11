@@ -225,8 +225,8 @@ def interface():
         for y in range(h):
             k = 1 - 0.72*((x/w-0.5)**2+(y/h-0.5)**2)
             check = (x//cell + y//cell) % 2
-            dot = 20 if x%cell in (0,cell-1) and y%cell in (0,cell-1) else 0
-            canvas.putpixel((left+x,top+y), tuple(round(v*k+a*check)+dot for v,a in zip((16,30,42),(2,3,4))))
+            dot = (13, 22, 14) if x%cell in (0,cell-1) and y%cell in (0,cell-1) else (0, 0, 0)
+            canvas.putpixel((left+x,top+y), tuple(round(v*k+a*check)+d for v,a,d in zip((31,71,44),(3,5,2),dot)))
     for x in (left-4, right-2):
         for y in (top-4, bottom-2):
             draw.rectangle((x,y,x+5,y+3), MINT)

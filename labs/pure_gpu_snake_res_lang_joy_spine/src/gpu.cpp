@@ -107,8 +107,9 @@ Gpu::Gpu(HWND window, bool validate) {
 
 #ifndef SNAKE_RES_BASELINE
 namespace {
+// Targets cover the visible board; the one-cell foliage apron is clipped away.
 constexpr uint grassWidth = COLS * CELL_SIZE, grassHeight = ROWS * CELL_SIZE;
-enum GrassBinding : uint { Clock, Output, Bones, Keys, Vertices, Poses, Instances, Weights, Cells, Atlases, BindingCount };
+enum GrassBinding : uint { Clock, Output, Bones, Keys, Vertices, Poses, Instances, Weights, Atlases, BindingCount };
 }
 
 void Gpu::createGrass(bool validate) {
@@ -144,7 +145,7 @@ void Gpu::createGrass(bool validate) {
     auto& target = textures[textureCount - 1];
     check(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &layer,
         D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(&target)));
-    // Second target: packed root-bone Y and snake-cell root flag per pixel.
+    // Second target: root-bone screen Y of the front-most plant per pixel.
     D3D12_RESOURCE_DESC depthDesc = layer;
     depthDesc.Format = DXGI_FORMAT_R16_UNORM;
     D3D12_CLEAR_VALUE depthClear{};
@@ -177,10 +178,6 @@ void Gpu::createGrass(bool validate) {
     bind(Poses, 3);
     bind(Instances, 5);
     bind(Weights, 6);
-    D3D12_DESCRIPTOR_RANGE cellsRange{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 7};
-    params[Cells].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-    params[Cells].DescriptorTable = {1, &cellsRange};
-    params[Cells].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, plantCount, 8};
     params[Atlases].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     params[Atlases].DescriptorTable = {1, &range};
@@ -281,8 +278,9 @@ void Gpu::drawGrass(float elapsed, uint count, float scale) {
     f.elapsed = elapsed;
     // The grass shaders read the size multiplier from the otherwise unused fade field.
     f.fade = scale;
-    f.cw = float(grassWidth);
-    f.ch = float(grassHeight);
+    // The field size drives depth normalization and the crop back to the board.
+    f.cw = float(GRASS_W);
+    f.ch = float(GRASS_H);
     commands->SetComputeRootSignature(grassRoot.Get());
     commands->SetPipelineState(grassCompute.Get());
     commands->SetComputeRoot32BitConstants(Clock, gpu38::frameWords, &f, 0);
@@ -308,9 +306,6 @@ void Gpu::drawGrass(float elapsed, uint count, float scale) {
     commands->SetGraphicsRootShaderResourceView(Weights, grassWeights->GetGPUVirtualAddress());
     auto table = views->GetGPUDescriptorHandleForHeapStart();
     auto step = device->GetDescriptorHandleIncrementSize(views->GetDesc().Type);
-    auto cellsTable = table;
-    cellsTable.ptr += CELLS_SRV * step;
-    commands->SetGraphicsRootDescriptorTable(Cells, cellsTable);
     table.ptr += (4 + textureCount + 1) * step;
     commands->SetGraphicsRootDescriptorTable(Atlases, table);
     const D3D12_INDEX_BUFFER_VIEW ib{grassIndices->GetGPUVirtualAddress(), grassPrefix.back() * 4, DXGI_FORMAT_R32_UINT};

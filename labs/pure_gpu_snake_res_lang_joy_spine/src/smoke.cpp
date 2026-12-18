@@ -169,6 +169,17 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
         const float value = XMConvertHalfToFloat(component);
         require(value >= 0 && value <= 564.0f / 80, "HDR channel exceeds the snake rim white level");
     }
+    // Calibration probes sample tiles and gaps, so render them without foliage;
+    // the default frame with foliage is kept for the capture below.
+    const auto defaultImage = shot.rgba16f;
+    const auto defaultState = shot.state;
+    auto probe = [&](Frame f) {
+        f.grassOffset = -DEFAULT_GRASS;
+        gpu.submit(f, &shot);
+    };
+    restore(defaultState);
+    probe(Frame{0, NONE});
+    const auto probeImage = shot.rgba16f;
     auto nits = [&](uint x, uint y) {
         const auto* rgb = &shot.rgba16f[4 * (y * CANVAS_W + x)];
         return 80 * (0.2126f * XMConvertHalfToFloat(rgb[0]) +
@@ -189,11 +200,14 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     std::printf("HDR (nits): board %.2f, head %.1f, head rim %.1f, body rim %.1f, apple %.1f, "
                 "wordmark %.1f, footer %.1f\n",
                 board, head, rim, bodyRim, glint, wordmark, footerKey);
-    require(board > 0.39f && board < 0.44f && head > 93 && head < 95 &&
+    require(board > 1.70f && board < 1.78f && head > 93 && head < 95 &&
             std::abs(rim - 494) < 2 && std::abs(bodyRim - 394) < 2 &&
             std::abs(glint - 350.4f) < 0.2f && wordmark > 82 && wordmark < 83 &&
             footerKey > 82 && footerKey < 83, "Unexpected HDR luminance");
 
+    shot.rgba16f = defaultImage;
+    // The pause dim check keeps foliage, so sample the background from this frame.
+    const float corner = nits(130, 400);
     auto image = encodeScreenshot(shot.rgba16f.data(), CANVAS_W, CANVAS_H, CANVAS_W * 8, true, capture);
     checkSdrPng(image);
     auto frame = decodePng(image.hdrPng, GUID_WICPixelFormat48bppRGB);
@@ -209,13 +223,14 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
         file.close();
         require(file.good(), "Cannot write HDR PNG");
     } else require(image.savedFile.empty(), "Unexpected JXR without --capture");
+    shot.rgba16f = probeImage;
 
     const float halo = nits(866, 380);
     auto checkGains = [&](int scenePercent, int glowPercent) {
         Frame adjusted{0, NONE};
         adjusted.brightnessOffset = scenePercent - 100;
         adjusted.glowOffset = glowPercent - 100;
-        gpu.submit(adjusted, &shot);
+        probe(adjusted);
         auto scaled = [](float sample, float base, int percent) {
             return std::abs(sample / (base * percent / 100.0f) - 1) < 0.002f;
         };
@@ -230,7 +245,6 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
         std::printf("HDR scene %d%%, apple glow %d%% (nits): rim %.1f, apple %.1f\n",
                     scenePercent, glowPercent, nits(636, 366), nits(814, 378));
     };
-    const float corner = nits(130, 400);
     checkGains(BRIGHTNESS_MIN, 100);
     checkGains(100, GLOW_MIN);
     checkGains(100, GLOW_MAX);
@@ -250,7 +264,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     for (int radius : {0, 100, 200}) {
         Frame sample{0, NONE, 0, 0, 1000};
         sample.glowOffset = radius - 100;
-        gpu.submit(sample, &shot);
+        probe(sample);
         for (uint level = WHITE; level <= RED; ++level) {
             const uint x = BOARD_X + (level * 5 + 2) * CELL_SIZE + CELL_SIZE / 2;
             const uint y = BOARD_Y + 2 * CELL_SIZE + CELL_SIZE / 2;
@@ -271,7 +285,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     for (uint tier = WHITE; tier <= RED; ++tier) {
         lampScene.cells[7 * COLS + 15] = APPLE_CELL | tier;
         restore(lampScene);
-        gpu.submit(lamp, &shot);
+        probe(lamp);
         float skin = nits(604, 352), body = nits(604, 421);
         std::printf("HDR reflected tier %u: skin %.2f, body %.2f nits\n", tier, skin, body);
         require(skin > lastSkin && body > lastBody, "Higher tiers must cast stronger light on skin and scales");
@@ -282,11 +296,11 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     restore(shellScene);
     Frame pearl{0, NONE, 0, 0, 500};
     pearl.glowOffset = -100;
-    gpu.submit(pearl, &shot);
+    probe(pearl);
     const float unlitLeaf = nits(784, 380), unlitScale = nits(604, 421), unlitTile = nits(604, 332);
     const float shellBody = nits(604, 380);
     pearl.glowOffset = 0;
-    gpu.submit(pearl, &shot);
+    probe(pearl);
     const float litLeaf = nits(784, 380), litScale = nits(604, 421), litTile = nits(604, 332);
     std::printf("HDR shell light: foliage %.2f -> %.2f, scales %.2f -> %.2f, tile %.2f -> %.2f nits\n",
                 unlitLeaf, litLeaf, unlitScale, litScale, unlitTile, litTile);
@@ -295,7 +309,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     for (uint x = 7; x <= 19; ++x)
         if (x != 15) shellScene.cells[7 * COLS + x] = 0;
     restore(shellScene);
-    gpu.submit(pearl, &shot);
+    probe(pearl);
     require(std::abs(litScale - nits(604, 421)) < 0.1f && std::abs(litTile - nits(604, 332)) < 0.1f,
             "HDR adjacent shell lights accumulated");
     auto skinPair = original;
@@ -309,12 +323,12 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
         Frame sample{0, NONE, 0, 0, 1000};
         sample.grassOffset = -DEFAULT_GRASS;
         sample.glowOffset = radius - 100;
-        gpu.submit(sample, &shot);
+        probe(sample);
         const uint x = BOARD_X + 6 * CELL_SIZE + CELL_SIZE / 2;
         const uint y = BOARD_Y + 12 * CELL_SIZE + CELL_SIZE / 2 - 24;
         float skinHalo = nits(x, y), appleHalo = nits(x + 8 * CELL_SIZE, y);
         std::printf("HDR skin and apple halos at %d%%: %.1f, %.1f nits\n", radius, skinHalo, appleHalo);
-        require(std::abs(skinHalo - appleHalo) < 1 && (radius ? skinHalo > 5 : skinHalo < 1),
+        require(std::abs(skinHalo - appleHalo) < 1 && (radius ? skinHalo > board + 5 : skinHalo < board + 0.2f),
                 "HDR edible skin halo diverged from white apple");
     }
     float priorApple = 0, priorShell = 0;
@@ -322,11 +336,12 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
         Frame sample{0, NONE, 0, 0, 1000};
         sample.grassOffset = -DEFAULT_GRASS;
         sample.glowPowerOffset = power - 100;
-        gpu.submit(sample, &shot);
+        probe(sample);
         const uint x = BOARD_X + 6 * CELL_SIZE + CELL_SIZE / 2;
         const uint y = BOARD_Y + 12 * CELL_SIZE + CELL_SIZE / 2 - 24;
         float skin = nits(x, y), apple = nits(x + 8 * CELL_SIZE, y);
-        require(skin > priorShell && apple > priorApple && (power || (skin < 1 && apple < 1)),
+        require(skin > priorShell && apple > priorApple &&
+                (power || (skin < board + 0.2f && apple < board + 0.2f)),
                 "Shared HDR halo brightness did not respond independently of radius");
         priorShell = skin;
         priorApple = apple;
@@ -337,13 +352,13 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     restore(prism);
     Frame sweep{0, NONE, 0, 0, 1000};
     sweep.auraOffset = -100;
-    gpu.submit(sweep, &shot);
+    probe(sweep);
     const float unlit = nits(568, 350), scale = nits(568, 380);
     sweep.auraOffset = 0;
-    gpu.submit(sweep, &shot);
+    probe(sweep);
     const float halo100 = nits(568, 350);
     sweep.auraOffset = 100;
-    gpu.submit(sweep, &shot);
+    probe(sweep);
     const float halo200 = nits(568, 350);
     std::printf("HDR Lv.100 glow (off, default, double): %.2f, %.2f, %.2f nits, scale %.2f\n",
                 unlit, halo100, halo200, scale);
@@ -352,12 +367,12 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     restore(lightingScene());
     Frame lightFrame{0, NONE, 0, 0, 1000};
     lightFrame.auraOffset = -100;
-    gpu.submit(lightFrame, &shot);
+    probe(lightFrame);
     auto lightProbes = [&] { return std::array{nits(424, 361), nits(748, 344), nits(640, 452), nits(532, 380)}; };
     auto dark = lightProbes();
     for (int gain : {0, 100}) {
         lightFrame.auraOffset = gain;
-        gpu.submit(lightFrame, &shot);
+        probe(lightFrame);
         auto lit = lightProbes();
         for (uint i = 0; i < 3; ++i) {
             std::printf("HDR reflected light %d%% probe %u: %.2f to %.2f nits\n", gain + 100, i, dark[i], lit[i]);
@@ -369,7 +384,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     Frame junction{0, NONE, 0, 0, 500};
     // Measure the tile halo without foliage covering the junction probes.
     junction.grassOffset = -DEFAULT_GRASS;
-    gpu.submit(junction, &shot);
+    probe(junction);
     // The old maximum produced a sharp trough at this three-way junction.
     const float shoulders = 0.5f * (nits(214, 189) + nits(226, 189));
     std::printf("HDR halo junction: %.3f nits, surrounding mean %.3f\n", nits(220, 189), shoulders);
@@ -382,7 +397,8 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     }
     restore(original);
 
-    // Focus loss dims the entire background behind the pause panel.
+    // Focus loss dims the entire background behind the pause panel. Keep
+    // foliage here so the grass count slider still renders its active thumb.
     gpu.submit({0, NONE, ACTION_SPACE});
     defaults.actions = ACTION_BLUR;
     gpu.submit(defaults, &shot);
@@ -1381,7 +1397,8 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         sampleHalo(100, nullptr, power);
         const int skin = shot.rgba[haloPixel] & 255;
         const int apple = shot.rgba[haloPixel + separation * CELL_SIZE] & 255;
-        if (!power) require(skin == apple, "Unequal red channel backgrounds under SDR halo probes");
+        // The tile vignette shifts the two probe backgrounds by a count or two.
+        if (!power) require(std::abs(skin - apple) <= 2, "Unequal red channel backgrounds under SDR halo probes");
         require(skin > lastSkin && apple > lastApple, "SDR food halo brightness did not increase");
         lastSkin = skin;
         lastApple = apple;
@@ -1899,17 +1916,21 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
         density.grassOffset = -DEFAULT_GRASS;
         gpu.submit(density, &shot);
         const auto bare = shot.rgba;
-        uint previousCoverage = 0;
+        uint previousCoverage = 0, firstBatchCoverage = 0;
         for (int count : {1, 31, 32, 33, DEFAULT_GRASS, 65536, MAX_GRASS}) {
             density.grassOffset = count - DEFAULT_GRASS;
             gpu.submit(density, &shot);
             uint coverage = 0;
             for (size_t i = 0; i < bare.size(); ++i) coverage += shot.rgba[i] != bare[i];
             std::printf("Spine scatter: %d plants, %u changed pixels\n", count, coverage);
-            require(coverage > previousCoverage,
+            // A plant scattered into an apron can be clipped away, so single
+            // plants only have to stay monotonic; larger steps must add pixels.
+            require(count <= 33 ? coverage >= previousCoverage : coverage > previousCoverage,
                     "Spine scatter lost plants across a batch boundary");
+            if (count == 33) firstBatchCoverage = coverage;
             previousCoverage = coverage;
         }
+        require(firstBatchCoverage > 0, "Spine scatter drew no plants in the first batch");
         // Check that grass stays visible in occupied cells, fills the seams and
         // never draws over opaque snake, apple or tree art.
         uint boardCovered = 0, boardTotal = 0;
@@ -2077,7 +2098,8 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
         std::printf("Foliage vertical sort: bottom front %u\n", verticalFront);
         // A U-shaped snake sorts each horizontal section by its own cells, so
         // grass in the empty interior draws over the lower edge of the top row
-        // as well as below the bottom row. Roots inside snake cells stay behind.
+        // as well as below the bottom row. Roots in the snake's own cells sit
+        // above the cell bottom and stay behind.
         GameState u{};
         auto& ug = u.header;
         ug.mode = PLAYING;
@@ -2118,6 +2140,58 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
         const uint uBottomFront = frontVs(8 * COLS + 15, 12, 8, uBare);
         std::printf("Foliage U-sort front pixels: top %u, bottom %u\n", uTopFront, uBottomFront);
         require(uTopFront && uBottomFront, "Interior grass must draw over both U-snake rows");
+        // The foliage field extends one cell past each board edge. Roots in the
+        // bottom apron sit below the board edge, so they sort in front of a
+        // bottom-row snake while the clip keeps every root off the board.
+        GameState floorRow{};
+        auto& fg = floorRow.header;
+        fg.mode = PLAYING;
+        fg.head = (ROWS - 1) * COLS + 31;
+        fg.direction = RIGHT;
+        fg.length = 31;
+        fg.seed = 1234;
+        fg.eatenCell = CELL_COUNT;
+        for (uint age = 1; age <= fg.length; ++age)
+            floorRow.cells[uint(ROWS - 1) * COLS + 31 - (fg.length - age)] = age;
+        require(floorRow.cells[fg.head] == fg.length, "Invalid bottom-row snake fixture");
+        Frame floorFrame = localized;
+        floorFrame.grassOffset = -DEFAULT_GRASS;
+        floorFrame.grassScaleOffset = 0;
+        gpu.restoreState(floorRow);
+        gpu.submit(floorFrame, &shot);
+        const auto floorBare = shot.rgba;
+        for (int count : {DEFAULT_GRASS, MAX_GRASS}) {
+            floorFrame.grassOffset = count - DEFAULT_GRASS;
+            gpu.restoreState(floorRow);
+            gpu.submit(floorFrame, &shot);
+            if (count == DEFAULT_GRASS) checkImage(shot, "ysort-bottom-zh.ppm", capture);
+            uint bottomFront = 0;
+            for (uint x = 1; x <= 31; ++x)
+                bottomFront += frontVs(uint(ROWS - 1) * COLS + x, 12, 8, floorBare);
+            std::printf("Foliage bottom-row sort, %d plants: front pixels %u\n", count, bottomFront);
+            require(bottomFront, "Bottom-row grass must draw over a bottom-row snake");
+        }
+        // At minimum scale the apron plants are shorter than the apron itself,
+        // so the bottom-row snake stays untouched: no root ever paints on it.
+        floorFrame.grassOffset = MAX_GRASS - DEFAULT_GRASS;
+        floorFrame.grassScaleOffset = GRASS_SCALE_MIN - DEFAULT_GRASS_SCALE;
+        gpu.restoreState(floorRow);
+        gpu.submit(floorFrame, &shot);
+        uint bottomRooted = 0;
+        for (uint x = 1; x <= 31; ++x) {
+            const uint cx = BOARD_X + x * CELL_SIZE + CELL_SIZE / 2;
+            const uint bottom = BOARD_Y + ROWS * CELL_SIZE;
+            // Check opaque body pixels above the art's bottom padding, where a
+            // root in front would have painted at this scale.
+            for (uint y = bottom - 12; y < bottom - 6; ++y)
+                for (uint px = cx - 8; px < cx + 8; ++px) {
+                    const uint index = y * CANVAS_W + px;
+                    const uint base = floorBare[index];
+                    const bool body = ((base >> 16) & 255) > 70 || ((base >> 8) & 255) > 70 || (base & 255) > 70;
+                    bottomRooted += body && shot.rgba[index] != base;
+                }
+        }
+        require(!bottomRooted, "Bottom-row grass roots must stay below the board");
         gpu.restoreState(saved);
         gpu.submit(localized, &shot);
         density.grassOffset = -DEFAULT_GRASS;
