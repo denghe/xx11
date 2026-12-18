@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gpu.h"
+#include "progress.h"
 #include "gamepads.h"
 
 #include <array>
@@ -49,6 +50,20 @@ struct FrameRate {
     }
 };
 
+inline void advanceClock(Frame& frame, uint elapsed, uint mode, uint level) {
+    // Keep input repeat timing independent of the frozen animation clock.
+    frame.deltaMs = std::min(elapsed, MAX_FRAME_MS);
+    if (ClockFrozen(mode) || (mode == PLAYING && (frame.actions & ACTION_START))) return;
+    frame.timeMs += elapsed;
+    frame.flowPhase = AdvanceFlow(frame.flowPhase, frame.deltaMs, frame.flowOffset, level);
+}
+
+inline bool rewindGame(Progress& progress, Gpu& gpu) {
+    if (!progress.undo()) return false;
+    gpu.restoreState(progress.state());
+    return true;
+}
+
 struct TurnBuffer {
     std::deque<uint> pending;
     uint queued = 0;
@@ -58,7 +73,7 @@ struct TurnBuffer {
     }
 
     void prepare(Frame& frame) {
-        if (frame.actions & (ACTION_RESET | ACTION_BLUR | ACTION_SPACE | ACTION_ESCAPE | ACTION_UNDO | ACTION_SAFETY)) {
+        if (frame.actions & (ACTION_RESET | ACTION_BLUR | ACTION_START | ACTION_SPACE | ACTION_ESCAPE | ACTION_UNDO | ACTION_SAFETY)) {
             pending.clear();
             queued = 0;
         }
@@ -87,6 +102,7 @@ extern Frame input;
 extern bool captureRequested;
 extern std::filesystem::path settingsPath;
 extern bool panelOpen;
+void syncMode(HWND window, uint mode);
 extern int* draggedOffset;
 extern bool previewPending;
 extern uint lastPreviewMs;

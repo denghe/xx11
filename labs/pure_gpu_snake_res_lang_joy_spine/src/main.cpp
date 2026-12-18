@@ -9,6 +9,7 @@ namespace snake {
 
 // Slider settings persist across frames. Game input is consumed once.
 Frame input{0, NONE};
+static uint currentMode = READY;
 // Keep the most recently pressed direction active until its own key is released.
 static constexpr WPARAM moveKeys[] = {VK_RIGHT, VK_DOWN, VK_LEFT, VK_UP, 'D', 'S', 'A', 'W'};
 static std::array<WPARAM, 8> heldKeys{};
@@ -220,12 +221,12 @@ static void toggleFullscreen(HWND window) {
 }
 
 static constexpr WPARAM footerKeys[FOOTER_COUNT] = {
-    'A', 'W', 'S', 'D', 0, VK_BACK, 0, 'P', VK_ESCAPE, 0, 0, 0, 0
+    'A', 'W', 'S', 'D', 0, 'E', 0, 'P', VK_ESCAPE, 0, 0, 0, 0
 };
 uint mouseDirection = 0;
 static uint heldUndoKeys = 0;
 static uint undoKeyMask(WPARAM key) {
-    return key == VK_BACK ? 1u : key == 'E' ? 2u : key == 'Q' ? 4u : 0u;
+    return key == 'E' ? 1u : key == 'Q' ? 2u : 0u;
 }
 bool mouseUndoHeld = false;
 static bool padUndoHeld = false;
@@ -297,6 +298,7 @@ static uint controlAt(HWND window, LPARAM position) {
         if (y < int(BOARD_Y) || y >= int(FOOTER_Y) || pauseView() == PAUSE_REWIND) return 0;
         if (uint hit = PauseHeaderHit(x, y, input.padHints)) return hit;
     }
+    if (uint hit = FooterHit(x, y, currentMode)) return hit;
     return y < int(BOARD_Y) ? FlagHit(x, y) : KeyHit(x, y, panelOpen);
 }
 
@@ -325,6 +327,7 @@ void activateItem(HWND hwnd, uint hit) {
     case DEFAULTS_HIT:
     case RESET_HIT:
     case EXIT_HIT: setDialog(hwnd, hit); break;
+    case FULLSCREEN_HIT:
     case 11: toggleFullscreen(hwnd); input.hover = 0; break;
     case 12: input.vsyncOff ^= 1; break;
     case 13: input.actions ^= ACTION_TOGGLE_HDR; break;
@@ -340,6 +343,10 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags) {
     case WM_KEYDOWN:
         if (flags & (1LL << 30)) return 0;
         input.padHints = 0;
+        if (key == 'F') {
+            activateItem(hwnd, FULLSCREEN_HIT);
+            return 0;
+        }
         if (dialogChoice) {
             if (key == VK_ESCAPE) setDialog(hwnd, 0);
             else if (key == VK_RETURN || key == VK_SPACE) resolveDialog(hwnd, dialogChoice);
@@ -384,6 +391,10 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags) {
                         input.language == LANG_ZH ? L"zh-CN" : L"en", settingsPath.c_str()))
                     std::fprintf(stderr, "Cannot save language preference\n");
             }
+        } else if (input.hover == FREEZE_HIT) {
+            activate(VK_SPACE);
+        } else if (input.hover == FULLSCREEN_HIT) {
+            activateItem(hwnd, FULLSCREEN_HIT);
         } else if (input.hover) {
             WPARAM hotkey = footerKeys[input.hover - 1];
             if (input.hover <= 4) {
@@ -392,7 +403,7 @@ LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM key, LPARAM flags) {
                                        std::begin(moveKeys)) % 4;
                 mouseDirection = input.direction + 1;
             } else {
-                if (hotkey == VK_BACK) {
+                if (hotkey == 'E') {
                     SetCapture(hwnd);
                     mouseUndoHeld = GetCapture() == hwnd;
                 }
@@ -489,7 +500,7 @@ static HWND createWindow(HINSTANCE instance) {
 
 struct PauseMenu {
     size_t index{};
-    uint held = NONE, since{}, repeatAt{};
+    uint held = NONE, since{}, repeatAt{}, clock{};
     const Slider* dirty{};
     bool waitForRelease{};
 
@@ -500,6 +511,7 @@ struct PauseMenu {
     }
 
     void update(HWND window, PadInput& pad) {
+        clock += input.deltaMs;
         if (pad.direction == NONE) waitForRelease = false;
         if (!panelOpen) {
             confirmPending = tabPending = false;
@@ -526,10 +538,10 @@ struct PauseMenu {
         if (direction != held || turn) {
             commit();
             held = turn ? direction : NONE;
-            since = input.timeMs;
+            since = clock;
             repeatAt = 360;
         }
-        uint elapsed = input.timeMs - since;
+        uint elapsed = clock - since;
         bool tick = turn;
         if (held != NONE && elapsed >= repeatAt) {
             tick = true;
@@ -582,6 +594,21 @@ struct PauseMenu {
     }
 };
 static PauseMenu pauseMenu;
+
+void syncMode(HWND window, uint mode) {
+    if (currentMode == mode) return;
+    if (MenuOpen(mode) || ClockFrozen(mode) || MenuOpen(currentMode) || ClockFrozen(currentMode)) {
+        input.hover = 0;
+        heldCount = input.heldDirection = 0;
+        pauseMenu.commit();
+        input.dialogAction = dialogChoice = 0;
+        pauseMenu.index = 0;
+        pauseMenu.held = NONE;
+    }
+    currentMode = mode;
+    panelOpen = MenuOpen(mode);
+    if (!panelOpen && draggedOffset) finishDrag(window);
+}
 
 Frame gameFrame(HWND window, PadInput pad) {
     if (pad.activity) input.padHints = 1;
@@ -637,24 +664,14 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, Audio& audio, int show) 
         for (const auto& state : completed) progress.observe(state);
         if (!completed.empty()) {
             turns.observe(completed.back().header);
-            bool paused = completed.back().header.mode == PAUSED;
-            if (paused != panelOpen) {
-                input.hover = 0;
-                heldCount = input.heldDirection = 0;
-                pauseMenu.commit();
-                input.dialogAction = dialogChoice = 0;
-                pauseMenu.index = 0;
-                pauseMenu.held = NONE;
-            }
-            panelOpen = paused;
-            if (!panelOpen && draggedOffset) finishDrag(window);
+            syncMode(window, completed.back().header.mode);
         }
         input.saveError = progress.error();
     };
     gpu.trackProgress();
     Frame initial = input;
     if (progress.load()) {
-        panelOpen = progress.state().header.mode == PAUSED;
+        syncMode(window, progress.state().header.mode);
         gpu.restoreState(progress.state());
         initial.actions = ACTION_CHECK_DISPLAY;
     } else initial.actions = ACTION_INIT;
@@ -680,7 +697,7 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, Audio& audio, int show) 
             }
             DispatchMessageW(&message);
             // Preserve quick turns in message order, one per GPU submission.
-            if (input.direction != NONE || (input.actions & ACTION_UNDO) || tabPending || confirmPending) break;
+            if (input.direction != NONE || (input.actions & (ACTION_UNDO | ACTION_START | ACTION_ESCAPE)) || tabPending || confirmPending) break;
         }
         auto pad = pads.poll(!resetPads && GetFocus() == window && !IsIconic(window), devicesChanged);
         if (resetPads || IsIconic(window)) pauseMenu.commit();
@@ -694,11 +711,9 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, Audio& audio, int show) 
 
         // Subtract two absolute timestamps so fractional milliseconds carry
         // across frames. The shader owns the fixed-tick accumulator.
-        input.timeMs = static_cast<uint>(duration_cast<milliseconds>(steady_clock::now() - start).count());
-        input.deltaMs = std::min(input.timeMs - previous, MAX_FRAME_MS);
-        const uint level = SnakeLevel(progress.state().header.shedCount);
-        input.flowPhase = AdvanceFlow(input.flowPhase, input.deltaMs, input.flowOffset, level);
-        previous = input.timeMs;
+        const uint now = static_cast<uint>(duration_cast<milliseconds>(steady_clock::now() - start).count());
+        advanceClock(input, now - previous, currentMode, SnakeLevel(progress.state().header.shedCount));
+        previous = now;
         Frame frame = gameFrame(window, pad);
         if (steady_clock::now() >= hideStatus || captureRequested) frame.captureStatus = input.captureStatus = 0;
         const auto request = captureRequested;
@@ -715,8 +730,12 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, Audio& audio, int show) 
         }
         if (rewind && ((frame.actions & ACTION_UNDO) || progress.state().header.undoCount)) {
             saveProgress(true);
-            rewound = progress.undo();
-            if (rewound) gpu.restoreState(progress.state());
+            rewound = rewindGame(progress, gpu);
+            if (rewound) {
+                syncMode(window, FROZEN);
+                frame.pauseView = pauseView();
+                frame.menuFocus = frame.dialogAction = 0;
+            }
         }
         if (undoHeld() || rewind) frame.actions |= ACTION_UNDO;
         turns.prepare(frame);
@@ -730,7 +749,7 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, Audio& audio, int show) 
         if (takeVolumePreview(input.timeMs)) audio.play(SOUND_APPLE);
         audio.play(gpu.takeSoundEvents());
         // Resolve mode changes before routing the next controller event.
-        saveProgress((frame.actions & (ACTION_SPACE | ACTION_ESCAPE | ACTION_START | ACTION_RESET | ACTION_BLUR)) != 0);
+        saveProgress((frame.actions & (ACTION_SPACE | ACTION_ESCAPE | ACTION_START | ACTION_RESET | ACTION_BLUR | ACTION_UNDO)) != 0);
         rate.presented(steady_clock::now());
 
         if (request && !capture.valid()) {

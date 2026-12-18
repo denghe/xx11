@@ -55,7 +55,7 @@ Follow the first apple from a key press to a pixel. The CPU owns the window,
 collects input, measures time and submits commands. The GPU owns the board,
 movement clock, turns, collisions, growth, food placement and scores. Each completed GPU state reaches the CPU for sound, autosave and undo.
 
-The initial client area is 1280 ¡Á 800 and scales down on smaller desktops.
+The initial client area is 1280 x 800 and scales down on smaller desktops.
 The board has 33 columns and 17 rows of 36-pixel squares. The outer frame
 leaves 40 pixels on each side.
 
@@ -137,7 +137,7 @@ Each sprite slot is 64 x 64 pixels, sampled with integer loads. Rows and
 frames start at zero. Pixels outside occupied cells only need the background
 and lighting on the board. A small set of timestamps and the previous food
 position in the game header drive one-shot effects. The animation clock runs
-independently of movement, including while paused.
+independently of movement while the pause menu is open. Space freezes the visual clock during play.
 
 | Row | Animation | Frames | Frames/s |
 | ---: | --- | ---: | ---: |
@@ -171,13 +171,13 @@ Python nor Pillow is required to build or play.
 
 | Input | Effect |
 | --- | --- |
-| Space | Start, retry or confirm the selected pause menu item |
-| Esc | Pause or resume |
+| Space | Start, freeze or resume play, retry, or confirm the selected menu item |
+| Esc | Open the pause menu from play or a frozen frame, or resume from the menu |
 | Arrows or WASD | Steer while moving automatically. With safety on, hold to move and release to stop. |
 | Safety mode | Toggle safety. A new profile starts with safety off. |
 | Backspace, E or Q | Tap to rewind one move. Hold to repeat after at least 150 ms, then rewind at the selected speed. The same timing applies to the footer button and gamepad. |
 | Restart game menu item | Reset to the ready screen and keep the session best |
-| Fullscreen menu item | Toggle borderless fullscreen on the current monitor and restore the previous window |
+| F or Fullscreen menu item | Toggle borderless fullscreen on the current monitor and restore the previous window |
 | VSync menu item | Toggle VSync (on by default). The pause panel shows the current setting. |
 | HDR menu item | Toggle HDR output for the game (on by default when available). The pause panel shows On, Off or N/A. |
 | Sound menu item | Mute or unmute music and sound effects together. The pause panel shows Sound On or Off. |
@@ -192,9 +192,14 @@ Python nor Pillow is required to build or play.
 | Window close button or Alt+F4 | Exit |
 | Loss of focus | Pause an active game |
 
+Press Space during play to freeze the board at full brightness, including
+Spine plants and sprite animations. Press Space again to continue. The
+Space hint between Menu and Screenshot also accepts clicks. Esc opens the pause panel
+from either view. Saved frozen games reopen with the pause panel visible.
+
 Press Esc during play to open the pause panel. The left column contains
 Restart game, Safety mode and five sliders. The right column contains
-Fullscreen, Sound, VSync, HDR, Exit game and Restore defaults. The footer shows Space before play and Esc during play, alongside P and the Backspace, E and Q shortcuts
+Fullscreen, Sound, VSync, HDR, Exit game and Restore defaults. The footer shows Space before play and both Esc and Space during play, alongside P and the Backspace, E and Q shortcuts
 or B, Select and A for pause/resume, screenshot and undo, including while paused.
 Focus cycles through the thirteen panel items. The dimmed header and footer ignore mouse clicks and hover.
 Enter, Space or A confirms
@@ -642,7 +647,7 @@ windowProc -> play -> Frame (30 x 32 bits) -> root constants at b0
    `Fullscreen` derives three vertices from `SV_VertexID`. `DrawGame` uses
    pixel coordinates to find a cell, draw its shape and connect consecutive
    ages. The score uses the same GPU state and the runtime glyph atlas. In fullscreen, the shader centers the
-   1280 ¡Á 800 canvas and scales both axes equally to keep the cells square.
+   1280 x 800 canvas and scales both axes equally to keep the cells square.
 5. **Presentation.** The texture returns to `PRESENT`. The game buffer decays
    to `COMMON` after the command batch completes and promotes to UAV on its
    next compute access. A fence signaled after `Present` protects allocator

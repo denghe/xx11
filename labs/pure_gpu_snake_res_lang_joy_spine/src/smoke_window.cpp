@@ -216,6 +216,45 @@ static void smokeFooter(HWND window) {
         int cy = std::lround(client.bottom * .5 + (y - CANVAS_H * .5) * sy);
         windowProc(window, message, 0, MAKELPARAM(cx, cy));
     };
+    for (uint mode : {PLAYING, FROZEN}) {
+        syncMode(window, mode);
+        for (int x : {MENU_LEFT + 20, FREEZE_LEFT + 110, FULLSCREEN_LEFT + 20, SHOT_LEFT + 20, REWIND_LEFT + 20}) {
+            mouse(WM_MOUSEMOVE, x, 754);
+            if (input.hover != FooterHit(x, 754, mode))
+                throw std::runtime_error("Incorrect inline footer hit area");
+        }
+        mouse(WM_MOUSEMOVE, 85, 786);
+        if (input.hover) throw std::runtime_error("Stale Space hit area");
+        mouse(WM_LBUTTONDOWN, FREEZE_LEFT + 35, 754);
+        mouse(WM_LBUTTONUP, FREEZE_LEFT + 35, 754);
+        if (input.hover != FREEZE_HIT || input.actions != ACTION_START || panelOpen)
+            throw std::runtime_error("Space footer click failed");
+        input.actions = 0;
+    }
+    syncMode(window, READY);
+    RECT oldBounds{}, newBounds{};
+    if (!GetWindowRect(window, &oldBounds)) throw std::runtime_error("Cannot read fullscreen fixture");
+    const uint fullscreen = input.fullscreenWidth;
+    // Recompute the canvas transform after each fullscreen change.
+    auto fullClick = [&] {
+        GetClientRect(window, &client);
+        sx = double(client.right) / CANVAS_W;
+        sy = double(client.bottom) / CANVAS_H;
+        if (input.fullscreenWidth) sx = sy = std::min(sx, sy);
+        mouse(WM_LBUTTONDOWN, FULLSCREEN_LEFT + 32, 754);
+        mouse(WM_LBUTTONUP, FULLSCREEN_LEFT + 32, 754);
+    };
+    fullClick();
+    if (bool(input.fullscreenWidth) == bool(fullscreen))
+        throw std::runtime_error("Fullscreen footer did not toggle");
+    fullClick();
+    GetClientRect(window, &client);
+    sx = double(client.right) / CANVAS_W;
+    sy = double(client.bottom) / CANVAS_H;
+    if (input.fullscreenWidth) sx = sy = std::min(sx, sy);
+    if (input.fullscreenWidth != fullscreen || !GetWindowRect(window, &newBounds) || !EqualRect(&oldBounds, &newBounds))
+        throw std::runtime_error("Fullscreen footer did not restore the window");
+    input.actions &= ~ACTION_CHECK_DISPLAY;
     auto blocked = [&](int x, int y) {
         const auto language = input.language;
         const auto actions = input.actions;
@@ -360,6 +399,13 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     };
     checkKey(VK_ESCAPE, READY);
     checkKey(VK_SPACE, PLAYING);
+    checkKey(VK_SPACE, FROZEN);
+    checkKey(VK_SPACE, PLAYING);
+    checkKey(VK_SPACE, FROZEN);
+    checkKey(VK_ESCAPE, FROZEN_MENU);
+    panelOpen = true;
+    checkKey(VK_ESCAPE, FROZEN);
+    panelOpen = false;
     checkKey(VK_SPACE, PLAYING);
     checkKey(VK_ESCAPE, PAUSED);
     panelOpen = true;
@@ -373,12 +419,12 @@ void smokeDisplay(HWND window, Gpu& gpu) {
         if (escape.state.header.soundEvents != SOUND_START)
             throw std::runtime_error("Space did not restart the round");
     }
-    if (KeyHit(380, 754, false) || KeyHit(480, 754, false) != PRIMARY_HIT || KeyHit(716, 754, false) != SHOT_HIT)
+    if (FooterHit(380, 754, READY) != PRIMARY_HIT || FooterHit(620, 754, READY) != FULLSCREEN_HIT || FooterHit(780, 754, READY) != SHOT_HIT)
         throw std::runtime_error("Unexpected footer action after Esc remap");
-    std::puts("Space start and retry after loss or win, Esc pause and resume passed.");
+    std::puts("Space start, freeze, resume and retry, Esc menu from freeze passed.");
     windowProc(window, WM_KEYDOWN, 'G', 0);
     if (input.actions || input.direction != NONE) throw std::runtime_error("Unexpected G binding");
-    for (WPARAM key : {VK_BACK, int('E'), int('Q')}) {
+    for (WPARAM key : {'E', 'Q'}) {
         for (int percent : {10, 77, 100, 300}) {
             windowProc(window, WM_KEYDOWN, key, 0);
             if (pauseView() != PAUSE_REWIND || !undoDue(input)) throw std::runtime_error("Undo key did not undo immediately");
@@ -406,7 +452,7 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     windowProc(window, WM_KEYUP, 'E', 0);
     if (undoHeld()) throw std::runtime_error("Undo keys stuck after release");
     input.actions = 0;
-    std::puts("Backspace, E and Q passed (tap, hold, repeat speed, overlapping releases).");
+    std::puts("E and Q passed (tap, hold, repeat speed, overlapping releases).");
     windowProc(window, WM_KEYDOWN, 'D', 0);
     windowProc(window, WM_KEYDOWN, VK_UP, 0);
     windowProc(window, WM_KEYUP, VK_UP, 0);
@@ -499,14 +545,16 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     if (gameFrame(window, {.rightShoulder = true, .activity = true}).menuFocus != 12 ||
         navigate(LEFT).menuFocus != SCENE_Y)
         throw std::runtime_error("Horizontal navigation missed the brightness row");
-    input.timeMs += 900;
+    input.deltaMs = 900;
     if (gameFrame(window, {.direction = LEFT}).brightnessOffset != brightness)
         throw std::runtime_error("Held direction adjusted brightness after changing columns");
+    input.deltaMs = 0;
     if (navigate(RIGHT).brightnessOffset != brightness + 1)
         throw std::runtime_error("Pause slider step failed");
-    input.timeMs += 900;
+    input.deltaMs = 900;
     if (gameFrame(window, {.direction = RIGHT}).brightnessOffset <= brightness + 2)
         throw std::runtime_error("Pause slider acceleration failed");
+    input.deltaMs = 0;
     if (gameFrame(window, {.undo = true, .undoHeld = true, .activity = true}).menuFocus != SCENE_Y)
         throw std::runtime_error("Slider confirmation failed");
     auto keyMenu = [&](WPARAM key) {
@@ -760,11 +808,20 @@ void smokeDisplay(HWND window, Gpu& gpu) {
         throw std::runtime_error("Expected display defaults without creating settings");
     smokeSliders(window);
     smokeFooter(window);
-    for (WPARAM key : {'R', 'F', 'V', 'H', 'M'}) {
+    for (WPARAM key : {int('R'), int('V'), int('H'), int('M'), VK_BACK}) {
         windowProc(window, WM_KEYDOWN, key, 0);
         if (input.actions || input.fullscreenWidth || input.vsyncOff || input.soundOff)
             throw std::runtime_error("Removed keyboard binding still active");
     }
+    windowProc(window, WM_KEYDOWN, 'F', 0);
+    if (!input.fullscreenWidth || !GetWindowRect(window, &after) ||
+        !EqualRect(&after, &monitor.rcMonitor) || (GetWindowLongW(window, GWL_STYLE) & WS_CAPTION))
+        throw std::runtime_error("F key did not enter fullscreen");
+    windowProc(window, WM_KEYUP, 'F', 0);
+    windowProc(window, WM_KEYDOWN, 'F', 0);
+    if (input.fullscreenWidth || !GetWindowRect(window, &after) ||
+        !EqualRect(&after, &before) || !(GetWindowLongW(window, GWL_STYLE) & WS_CAPTION))
+        throw std::runtime_error("F key did not restore the window");
     auto choose = [&](uint hit) {
         activateItem(window, hit);
         gpu.submit(input);

@@ -119,7 +119,9 @@ static const int GLOW_MIN = 0, GLOW_MAX = 200;
 static const int BRIGHTNESS_MIN = 10, BRIGHTNESS_MAX = 1000;
 // HDR calibration for the adjustable scene and fixed snake rim.
 static const int BASE_SCENE_PERCENT = 219, BASE_RIM_PERCENT = 20;
-static const uint READY = 0, PLAYING = 1, PAUSED = 2, LOST = 3, WON = 4;
+static const uint READY = 0, PLAYING = 1, PAUSED = 2, LOST = 3, WON = 4, FROZEN = 5, FROZEN_MENU = 6;
+inline bool MenuOpen(uint mode) { return mode == PAUSED || mode == FROZEN_MENU; }
+inline bool ClockFrozen(uint mode) { return mode == FROZEN || mode == FROZEN_MENU; }
 inline bool UsesSpaceKey(uint mode) { return mode == READY || mode == LOST || mode == WON; }
 static const uint TURN_CAPACITY = 14, TURN_COUNT_MASK = 15;
 static const uint RIGHT = 0, DOWN = 1, LEFT = 2, UP = 3, NONE = 4;
@@ -151,10 +153,10 @@ static const uint STATE_SRV = 2, CELLS_SRV = 3;
 
 // Both hit testing and rendering use these logical canvas rectangles.
 static const uint FOOTER_COUNT = 13;
-static const uint KEY_X[FOOTER_COUNT] = {48, 124, 200, 276, 300, 792, 680, 600,
-                                          400, 300, 680, 680, 680};
-static const uint KEY_WIDTH[FOOTER_COUNT] = {60, 60, 60, 60, 300, 456, 300, 176,
-                                              160, 300, 300, 300, 300};
+static const uint KEY_X[FOOTER_COUNT] = {48, 124, 200, 276, 300, 902, 680, 756,
+                                          340, 300, 680, 680, 680};
+static const uint KEY_WIDTH[FOOTER_COUNT] = {60, 60, 60, 60, 300, 346, 300, 146,
+                                              120, 300, 300, 300, 300};
 static const uint ROW_TOP = MENU_TOP - 17;
 static const uint KEY_Y[FOOTER_COUNT] = {
     737, 737, 737, 737, ROW_TOP + MENU_STEP, 737, ROW_TOP + MENU_STEP, 737,
@@ -188,7 +190,20 @@ inline uint DialogHit(int x, int y) {
 inline bool MenuButtonHit(int x, int y, int cx, int cy) {
     return x >= cx - 150 && x < cx + 150 && y >= cy - 17 && y < cy + 17;
 }
-static const uint CONFIRM_HIT = ACCEPT_HIT + 1;
+static const uint CONFIRM_HIT = ACCEPT_HIT + 1, FREEZE_HIT = CONFIRM_HIT + 1;
+static const uint FULLSCREEN_HIT = FREEZE_HIT + 1;
+inline bool ShowFreeze(uint mode) { return mode == PLAYING || mode == FROZEN; }
+static const int MENU_LEFT = 340, FREEZE_LEFT = 460, FULLSCREEN_LEFT = 610;
+static const int SHOT_LEFT = 756, REWIND_LEFT = 902, FOOTER_RIGHT = 1248;
+inline uint FooterHit(int x, int y, uint mode) {
+    if (y >= 737 && y < 771 && x >= MENU_LEFT && x < FOOTER_RIGHT) {
+        if (x < FREEZE_LEFT) return PRIMARY_HIT;
+        if (x < FULLSCREEN_LEFT) return ShowFreeze(mode) ? FREEZE_HIT : 0;
+        if (x < SHOT_LEFT) return FULLSCREEN_HIT;
+        return x < REWIND_LEFT ? SHOT_HIT : UNDO_HIT;
+    }
+    return 0;
+}
 inline uint PauseHeaderHit(int x, int y, uint padHints) {
     if (x < (padHints ? 724 : 610) || x >= 996 || y < 188 || y >= 228) return 0;
     return x < 868 ? CONFIRM_HIT : PRIMARY_HIT;

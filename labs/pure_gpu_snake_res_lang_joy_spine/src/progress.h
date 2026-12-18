@@ -136,7 +136,9 @@ class Progress {
         // A second running game must not overwrite a newer branch.
         if (!txn) return false;
         if (mdb_txn_id(txn.get()) != revision + 1) return fail("revision", MDB_BAD_TXN);
-        auto put = [&](uint slot, ProgressRecord& record) {
+        auto put = [&](uint slot, ProgressRecord record) {
+            // The unobstructed view is session-local. Keep existing saves compatible.
+            if (ClockFrozen(record.state.header.mode)) record.state.header.mode = PAUSED;
             record.checksum = record.digest();
             MDB_val key{sizeof(slot), &slot}, data{sizeof(record), &record};
             return mdb_put(txn.get(), db, &key, &data, 0) == MDB_SUCCESS;
@@ -251,13 +253,13 @@ public:
     bool undo() {
         if (history.empty()) return false;
         auto& g = current.state.header;
-        uint best = g.best, safety = g.safety, mode = g.mode;
+        uint best = g.best, safety = g.safety;
         current.state = history.back();
         history.pop_back();
         current.next = (current.next + capacity - 1) % capacity;
         g.best = best;
         g.safety = safety;
-        g.mode = mode == PAUSED ? PAUSED : PLAYING;
+        g.mode = FROZEN;
         stopMotion();
         save(false);
         return true;

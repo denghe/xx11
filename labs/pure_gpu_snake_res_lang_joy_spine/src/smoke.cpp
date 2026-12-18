@@ -1,5 +1,5 @@
 #include "pch.h"
-#include "gpu.h"
+#include "window.h"
 #include "progress.h"
 #include "capture.h"
 
@@ -590,6 +590,11 @@ static void checkProgress(Gpu& gpu, bool capture) {
             progress.state().header.mode == PAUSED && !progress.state().header.safety && !progress.state().header.moving &&
             !std::memcmp(progress.state().cells, frames.back().cells, sizeof(GameState::cells)),
             "Restored board or history differs");
+    auto frozenSave = progress.state();
+    frozenSave.header.mode = FROZEN;
+    progress.observe(frozenSave);
+    require(progress.state().header.mode == FROZEN && progress.load() && progress.state().header.mode == PAUSED &&
+            progress.state().header.undoCount == 5, "Frozen save did not restore to the pause menu");
     gpu.restoreState(progress.state());
     Snapshot restored{};
     gpu.submit({0, NONE, ACTION_CHECK_DISPLAY}, &restored);
@@ -607,6 +612,8 @@ static void checkProgress(Gpu& gpu, bool capture) {
     require(progress.undo() && progress.state().header.undoCount == 4 && !progress.state().header.score &&
             progress.state().header.best == 1 && progress.state().header.treeSteps == 4, "Cannot undo an apple");
     gpu.restoreState(progress.state());
+    gpu.submit({0, NONE, ACTION_START}, &restored);
+    gpu.drainProgress(framesAfterResume, true);
     gpu.submit(forward);
     std::vector<GameState> replay;
     gpu.drainProgress(replay, true);
@@ -618,6 +625,7 @@ static void checkProgress(Gpu& gpu, bool capture) {
     turn.heldDirection = UP + 1;
     turn.hover = 6;
     gpu.restoreState(progress.state());
+    gpu.submit({0, NONE, ACTION_START}, &restored);
     Snapshot branch{};
     gpu.submit(turn, &branch);
     checkImage(branch, "undo-hover.ppm", capture);
@@ -625,6 +633,26 @@ static void checkProgress(Gpu& gpu, bool capture) {
     require(progress.load() && progress.state().header.head == frames[4].header.head - COLS &&
             progress.state().header.undoCount == 5, "Save lost the new branch after undo");
     require(progress.undo() && progress.state().header.head == frames[4].header.head, "Undo followed an abandoned branch");
+
+    for (uint mode : {PLAYING, PAUSED, FROZEN, FROZEN_MENU, LOST, WON}) {
+        progress.observe(frames[0]);
+        for (size_t i = 1; i < frames.size(); ++i) progress.observe(frames[i]);
+        auto beforeUndo = progress.state();
+        beforeUndo.header.mode = mode;
+        progress.observe(beforeUndo);
+        require(rewindGame(progress, gpu) && progress.state().header.mode == FROZEN,
+                "Rewind did not enter unobstructed pause");
+        const auto undone = progress.state();
+        Frame released{50, RIGHT, 0, 0, 1000};
+        for (unsigned i = 0; i < 4; ++i) gpu.submit(released, &restored);
+        require(restored.state.header.mode == FROZEN && restored.state.header.head == undone.header.head &&
+                restored.state.header.undoCount == undone.header.undoCount &&
+                !std::memcmp(restored.state.cells, undone.cells, sizeof(undone.cells)),
+                "Rewind release advanced the board");
+        gpu.submit({0, NONE, ACTION_START}, &restored);
+        require(restored.state.header.mode == PLAYING, "Space did not resume after rewind");
+    }
+    std::puts("Rewind pause passed (playing, menu, frozen, frozen menu, lost, won, release and resume).");
 
     // A saved transition restores the new level without replaying the flash.
     GameState before = frames[1], after = frames[2];
@@ -1575,10 +1603,10 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
         if (direction != NONE) held = direction;
         for (uint i = 0; i < frames; ++i) {
             timeMs += 50;
-            Frame input{50, i ? NONE : direction, i ? 0u : actions, 1234, timeMs};
-            input.heldDirection = held == NONE ? 0 : held + 1;
-            input.fps = 1000 / input.deltaMs; // Fixed 50 ms frames in this test.
-            gpu.submit(input, i + 1 == frames ? &shot : nullptr);
+            Frame step{50, i ? NONE : direction, i ? 0u : actions, 1234, timeMs};
+            step.heldDirection = held == NONE ? 0 : held + 1;
+            step.fps = 1000 / step.deltaMs; // Fixed 50 ms frames in this test.
+            gpu.submit(step, i + 1 == frames ? &shot : nullptr);
         }
     };
     auto cell = [](uint x, uint y) { return y * COLS + x; };
@@ -1726,11 +1754,50 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
             "First automatic tick");
     advance(9);
     require(game.treeSteps == 4 && game.appleCount == 1, "Premature tree drop");
-    if (capture) {
+    {
         Frame preview{0, NONE, 0, 0, timeMs};
         preview.language = LANG_ZH;
         gpu.submit(preview, &shot);
-        checkImage(shot, "spine-playing-zh.ppm", true);
+        checkImage(shot, "spine-playing-zh.ppm", capture);
+        const auto playing = shot.rgba;
+        const auto before = game;
+        preview.actions = ACTION_START;
+        advanceClock(preview, 17, game.mode, 1);
+        gpu.submit(preview, &shot);
+        require(game.mode == FROZEN && game.soundEvents == SOUND_PAUSE &&
+                std::equal(playing.begin(), playing.begin() + FOOTER_Y * CANVAS_W, shot.rgba.begin()) &&
+                !std::equal(playing.begin() + 737 * CANVAS_W, playing.begin() + 771 * CANVAS_W,
+                            shot.rgba.begin() + 737 * CANVAS_W) &&
+                std::equal(playing.begin() + 771 * CANVAS_W, playing.end(), shot.rgba.begin() + 771 * CANVAS_W),
+                "Freeze changed the board or failed to update the footer");
+        checkImage(shot, "frozen-zh.ppm", capture);
+        const auto frozen = shot.rgba;
+        preview.actions = 0;
+        preview.direction = UP;
+        advanceClock(preview, 5000, game.mode, 1);
+        gpu.submit(preview, &shot);
+        require(shot.rgba == frozen && game.mode == FROZEN && game.elapsedUnits == before.elapsedUnits &&
+                game.undoCount == before.undoCount && game.head == before.head, "Frozen scene advanced");
+        preview.direction = NONE;
+        const auto frozenTime = preview.timeMs;
+        for (uint action : {ACTION_ESCAPE, 0u, ACTION_ESCAPE}) {
+            preview.actions = action;
+            advanceClock(preview, 1000, game.mode, 1);
+            gpu.submit(preview, &shot);
+            require(preview.timeMs == frozenTime && game.head == before.head && game.elapsedUnits == before.elapsedUnits,
+                    "Menu advanced a frozen scene");
+            if (action == 0) {
+                require(game.mode == FROZEN_MENU, "Frozen menu closed without input");
+                checkImage(shot, "frozen-menu-zh.ppm", capture);
+            }
+        }
+        require(game.mode == FROZEN && shot.rgba == frozen, "Esc menu did not restore the frozen frame");
+        preview.actions = ACTION_START;
+        advanceClock(preview, 16, game.mode, 1);
+        gpu.submit(preview, &shot);
+        require(game.mode == PLAYING && game.soundEvents == SOUND_RESUME && shot.rgba == playing,
+                "Space did not resume from the frozen frame");
+        std::puts("Freeze passed (full brightness, static board, footer, resume).");
     }
     advance(3);
     require(game.head == cell(21, 7) && game.length == 11 && game.score == 1 && game.best == 1,

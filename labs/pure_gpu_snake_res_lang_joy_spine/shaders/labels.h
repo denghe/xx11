@@ -64,6 +64,9 @@ LABEL(51, DEFAULTS_NOTE, "Reset all five sliders to their defaults.", "\u5c06\u5
 LABEL(52, RESTORE, "Restore", "\u6062\u590d")
 LABEL(53, SPACE_KEY, "Space", "Space")
 LABEL(54, GRASS, "Grass count", "\u82b1\u8349\u6570\u91cf")
+LABEL(55, MENU, "Menu", "\u83dc\u5355")
+LABEL(56, FREEZE, "Freeze", "\u7eaf\u6682\u505c")
+LABEL(57, CLOSE_MENU, "Back", "\u5173\u95ed")
 #undef LABEL
 #ifdef __cplusplus
 };
@@ -72,7 +75,7 @@ LABEL(54, GRASS, "Grass count", "\u82b1\u8349\u6570\u91cf")
 static const unsigned int GLYPH_SCALE = 4, TILE_UNITS = 40;
 static const unsigned int TILE_PX = TILE_UNITS * GLYPH_SCALE, ATLAS_COLS = 16;
 static const unsigned int ATLAS_WIDTH = TILE_PX * ATLAS_COLS, LOOKUP_Y = TILE_PX * 16;
-static const unsigned int ATLAS_HEIGHT = LOOKUP_Y + 112, ASCII_ROW = ATLAS_HEIGHT - 1;
+static const unsigned int ATLAS_HEIGHT = LOOKUP_Y + 118, ASCII_ROW = ATLAS_HEIGHT - 1;
 #ifdef __cplusplus
 } // namespace snake
 #endif
