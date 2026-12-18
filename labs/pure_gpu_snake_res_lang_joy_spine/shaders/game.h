@@ -81,6 +81,9 @@ struct ScorePopup {
     uint timeMs;
 };
 static const uint TREE_PERIOD = 5, TREE_RADIUS = 1, FRUIT_RADIUS = TREE_RADIUS + 2;
+// Trunk centres must be farther apart than this in Chebyshev distance, which
+// leaves two clear cells between neighbouring 3x3 footprints.
+static const uint TREE_SPACING = 2 * TREE_RADIUS + 2;
 static const uint SKIN_AGE_MASK = 1023u, LINK_SHIFT = 10, SKIN_LINK_MASK = 15u << LINK_SHIFT;
 static const uint DECAY_SHIFT = 14, DECAY_MASK = 1023u << DECAY_SHIFT, ID_SHIFT = 24;
 static const uint SKIN_ID_MASK = 31u << ID_SHIFT;
@@ -348,7 +351,7 @@ struct Game {
     uint shedCount; // Sheds inside the current stage, so level restarts on continue.
     uint stage; // 1 through STAGE_COUNT; the last one is endless.
     uint treeCount;
-    uint treeTurn; // Round robin pick for the next fruit drop.
+    uint treeTurn; // Reserved: the orchard refills per tree, kept for save layout.
     uint trees[TREE_MAX];
     uint treeSteps;
     // Safety stores the blocked key. Automatic play packs a 4-bit count

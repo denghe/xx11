@@ -470,15 +470,26 @@ per change. It uses copy-on-write pages, alternating metadata pages and
 the default synchronous commit settings. The game reads both application
 checkpoints from one snapshot and verifies checksums on the chosen board
 and its entire history. If the newest checkpoint fails validation, it
-tries the preceding one. If neither is complete, the game leaves the
-database untouched and shows Save failed. A stale second instance cannot
-commit over another game's newer transaction.
+tries the preceding one. A stale second instance cannot commit over another
+game's newer transaction.
+
+Saves from earlier layouts are upgraded on load: version `0x534e0001` boards
+(33x16 cells, no skin links) and version `0x534e0002` boards (one tree centre
+instead of the stage block) are converted into the current record. The older
+layout has no stage, so the board, score and length are kept while the run
+restarts at the first stage goal; without that clamp a long run would clear
+every fixed stage in a row. If neither
+checkpoint can be read at all, the game moves the file aside as
+`progress.mdb.unreadable-<timestamp>`, keeps its bytes for inspection and
+starts a fresh session, so a damaged or future save never leaves the game
+stuck on Save failed.
 
 When the new database is empty, the game imports a valid legacy
 `progress.bin` and its rewind history in one transaction. The old file stays
-intact. The adjacent `progress.mdb-lock` is managed by LMDB. Close the
-game before copying the database for backup. Smoke tests use disposable
-databases and simulate aborted transactions and damaged records.
+intact. An unreadable legacy file is set aside the same way. The adjacent
+`progress.mdb-lock` is managed by LMDB. Close the game before copying the
+database for backup. Smoke tests use disposable databases and simulate
+aborted transactions, damaged records and version upgrades.
 
 ## Snake evolution
 
@@ -516,19 +527,23 @@ The snake starts at length 7 with one white apple and one solid 3x3 apple
 tree. Each stage runs with as many trees as its number, one on the first stage
 and seven from the seventh on. Each new round randomly places every tree with
 two clear rings between its footprint and the board edges, starting snake and
-route to the first apple, and keeps three cells between neighbouring trunks.
-Hitting any of their nine cells ends the round.
+route to the first apple, and keeps trunks at least five cells apart, so two
+cells stay open between neighbouring 3x3 footprints. If a crowded board cannot
+honour the wide gap, the draw relaxes it one cell at a time instead of dropping
+a tree. Hitting any of their nine cells ends the round.
 
 | Apple | White | Green | Blue | Purple | Orange | Red |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Points | 1 | 2 | 4 | 8 | 16 | 32 |
 
-Every five successful moves one tree takes a turn, rotating through the orchard,
-and chooses a random eligible cell in the two surrounding rings, including
-diagonals. It drops a white apple
-on empty ground, turns either kind of shed skin into a green apple, or
-upgrades an existing apple by one level. Red is the maximum. The tree
-skips a drop if the snake blocks all eligible cells.
+Every five successful moves each tree checks its own neighbourhood and stocks
+itself, so the orchard no longer shares one rotating turn. A tree that has no
+red apple within the two surrounding rings chooses a random eligible cell
+there, diagonals included. It drops a white apple on empty ground, turns
+either kind of shed skin into a green apple, or upgrades an existing apple by
+one level up to red. A tree that already holds a red apple skips the period,
+and a tree whose whole ring is blocked waits for the next one. Every tree is
+evaluated in the same move, so two barren trees refill together.
 
 Each apple grows the snake by one segment. Its point value rises from the
 pickup in the matching color and fades over 720 ms. The GPU tracks the
@@ -752,8 +767,9 @@ windowProc -> play -> Frame (31 x 32 bits) -> root constants at b0
 
 Hold Right in manual mode. The head starts at `(16, 7)` and the
 apple at `(21, 7)`. After the first step and four 150 ms ticks, the score becomes 1, the length
-becomes 11 and the next tick still takes 150 ms. The tree drops its first apple
-on the same tick that the original apple refills.
+becomes 11 and the next tick still takes 150 ms. On the tick that completes five
+moves, every tree without a ripe apple refills its own ring, while the eaten
+apple is also replaced somewhere on the board.
 
 Each live cell stores its remaining lifetime in ticks. Consider a three-segment
 snake moving right. The two outcomes below start from the same four cells.
@@ -767,9 +783,9 @@ snake moving right. The two outcomes below start from the same four cells.
 On an ordinary move the old tail vacates its cell. This is why `Decide`
 rejects live ages above 1. On growth, every live cell keeps its age.
 Each eligible cell proposes a hash with its index in the low ten bits.
-`InterlockedMin` picks one proposal per placement. The tree resolves first,
-followed by the replacement and any bonus. A placement with no candidates
-expires immediately.
+`InterlockedMin` picks one proposal per placement. The pending trees resolve
+first, one fruit each, followed by the replacement and any bonus. A placement
+with no candidates expires immediately.
 
 The upper three bits of a cell distinguish trees, apples, solid skin and rotten
 skin from live ages. The low three bits of each apple store its level from 0 to 5.

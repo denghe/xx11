@@ -571,13 +571,94 @@ static void checkRecovery(const std::filesystem::path& database, const std::file
                 "Did not recover from a damaged checkpoint");
     }
     editTestRecord(database, 1, true);
+    std::vector<std::filesystem::path> kept;
     {
         Progress rejected(database);
-        require(!rejected.load() && rejected.error(), "Damaged database silently reused stale legacy data");
+        require(!rejected.load() && !rejected.error(),
+                "A damaged save must open a clean session instead of blocking");
+        for (const auto& entry : std::filesystem::directory_iterator(database.parent_path()))
+        {
+            // Only count quarantines of this fixture; the temp folder is shared with other runs.
+            auto name = entry.path().filename().wstring();
+            auto own = database.stem().wstring();
+            if (name.rfind(own, 0) == 0 && name.find(L".unreadable-") != std::wstring::npos)
+                kept.push_back(entry.path());
+        }
+        require(kept.size() == 2, "The damaged save and its legacy mirror must be kept aside");
         rejected.observe(frames[0]);
-        require(rejected.error() && !rejected.load(), "Unrecoverable save was overwritten");
+        require(!rejected.error() && rejected.load() &&
+                rejected.state().header.head == frames[0].header.head,
+                "The replacement save was not written");
     }
+    for (const auto& file : kept) DeleteFileW(file.c_str());
     std::puts("LMDB passed (legacy import, aborted transaction, damaged history, checkpoint fallback, write protection).");
+}
+
+// Pack a state the way version 0x534e0002 did: one tree centre, no stage block.
+static std::vector<unsigned char> stageRecord(const GameState& state, uint serial, uint next) {
+    std::array<unsigned char, sizeof(ProgressRecord) - STAGE_BLOCK> bytes{};
+    const uint version = 0x534e0002u;
+    std::memcpy(bytes.data(), &version, sizeof(version));
+    std::memcpy(bytes.data() + 4, &serial, sizeof(serial));
+    std::memcpy(bytes.data() + 8, &next, sizeof(next));
+    const auto* game = reinterpret_cast<const unsigned char*>(&state.header);
+    const size_t stageAt = offsetof(Game, stage), afterAt = offsetof(Game, treeSteps);
+    std::memcpy(bytes.data() + 12, game, stageAt);
+    std::memcpy(bytes.data() + 12 + stageAt, &state.header.trees[0], sizeof(uint));
+    std::memcpy(bytes.data() + 12 + stageAt + sizeof(uint), game + afterAt, sizeof(Game) - afterAt);
+    std::memcpy(bytes.data() + 12 + sizeof(Game) - STAGE_BLOCK, state.cells, sizeof(state.cells));
+    uint hash = 2166136261u;
+    for (size_t i = 0; i + sizeof(uint) < bytes.size(); ++i) hash = (hash ^ bytes[i]) * 16777619u;
+    std::memcpy(bytes.data() + bytes.size() - sizeof(uint), &hash, sizeof(hash));
+    return {bytes.begin(), bytes.end()};
+}
+
+static void writeTestDatabase(const std::filesystem::path& path,
+                              const std::vector<std::pair<uint, std::vector<unsigned char>>>& items) {
+    MDB_env* raw = nullptr;
+    require(!mdb_env_create(&raw), "Cannot create upgrade test environment");
+    std::unique_ptr<MDB_env, decltype(&mdb_env_close)> env(raw, mdb_env_close);
+    require(!mdb_env_set_mapsize(raw, 8u << 20), "Cannot size upgrade test environment");
+    const auto name = path.u8string();
+    require(!mdb_env_open(raw, reinterpret_cast<const char*>(name.c_str()), MDB_NOSUBDIR, 0600),
+            "Cannot open upgrade test environment");
+    MDB_txn* handle = nullptr;
+    require(!mdb_txn_begin(raw, nullptr, 0, &handle), "Cannot start upgrade test transaction");
+    MDB_dbi db{};
+    require(!mdb_dbi_open(handle, nullptr, MDB_CREATE, &db), "Cannot open upgrade test database");
+    for (const auto& item : items) {
+        uint slot = item.first;
+        std::vector<unsigned char> bytes = item.second;
+        MDB_val key{sizeof(slot), &slot};
+        MDB_val data{bytes.size(), bytes.data()};
+        require(!mdb_put(handle, db, &key, &data, 0), "Cannot stage upgrade record");
+    }
+    require(!mdb_txn_commit(handle), "Cannot commit upgrade records");
+}
+
+static void checkUpgrade(const std::filesystem::path& path, const GameState& sample) {
+    GameState state = sample;
+    std::fill(std::begin(state.cells), std::end(state.cells), 0u);
+    state.header.stage = 5;
+    state.header.shedCount = 3;
+    state.header.treeCount = 1;
+    state.header.trees[0] = 8 * COLS + 24;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) state.cells[state.header.trees[0] + y * COLS + x] = TREE_CELL;
+    state.header.undoCount = 0;
+    // Slot zero holds the even serial, matching the current ring layout.
+    writeTestDatabase(path, {{0u, stageRecord(state, 6u, 0u)}});
+    Progress upgraded(path);
+    require(upgraded.load() && !upgraded.error(), "A version two save must be upgraded");
+    const auto& g = upgraded.state().header;
+    require(g.stage == 1 && g.treeCount == 1 && g.trees[0] == state.header.trees[0] &&
+            g.shedCount == StageSheds(1) - 1 && g.head == state.header.head &&
+            g.length == state.header.length &&
+            upgraded.state().cells[state.header.trees[0]] == TREE_CELL,
+            "The upgraded save lost its board or tree");
+    upgraded.observe(state);
+    require(!upgraded.error(), "Cannot save after the version two upgrade");
+    std::puts("Save upgrade passed (version two board, tree centre, next write).");
 }
 
 static void checkProgress(Gpu& gpu, bool capture) {
@@ -607,7 +688,15 @@ static void checkProgress(Gpu& gpu, bool capture) {
     gpu.drainProgress(frames, true);
     require(frames.size() == 6, "Lost asynchronous progress frames");
     checkRecovery(database, legacy, frames);
-    require(DeleteFileW(database.c_str()) && DeleteFileW(legacy.c_str()), "Cannot reset recovery fixtures");
+    DeleteFileW(database.c_str());
+    DeleteFileW(legacy.c_str());
+    DeleteFileW((database.wstring() + L"-lock").c_str());
+    require(!std::filesystem::exists(database) && !std::filesystem::exists(legacy),
+            "Cannot reset recovery fixtures");
+    checkUpgrade(database, frames.front());
+    DeleteFileW(database.c_str());
+    DeleteFileW((database.wstring() + L"-lock").c_str());
+    require(!std::filesystem::exists(database), "Cannot reset upgrade fixtures");
     Progress progress(database);
     require(!progress.load() && !progress.error(), "An empty file must start a new session");
     for (const auto& state : frames) progress.observe(state);
@@ -1175,6 +1264,62 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     }
     std::puts("Apple tree passed (collision, skin, six levels, repeat).");
 
+    // Each tree stocks its own fruit: three barren trees all receive one in the
+    // same period, and a tree holding a ripe apple sits the period out.
+    auto grove = fixture(INITIAL_LENGTH, 0);
+    const uint spots[3] = {4 * COLS + 5, 4 * COLS + 15, 12 * COLS + 25};
+    grove.header.treeCount = 3;
+    for (uint i = 0; i < 3; ++i) {
+        grove.header.trees[i] = spots[i];
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) grove.cells[spots[i] + y * COLS + x] = TREE_CELL;
+    }
+    auto ringApples = [&](uint tree) {
+        const int tx = int(tree % COLS), ty = int(tree / COLS);
+        uint count = 0;
+        for (uint c = 0; c < CELL_COUNT; ++c) {
+            if ((shot.state.cells[c] & CELL_KIND_MASK) != APPLE_CELL) continue;
+            if (std::max(std::abs(int(c % COLS) - tx), std::abs(int(c / COLS) - ty)) <= int(FRUIT_RADIUS))
+                ++count;
+        }
+        return count;
+    };
+    grove.header.treeSteps = 4;
+    load(grove);
+    step();
+    require(game.appleCount == 4, "Each tree must stock its own fruit");
+    for (uint i = 0; i < 3; ++i) require(ringApples(spots[i]) == 1, "A tree stayed barren");
+
+    auto ripe = grove;
+    ripe.cells[spots[1] + 2 * COLS] = APPLE_CELL | RED;
+    ripe.header.appleCount = 2;
+    load(ripe);
+    step();
+    require(game.appleCount == 4 && ringApples(spots[1]) == 1,
+            "A tree with a ripe apple must not drop another");
+    std::puts("Orchard independence passed (per-tree refill, ripe tree idles).");
+
+    // Capture the wider orchard: six trunks, each with its own fruit after a
+    // single period, on a stage that already shows the meadow.
+    auto poster = fixture(INITIAL_LENGTH, 0);
+    const uint orchardSpots[6] = {4 * COLS + 6, 4 * COLS + 16, 7 * COLS + 28,
+                                  9 * COLS + 6, 13 * COLS + 13, 13 * COLS + 22};
+    poster.header.stage = 6;
+    poster.header.treeCount = 6;
+    for (uint i = 0; i < 6; ++i) {
+        poster.header.trees[i] = orchardSpots[i];
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x) poster.cells[orchardSpots[i] + y * COLS + x] = TREE_CELL;
+    }
+    poster.header.treeSteps = 4;
+    load(poster);
+    step();
+    Frame orchardShot{0, NONE, 0, 0, clock};
+    orchardShot.language = LANG_ZH;
+    orchardShot.grassScaleOffset = GrassScaleForStage(poster.header.stage, 1) - DEFAULT_GRASS_SCALE;
+    gpu.submit(orchardShot, &shot);
+    checkImage(shot, "orchard-zh.ppm", capture);
+
     // Force the global refill onto the only solid segment, then eat it.
     auto green = fixture(INITIAL_LENGTH, 1);
     for (auto& value : green.cells) if (!value) value = ROTTEN_CELL | 1u;
@@ -1230,10 +1375,12 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     checkBoard(shot.state);
     checkImage(shot, "levels.ppm", capture);
     preview.header.popupCursor = 6;
+    // One cell to the right of each apple, so the fade probe reads the text
+    // against plain ground instead of the apple glyph.
     for (uint level = WHITE; level <= RED; ++level)
-        preview.header.popups[level] = {4 * COLS + 9 + 3 * level, level, clock};
+        preview.header.popups[level] = {4 * COLS + 10 + 3 * level, level, clock};
     load(preview);
-    const uint plusX = BOARD_X + 9 * CELL_SIZE + CELL_SIZE / 2 - 9;
+    const uint plusX = BOARD_X + 10 * CELL_SIZE + CELL_SIZE / 2 - 9;
     auto plus = [&](uint y) { return shot.rgba.at(y * CANVAS_W + plusX) & 255; };
     require(plus(259) > 160, "Missing white score at the pickup");
     gpu.submit({0, NONE, 0, 0, clock + 240}, &shot);
@@ -1672,7 +1819,15 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
                     shot.state.cells[py * COLS + px] == TREE_CELL) ++around;
             }
             require(around == 9, "A tree lost part of its 3x3 footprint");
-        }        require(game.mode == PLAYING && !game.shedCount && game.length == INITIAL_LENGTH &&
+        }
+        // Trunks keep a wide berth so the orchard reads as separate trees.
+        for (uint i = 0; i < game.treeCount; ++i)
+            for (uint j = 0; j < i; ++j) {
+                const int dx = std::abs(int(game.trees[i] % COLS) - int(game.trees[j] % COLS));
+                const int dy = std::abs(int(game.trees[i] / COLS) - int(game.trees[j] / COLS));
+                require(std::max(dx, dy) > int(TREE_SPACING), "Continued trees sit too close together");
+            }
+        require(game.mode == PLAYING && !game.shedCount && game.length == INITIAL_LENGTH &&
                 game.head == 7 * COLS + START_X && game.score == score &&
                 game.stage == stage + 1 && game.treeCount == TreeCount(stage + 1) &&
                 countKind(TREE_CELL) == 9 * game.treeCount,
@@ -2007,7 +2162,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
         for (uint j = 0; j < i; ++j) {
             const int dx = std::abs(tx - int(game.trees[j] % COLS));
             const int dy = std::abs(ty - int(game.trees[j] / COLS));
-            require(std::max(dx, dy) >= 3, "Initial trees overlap");
+            require(std::max(dx, dy) > int(TREE_SPACING), "Initial trees sit too close together");
         }
     }
     checkImage(shot, "ready.ppm", capture);

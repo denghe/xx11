@@ -17,6 +17,12 @@ static const uint HOLD = 0, RESET = 1, MOVE = 2, GROW = 3, SHED = 4;
 
 static const int2 offsets[4] = {int2(1, 0), int2(0, 1), int2(-1, 0), int2(0, -1)};
 
+// Chebyshev distance in cells; the orchard keeps trunks and fruit rings apart.
+uint TreeDistance(uint cell, uint center) {
+    int2 d = abs(int2(cell % COLS, cell / COLS) - int2(center % COLS, center / COLS));
+    return max(d.x, d.y);
+}
+
 // Capture the emitter column for each event.
 void EmitSound(uint events, uint cell) {
     game[0].soundEvents |= events;
@@ -291,12 +297,21 @@ void Decide(RWStructuredBuffer<Game> game) {
             }
         }
     }
-    // Fruit drops rotate through the orchard so every tree gets a turn.
-    treeCenter = game[0].treeCount ? game[0].trees[min(game[0].treeTurn, TREE_MAX - 1)] : 0;
-    if (treeCenter && ++game[0].treeSteps == TREE_PERIOD) {
+    // Every tree stocks its own fruit: a shared timer only decides when the
+    // orchard is inspected, and each tree without a ripe apple nearby is
+    // refilled. A tree that already holds a full apple sits the round out.
+    uint trees = min(game[0].treeCount, TREE_MAX);
+    if (trees && ++game[0].treeSteps == TREE_PERIOD) {
         game[0].treeSteps = 0;
-        dropFruit = 1;
-        if (game[0].treeCount) game[0].treeTurn = (game[0].treeTurn + 1) % game[0].treeCount;
+        for (uint i = 0; i < trees; ++i) {
+            bool stocked = false;
+            for (uint cell = 0; cell < CELL_COUNT && !stocked; ++cell) {
+                uint item = oldAge[cell];
+                stocked = (item & CELL_KIND_MASK) == APPLE_CELL && (item & 7u) == RED &&
+                    TreeDistance(cell, game[0].trees[i]) <= FRUIT_RADIUS;
+            }
+            if (!stocked) dropFruit |= 1u << i;
+        }
     }
     if (spawnNeeded || dropFruit) {
         foodSeed = game[0].seed * 1664525u + 1013904223u;
@@ -329,11 +344,6 @@ uint SaltedKey(uint cell, uint salt) {
     return (hash << 10) | cell;
 }
 
-uint TreeDistance(uint cell, uint center) {
-    int2 d = abs(int2(cell % COLS, cell / COLS) - int2(center % COLS, center / COLS));
-    return max(d.x, d.y);
-}
-
 // Capture the original links before any lane replaces a live age with skin.
 uint ShellLinks(uint cell, uint age) {
     uint links = 0;
@@ -362,16 +372,23 @@ void UpdateCell(uint cell) {
                      y + FRUIT_RADIUS < 7 || y > 9 + FRUIT_RADIUS;
         uint count = min(game[0].treeCount, TREE_MAX);
         for (uint i = 0; i < count; ++i) {
-            bool apart = true;
-            for (uint j = 0; j < i; ++j)
-                apart = apart && TreeDistance(cell, treePicks[j]) > 2 * TREE_RADIUS;
-            if (fits && clear && apart)
-                InterlockedMin(winner, SaltedKey(cell, i * 0x9e3779b9u));
-            GroupMemoryBarrierWithGroupSync();
-            treePicks[i] = winner & 1023u;
-            if (cell == 0) game[0].trees[i] = treePicks[i];
-            GroupMemoryBarrierWithGroupSync();
-            winner = 0xffffffffu;
+            // Prefer a wide gap, then relax so a crowded board still places every
+            // tree instead of leaving an unused slot.
+            uint pick = 1023u;
+            for (uint gap = TREE_SPACING; ; gap -= 1) {
+                bool apart = true;
+                for (uint j = 0; j < i; ++j)
+                    apart = apart && TreeDistance(cell, treePicks[j]) > gap;
+                if (fits && clear && apart)
+                    InterlockedMin(winner, SaltedKey(cell, i * 0x9e3779b9u));
+                GroupMemoryBarrierWithGroupSync();
+                pick = winner & 1023u;
+                treePicks[i] = pick;
+                if (cell == 0) game[0].trees[i] = pick;
+                GroupMemoryBarrierWithGroupSync();
+                winner = 0xffffffffu;
+                if (pick < CELL_COUNT || gap <= 2 * TREE_RADIUS) break;
+            }
         }
         uint value = InitialAge(cell);
         for (uint i = 0; i < count; ++i)
@@ -403,13 +420,20 @@ void UpdateCell(uint cell) {
 
     // Resolve each roll against the preceding result. Protect the entire new
     // shell from tree drops, replacements and bonuses on the shedding tick.
+    // Every pending tree is served in turn, then the global refills follow.
     GroupMemoryBarrierWithGroupSync();
-    while (dropFruit || spawnNeeded) {
-        bool localFruit = dropFruit != 0;
+    for (;;) {
+        // Publish the previous round's counters before any lane reads them.
+        GroupMemoryBarrierWithGroupSync();
+        uint mask = dropFruit, need = spawnNeeded;
+        if (!mask && !need) break;
+        bool localFruit = mask != 0;
+        uint center = localFruit ? game[0].trees[firstbitlow(mask)] : 0;
+        if (cell == 0 && localFruit) dropFruit = mask & (mask - 1);
         uint value = oldAge[cell], kind = value & CELL_KIND_MASK;
         bool eligible = value == 0 || kind == APPLE_CELL || (kind == SKIN_CELL && !freshSkin);
         if (localFruit)
-            eligible = (eligible || kind == ROTTEN_CELL) && TreeDistance(cell, treeCenter) <= FRUIT_RADIUS;
+            eligible = (eligible || kind == ROTTEN_CELL) && TreeDistance(cell, center) <= FRUIT_RADIUS;
         if (eligible)
             InterlockedMin(winner, FoodKey(cell));
         GroupMemoryBarrierWithGroupSync();
@@ -424,9 +448,8 @@ void UpdateCell(uint cell) {
         }
         GroupMemoryBarrierWithGroupSync();
         if (cell == 0) {
-            // A blocked drop expires, even if a global refill is still due.
-            if (localFruit) dropFruit = 0;
-            else spawnNeeded = found ? spawnNeeded - 1 : 0;
+            // A crowded tree ring expires without a fruit; other trees still fill.
+            if (!localFruit) spawnNeeded = found ? need - 1 : 0;
             if (found) {
                 if (!upgraded) game[0].appleCount += 1;
                 foodSeed = foodSeed * 1664525u + 1013904223u;
@@ -434,7 +457,6 @@ void UpdateCell(uint cell) {
                 winner = 0xffffffffu;
             }
         }
-        GroupMemoryBarrierWithGroupSync();
     }
     if (cell == 0 && skinSoundCell < CELL_COUNT) EmitSound(SOUND_RIPEN, skinSoundCell);
 }

@@ -3,12 +3,14 @@
 #include "game.h"
 #include <lmdb.h>
 #include <cstddef>
+#include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <deque>
 #include <filesystem>
 #include <fstream>
 #include <memory>
-#include <cstdio>
+#include <string>
 #include <utility>
 
 namespace snake {
@@ -48,12 +50,47 @@ struct SavedBoard {
 };
 using LegacyRecord = SavedBoard<LegacyBoard, 0x534e0001>;
 using ProgressRecord = SavedBoard<GameState, 0x534e0003>;
+// Version 0x534e0002 stored one tree centre where the stage block now sits, so
+// its boards are nine cells shorter.
+static const size_t STAGE_BLOCK = (TREE_MAX + 2) * sizeof(uint);
 static_assert(sizeof(LegacyRecord) == 2592 && sizeof(ProgressRecord) == 2724);
+static_assert(sizeof(ProgressRecord) - STAGE_BLOCK == 2688);
 
 // A checkpoint can reference both old and new slots while the undo ring turns over.
 inline bool decodeRecord(const void* bytes, size_t size, ProgressRecord& record) {
     if (size == sizeof(record)) {
         std::memcpy(&record, bytes, size);
+        return record.valid();
+    }
+    if (size == sizeof(record) - STAGE_BLOCK) {
+        // Rebuild the older layout: the stage block replaced a single tree centre,
+        // and every field after it shifted by the size of that block.
+        record = {};
+        const auto* source = static_cast<const unsigned char*>(bytes);
+        std::memcpy(&record.serial, source + sizeof(uint), sizeof(uint));
+        std::memcpy(&record.next, source + 2 * sizeof(uint), sizeof(uint));
+        const auto* board = source + 3 * sizeof(uint);
+        auto* game = reinterpret_cast<unsigned char*>(&record.state.header);
+        const size_t stageAt = offsetof(Game, stage);
+        const size_t afterAt = offsetof(Game, treeSteps);
+        const size_t oldHeader = sizeof(Game) - STAGE_BLOCK;
+        std::memcpy(game, board, stageAt);
+        uint center = 0;
+        std::memcpy(&center, board + stageAt, sizeof(uint));
+        std::memcpy(game + afterAt, board + stageAt + sizeof(uint), sizeof(Game) - afterAt);
+        std::memcpy(record.state.cells, board + oldHeader, sizeof(record.state.cells));
+        auto& g = record.state.header;
+        g.stage = 1;
+        g.treeCount = 1;
+        g.treeTurn = 0;
+        g.trees[0] = center < CELL_COUNT ? center : 0;
+        for (uint i = 1; i < TREE_MAX; ++i) g.trees[i] = 0;
+        // The old build had no stages, so a high level would clear every fixed
+        // stage in a row. Start the campaign at its first goal instead; score,
+        // length and board survive.
+        const uint firstGoal = StageSheds(1) - 1;
+        if (g.shedCount > firstGoal) g.shedCount = firstGoal;
+        record.checksum = record.digest();
         return record.valid();
     }
     if (size != sizeof(LegacyRecord)) return false;
@@ -86,11 +123,50 @@ class Progress {
     bool loaded = false;
     bool failed = false;
     bool writable = false;
+    bool parked = false;
 
     bool fail(const char* operation, int code) {
         std::fprintf(stderr, "Progress %s failed: %s (%d), path=%s\n", operation, mdb_strerror(code), code, path.string().c_str());
         failed = true;
         return false;
+    }
+
+    // Recovery rejects a save silently; the reason is needed to tell a corrupt
+    // file apart from a lock or layout problem.
+    bool fail(const char* reason) {
+        std::fprintf(stderr, "Progress %s, path=%s\n", reason, path.string().c_str());
+        failed = true;
+        return false;
+    }
+
+    // An unreadable save must not block play forever: keep the bytes under a new
+    // name and let the next load start a clean session.
+    bool park(const std::filesystem::path& file) {
+        std::error_code ec;
+        std::time_t now = std::time(nullptr);
+        std::tm local{};
+        localtime_s(&local, &now);
+        char stamp[32]{};
+        std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &local);
+        const std::string suffix = ".unreadable-" + std::string(stamp);
+        auto target = file;
+        target += suffix;
+        std::filesystem::rename(file, target, ec);
+        if (ec) {
+            std::fprintf(stderr, "Progress cannot set aside %s: %s\n", file.string().c_str(), ec.message().c_str());
+            return false;
+        }
+        std::fprintf(stderr, "Progress kept the unreadable save as %s\n", target.string().c_str());
+        // The legacy mirror must not resurrect the same progress afterwards.
+        auto legacy = file;
+        legacy.replace_extension(".bin");
+        std::error_code skip;
+        if (std::filesystem::exists(legacy, skip)) {
+            auto legacyTarget = legacy;
+            legacyTarget += suffix;
+            std::filesystem::rename(legacy, legacyTarget, skip);
+        }
+        return true;
     }
 
     Transaction begin(unsigned flags, MDB_dbi& db) {
@@ -189,27 +265,43 @@ public:
         std::error_code ec;
         if (std::filesystem::is_directory(path, ec)) path /= "data.mdb";
         std::filesystem::create_directories(path.parent_path(), ec);
-        if (ec) return false;
+        if (ec) return fail("cannot create the save folder");
         MDB_env* raw = nullptr;
-        if (mdb_env_create(&raw)) return false;
+        if (mdb_env_create(&raw)) return fail("cannot create the environment");
         env.reset(raw);
         const auto name = path.u8string();
         const int mapError = mdb_env_set_mapsize(raw, 32u << 20);
         if (mapError) return fail("set map size", mapError);
         const int openError = mdb_env_open(raw, reinterpret_cast<const char*>(name.c_str()), MDB_NOSUBDIR, 0600);
-        if (openError) return fail("open", openError);
+        if (openError) {
+            // A file that is not a save at all is set aside instead of blocking.
+            if ((openError == MDB_INVALID || openError == MDB_VERSION_MISMATCH) && !parked) {
+                env.reset();
+                parked = true;
+                if (park(path)) return load();
+            }
+            return fail("open", openError);
+        }
 
         MDB_dbi db{};
         auto txn = begin(MDB_RDONLY, db);
         if (!txn) return false;
         revision = mdb_txn_id(txn.get());
         MDB_stat stats{};
-        if (mdb_stat(txn.get(), db, &stats)) return false;
+        if (mdb_stat(txn.get(), db, &stats)) return fail("cannot read database stats");
         if (stats.ms_entries) {
             if (!recover([&](uint slot, ProgressRecord& record) {
                 MDB_val key{sizeof(slot), &slot}, data{};
                 return !mdb_get(txn.get(), db, &key, &data) && decodeRecord(data.mv_data, data.mv_size, record);
-            })) return false;
+            })) {
+                if (!parked) {
+                    txn.reset();
+                    env.reset();
+                    parked = true;
+                    if (park(path)) return load();
+                }
+                return fail("has no recoverable checkpoint");
+            }
             writable = true;
             failed = false;
             return true;
@@ -219,17 +311,26 @@ public:
         legacy.replace_extension(".bin");
         if (std::filesystem::exists(legacy, ec)) {
             std::ifstream file(legacy, std::ios::binary);
-            if (!file || !recover([&](uint slot, ProgressRecord& record) {
+            if (!file) return fail("cannot open the legacy save");
+            if (!recover([&](uint slot, ProgressRecord& record) {
                 file.clear();
                 LegacyRecord old;
                 file.seekg(slot * sizeof(old));
                 return file.read(reinterpret_cast<char*>(&old), sizeof(old)) && decodeRecord(&old, sizeof(old), record);
-            })) return false;
+            })) {
+                if (!parked) {
+                    txn.reset();
+                    env.reset();
+                    parked = true;
+                    if (park(legacy)) return load();
+                }
+                return fail("has no recoverable legacy checkpoint");
+            }
             writable = true;
             failed = !commit(history.size());
             return true;
         }
-        if (ec) return false;
+        if (ec) return fail("cannot probe the legacy save");
         writable = true;
         failed = false;
         return false;
