@@ -22,11 +22,14 @@ tile, and blades may cross cell borders to cover the seams. Setup bounds span
 6% to 11% of a cell along the longer axis, and each plant multiplies that fit
 by a random 0.5 to 1 size factor, so foliage spans 3% to 11% of a cell. Each
 plant also gets a random brightness multiplier from 80% to 120% and a random
-hue offset up to ±20% of a quarter turn (about ±18°), seeded by its random
-phase, so nearby blades vary in tone and lightness. The
-Grass scale slider multiplies each plant around its root from 10% to 3000%.
-Placement, playback speed and phase stay fixed as the count or scale changes. The count slider sets the total
-number of plants over the field; roughly 84% of them land inside the board.
+hue offset up to ±40% of a quarter turn (about ±36°), seeded by its random
+phase, so nearby blades vary in tone and lightness. Foliage density is fixed at
+20,000 plants and every plant is placed once per run; placement, playback speed
+and phase never depend on the stage. The crop keeps roughly 84% of them inside
+the board. Plant scale follows the campaign: the six fixed stages ramp from 10%
+to 251% (10% plus 290/6 percentage points per stage), and the endless stage
+starts at 300% and adds 10% per snake level, capped at 800% from level 51.
+The pause panel has no foliage sliders, so the meadow is entirely stage driven.
 The application registers the Spine allocator before opening embedded atlases.
 The shared [binary reader](../gpu_spine38/binary.cmake) preserves the original
 Spine 3.8 keys and Bezier control points from the six idle clips. Setup bounds
@@ -55,8 +58,8 @@ default 800% scale, confirm a vertical snake keeps upper segments clean while a
 U-shaped snake receives front grass on both horizontal rows, check that
 bottom-row grass draws over a bottom-row snake at the default and maximum
 counts and that no root paints over it at minimum scale, fills the seams at
-maximum density, rescales through the grass scale
-slider, and clears
+maximum density, counts the meadow coverage of every stage frame and asserts it
+grows stage after stage, and clears
 the layer again. Interactive play keeps the transforms on the GPU.
 
 ## Gamepad controls
@@ -69,7 +72,7 @@ pad or returning to the game window to enable input.
 Pause focus starts on Restart game. Use the D-pad, left stick, WASD or
 arrow keys to navigate. Up and Down cycle through both columns. LB and RB
 jump to the corresponding row in the left and right columns. Tab switches
-columns. From either grass slider, switching right selects Restore defaults. Left and Right switch columns on non-slider items
+columns. From the last slider of either column, switching right selects Restore defaults. Left and Right switch columns on non-slider items
 and adjust the selected slider. Hold to accelerate. Changes apply immediately and
 save on release. A, Enter or Space confirms the current item without moving focus.
 B, Start or Esc resumes play. Select (Back/View) takes a screenshot.
@@ -217,12 +220,10 @@ Python nor Pillow is required to build or play.
 | VSync menu item | Toggle VSync (on by default). The pause panel shows the current setting. |
 | HDR menu item | Toggle HDR output for the game (on by default when available). The pause panel shows On, Off or N/A. |
 | Sound menu item | Mute or unmute music and sound effects together. The pause panel shows Sound On or Off. |
-| Restore defaults | Apply and save all six slider defaults while paused. Game progress, language and toggles stay unchanged. |
+| Restore defaults | Apply and save all four slider defaults while paused. Game progress, language and toggles stay unchanged. |
 | Brightness slider | Adjust the board, interface and all game elements except the snake's upper highlights. |
 | Effects volume slider | Adjust sound effects from 0% to 200%. Changes apply while dragging and are saved on release. |
 | Music volume slider | Adjust background music from 0% to 100%; the first 80% of the track covers 0% to 20% for fine adjustment. The default is 20%. |
-| Grass count slider | Set the total number of grasses and flowers from 0 to 100,000. The default is 1,000. |
-| Grass scale slider | Scale every plant from 10% to 3000% around its root. The default is 800%. Grass and occupants sort by Y, using the plant root and the occupant bottom pivot; vertical snake runs sort as a column, and roots in the one-cell apron below the board sort in front of bottom-row occupants while the crop keeps them off the board. |
 | Speed slider | Adjust movement from 0.10x to 3.00x. Changes apply while dragging and are saved on release. |
 | Select, P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
 | Exit game | Open a confirmation dialog with Cancel selected. |
@@ -236,10 +237,10 @@ Space hint between Menu and Screenshot also accepts clicks. Esc opens the pause 
 from either view. Saved frozen games reopen with the pause panel visible.
 
 Press Esc during play to open the pause panel. The left column contains
-Restart game, Safety mode and six sliders. The right column contains
+Restart game, Safety mode and four sliders. The right column contains
 Fullscreen, Sound, VSync, HDR, Exit game and Restore defaults. The footer shows Space before play and both Esc and Space during play, alongside P and the Backspace, E and Q shortcuts
 or B, Select and A for pause/resume, screenshot and undo, including while paused.
-Focus cycles through the fourteen panel items. The dimmed header and footer ignore mouse clicks and hover.
+Focus cycles through the twelve panel items. The dimmed header and footer ignore mouse clicks and hover.
 Enter, Space or A confirms
 the current item and Esc or B leaves the panel.
 
@@ -251,7 +252,7 @@ window close path so the game can flush pending progress.
 
 Holding Backspace, E, Q or the undo button temporarily hides the panel and shows
 the board at playing brightness. Release to restore the panel while staying
-paused. Dragging brightness, grass count or grass scale keeps the panel visible and
+paused. Dragging brightness keeps the panel visible and
 removes the pause dimming from the exposed board, header and footer until release.
 Outside the pause menu, each footer key and its label share a clickable area that lights up on hover.
 Direction buttons work like the arrow keys. The number in the upper-left corner shows
@@ -263,7 +264,7 @@ FP16 scRGB, the game starts in HDR. It falls back to RGBA8 SDR on other
 displays and remembers your HDR preference across monitors for the session.
 The game leaves system display settings unchanged.
 
-Brightness, effects volume, speed, grass count and grass scale have centered defaults.
+Brightness, effects volume and speed have centered defaults.
 Music keeps its fine adjustment range. A triangle below each track marks its default.
 Dragging within five logical pixels snaps the slider to that value.
 Clicking or adjusting Effects volume previews the white apple sound at
@@ -329,7 +330,8 @@ endpoints. Both adjustments precede reflected light.
 
 ### Reflected prism light
 
-Starting at level 10, each live segment emits its current spectrum color.
+Starting with the endless stage, each live segment emits its current spectrum
+color.
 The compute shader gathers light within two cells on each axis while it
 bins distance fields. It normalizes overlapping contributions to limit
 the brightness in tight coils. Each list header packs its count into the
@@ -342,13 +344,15 @@ contrast, foliage color and pearl grain determine how much light is
 reflected. SDR and HDR have separate response scales. The light does
 not tint apple pickups, solid skin or the HUD. Prism speed controls the
 moving colors. Snake glow scales both the reflected light and the
-contour halo. The halo retains its level-dependent width and brightness.
+contour halo. In the endless stage the halo also grows in width and
+brightness with the level.
 
-The left half of Grass count covers 0 to 1,000 plants. The right half uses
-a quadratic scale up to 100,000 for finer control near the default. Tap
-Left or Right to change the count by one. Zero hides all grass and flowers.
-Grass scale uses a centered **10% to 3000%** range with an 800% baseline and
-multiplies every plant around its root in the vertex shader. Grass and
+Foliage density is fixed at 20,000 plants over the field, so the pause panel
+offers no count control. Plant scale follows the campaign from `game.h`:
+`GrassScaleForStage` returns 10% plus 290/6 percentage points per fixed stage
+(10%, 58%, 106%, 155%, 203%, 251%) and, in the endless stage, 300% plus 10% per
+level, capped at 800% from level 51. The vertex shader multiplies every plant
+around its root by that value. Grass and
 occupants are depth-sorted per pixel: the foliage layer stores each pixel's
 front-most root Y over the foliage field height, and the board shader compares
 it with the cell's bottom pivot (or the bottom of a contiguous vertical snake
@@ -357,9 +361,19 @@ Plants scatter over the field, which extends one cell past each board edge; the
 board crops it, so bottom-row front grass roots below the board edge and only
 its blades enter the board.
 
-The game saves `Display/ScenePercent`, `Display/GrassCount` and
-`Display/GrassScalePercent` in
-`%LOCALAPPDATA%\PureGpuSnakeResLang\settings.ini`. Existing glow and prism
+Movement pace uses the same shape: `StageSpeedPercent` returns 50% plus 50/6
+percentage points per fixed stage (50%, 58%, 66%, 75%, 83%, 91%) and, in the
+endless stage, 100% plus one point per level, capped at 300% from level 201.
+The slider stays the player's own baseline and the pace multiplies it, so the
+two multiply into the shared 300% ceiling that keeps the fixed-tick accumulator
+at one step per frame. The diamond under the speed thumb marks where the stage
+and level put the actual pace; the value text keeps the baseline. Rewind repeats
+follow the slider alone.
+
+The game saves `Display/ScenePercent` in
+`%LOCALAPPDATA%\PureGpuSnakeResLang\settings.ini`. Legacy
+`Display/GrassCount` and `Display/GrassScalePercent` keys are ignored rather than
+reviving hidden controls. Existing glow and prism
 speed settings are still read. Restoring slider defaults
 leaves those settings unchanged. The game converts older `Brightness` values to relative
 scene percentages and ignores legacy rim settings.
@@ -409,6 +423,26 @@ reflection reaches 350 nits and the snake head's upper highlight reaches
 about 494 nits in HDR. High settings can exceed the display's peak
 brightness. In SDR, the scene slider scales the calibrated look. High values can clip highlights.
 
+## Stages and the endless seventh
+
+The run is a six-stage campaign plus an endless seventh stage. Every fixed stage
+clears when the snake reaches level 20, so a clear always costs nineteen sheds.
+A clear opens a panel over the board with the cleared title, seven stage
+diamonds and a Space prompt. Space then clears the screen: the snake regrows
+from its five starting segments at the start cell, the score and best score
+carry over, and the orchard gains one more apple tree, so stage N runs with N
+trees. The seventh stage never clears and keeps levelling forever.
+
+Skins follow the stage rather than the level. Stages one to six use the first
+six skins, and the endless stage keeps the full-spectrum crystal skin. Levelling
+there shows up as a wider, brighter halo and a faster spectrum flow instead of a
+new palette. The header shows the current stage as "Stage" plus its number and
+seven diamonds under the wordmark.
+
+A fixed stage needs nineteen sheds and ends with a 46-segment snake, about 440
+apples per stage. The endless stage has no ceiling, so the halo width caps at
+5.5 cells and the flow at six times the base rate.
+
 ## Autosave and rewind
 
 Existing 33 by 16 boards and undo records load with an empty seventeenth
@@ -448,19 +482,19 @@ Each shed raises the displayed level by one. The level is the saved shed
 count plus one. Rewinding restores the corresponding appearance. Levels
 do not affect points, movement, shedding thresholds or collision rules.
 
-The first six levels use pearl white, emerald green, ice blue, violet,
-orange and crimson. Level 7 adds silver crystal scales to the crimson
-body. At level 8 the scales shift through the spectrum. At level 9
-iridescent bands travel over the red base with a subtle halo. From level
-10 onward the full body and halo cycle through the spectrum, with a pearl
-head, a forehead jewel and matching colors on the level label and popup.
-The spectrum repeats every 14 cells along the body, including bends.
+The stage picks the skin, so a new stage is a new look. Stages one to six use
+pearl white, emerald green, ice blue, violet, orange and crimson in order. The
+endless stage keeps the full-spectrum look: the whole body and halo cycle
+through the spectrum, with a pearl head, a forehead jewel and matching colors
+on the level label and popup. The spectrum repeats every 14 cells along the
+body, including bends.
 
-At the default slider settings,
-level 10 takes five seconds per color cycle and has 10% of the original
-halo brightness and outward radius. Each level starting at 11 adds 10%
-of the level 10 values to speed, brightness and base halo width. From
-level 11 onward, the renderer triples the area outside the body for that
+The stage skin ignores the level, so shedding inside one stage keeps the
+palette and only sends a light band from tail to head. In the endless stage the
+level instead drives the halo. Level 1 starts at a width of one cell and a 10%
+gain; each level adds a quarter cell and one point of gain, and the width caps
+at 5.5 cells. From level 10 the flow also speeds up one step per level, up to
+six times the base rate. The renderer triples the area outside the body for the
 base width, accounting for the straight sides and rounded ends. Nearby
 turns share one halo and the board clips it at the edges.
 The two saved settings multiply the flow speed and brightness independently.
@@ -474,17 +508,20 @@ through level 10. Neither effect interrupts movement.
 
 ## Apples and shedding
 
-The snake starts at length 10 with one white apple and one solid 3x3 apple
-tree. Each new round randomly places the tree with two clear rings between
-its footprint and the board edges, starting snake and route to the first apple.
-Hitting any of its nine cells ends the round.
+The snake starts at length 7 with one white apple and one solid 3x3 apple
+tree. Each stage runs with as many trees as its number, one on the first stage
+and seven from the seventh on. Each new round randomly places every tree with
+two clear rings between its footprint and the board edges, starting snake and
+route to the first apple, and keeps three cells between neighbouring trunks.
+Hitting any of their nine cells ends the round.
 
 | Apple | White | Green | Blue | Purple | Orange | Red |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Points | 1 | 2 | 4 | 8 | 16 | 32 |
 
-Every five successful moves the tree chooses a random eligible cell in
-the two surrounding rings, including diagonals. It drops a white apple
+Every five successful moves one tree takes a turn, rotating through the orchard,
+and chooses a random eligible cell in the two surrounding rings, including
+diagonals. It drops a white apple
 on empty ground, turns either kind of shed skin into a green apple, or
 upgrades an existing apple by one level. Red is the maximum. The tree
 skips a drop if the snake blocks all eligible cells.
@@ -498,9 +535,9 @@ a white apple on empty ground, turns solid skin into a green apple, or
 upgrades an existing apple by one level, capped at red. An upgrade leaves
 the apple count unchanged. Placements never carry over to later moves.
 
-The first shed occurs at length 25. The threshold increases by five each
-time, so the following sheds occur at 30, 35, 40 and so on. LENGTH shows
-the current length and the next threshold. The leading ten segments stay
+The run starts with five segments. The first shed occurs at length 10, so the
+following sheds occur at 12, 14, 16 and so on. LENGTH shows
+the current length and the next threshold. The leading five segments stay
 alive, including the head. The remaining segments form a shell with a torn
 edge. All new segments are protected from placement on the shedding move,
 including tree drops. The charcoal shell has sulfur-yellow spots and
@@ -777,13 +814,15 @@ in SDR for consistent captures. At checkpoints, `recordReadback` copies the rend
 game buffer into a readback allocation. The CPU waits for the fence before
 mapping it. Additional fixtures upload deterministic boards only during the
 smoke test, then exercise the actual compute shader. They check the third,
-sixth and ninth white apple bonuses, the 25-to-10 shed, the 20-movement delay,
+sixth and ninth white apple bonuses, the 10-to-5 shed, the 20-movement delay,
 gradual decay, solid and edible collisions, repeated sheds, pause, reset and
 apple placement on a full board. The tests also exercise safety blocks, progressive shedding, autosave recovery and the 1,000-step history boundary.
 Speed tests cover the full multiplier range, submillisecond accumulation,
 fixed intervals after eating, manual turns, pause, collision and shedding at 3.00x.
-The display tests exercise the footer, pause panel and all six sliders, including exact setting reloads,
-limits, unchanged thumb clicks, delayed saving and dragging across other tracks.
+The display tests exercise the footer, pause panel and all four sliders, including exact setting reloads,
+limits, unchanged thumb clicks, delayed saving and dragging across other tracks. They also
+check that the retired foliage rows respond to neither clicks nor keys and that stale
+foliage settings keys stay ignored.
 The two audio tracks also verify that adjusting music preserves the effect volume.
 The optional `--capture` flag writes `ready.ppm`, `playing.ppm`, `paused.ppm`,
 `lost.ppm`, `glow-off.ppm`, `glow-max.ppm`, `levels.ppm`, `points.ppm`, `apples.ppm`, `shed.ppm`, `torn.ppm` and `rotten.ppm` in the launcher's working

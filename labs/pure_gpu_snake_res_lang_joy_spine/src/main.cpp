@@ -43,6 +43,9 @@ static bool thumbMoved = false;
 static uint draggedSlider = 0;
 bool previewPending = false;
 uint lastPreviewMs = 0;
+// Grass scale follows the stage; each new stage snaps the slider.
+// The meadow size the stage and level currently ask for, in percent.
+static int grassStage = 0;
 
 bool takeVolumePreview(uint now) {
     if (!previewPending) return false;
@@ -59,7 +62,6 @@ bool takeVolumePreview(uint now) {
 int thumbPosition(const Slider& slider, int offset) {
     const double value = slider.origin + offset;
     return std::lround(slider.half * (slider.scale == SliderScale::Music ? 2 * MusicSliderPosition(float(value)) - 1 :
-        slider.scale == SliderScale::Grass ? GrassSliderPosition(float(value)) :
         slider.scale == SliderScale::Logarithmic ? std::log10(value / 100.0) :
         CenteredPosition(float(value), float(slider.minimum), float(slider.defaultValue), float(slider.maximum))));
 }
@@ -183,7 +185,6 @@ static void adjustSlider(HWND window, LPARAM position, bool start) {
         float(mark) + (step < mark ? -1.f : 1.f) * float(std::max(0, distance - snap) * transition) / (transition - snap);
     int value = slider.scale == SliderScale::Music ?
         std::lround(MusicSliderVolume((mapped + float(slider.half)) / float(2 * slider.half))) :
-        slider.scale == SliderScale::Grass ? std::lround(GrassSliderCount(mapped / slider.half)) :
         slider.scale == SliderScale::Logarithmic ? std::lround(100 * std::pow(10.0, double(mapped) / slider.half)) :
         std::lround(CenteredValue(mapped / float(slider.half), float(slider.minimum),
             float(slider.defaultValue), float(slider.maximum)));
@@ -239,8 +240,7 @@ bool undoHeld() {
 // These views affect rendering only. The simulation remains paused.
 uint pauseView() {
     if (undoHeld()) return PAUSE_REWIND;
-    bool exposure = draggedOffset == &input.brightnessOffset || draggedOffset == &input.grassOffset ||
-                    draggedOffset == &input.grassScaleOffset;
+    bool exposure = draggedOffset == &input.brightnessOffset;
     return exposure ? PAUSE_BRIGHTNESS : PAUSE_NORMAL;
 }
 
@@ -254,7 +254,8 @@ bool undoDue(const Frame& frame) {
         return true;
     }
     if (!undoHeld()) return false;
-    elapsed += MovementUnits(frame.deltaMs, frame.speedOffset, firstRepeat);
+    // Rewind repeats follow the slider pace, not the stage pace.
+    elapsed += MovementUnits(frame.deltaMs, frame.speedOffset, firstRepeat, 100);
     if (elapsed < MOVE_PERIOD_UNITS) return false;
     firstRepeat = false;
     elapsed -= MOVE_PERIOD_UNITS;
@@ -713,9 +714,20 @@ static void play(HWND window, Gpu& gpu, Gamepads& pads, Audio& audio, int show) 
         // Subtract two absolute timestamps so fractional milliseconds carry
         // across frames. The shader owns the fixed-tick accumulator.
         const uint now = static_cast<uint>(duration_cast<milliseconds>(steady_clock::now() - start).count());
-        advanceClock(input, now - previous, currentMode, SnakeLevel(progress.state().header.shedCount));
+        // The endless stage speeds the spectrum up as the level rises.
+        const uint stage = std::max(1u, progress.state().header.stage);
+        const uint level = SnakeLevel(progress.state().header.shedCount);
+        advanceClock(input, now - previous, currentMode, FlowSteps(stage, level));
         previous = now;
+        // The meadow is fixed: 20,000 plants, sized by the stage and the endless level.
+        const int grassTarget = GrassScaleForStage(stage, level);
+        if (grassTarget != grassStage) {
+            grassStage = grassTarget;
+            input.grassScaleOffset = grassTarget - DEFAULT_GRASS_SCALE;
+        }
         Frame frame = gameFrame(window, pad);
+        // The stage and level set the pace; the slider stays the player's baseline.
+        frame.pacePercent = uint(StageSpeedPercent(stage, level));
         if (steady_clock::now() >= hideStatus || captureRequested) frame.captureStatus = input.captureStatus = 0;
         const auto request = captureRequested;
         captureRequested = false;

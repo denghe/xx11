@@ -51,7 +51,8 @@ float3 ShiftHue(float3 rgb, float seed) {
     float h = maxc == rgb.r ? (rgb.g - rgb.b) / delta :
               maxc == rgb.g ? 2 + (rgb.b - rgb.r) / delta :
                               4 + (rgb.r - rgb.g) / delta;
-    h = frac(h / 6 + (seed * 2 - 1) * 0.05);
+    // Shift hue by up to ±0.10 turns (±36 degrees) around the sampled color.
+    h = frac(h / 6 + (seed * 2 - 1) * 0.10);
     float s = delta / maxc;
     float3 p = saturate(abs(frac(h + float3(1, 2.0 / 3.0, 1.0 / 3.0)) * 6 - 3) - 1);
     return (p * s + (1 - s)) * maxc;

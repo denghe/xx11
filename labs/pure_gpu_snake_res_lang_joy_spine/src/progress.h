@@ -37,15 +37,18 @@ struct SavedBoard {
     bool valid() const {
         const auto& g = state.header;
         constexpr size_t count = sizeof(Board::cells) / sizeof(uint);
-        return version == Version && checksum == digest() &&
-               next <= HISTORY_LIMIT && g.undoCount <= HISTORY_LIMIT && g.mode <= WON &&
-               g.head < count && g.direction < NONE && g.length <= count &&
-               g.treeCenter < count && g.safety <= 1;
+        if (version != Version || checksum != digest()) return false;
+        if (next > HISTORY_LIMIT || g.undoCount > HISTORY_LIMIT || g.mode > ENDING) return false;
+        if (g.head >= count || g.direction >= NONE || g.length > count || g.safety > 1) return false;
+        if (g.stage < 1 || g.stage > STAGE_COUNT || g.treeCount > TREE_MAX) return false;
+        for (uint i = 0; i < TREE_MAX; ++i)
+            if (g.trees[i] >= count) return false;
+        return true;
     }
 };
 using LegacyRecord = SavedBoard<LegacyBoard, 0x534e0001>;
-using ProgressRecord = SavedBoard<GameState, 0x534e0002>;
-static_assert(sizeof(LegacyRecord) == 2556 && sizeof(ProgressRecord) == 2688);
+using ProgressRecord = SavedBoard<GameState, 0x534e0003>;
+static_assert(sizeof(LegacyRecord) == 2592 && sizeof(ProgressRecord) == 2724);
 
 // A checkpoint can reference both old and new slots while the undo ring turns over.
 inline bool decodeRecord(const void* bytes, size_t size, ProgressRecord& record) {
@@ -235,8 +238,9 @@ public:
     void observe(const GameState& state) {
         const auto& g = state.header;
         const auto& last = current.state.header;
-        bool reset = !loaded || (g.soundEvents & SOUND_RESET) ||
-                     ((last.mode == LOST || last.mode == WON) && g.mode == PLAYING);
+        bool reset = !loaded || (g.soundEvents & SOUND_RESET) || g.stage != last.stage ||
+                     ((last.mode == LOST || last.mode == ENDING || last.mode == WON) &&
+                      g.mode == PLAYING);
         bool push = !reset && g.head != last.head;
         if (!reset && !push && g.mode == last.mode && g.safety == last.safety) return;
         if (reset) history.clear();

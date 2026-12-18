@@ -68,6 +68,11 @@ LABEL(55, MENU, "Menu", "\u83dc\u5355")
 LABEL(56, FREEZE, "Freeze", "\u7eaf\u6682\u505c")
 LABEL(57, CLOSE_MENU, "Back", "\u5173\u95ed")
 LABEL(58, GRASS_SCALE, "Grass scale", "\u82b1\u8349\u7f29\u653e")
+LABEL(59, STAGE, "Stage", "\u5173\u5361")
+LABEL(60, CLEARED, "Cleared", "\u901a\u5173")
+LABEL(61, GRAND, "Grand finale", "\u5927\u7ed3\u5c40")
+LABEL(62, CONGRATS, "Congratulations!", "\u606d\u559c\u901a\u5173\uff01")
+LABEL(63, REPLAY, "Play again", "\u518d\u6765\u4e00\u5c40")
 #undef LABEL
 #ifdef __cplusplus
 };
@@ -76,7 +81,7 @@ LABEL(58, GRASS_SCALE, "Grass scale", "\u82b1\u8349\u7f29\u653e")
 static const unsigned int GLYPH_SCALE = 4, TILE_UNITS = 40;
 static const unsigned int TILE_PX = TILE_UNITS * GLYPH_SCALE, ATLAS_COLS = 16;
 static const unsigned int ATLAS_WIDTH = TILE_PX * ATLAS_COLS, LOOKUP_Y = TILE_PX * 16;
-static const unsigned int ATLAS_HEIGHT = LOOKUP_Y + 120, ASCII_ROW = ATLAS_HEIGHT - 1;
+static const unsigned int ATLAS_HEIGHT = LOOKUP_Y + 160, ASCII_ROW = ATLAS_HEIGHT - 1;
 #ifdef __cplusplus
 } // namespace snake
 #endif

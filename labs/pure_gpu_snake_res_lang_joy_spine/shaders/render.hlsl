@@ -275,7 +275,8 @@ float4 SegmentPaint(StructuredBuffer<Game> game, uint cell, uint age, float2 loc
     if (!art.a) return 0;
     float4 mask = materials.Load(int3(pos, 0));
     float t = float(age) / count;
-    uint level = SnakeLevel(game[0].shedCount);
+    // The stage, not the level, selects the skin, so a new stage is a new look.
+    uint level = PaintLevel(game[0].stage);
     uint elapsed = EvolutionAge();
     float path = level >= 5 || elapsed < EVOLUTION_MS ? PathPosition(cell, age, upright) : age;
     float phase = PrismPhase(path);
@@ -444,16 +445,11 @@ void AddPrism(inout PrismField field, float d, float width, float path) {
     field.distance = SmoothContour(field.distance, d, width, min(14, width * 0.45));
 }
 
-float3 PrismGlow(PrismField field, float width, float pulse, uint level) {
-    float gain = PrismSteps(level) * 0.01;
+float3 PrismGlow(PrismField field, float width, float pulse, uint gain) {
     float u = saturate(field.distance / width);
     float a = 0.70 * (1 - smoothstep(0, 1, u)) + 0.30 * exp2(-6 * u) * (1 - u);
-    float strength = (100 + frame.auraOffset) * 0.01 * gain;
+    float strength = (100 + frame.auraOffset) * 0.01 * float(gain) * 0.01;
     float3 tint = field.color / max(field.weight, 1e-8);
-    if (level == 9) {
-        tint = lerp(appleColors[RED], tint, 0.42);
-        strength *= 0.60;
-    }
     return Palette(tint, 135) * a * strength * (0.17 + 0.04 * pulse);
 }
 
@@ -495,7 +491,8 @@ float3 BoardGlow(uint cell, float2 local, float pulse, out float3 fruitLight, ou
     uint count = cells[base] & 255;
     if (!count) return 0;
     uint level = SnakeLevel(game[0].shedCount);
-    float width = PrismRadius(level, game[0].length);
+    uint stage = game[0].stage;
+    float width = HaloWidth(stage, level) * cellSize;
     PrismField prism = {width, float3(0, 0, 0), 0};
     float skin = 72;
     float scale = 100.0 / max(1, 100 + frame.glowOffset);
@@ -550,7 +547,7 @@ float3 BoardGlow(uint cell, float2 local, float pulse, out float3 fruitLight, ou
         ((65 + 85 * pulse) * hdrSceneScale / scRGBUnit) / (1 + 1.38 * energy) :
         (0.34 + 0.08 * pulse) / (1 + 1.65 * energy);
     float3 glow = colors * (gain * foodGain);
-    if (prism.weight > 0) glow += PrismGlow(prism, width, pulse, level);
+    if (prism.weight > 0) glow += PrismGlow(prism, width, pulse, HaloGain(stage, level));
     return glow;
 }
 
@@ -561,13 +558,24 @@ float3 LightSample(uint cell) {
 }
 
 float3 IncidentLight(uint cell, uint2 xy, float2 local) {
-    if (game[0].shedCount < 9 || frame.auraOffset <= -100) return 0;
+    if (!EndlessStage(game[0].stage) || frame.auraOffset <= -100) return 0;
     int2 neighbor = clamp(int2(xy) + int2(sign(local)), int2(0, 0), int2(COLS - 1, ROWS - 1));
     int dx = neighbor.x - int(xy.x), dy = (neighbor.y - int(xy.y)) * int(COLS);
     float2 f = abs(local) / cellSize;
     float3 top = lerp(LightSample(cell), LightSample(cell + dx), f.x);
     float3 bottom = lerp(LightSample(cell + dy), LightSample(cell + dx + dy), f.x);
     return lerp(top, bottom, f.y) * ((100 + frame.auraOffset) / 25500.0);
+}
+
+// Trunks are spaced at least a full footprint apart, so a cell belongs to one tree.
+uint TreeCellCenter(uint cell) {
+    int2 xy = int2(cell % COLS, cell / COLS);
+    for (uint i = 0; i < TREE_MAX && i < game[0].treeCount; ++i) {
+        uint center = game[0].trees[i];
+        int2 d = abs(xy - int2(center % COLS, center / COLS));
+        if (max(d.x, d.y) <= TREE_RADIUS) return center;
+    }
+    return 0;
 }
 
 float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inout bool isRim, inout bool isFood) {
@@ -598,7 +606,7 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
     float4 paint = 0;
     float pivot = 0;
     if (kind == TREE_CELL) {
-        uint center = game[0].treeCenter;
+        uint center = TreeCellCenter(cell);
         float2 offset = p - (float2(center % COLS, center / COLS) + 0.5) * cellSize;
         float4 art = sprites.Load(int3(Tile(13, Loop(16, 8), offset / 3), 0));
         // Lift midtones while keeping the painted glints and leaf shadows.
@@ -715,38 +723,12 @@ float3 PlaySlider(float2 p, float3 bg, uint kind) {
     float position = music ? 2 * MusicSliderPosition(float(value)) - 1 :
         speed ? CenteredPosition(value, SPEED_MIN, DEFAULT_SPEED, SPEED_MAX) :
         CenteredPosition(value, 0, 100, EFFECTS_VOLUME_MAX);
-    float mark = music ? SLIDER_HALF * (2 * MusicSliderPosition(DEFAULT_MUSIC_VOLUME) - 1) : 0;
+    // The diamond marks the pace the stage and level add to the slider baseline.
+    int pace = (100 + frame.speedOffset) * int(frame.pacePercent ? frame.pacePercent : 100u) / 100;
+    pace = pace < SPEED_MIN ? SPEED_MIN : pace > SPEED_MAX ? SPEED_MAX : pace;
+    float mark = music ? SLIDER_HALF * (2 * MusicSliderPosition(DEFAULT_MUSIC_VOLUME) - 1) :
+        speed ? SLIDER_HALF * CenteredPosition(float(pace), SPEED_MIN, DEFAULT_SPEED, SPEED_MAX) : 0;
     return SliderTrack(p, bg, accent, SLIDER_HALF * position, mark);
-}
-
-float3 GrassSlider(float2 p, float3 bg) {
-    p -= float2(SLIDER_X, GRASS_Y);
-    uint value = DEFAULT_GRASS + frame.grassOffset;
-    const uint digits[] = {value >= 100000 ? '0' + value / 100000 : ' ',
-                           value >= 10000 ? '0' + value / 10000 % 10 : ' ',
-                           value >= 1000 ? '0' + value / 1000 % 10 : ' ',
-                           value >= 100 ? '0' + value / 100 % 10 : ' ',
-                           value >= 10 ? '0' + value / 10 % 10 : ' ', '0' + value % 10};
-    float label = Caption(p + float2(SLIDER_HALF, 22), TXT_GRASS, menuTextSize, 205);
-    if (label > 0) return lerp(bg, Ui(cream), label);
-    float a = SliderValue(p, digits);
-    if (a > 0) return lerp(bg, ValueText(lime), a);
-    float thumb = SLIDER_HALF * GrassSliderPosition(value);
-    return SliderTrack(p, bg, lime, thumb, 0);
-}
-
-float3 GrassScaleSlider(float2 p, float3 bg) {
-    p -= float2(SLIDER_X, GRASS_SCALE_Y);
-    uint value = DEFAULT_GRASS_SCALE + frame.grassScaleOffset;
-    const uint percent[] = {value >= 1000 ? '0' + value / 1000 % 10 : ' ',
-                            value >= 100 ? '0' + value / 100 % 10 : ' ',
-                            value >= 10 ? '0' + value / 10 % 10 : ' ', '0' + value % 10, '%'};
-    float label = Caption(p + float2(SLIDER_HALF, 22), TXT_GRASS_SCALE, menuTextSize, 205);
-    if (label > 0) return lerp(bg, Ui(cream), label);
-    float a = SliderValue(p, percent);
-    if (a > 0) return lerp(bg, ValueText(lime), a);
-    float position = CenteredPosition(float(value), GRASS_SCALE_MIN, DEFAULT_GRASS_SCALE, GRASS_SCALE_MAX);
-    return SliderTrack(p, bg, lime, SLIDER_HALF * position, 0);
 }
 
 float3 DisplaySlider(float2 p, float3 bg) {
@@ -795,6 +777,24 @@ float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
     p.y -= 25;
     if (LogoText(p - float2(108, 21), 4, gpuLabel)) return Ui(mint, 300);
     if (LogoText(p - float2(190, 21), 4, titleLabel)) return Ui(cream);
+    // The campaign cell sits under the wordmark: stage number and seven pips.
+    if (p.x >= 92 && p.x < 330) {
+        uint stage = game[0].stage ? min(game[0].stage, STAGE_COUNT) : 1;
+        float label = Caption(p - float2(100, 60), TXT_STAGE, 16, 50);
+        if (label > 0) return lerp(bg, Ui(cream), label);
+        const uint count[] = {'0' + stage, '/', '0' + STAGE_COUNT};
+        float value = DynamicText(p - float2(154, 57), 20, count);
+        if (value > 0) return lerp(bg, ValueText(gold), value);
+        for (uint i = 0; i < STAGE_COUNT; ++i) {
+            float2 q = abs(p - float2(206 + i * 15, 67));
+            float edge = q.x + q.y;
+            if (edge >= 4.6) continue;
+            bool cleared = i + 1 < stage, running = i + 1 == stage;
+            if (edge > 3.2) return Ui(cleared || running ? gold : muted * .5);
+            return Ui(cleared ? gold : running ? lerp(gold, cream, .5) : muted * .45);
+        }
+        return bg;
+    }
     float alpha = Caption(p - float2(558, 14), TXT_LEVEL, 22, 110)
                 + Caption(p - float2(678, 14), TXT_LENGTH, 22, 152)
                 + Caption(p - float2(944, 14), TXT_SCORE, 22, 110)
@@ -803,7 +803,7 @@ float3 Header(StructuredBuffer<Game> game, float2 p, float3 bg) {
     if (p.x >= 558 && p.x < 670) {
         uint level = SnakeLevel(game[0].shedCount);
         float a = LevelText(p - float2(558, 52), level, 32);
-        return lerp(bg, Ui(lerp(LevelInk(level, p.x - 558), cream, 0.16), 340), a);
+        return lerp(bg, Ui(lerp(LevelInk(PaintLevel(game[0].stage), p.x - 558), cream, 0.16), 340), a);
     }
     uint length = game[0].length;
     uint goal = ShedLength(game[0].shedCount);
@@ -849,11 +849,11 @@ float3 PadStartPrompt(float2 p, float3 bg) {
     return lerp(bg, Ui(cream), Caption(p - float2(x + 24, 0), TXT_START, 23, 110));
 }
 
-float3 ResultActions(float2 p, float3 bg) {
+float3 ResultActions(float2 p, uint action, float3 bg) {
     if (abs(p.y) > 24) return bg;
     bool canUndo = game[0].undoCount != 0;
     float retryKey = frame.padHints ? 46 : ceil(CaptionWidth(TXT_SPACE, 28)) + 20;
-    float retryWidth = retryKey + 10 + CaptionWidth(TXT_RETRY, 32);
+    float retryWidth = retryKey + 10 + CaptionWidth(action, 32);
     float undoWidth = 46 + 10 + CaptionWidth(TXT_UNDO, 32);
     const float gap = 36;
     p.x += round((retryWidth + (canUndo ? gap + undoWidth : 0)) * 0.5);
@@ -871,7 +871,35 @@ float3 ResultActions(float2 p, float3 bg) {
                         Caption(key, undo ? TXT_Q_KEY : TXT_SPACE, 28, width - 8, true));
         }
     }
-    return lerp(bg, Ui(cream), Caption(p - float2(width + 10, 0), undo ? TXT_UNDO : TXT_RETRY, 32, 160));
+    return lerp(bg, Ui(cream), Caption(p - float2(width + 10, 0), undo ? TXT_UNDO : action, 32, 160));
+}
+
+// Five diamonds report campaign progress; centered so no glyph culling applies.
+float3 StagePips(float2 p, uint stage, float3 bg, float3 fill, float3 empty) {
+    for (uint i = 0; i < STAGE_COUNT; ++i) {
+        float2 q = abs(p - float2((float(i) - (STAGE_COUNT - 1) * .5) * 26, 0));
+        float edge = q.x + q.y;
+        if (edge >= 7) continue;
+        bool done = i < stage;
+        if (edge > 5) return lerp(bg, done ? fill : empty, done ? 1 : .6);
+        return lerp(bg, done ? fill : empty, done ? 1 : .35);
+    }
+    return bg;
+}
+
+// A stage clear reports the finished stage over the live board. Continue
+// clears the board, regrows the snake from its original length and adds a tree.
+float3 StageResult(float2 p, uint mode, float3 board, inout bool isRim, inout bool isFood) {
+    isRim = isFood = false;
+    float panelX = p.x - clamp(p.x, -32, 32);
+    float4 panel = Control(float2(panelX + 208, p.y + 86), 0, uint2(416, 172));
+    if (!panel.a) return board * ResultScale();
+    if (panel.r > 0.5) return Palette(mint * 0.8, 620);
+    float ink = Caption(p + float2(0, 14), TXT_CLEARED, 50, 380, true);
+    float3 color = lerp(Palette(panel.rgb), Palette(mint, 620), saturate(ink));
+    uint stage = game[0].stage ? min(game[0].stage, STAGE_COUNT) : 1;
+    color = StagePips(p + float2(0, 60), stage, color, Palette(mint, 620), Palette(mint * .5, 260));
+    return ResultActions(p - float2(0, 52), TXT_RESUME, color);
 }
 
 float3 KeyControl(float2 p, uint hit, float3 bg) {
@@ -892,8 +920,8 @@ float3 KeyControl(float2 p, uint hit, float3 bg) {
     float width = fullscreen ? 28 : selectKey ? 68 : pad ? 30 : i == 5 ? undoWidth : startKey ? 68 : i == 8 ? 50 : 28;
     if (hot) bg = Ui(float3(0.07, 0.27, 0.29), 280);
     uint primaryId = fullscreen ? (frame.fullscreenWidth ? TXT_WINDOW : TXT_FULL) : freeze ? (mode == FROZEN ? TXT_RESUME : TXT_FREEZE) :
-                   ShowFreeze(mode) ? TXT_MENU : mode == READY ? TXT_START :
-                   MenuOpen(mode) ? TXT_CLOSE_MENU : TXT_RETRY;
+                   ShowFreeze(mode) ? TXT_MENU : mode == READY ? TXT_START : mode == WON ? TXT_RESUME :
+                   mode == ENDING ? TXT_REPLAY : MenuOpen(mode) ? TXT_CLOSE_MENU : TXT_RETRY;
     const uint ids[] = {TXT_SAFETY, TXT_UNDO, TXT_SOUND, TXT_SHOT, primaryId, TXT_RESET,
                         TXT_FULL, TXT_SYNC, TXT_HDR};
     if (KEY_Y[i] < FOOTER_Y) {
@@ -1112,12 +1140,10 @@ float3 PausePanel(float2 p, float3 board, inout bool isRim, inout bool isFood) {
     }
     if (p.y < 246 || (abs(p.x - 640) < 1 && p.y < 698 && p.y > 260))
         return Ui(float3(0.14, 0.26, 0.32));
-    if (p.x < 640 && p.y >= SCENE_Y - 36 && p.y < GRASS_SCALE_Y + 15) {
+    if (p.x < 640 && p.y >= SCENE_Y - 36 && p.y < MUSIC_Y + 15) {
         if (p.y < SCENE_Y + 15) return DisplaySlider(p, bg);
         if (p.y < SPEED_Y + 15) return PlaySlider(p, bg, 1);
-        if (p.y < MUSIC_Y + 15) return PlaySlider(p, bg, p.y < VOLUME_Y + 15 ? 0 : 2);
-        if (p.y < GRASS_Y + 15) return GrassSlider(p, bg);
-        return GrassScaleSlider(p, bg);
+        return PlaySlider(p, bg, p.y < VOLUME_Y + 15 ? 0 : 2);
     }
     uint hit = KeyHit(int(p.x), int(p.y), true);
     if (hit == DEFAULTS_HIT || hit == EXIT_HIT) {
@@ -1137,10 +1163,13 @@ float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout 
         // Keep the entire tree visible even when a reset places it under the prompt.
         float textWidth = min(380.0, CaptionWidth(TXT_PROMPT, 32));
         float halfWidth = frame.padHints ? 104 : ceil(textWidth * 0.5) + 35;
-        uint tree = game[0].treeCenter;
-        float2 treePos = (float2(tree % COLS, tree / COLS) + 0.5) * cellSize - boardSize * 0.5;
         float2 clearance = float2(halfWidth, 30) + 1.5 * cellSize + 8;
-        bool blocked = all(abs(treePos - float2(0, 155)) < clearance);
+        bool blocked = false;
+        for (uint i = 0; i < TREE_MAX && i < game[0].treeCount; ++i) {
+            float2 treePos = (float2(game[0].trees[i] % COLS, game[0].trees[i] / COLS) + 0.5) * cellSize -
+                             boardSize * 0.5;
+            blocked = blocked || all(abs(treePos - float2(0, 155)) < clearance);
+        }
         p.y -= blocked ? -155 : 155;
         float2 d = abs(p) - float2(halfWidth, 30);
         if (any(d >= 0)) return board;
@@ -1162,7 +1191,8 @@ float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout 
 
     // Keep the result panel across the board from the head.
     p.y -= head / COLS < ROWS / 2 ? 153 : -153;
-    float3 accent = mode == LOST ? coral : gold;
+    if (mode == WON || mode == ENDING) return StageResult(p, mode, board, isRim, isFood);
+    float3 accent = coral;
     // Extend the flat center for the longer rewind label without stretching the corners.
     float panelX = p.x - clamp(p.x, -32, 32);
     float4 panel = Control(float2(panelX + 208, p.y + 86), 0, uint2(416, 172));
@@ -1173,11 +1203,10 @@ float3 Overlay(float2 p, uint mode, uint head, float pulse, float3 board, inout 
     }
     isRim = false;
     isFood = false;
-    float whiteNits = mode == LOST ? 700 : 500;
+    float whiteNits = 700;
     if (panel.r > 0.5) return Palette(accent * 0.8, whiteNits);
-    uint title = mode == LOST ? TXT_LOST : TXT_WON;
-    float a = Caption(p + float2(0, 32), title, 54, 370, true);
-    return ResultActions(p - float2(0, 36), lerp(Palette(panel.rgb), Palette(accent, whiteNits), a));
+    float a = Caption(p + float2(0, 32), TXT_LOST, 54, 370, true);
+    return ResultActions(p - float2(0, 36), TXT_RETRY, lerp(Palette(panel.rgb), Palette(accent, whiteNits), a));
 }
 
 float ScoreText(float2 p, uint points) {

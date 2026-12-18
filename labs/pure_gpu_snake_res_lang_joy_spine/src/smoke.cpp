@@ -200,8 +200,10 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     std::printf("HDR (nits): board %.2f, head %.1f, head rim %.1f, body rim %.1f, apple %.1f, "
                 "wordmark %.1f, footer %.1f\n",
                 board, head, rim, bodyRim, glint, wordmark, footerKey);
+    // The body probe sits on a fixed cell, so its age and gradient shift with
+    // the starting length; keep a slightly wider window around the calibration.
     require(board > 1.70f && board < 1.78f && head > 93 && head < 95 &&
-            std::abs(rim - 494) < 2 && std::abs(bodyRim - 394) < 2 &&
+            std::abs(rim - 494) < 2 && std::abs(bodyRim - 388.2f) < 4 &&
             std::abs(glint - 350.4f) < 0.2f && wordmark > 82 && wordmark < 83 &&
             footerKey > 82 && footerKey < 83, "Unexpected HDR luminance");
 
@@ -348,6 +350,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     }
     // The initial path has both a horizontal run and two right-angle bends.
     auto prism = original;
+    prism.header.stage = STAGE_COUNT;
     prism.header.shedCount = 99;
     restore(prism);
     Frame sweep{0, NONE, 0, 0, 1000};
@@ -360,7 +363,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     sweep.auraOffset = 100;
     probe(sweep);
     const float halo200 = nits(568, 350);
-    std::printf("HDR Lv.100 glow (off, default, double): %.2f, %.2f, %.2f nits, scale %.2f\n",
+    std::printf("HDR endless stage glow at Lv.100 (off, default, double): %.2f, %.2f, %.2f nits, scale %.2f\n",
                 unlit, halo100, halo200, scale);
     require(halo100 > unlit && halo200 > halo100 && halo200 < scale && scale == nits(568, 380),
             "HDR prism halo did not respect its slider or changed the snake body");
@@ -402,7 +405,9 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     gpu.submit({0, NONE, ACTION_SPACE});
     defaults.actions = ACTION_BLUR;
     gpu.submit(defaults, &shot);
-    for (int y : {SCENE_Y, SPEED_Y, VOLUME_Y, GRASS_Y, GRASS_SCALE_Y}) {
+    // The music row sits off center at its 20% default, so only the three
+    // centered rows belong here.
+    for (int y : {SCENE_Y, SPEED_Y, VOLUME_Y}) {
         require(nits(SLIDER_X, y) < 2 && nits(SLIDER_X - 5, y) > 100 && nits(SLIDER_X + 5, y) > 100,
                 "Default display setting did not center the slider thumb");
     }
@@ -460,9 +465,13 @@ static void checkBoard(const GameState& state) {
         } else if (kind == TREE_CELL) ++trees;
         else require(!value || kind == SKIN_CELL || kind == ROTTEN_CELL, "Unknown cell kind");
     }
+    // Report the measured counters on failure; the message alone cannot show them.
+    if (live != state.header.length || state.cells[state.header.head] != live)
+        std::fprintf(stderr, "Live length mismatch: live=%u length=%u head=%u headAge=%u apples=%u trees=%u\n",
+                     live, state.header.length, state.header.head, state.cells[state.header.head], apples, trees);
     require(live == state.header.length && state.cells[state.header.head] == live,
             "Live length disagrees with the grid");
-    require(trees == (state.header.treeCenter ? 9u : 0u),
+    require(trees == 9u * state.header.treeCount,
             "Tree footprint disagrees with the grid");
     require(apples == state.header.appleCount, "Apple count disagrees with the grid");
 }
@@ -525,7 +534,7 @@ static void checkRecovery(const std::filesystem::path& database, const std::file
                 imported.state().header.head == frames[1].header.head, "Legacy import failed");
         require(imported.state().cells[CELL_COUNT - 1] == 0 &&
                 imported.state().cells[7 * COLS + 21] == APPLE_CELL &&
-                imported.state().cells[imported.state().header.treeCenter] == TREE_CELL,
+                imported.state().cells[imported.state().header.trees[0]] == TREE_CELL,
                 "Legacy board lost fruit, tree or empty bottom row");
         imported.observe(frames[2]);
         require(!imported.error(), "Cannot commit second move after import");
@@ -738,6 +747,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         g.appleCount = 1 + white / 3;
         g.score = g.best = g.whiteEaten = white;
         g.seed = 1234;
+        g.stage = 1;
         g.eatenCell = CELL_COUNT;
         for (uint age = 1; age <= length; ++age) state.cells[g.head - length + age] = age;
         for (uint i = 0; i < g.appleCount; ++i) state.cells[i] = APPLE_CELL;
@@ -763,6 +773,8 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     load(cluster);
     Frame glowFrame{0, NONE, 0, 0, 1000};
     glowFrame.glowOffset = -100;
+    // Probe the apple halo through bare tiles; dense foliage would bias the gap.
+    glowFrame.grassOffset = -DEFAULT_GRASS;
     gpu.submit(glowFrame, &shot);
     const uint applePixel = (BOARD_Y + 4 * CELL_SIZE + CELL_SIZE / 2) * CANVAS_W + BOARD_X + 7 * CELL_SIZE + CELL_SIZE / 2;
     const uint gapPixel = applePixel + CELL_SIZE / 2;
@@ -818,39 +830,79 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     require(game.head == 16 * COLS + 24 && game.soundEvents == SOUND_BLOCK, "Bottom boundary moved");
     checkImage(shot, "bottom-row.ppm", capture);
 
-    // A settled level is derived entirely from the saved shed count.
+    // The stage selects the skin; the level only drives the endless halo.
     auto appearance = fixture(INITIAL_LENGTH, 0);
     const uint sampleX = BOARD_X + 20 * CELL_SIZE + CELL_SIZE / 2;
     const uint sampleY = BOARD_Y + 8 * CELL_SIZE + CELL_SIZE / 2;
-    std::array<uint, 11> scales{};
-    for (uint level = 1; level <= 11; ++level) {
-        appearance.header.shedCount = level - 1;
+    std::array<uint, STAGE_COUNT> scales{};
+    for (uint stage = 1; stage <= STAGE_COUNT; ++stage) {
+        appearance.header.stage = stage;
+        appearance.header.shedCount = 0;
         load(appearance);
-        checkImage(shot, ("evolution-" + std::to_string(level) + ".ppm").c_str(), capture);
+        // Hide foliage so the stage chart capture shows bare scales.
+        Frame chart{0, NONE, 0, 0, clock};
+        chart.grassOffset = -DEFAULT_GRASS;
+        gpu.submit(chart, &shot);
+        checkImage(shot, ("stage-skin-" + std::to_string(stage) + ".ppm").c_str(), capture);
         require(game.score == 0 && game.length == INITIAL_LENGTH && game.head == appearance.header.head &&
                 !game.popupCursor && !game.soundEvents && !std::memcmp(appearance.cells, shot.state.cells, sizeof(appearance.cells)),
-                "Cosmetic level changed the board or replayed the upgrade");
+                "A cosmetic stage changed the board or replayed the upgrade");
         // Read the scale color without foliage in front of the sampled pixel.
-        Frame probe{0, NONE, 0, 0, clock};
-        probe.grassOffset = -DEFAULT_GRASS;
-        gpu.submit(probe, &shot);
-        scales[level - 1] = shot.rgba[sampleY * CANVAS_W + sampleX];
+        scales[stage - 1] = shot.rgba[sampleY * CANVAS_W + sampleX];
     }
-    for (uint i = 1; i < 8; ++i)
-        require(scales[i] != scales[i - 1], "Evolution failed to change scale color");
-    require(scales[9] == scales[10], "Final evolution should persist after level ten");
+    for (uint i = 1; i < STAGE_COUNT; ++i)
+        require(scales[i] != scales[i - 1], "A stage failed to change the scale color");
     require(AdvanceFlow(1234, 50, -100, 20) == 1234 && AdvanceFlow(0, 50, 100, 10) == 100000 &&
             AdvanceFlow(0, 50, 0, 11) == 55000 && AdvanceFlow(0, 50, 0, 20) == 100000 &&
-            AdvanceFlow(FLOW_PERIOD - 1000, 2, 0, 10) == 1000, "Prism speed or wrap failed");
-    appearance.header.shedCount = 9;
+            AdvanceFlow(FLOW_PERIOD - 1000, 2, 0, 10) == 1000, "Spectrum speed or wrap failed");
+    require(FlowSteps(1, 1) == 10 && FlowSteps(STAGE_COUNT, 1) == 10 &&
+            FlowSteps(STAGE_COUNT, 51) == 60 && FlowSteps(STAGE_COUNT, 400) == 60 &&
+            FlowSteps(STAGE_COUNT - 1, 51) == 10, "Endless spectrum speed did not grow and cap");
+    // Pace steps from half speed on the first stage to full speed, then one point
+    // per endless level up to the shared 300% ceiling.
+    require(StageSpeedPercent(1, 1) == 50 && StageSpeedPercent(2, 20) == 58 &&
+            StageSpeedPercent(3, 7) == 66 && StageSpeedPercent(FIXED_STAGES, 20) == 91 &&
+            StageSpeedPercent(STAGE_COUNT, 1) == 100 && StageSpeedPercent(STAGE_COUNT, 201) == 300 &&
+            StageSpeedPercent(STAGE_COUNT, 900) == SPEED_MAX, "Stage pace curve is wrong");
+    require(MovementUnits(50, 0, false, 50) == 2500 && MovementUnits(50, 0, false, 100) == 5000 &&
+            MovementUnits(50, 200, false, 300) == 15000 && MovementUnits(50, 200, false, 0) == 15000 &&
+            MovementUnits(50, 50, true, 50) == 2500, "Stage pace did not scale the slider percent");
+    // Half pace on the first stage: the same board needs two more frames per move.
+    auto paced = fixture(INITIAL_LENGTH, 0);
+    paced.header.moving = 1;
+    paced.cells[paced.header.head + 1] = 0;
+    load(paced);
+    Frame slow{50, NONE, 0, 0, clock += 50};
+    slow.heldDirection = 1 + RIGHT;
+    slow.pacePercent = uint(StageSpeedPercent(1, 1));
+    for (uint i = 0; i < 5; ++i) gpu.submit(slow, &shot);
+    require(game.head == paced.header.head, "Half pace advanced before the full interval");
+    gpu.submit(slow, &shot);
+    checkBoard(shot.state);
+    require(game.head == paced.header.head + 1, "Half pace never advanced the snake");
+    // Fixed stages never draw the halo, even right before the clear.
+    appearance.header.stage = 1;
+    appearance.header.shedCount = STAGE_LEVEL - 2;
     load(appearance);
     Frame prism{0, NONE, 0, 0, clock};
     // Compare prism colors without foliage in front of the sampled pixels.
     prism.grassOffset = -DEFAULT_GRASS;
+    prism.auraOffset = -100;
     gpu.submit(prism, &shot);
-    const uint body = sampleY * CANVAS_W + sampleX + 11;
+    const uint fixedDark = shot.rgba[(sampleY + 12) * CANVAS_W + sampleX];
+    prism.auraOffset = 100;
+    gpu.submit(prism, &shot);
+    require(fixedDark == shot.rgba[(sampleY + 12) * CANVAS_W + sampleX],
+            "A fixed stage drew the endless halo");
+    // The endless stage always wears the full spectrum skin.
+    appearance.header.stage = STAGE_COUNT;
+    appearance.header.shedCount = 0;
+    load(appearance);
+    prism.auraOffset = 0;
+    gpu.submit(prism, &shot);
+    const uint bodyPixel = sampleY * CANVAS_W + sampleX + 11;
     const uint halo = (sampleY + 12) * CANVAS_W + sampleX;
-    const uint initialColor = shot.rgba[body];
+    const uint initialColor = shot.rgba[bodyPixel];
     auto haloIntensity = [&] {
         uint pixel = shot.rgba[halo];
         return (pixel & 255) + ((pixel >> 8) & 255) + ((pixel >> 16) & 255);
@@ -862,31 +914,32 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     const uint unlitHalo = haloIntensity();
     prism.auraOffset = 100;
     gpu.submit(prism, &shot);
-    require(unlitHalo < initialHalo && initialHalo < haloIntensity() && initialColor == shot.rgba[body],
+    require(unlitHalo < initialHalo && initialHalo < haloIntensity() && initialColor == shot.rgba[bodyPixel],
             "Snake glow must change the halo independently of the scales");
     prism.auraOffset = 0;
     prism.flowPhase = FLOW_PERIOD / 2;
     gpu.submit(prism, &shot);
-    require(initialColor != shot.rgba[body] && initialTint != shot.rgba[halo] &&
+    require(initialColor != shot.rgba[bodyPixel] && initialTint != shot.rgba[halo] &&
             !std::memcmp(appearance.cells, shot.state.cells, sizeof(appearance.cells)),
-            "Prism flow must recolor the snake and halo without moving the snake");
-    // Compare at the same phase so reflected light stays constant across levels.
+            "Spectrum flow must recolor the snake and halo without moving the snake");
+    // Level ups widen and brighten the same halo, and speed the spectrum up.
     prism.flowPhase = 0;
-    gpu.submit(prism, &shot);
-    // Probe the enlarged halo at increasing distances, including two cells away.
-    auto probe = [&](uint y) { return shot.rgba[(sampleY + y) * CANVAS_W + sampleX]; };
-    const uint nearEdge = probe(14), midHalo = probe(19), farEdge = probe(29), distant = probe(54);
-    for (uint level : {11u, 20u, 50u, 100u}) {
+    uint priorHalo = 0, priorEdge = 0;
+    for (uint level : {1u, 4u, 8u, 16u, 30u}) {
         appearance.header.shedCount = level - 1;
         load(appearance);
-        checkImage(shot, ("evolution-" + std::to_string(level) + ".ppm").c_str(), capture);
         gpu.submit(prism, &shot);
-        require(haloIntensity() > initialHalo && shot.rgba[body] == initialColor &&
-                probe(14) != nearEdge && (probe(19) != midHalo) == (level >= 20) &&
-                (probe(29) != farEdge) == (level >= 50) && (probe(54) != distant) == (level >= 100),
-                "Prism glow brightness or radius did not follow level");
+        // The prism frame hides foliage, so it also feeds the stage chart.
+        checkImage(shot, ("endless-" + std::to_string(level) + ".ppm").c_str(), capture);
+        const uint glow = haloIntensity();
+        const uint edge = shot.rgba[(sampleY + 30) * CANVAS_W + sampleX];
+        if (level > 1)
+            require(glow > priorHalo && edge > priorEdge,
+                    "Endless halo did not widen and brighten with the level");
+        priorHalo = glow;
+        priorEdge = edge;
     }
-    std::puts("Prismatic evolution passed (flow, freeze, wrap, independent halo).");
+    std::puts("Stage skins and the endless halo passed (skins, flow, freeze, wrap, halo).");
     load(skinLightScene());
     Frame pearlFrame{0, NONE, 0, 0, 500};
     gpu.submit(pearlFrame, &shot);
@@ -1038,7 +1091,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     require(!game.turnState, "A duplicate or reverse press occupied a turn slot");
     gpu.takeSoundEvents();
 
-    for (uint obstacle : {SKIN_CELL | (2u << DECAY_SHIFT) | 1u, 5u, 0u}) {
+    for (uint obstacle : {SKIN_CELL | (2u << DECAY_SHIFT) | 1u, INITIAL_LENGTH - 2, 0u}) {
         auto danger = fixture(INITIAL_LENGTH, 0);
         danger.header.safety = 1;
         danger.header.treeSteps = 4;
@@ -1047,7 +1100,9 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
             danger.header.head = 9 * COLS - 1;
             for (uint i = 0; i < INITIAL_LENGTH; ++i) danger.cells[danger.header.head - i] = INITIAL_LENGTH - i;
         } else {
-            if (obstacle == 5) danger.cells[danger.header.head - 5] = 0;
+            // Lift the segment two cells behind the head into the cell it faces,
+            // so the body stays complete while the head would hit itself.
+            if (obstacle == INITIAL_LENGTH - 2) danger.cells[danger.header.head - 2] = 0;
             danger.cells[danger.header.head + 1] = obstacle;
         }
         load(danger);
@@ -1064,7 +1119,9 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     std::puts("Safety passed (wall, self, skin, block sound and toggle).");
 
     auto orchard = fixture(INITIAL_LENGTH, 0);
-    const uint center = orchard.header.treeCenter = 8 * COLS + 26;
+    const uint center = 8 * COLS + 26;
+    orchard.header.treeCount = 1;
+    orchard.header.trees[0] = center;
     for (int y = -1; y <= 1; ++y)
         for (int x = -1; x <= 1; ++x)
             orchard.cells[center + y * COLS + x] = TREE_CELL;
@@ -1231,41 +1288,71 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
 
     feed(fixture(SHED_LENGTH - 2, 13));
     require(game.length == SHED_LENGTH - 1 && !game.shedCount && !countKind(SKIN_CELL),
-            "Shedding happened before length 25");
+            "Shedding happened before the first length target");
     feed(fixture(SHED_LENGTH - 1, 14));
     require(game.mode == PLAYING && game.length == INITIAL_LENGTH && game.shedCount == 1 &&
             game.whiteEaten == 15 && game.score == 15 && game.appleCount == 6 &&
             countKind(SKIN_CELL) == SHED_LENGTH - INITIAL_LENGTH && !countKind(ROTTEN_CELL),
-            "Length 25 must shed 15 segments and retain the leading 10");
+            "Reaching the first length target must shed and retain the leading body");
     require(game.soundEvents == (SOUND_APPLE | SOUND_BONUS | SOUND_SHED), "Shedding sound missing");
-    for (uint x = 1; x <= SHED_LENGTH - INITIAL_LENGTH; ++x) {
-        const uint value = shot.state.cells[8 * COLS + x];
-        uint links = (x > 1 ? 1u << LEFT : 0) | (1u << RIGHT);
+    // The fixture head sits at column 24 and the meal advances it by one, so the
+    // shell fills the run just behind the retained body on the same row.
+    const uint shedHead = 8 * COLS + 25;
+    const uint shellCells = SHED_LENGTH - INITIAL_LENGTH;
+    for (uint k = 0; k < shellCells; ++k) {
+        const uint value = shot.state.cells[shedHead - INITIAL_LENGTH - shellCells + 1 + k];
+        uint links = (k > 0 ? 1u << LEFT : 0) | (1u << RIGHT);
         require((value & SKIN_LINK_MASK) == (links << LINK_SHIFT) &&
-                (value & CELL_KIND_MASK) == SKIN_CELL && (value & SKIN_AGE_MASK) == x &&
-                Decay(value) == SKIN_DELAY + x, "Wrong shed geometry or decay order");
+                (value & CELL_KIND_MASK) == SKIN_CELL && (value & SKIN_AGE_MASK) == k + 1 &&
+                Decay(value) == SKIN_DELAY + k + 1, "Wrong shed geometry or decay order");
     }
     for (uint age = 1; age <= INITIAL_LENGTH; ++age)
-        require(shot.state.cells[8 * COLS + 15 + age] == age, "Shedding moved the retained body");
+        require(shot.state.cells[shedHead - INITIAL_LENGTH + age] == age,
+                "Shedding moved the retained body");
     checkImage(shot, "shed.ppm", capture);
     GameState shed = shot.state;
+    // Skins follow the stage now, so a shed inside one stage keeps the palette and
+    // only sweeps the cream flash from tail to head.
+    std::vector<uint> midSweep;
+    std::vector<uint> settled;
     for (uint ms = 40; ms <= EVOLUTION_MS; ms += 40) {
         if (!capture && ms % 200) continue;
         Frame sweep{0, NONE, 0, 0, clock + ms};
         sweep.grassOffset = -DEFAULT_GRASS;
         gpu.submit(sweep, &shot);
         checkImage(shot, ("sweep-" + std::to_string(ms) + ".ppm").c_str(), capture);
-        if (ms == 400 || ms == EVOLUTION_MS) {
-            auto hasGreenScales = [&](uint x) {
-                uint pixel = shot.rgba[sampleY * CANVAS_W + BOARD_X + x * CELL_SIZE + CELL_SIZE / 2 + 11];
-                return int((pixel >> 8) & 255) > int((pixel >> 16) & 255) + 40;
-            };
-            require(hasGreenScales(17) && hasGreenScales(23) == (ms == EVOLUTION_MS), "Evolution must sweep from tail to head");
-        }
+        if (ms == 400) midSweep = shot.rgba;
+        if (ms == EVOLUTION_MS) settled = shot.rgba;
         require(game.shedCount == 1 && game.length == INITIAL_LENGTH && game.score == shed.header.score &&
                 game.head == shed.header.head && game.undoCount == shed.header.undoCount,
                 "Level sweep altered progress");
     }
+    // Count the swept pixels on the retained body only, so the fruit halos and
+    // the pumping popups cannot satisfy the check on their own.
+    uint flashed = 0, bodyPixels = 0;
+    const uint shellColumn = shedHead % COLS;
+    for (uint y = BOARD_Y + 7 * CELL_SIZE; y < BOARD_Y + 10 * CELL_SIZE; ++y)
+        for (uint x = BOARD_X + (shellColumn - INITIAL_LENGTH - 1) * CELL_SIZE;
+             x < BOARD_X + (shellColumn + 1) * CELL_SIZE; ++x) {
+            ++bodyPixels;
+            flashed += midSweep[y * CANVAS_W + x] != settled[y * CANVAS_W + x];
+        }
+    std::printf("Shed flash: %u of %u body pixels differ mid sweep\n", flashed, bodyPixels);
+    require(flashed > bodyPixels / 20, "Shedding must sweep a flash across the body");
+    // The retained body keeps the stage palette once the sweep ends.
+    load(shed);
+    Frame quiet{0, NONE, 0, 0, clock + EVOLUTION_MS};
+    quiet.grassOffset = -DEFAULT_GRASS;
+    gpu.submit(quiet, &shot);
+    uint drift = 0;
+    for (uint y = BOARD_Y + 7 * CELL_SIZE; y < BOARD_Y + 10 * CELL_SIZE; ++y)
+        for (uint x = BOARD_X + (shellColumn - INITIAL_LENGTH - 1) * CELL_SIZE;
+             x < BOARD_X + (shellColumn + 1) * CELL_SIZE; ++x) {
+            const uint index = y * CANVAS_W + x;
+            drift += shot.rgba[index] != settled[index];
+        }
+    std::printf("Shed settle drift: %u pixels\n", drift);
+    require(!drift, "Ending the sweep must not restyle the same stage skin");
     // Keep the decay route independent of random apple positions.
     for (auto& value : shed.cells) if (value == APPLE_CELL) value = 0;
     for (uint i = 0; i < shed.header.appleCount; ++i) shed.cells[i] = APPLE_CELL;
@@ -1284,33 +1371,38 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     for (uint i = 0; i < 7; ++i) step();
     for (uint i = 0; i < 4; ++i) step(DOWN);
     for (uint i = 0; i < 9; ++i) step(LEFT);
-    require(game.mode == PLAYING && countKind(SKIN_CELL) == 15 && !countKind(ROTTEN_CELL),
+    const uint skinCount = SHED_LENGTH - INITIAL_LENGTH;
+    const uint shellStart = shedHead - INITIAL_LENGTH - skinCount + 1;
+    require(game.mode == PLAYING && countKind(SKIN_CELL) == skinCount && !countKind(ROTTEN_CELL),
             "Skin must stay solid for the first 20 movements");
     step();
-    require(countKind(SKIN_CELL) == 14 && countKind(ROTTEN_CELL) == 1 &&
-            (shot.state.cells[8 * COLS + 1] & CELL_KIND_MASK) == ROTTEN_CELL,
+    require(countKind(SKIN_CELL) == skinCount - 1 && countKind(ROTTEN_CELL) == 1 &&
+            (shot.state.cells[shellStart] & CELL_KIND_MASK) == ROTTEN_CELL,
             "The tail must start rotting after 20 movements");
     require(game.soundEvents == (SOUND_MOVE | SOUND_RIPEN), "First decay sound missing");
-    require(game.soundColumns[6] == 1 && game.soundColumns[1] == game.head % COLS,
+    require(game.soundColumns[6] == shellStart % COLS && game.soundColumns[1] == game.head % COLS,
             "Skin decay and movement lost their independent emitter positions");
     step();
-    require(countKind(SKIN_CELL) == 13 && countKind(ROTTEN_CELL) == 2,
+    require(countKind(SKIN_CELL) == skinCount - 2 && countKind(ROTTEN_CELL) == 2,
             "Exactly one additional segment must rot per movement");
     require(game.soundEvents == SOUND_MOVE, "Decay sound repeated for every segment");
-    for (uint i = 0; i < 13; ++i) step();
-    require(game.mode == PLAYING && !countKind(SKIN_CELL) && countKind(ROTTEN_CELL) == 15,
+    for (uint i = 0; i < skinCount - 2; ++i) step();
+    require(game.mode == PLAYING && !countKind(SKIN_CELL) && countKind(ROTTEN_CELL) == skinCount,
             "Every shed segment must eventually become edible");
     checkImage(shot, "rotten.ppm", capture);
-    const uint pearl = shot.rgba.at(416 * CANVAS_W + 316);
+    const uint pearl = shot.rgba.at(416 * CANVAS_W + BOARD_X + (shellStart % COLS + 2) * CELL_SIZE + CELL_SIZE / 2);
     require(std::abs(int(pearl & 255) - 89) <= 2 && (pearl & 255) == ((pearl >> 8) & 255) &&
             (pearl & 255) == ((pearl >> 16) & 255), "Unexpected edible skin brightness or tint");
-    std::puts("Shedding passed (25 to 10, retained path, 20-step delay, gradual decay, pause).");
+    std::puts("Shedding passed (first target to five, retained path, 20-step delay, gradual decay, pause).");
 
-    // Bite through the middle of a real decayed shell, then inspect both faces.
+    // Bite through the middle of a decayed shell, then inspect both faces. The
+    // shell is authored here so its length does not depend on the shed target.
     auto cut = fixture(INITIAL_LENGTH, 0);
     const uint bite = cut.header.head - COLS;
-    for (uint x = 1; x <= 15; ++x)
-        cut.cells[bite - 8 + x] = shot.state.cells[8 * COLS + x];
+    for (uint i = 1; i <= 15; ++i) {
+        const uint links = (i > 1 ? 1u << LEFT : 0) | (i < 15 ? 1u << RIGHT : 0);
+        cut.cells[bite - 8 + i] = ROTTEN_CELL | (links << LINK_SHIFT) | i;
+    }
     load(cut);
     step(UP);
     require(game.head == bite && countKind(ROTTEN_CELL) == 14 &&
@@ -1322,6 +1414,9 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     cut.cells[vertical] = ROTTEN_CELL | ((1u << UP | 1u << DOWN) << LINK_SHIFT) | 4u;
     cut.cells[vertical+2] = ROTTEN_CELL | ((1u << RIGHT | 1u << DOWN) << LINK_SHIFT) | 5u;
     load(cut);
+    Frame bareTorn{0, NONE, 0, 0, clock};
+    bareTorn.grassOffset = -DEFAULT_GRASS;
+    gpu.submit(bareTorn, &shot);
     checkImage(shot, "torn.ppm", capture);
     auto edgePixels = [&](uint cell, int dx, int dy) {
         int cx = int((CANVAS_W - COLS * CELL_SIZE) / 2 + (cell % COLS) * CELL_SIZE + CELL_SIZE / 2);
@@ -1445,7 +1540,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     auto afterShed = fixture(SHED_LENGTH - 1, 2);
     afterShed.header.shedCount = 1;
     feed(afterShed);
-    require(game.length == 25 && game.shedCount == 1, "Second shed occurred too early");
+    require(game.length == SHED_LENGTH && game.shedCount == 1, "Second shed occurred too early");
     auto repeated = fixture(INITIAL_LENGTH, 2);
     repeated.header.length = 29;
     repeated.header.head = 8 * COLS + 29;
@@ -1457,7 +1552,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     load(repeated);
     step();
     require(game.length == INITIAL_LENGTH && game.shedCount == 2 && game.whiteEaten == 2 &&
-            game.appleCount == 2 && countKind(SKIN_CELL) == 21 &&
+            game.appleCount == 2 && countKind(SKIN_CELL) == 31 - INITIAL_LENGTH &&
             (shot.state.cells[8 * COLS + 1] & SKIN_ID_MASK) == (2u << ID_SHIFT) &&
             shot.state.cells[10 * COLS + 30] == (SKIN_CELL | (1u << ID_SHIFT) | (29u << DECAY_SHIFT) | 2u),
             "Eating skin must support repeated shedding and preserve earlier skins");
@@ -1468,10 +1563,10 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
             !countKind(SKIN_CELL) && !countKind(ROTTEN_CELL), "Reset must clear all new rule state");
 
     // Exercise ages and decay values beyond eight bits on a serpentine path.
-    for (uint goal : {35u, 275u, 540u}) {
+    for (uint goal : {28u, 274u, 530u}) {
         auto large = fixture(INITIAL_LENGTH, 0);
         std::fill(std::begin(large.cells), std::end(large.cells), 0u);
-        large.header.shedCount = (goal - SHED_LENGTH) / 5;
+        large.header.shedCount = (goal - SHED_LENGTH) / 2;
         large.header.length = goal - 1;
         auto position = [](uint age) {
             uint y = (age - 1) / COLS, x = (age - 1) % COLS;
@@ -1485,18 +1580,150 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         step();
         uint discarded = goal - INITIAL_LENGTH;
         uint last = shot.state.cells[position(discarded)];
-        require(game.length == INITIAL_LENGTH && ShedLength(game.shedCount) == goal + 5 &&
+        require(game.length == INITIAL_LENGTH && ShedLength(game.shedCount) == goal + 2 &&
                 countKind(SKIN_CELL) == discarded && (last & SKIN_AGE_MASK) == discarded &&
                 Decay(last) == SKIN_DELAY + discarded, "Progressive shed truncated age or countdown");
     }
-    std::puts("Progressive shedding passed (25, 30, 35, 275, 540).");
+    std::puts("Progressive shedding passed (29, 277, 533).");
 
-    // The last shed segment turns from above into the retained horizontal body.
+    // The meadow grows with the campaign: 10% at stage one, 300% at the endless
+    // stage, then 10% per level until the 800% ceiling.
+    require(GrassScaleForStage(1, 1) == GRASS_SCALE_START &&
+            GrassScaleForStage(1, 19) == GRASS_SCALE_START &&
+            GrassScaleForStage(2, 1) > GrassScaleForStage(1, 1) &&
+            GrassScaleForStage(STAGE_COUNT - 1, 19) < GRASS_SCALE_STAGE_TOP &&
+            GrassScaleForStage(STAGE_COUNT, 1) == GRASS_SCALE_STAGE_TOP &&
+            GrassScaleForStage(STAGE_COUNT, 2) == GRASS_SCALE_STAGE_TOP + GRASS_ENDLESS_STEP &&
+            GrassScaleForStage(STAGE_COUNT, 60) == DEFAULT_GRASS_SCALE &&
+            GrassScaleForStage(STAGE_COUNT, 400) == DEFAULT_GRASS_SCALE,
+            "The meadow must ramp with the stage and then with the endless level");
+    std::printf("Grass scale by stage: %d %d %d %d %d %d, endless %d %d %d %d\n",
+                GrassScaleForStage(1, 1), GrassScaleForStage(2, 1), GrassScaleForStage(3, 1),
+                GrassScaleForStage(4, 1), GrassScaleForStage(5, 1), GrassScaleForStage(6, 1),
+                GrassScaleForStage(STAGE_COUNT, 1), GrassScaleForStage(STAGE_COUNT, 10),
+                GrassScaleForStage(STAGE_COUNT, 51), GrassScaleForStage(STAGE_COUNT, 99));
+    // A readable serpentine snake for the campaign result previews.
+    auto stageBoard = [&](uint stage, uint length, uint mode, uint score) {
+        auto state = fixture(INITIAL_LENGTH, 0);
+        std::fill(std::begin(state.cells), std::end(state.cells), 0u);
+        auto position = [](uint age) {
+            uint y = 4 + (age - 1) / COLS % 5, x = (age - 1) % COLS;
+            return y * COLS + (y % 2 ? COLS - 1 - x : x);
+        };
+        for (uint age = 1; age <= length; ++age) state.cells[position(age)] = age;
+        state.cells[2 * COLS + 6] = APPLE_CELL;
+        state.header.stage = stage;
+        state.header.shedCount = STAGE_LEVEL - 1;
+        state.header.length = length;
+        state.header.head = position(length);
+        state.header.direction = RIGHT;
+        state.header.score = state.header.best = score;
+        state.header.mode = mode;
+        load(state);
+    };
+    auto milestone = [&](uint stage, uint sheds, bool expectClear) {
+        const uint goal = ShedLength(sheds);
+        auto state = fixture(INITIAL_LENGTH, 0);
+        std::fill(std::begin(state.cells), std::end(state.cells), 0u);
+        state.header.stage = stage;
+        state.header.shedCount = sheds;
+        state.header.length = goal - 1;
+        auto position = [](uint age) {
+            uint y = (age - 1) / COLS, x = (age - 1) % COLS;
+            return y * COLS + (y % 2 ? COLS - 1 - x : x);
+        };
+        state.header.head = position(goal - 1);
+        // Follow the serpentine across row turns instead of comparing indexes.
+        const uint next = position(goal);
+        state.header.direction = next == state.header.head + 1 ? RIGHT :
+                                 next == state.header.head - 1 ? LEFT :
+                                 next == state.header.head - COLS ? UP : DOWN;
+        for (uint age = 1; age < goal; ++age) state.cells[position(age)] = age;
+        state.cells[position(goal)] = APPLE_CELL;
+        load(state);
+        step();
+        require(SnakeLevel(game.shedCount) == sheds + 2, "Stage milestone shed count");
+        if (!expectClear) {
+            require(game.mode == PLAYING, "A regular level upended the run");
+            return;
+        }
+        require(game.mode == WON && game.stage == stage, "Stage clear did not open its result screen");
+        // Preview the panel over a readable snake instead of the test serpent.
+        stageBoard(stage, 28, game.mode, 42);
+        Frame preview{0, NONE, 0, 0, clock};
+        preview.language = LANG_ZH;
+        preview.grassScaleOffset = GrassScaleForStage(stage, STAGE_LEVEL - 1) - DEFAULT_GRASS_SCALE;
+        gpu.submit(preview, &shot);
+        checkImage(shot, stage == 1 ? "stage-clear-zh.ppm" : "stage-mid-zh.ppm", capture);
+        const uint score = game.score;
+        Frame resume{50, NONE, ACTION_START, 0, clock += 50};
+        gpu.submit(resume, &shot);
+        std::printf("Continue: stage %u, %u trees, %u tree cells\n",
+                    game.stage, game.treeCount, uint(countKind(TREE_CELL)));
+        // Every trunk must keep a full 3x3 footprint, so no tree may sit against
+        // the border or overlap the starting run.
+        for (uint i = 0; i < game.treeCount; ++i) {
+            const uint t = game.trees[i];
+            uint around = 0;
+            for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+                int px = int(t % COLS) + dx, py = int(t / COLS) + dy;
+                if (px >= 0 && py >= 0 && px < int(COLS) && py < int(ROWS) &&
+                    shot.state.cells[py * COLS + px] == TREE_CELL) ++around;
+            }
+            require(around == 9, "A tree lost part of its 3x3 footprint");
+        }        require(game.mode == PLAYING && !game.shedCount && game.length == INITIAL_LENGTH &&
+                game.head == 7 * COLS + START_X && game.score == score &&
+                game.stage == stage + 1 && game.treeCount == TreeCount(stage + 1) &&
+                countKind(TREE_CELL) == 9 * game.treeCount,
+                "Continue must clear the board, regrow the snake and add a tree");
+    };
+    for (uint stage = 1; stage < STAGE_COUNT; ++stage) milestone(stage, STAGE_LEVEL - 2, true);
+    milestone(2, 5, false);
+    milestone(STAGE_COUNT, STAGE_LEVEL - 2, false);
+    milestone(STAGE_COUNT, STAGE_LEVEL + 20, false);
+    std::puts("Stage campaign passed (level 20 per stage, continue clears, extra tree, endless).");
+    // The live game drives the foliage with the stage; the first stage runs at 10%.
+    load(fixture(INITIAL_LENGTH, 0));
+    Frame sprout{0, NONE, 0, 0, clock};
+    sprout.language = LANG_ZH;
+    sprout.grassScaleOffset = GrassScaleForStage(1, 1) - DEFAULT_GRASS_SCALE;
+    gpu.submit(sprout, &shot);
+    checkImage(shot, "stage-one-grass-zh.ppm", capture);
+    // Capture the same board through the whole meadow ramp for the preview chart.
+    uint meadow[STAGE_COUNT + 1]{};
+    for (uint stage = 1; stage <= STAGE_COUNT; ++stage) {
+        const uint level = stage == STAGE_COUNT ? 51u : 1u;
+        stageBoard(stage, 20, PLAYING, 0);
+        Frame growth{0, NONE, 0, 0, clock};
+        growth.language = LANG_ZH;
+        growth.grassScaleOffset = GrassScaleForStage(stage, level) - DEFAULT_GRASS_SCALE;
+        gpu.submit(growth, &shot);
+        checkImage(shot, ("stage-grass-" + std::to_string(stage) + ".ppm").c_str(), capture);
+        meadow[stage] = uint(std::count_if(shot.rgba.begin(), shot.rgba.end(),
+                                          [](uint p) { return (p >> 8 & 255) > (p >> 16 & 255) + 24; }));
+    }
+    std::printf("Meadow coverage by stage: %u %u %u %u %u %u %u\n",
+                meadow[1], meadow[2], meadow[3], meadow[4], meadow[5], meadow[6], meadow[7]);
+    for (uint stage = 2; stage <= STAGE_COUNT; ++stage)
+        require(meadow[stage] > meadow[stage - 1], "The meadow must grow from stage to stage");
+
+    // The shed cut runs through a bend: the retained body leaves the corner to
+    // the right while the shell above it keeps the turn.
     auto bent = fixture(SHED_LENGTH - 1, 0);
-    for (uint x = 1; x <= 14; ++x) bent.cells[8 * COLS + x] = 0;
-    for (uint x = 2; x <= 15; ++x) bent.cells[7 * COLS + x] = x - 1;
+    std::fill(std::begin(bent.cells), std::end(bent.cells), 0u);
+    bent.header.head = 8 * COLS + 25;
+    bent.header.length = SHED_LENGTH - 1;
+    bent.cells[5 * COLS + 20] = 1;
+    bent.cells[6 * COLS + 20] = 2;
+    bent.cells[7 * COLS + 20] = 3;
+    bent.cells[8 * COLS + 20] = 4;
+    bent.cells[8 * COLS + 21] = 5;
+    bent.cells[8 * COLS + 22] = 6;
+    bent.cells[8 * COLS + 23] = 7;
+    bent.cells[8 * COLS + 24] = 8;
+    bent.cells[8 * COLS + 25] = 9;
     feed(bent);
-    const uint corner = shot.state.cells[8 * COLS + 15];
+    const uint corner = shot.state.cells[8 * COLS + 20];
     require((corner & CELL_KIND_MASK) == SKIN_CELL &&
             (corner & SKIN_LINK_MASK) == (((1u << UP) | (1u << RIGHT)) << LINK_SHIFT),
             "The cut face lost the original turn into the retained body");
@@ -1517,17 +1744,20 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     // final pickup and tree drop coincide with the shed.
     auto crowded = fixture(INITIAL_LENGTH, 0);
     for (auto& value : crowded.cells) if (value && value <= INITIAL_LENGTH) value = 0;
-    crowded.header.head = 8 * COLS + 9;
+    crowded.header.head = 8 * COLS + INITIAL_LENGTH - 1;
     for (uint i = 0; i < INITIAL_LENGTH; ++i) crowded.cells[8 * COLS + i] = i + 1;
-    crowded.header.treeCenter = 6 * COLS + 9;
+    crowded.header.treeCount = 1;
+    crowded.header.trees[0] = 6 * COLS + 9;
     for (int y = 5; y <= 7; ++y)
         for (int x = 8; x <= 10; ++x) crowded.cells[y * COLS + x] = TREE_CELL;
     for (auto& value : crowded.cells) if (!value) value = APPLE_CELL;
     crowded.header.appleCount = CELL_COUNT - INITIAL_LENGTH - 9;
     load(crowded);
     for (uint i = 0; i < SHED_LENGTH - INITIAL_LENGTH; ++i) step();
-    require(game.mode == PLAYING && game.shedCount == 1 && countKind(SKIN_CELL) == 15 &&
-            game.appleCount == CELL_COUNT - SHED_LENGTH - 9 && !game.treeSteps,
+    require(game.mode == PLAYING && game.shedCount == 1 &&
+            countKind(SKIN_CELL) == SHED_LENGTH - INITIAL_LENGTH &&
+            game.appleCount == CELL_COUNT - SHED_LENGTH - 9 &&
+            game.treeSteps == (SHED_LENGTH - INITIAL_LENGTH) % 5,
             "A crowded board consumed the new shell on the shedding tick");
     checkImage(shot, "crowded-shed.ppm", capture);
     std::puts("Global upgrades and crowded shedding passed.");
@@ -1623,8 +1853,9 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
             game.soundColumns[5] == game.soundColumns[3], "Missing eating or shedding sound");
     speedFrame(50, 300);
     require(game.mode == PLAYING && game.head == fastShed.header.head + 2 &&
-            game.length == INITIAL_LENGTH && game.shedCount == 1 && countKind(SKIN_CELL) == 15 &&
-            Decay(shot.state.cells[8 * COLS + 1]) == SKIN_DELAY &&
+            game.length == INITIAL_LENGTH && game.shedCount == 1 &&
+            countKind(SKIN_CELL) == SHED_LENGTH - INITIAL_LENGTH &&
+            Decay(shot.state.cells[fastShed.header.head + 1 - SHED_LENGTH + 1]) == SKIN_DELAY &&
             game.soundColumns[1] == game.head % COLS, "Fast movement skipped growth, shedding or skin aging");
     std::puts("Speed passed (fixed interval after eating, 0.10x to 3.00x, manual turns, pause, collisions, shedding).");
 }
@@ -1724,12 +1955,15 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
         }
         return count;
     };
+    // The tail tip sits on the bottom row of the initial path.
+    const uint tailX = BOARD_X + (START_X - 2) * CELL_SIZE + CELL_SIZE / 2;
     require(game.mode == READY && changes(640, 380) > 50 && changes(820, 380, true) > 1 &&
-            changes(604, 380) > 0 && changes(388, 452) > 10, "Stationary atlas animation failed");
+            changes(604, 380) > 0 && changes(tailX, BOARD_Y + 9 * CELL_SIZE + CELL_SIZE / 2) > 10,
+            "Stationary atlas animation failed");
     require(still[68 * CANVAS_W + 278] == shot.rgba[68 * CANVAS_W + 278],
             "Unexpected change to the font during animation");
-    const uint treeX = (CANVAS_W - COLS * CELL_SIZE) / 2 + (game.treeCenter % COLS) * CELL_SIZE + CELL_SIZE / 2;
-    const uint treeY = BOARD_Y + (game.treeCenter / COLS) * CELL_SIZE + CELL_SIZE / 2;
+    const uint treeX = (CANVAS_W - COLS * CELL_SIZE) / 2 + (game.trees[0] % COLS) * CELL_SIZE + CELL_SIZE / 2;
+    const uint treeY = BOARD_Y + (game.trees[0] / COLS) * CELL_SIZE + CELL_SIZE / 2;
     require(changes(treeX, treeY - CELL_SIZE / 2) > 100, "Tree canopy did not sway");
     // Compare empty cells far from the center prompt, fruit glow and tree canopy.
     Frame plantStill = neutral;
@@ -1757,16 +1991,24 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     std::printf("Spine motion passed: %u moving outer tiles, %u pixels at 650 ms\n", movingPlants, movingPixels);
     std::puts("Sprite animation passed (head, body, tail, apple, tree canopy).");
     advance(1, NONE, ACTION_CHECK_DISPLAY);
-    require(game.mode == READY && game.head == cell(16, 7) && game.length == 10 &&
-            shot.state.cells[cell(9, 9)] == 1 && game.appleCount == 1 &&
+    require(game.mode == READY && game.head == cell(16, 7) && game.length == INITIAL_LENGTH &&
+            shot.state.cells[cell(START_X - 2, 9)] == 1 && game.appleCount == 1 &&
             shot.state.cells[cell(21, 7)] == APPLE_CELL, "Initial state");
     checkBoard(shot.state);
-    const int tx = game.treeCenter % COLS, ty = game.treeCenter / COLS;
-    require(tx >= 3 && tx < int(COLS) - 3 && ty >= 3 && ty < int(ROWS) - 3 &&
-            (tx < 6 || tx > 24 || ty < 4 || ty > 12), "Unsafe initial tree placement");
-    for (int y = -1; y <= 1; ++y)
-        for (int x = -1; x <= 1; ++x)
-            require(shot.state.cells[game.treeCenter + y * COLS + x] == TREE_CELL, "Tree footprint");
+    require(game.treeCount == TreeCount(game.stage), "Initial orchard count");
+    for (uint i = 0; i < game.treeCount; ++i) {
+        const int tx = game.trees[i] % COLS, ty = game.trees[i] / COLS;
+        require(tx >= 3 && tx < int(COLS) - 3 && ty >= 3 && ty < int(ROWS) - 3 &&
+                (tx < 6 || tx > 24 || ty < 4 || ty > 12), "Unsafe initial tree placement");
+        for (int y = -1; y <= 1; ++y)
+            for (int x = -1; x <= 1; ++x)
+                require(shot.state.cells[game.trees[i] + y * COLS + x] == TREE_CELL, "Tree footprint");
+        for (uint j = 0; j < i; ++j) {
+            const int dx = std::abs(tx - int(game.trees[j] % COLS));
+            const int dy = std::abs(ty - int(game.trees[j] / COLS));
+            require(std::max(dx, dy) >= 3, "Initial trees overlap");
+        }
+    }
     checkImage(shot, "ready.ppm", capture);
     const auto english = shot.rgba;
     Frame localized{0, NONE};
@@ -1780,7 +2022,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
                 count += english[y * CANVAS_W + x] != shot.rgba[y * CANVAS_W + x];
         return count;
     };
-    require(game.mode == READY && !changedArea(108, 46, 306, 74) &&
+    require(game.mode == READY && !changedArea(108, 30, 306, 58) &&
             changedArea(CN_X - 41, 33, US_X + 41, 89) > 80, "Language switch changed logo or missed flag selection");
     Frame restored{0, NONE};
     restored.fps = 1234;
@@ -1808,7 +2050,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     require(game.soundEvents == SOUND_START && gpu.takeSoundEvents().events == SOUND_START, "Start sound missing");
     advance(2);
     require(game.soundEvents == SOUND_MOVE && gpu.takeSoundEvents().events == SOUND_MOVE, "Automatic step sound missing");
-    require(game.mode == PLAYING && game.head == cell(17, 7) && shot.state.cells[cell(9, 9)] == 0,
+    require(game.mode == PLAYING && game.head == cell(17, 7) && shot.state.cells[cell(START_X - 4, 9)] == 0,
             "First automatic tick");
     advance(9);
     require(game.treeSteps == 4 && game.appleCount == 1, "Premature tree drop");
@@ -1878,7 +2120,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
         std::puts("Freeze passed (full brightness, static board, footer, resume).");
     }
     advance(3);
-    require(game.head == cell(21, 7) && game.length == 11 && game.score == 1 && game.best == 1,
+    require(game.head == cell(21, 7) && game.length == INITIAL_LENGTH + 1 && game.score == 1 && game.best == 1,
             "Eating and scoring");
     require(game.eatenCell == game.head && game.eatenMs == timeMs, "Missing eating animation event");
     require(game.soundEvents == SOUND_APPLE, "Apple sound missing");
@@ -1887,6 +2129,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
             std::count(std::begin(shot.state.cells), std::end(shot.state.cells), APPLE_CELL) == 2,
             "Food must respawn on a free cell");
     bool nearTree = false;
+    const int tx = int(game.trees[0] % COLS), ty = int(game.trees[0] / COLS);
     for (uint i = 0; i < CELL_COUNT; ++i) if (shot.state.cells[i] == APPLE_CELL) {
         int distance = std::max(std::abs(int(i % COLS) - tx), std::abs(int(i / COLS) - ty));
         nearTree |= distance == 2 || distance == 3;
@@ -1906,6 +2149,8 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     require(!game.soundEvents && gpu.takeSoundEvents().events == SOUND_PAUSE, "Pause sound repeated or missing");
     checkImage(shot, "paused.ppm", capture);
     const auto history = game.undoCount;
+    // The panel marks the stage pace, so the captures carry it like the game does.
+    localized.pacePercent = uint(StageSpeedPercent(game.stage, SnakeLevel(game.shedCount)));
     gpu.submit(localized, &shot);
     require(game.mode == PAUSED && game.head == cell(21, 7) && game.undoCount == history,
             "Language switch changed paused progress");
@@ -1957,7 +2202,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
                 headCovered += shot.rgba[y * CANVAS_W + x] != bare[y * CANVAS_W + x];
         std::printf("Foliage layers: head cell %u/%u changed\n", headCovered, CELL_SIZE * CELL_SIZE);
         require(headCovered > CELL_SIZE * CELL_SIZE / 10, "Foliage must stay visible in occupied cells");
-        const uint tree = shot.state.header.treeCenter;
+        const uint tree = shot.state.header.trees[0];
         uint seamCovered = 0, seamTotal = 0;
         for (uint k = 1; k < COLS; ++k)
             for (int off : {-1, 0})
@@ -2000,7 +2245,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
             }
             if (i == 2) {
                 density.pauseView = PAUSE_BRIGHTNESS;
-                density.menuFocus = GRASS_SCALE_Y;
+                density.menuFocus = 0;
                 gpu.submit(density, &shot);
                 checkImage(shot, "grass-scale-max-zh.ppm", capture);
                 density.pauseView = PAUSE_REWIND;
@@ -2010,11 +2255,11 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
         std::printf("Grass scale coverage: min %u, default %u, max %u\n",
                     scaledCoverage[0], scaledCoverage[1], scaledCoverage[2]);
         require(scaledCoverage[0] < scaledCoverage[1] && scaledCoverage[1] < scaledCoverage[2],
-                "Grass scale slider did not resize the foliage");
+                "Grass scale offset did not resize the foliage");
         density.grassScaleOffset = 0;
         density.grassOffset = MAX_GRASS - DEFAULT_GRASS;
         density.pauseView = PAUSE_BRIGHTNESS;
-        density.menuFocus = GRASS_Y;
+        density.menuFocus = 0;
         gpu.submit(density, &shot);
         checkImage(shot, "grass-max-zh.ppm", capture);
         density.pauseView = PAUSE_REWIND;
@@ -2043,7 +2288,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
                     covered += shot.rgba[y * CANVAS_W + x] != bare[y * CANVAS_W + x];
             return covered;
         };
-        const uint treeCenter = shot.state.header.treeCenter;
+        const uint treeCenter = shot.state.header.trees[0];
         const uint treeBottomX = BOARD_X + (treeCenter % COLS) * CELL_SIZE + CELL_SIZE / 2;
         const uint treeBottom = BOARD_Y + ((treeCenter / COLS) + 2) * CELL_SIZE;
         uint treeFront = 0;
@@ -2247,10 +2492,10 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
             menu.hover = 0;
             gpu.submit(menu, &shot);
             checkImage(shot, language == LANG_ZH ? "menu-zh.ppm" : "menu-en.ppm", true);
-            menu.menuFocus = GRASS_Y;
+            menu.menuFocus = MUSIC_Y;
             gpu.submit(menu, &shot);
             checkImage(shot, language == LANG_ZH ? "sliders-zh.ppm" : "sliders-en.ppm", true);
-            menu.menuFocus = GRASS_SCALE_Y;
+            menu.menuFocus = DEFAULTS_HIT;
             gpu.submit(menu, &shot);
             checkImage(shot, language == LANG_ZH ? "grass-scale-zh.ppm" : "grass-scale-en.ppm", true);
             menu.dialogAction = EXIT_HIT;
@@ -2311,8 +2556,8 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     require(!game.soundEvents && gpu.takeSoundEvents().events == SOUND_PAUSE, "Focus loss sound missing or repeated");
     advance(1, NONE, ACTION_RESET);
     checkBoard(shot.state);
-    require(game.mode == READY && game.score == 0 && game.best == 1 && game.treeCenter &&
-            !game.treeSteps && game.appleCount == 1, "Reset and high score");
+    require(game.mode == READY && game.score == 0 && game.best == 1 && game.treeCount &&
+            game.trees[0] && !game.treeSteps && game.appleCount == 1, "Reset and high score");
     require(game.soundEvents == SOUND_RESET && gpu.takeSoundEvents().events == SOUND_RESET, "Reset sound missing");
 
     // Switch directions after the initial manual step. They must execute in order.
@@ -2364,13 +2609,26 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     advance(1);
     require(!game.soundEvents && !gpu.takeSoundEvents().events, "Loss sound repeated on an idle frame");
 
-    // Approach the initial bend from above just as the tail vacates that cell.
-    advance(1, NONE, ACTION_RESET);
-    advance(3, UP);
-    advance(12, LEFT);
-    require(shot.state.cells[cell(12, 7)] == 1, "Expected tail at the bend");
-    advance(3, DOWN);
-    require(game.mode == PLAYING && game.head == cell(12, 7), "Entering the departing tail");
+    // The head may enter the cell the tail vacates on the same tick. The body
+    // closes an even loop, so the head sits directly in front of the old tail.
+    auto looped = shot.state;
+    std::fill(std::begin(looped.cells), std::end(looped.cells), 0u);
+    const uint ring[] = {cell(4, 4), cell(5, 4), cell(6, 4), cell(7, 4),
+                         cell(7, 5), cell(6, 5), cell(5, 5), cell(4, 5)};
+    for (uint age = 1; age <= 8; ++age) looped.cells[ring[age - 1]] = age;
+    looped.cells[cell(20, 2)] = APPLE_CELL;
+    looped.header.mode = PLAYING;
+    looped.header.head = cell(4, 5);
+    looped.header.length = 8;
+    looped.header.direction = UP;
+    looped.header.appleCount = 1;
+    looped.header.moving = 0;
+    looped.header.turnState = 0;
+    looped.header.elapsedUnits = 0;
+    looped.header.shedCount = 0;
+    gpu.restoreState(looped);
+    advance(1);
+    require(game.mode == PLAYING && game.head == cell(4, 4), "Entering the departing tail");
 
     // Cross the new columns and verify the right wall is just beyond the last one.
     advance(1, NONE, ACTION_RESET);

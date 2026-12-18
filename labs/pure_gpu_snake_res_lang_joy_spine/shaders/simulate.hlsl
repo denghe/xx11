@@ -10,6 +10,7 @@ RWStructuredBuffer<uint> cells : register(u1);
 groupshared uint oldAge[CELL_COUNT];
 groupshared float3 radiance[CELL_COUNT];
 groupshared uint treeCenter, dropFruit, upgraded;
+groupshared uint treePicks[TREE_MAX], treeTarget;
 groupshared uint operation, newHead, newLength, discarded;
 groupshared uint foodSeed, winner, spawnNeeded, skinId, skinSoundCell;
 static const uint HOLD = 0, RESET = 1, MOVE = 2, GROW = 3, SHED = 4;
@@ -24,13 +25,16 @@ void EmitSound(uint events, uint cell) {
 }
 
 // The initial path bends twice. Each cell can derive its own position along
-// the path without a CPU upload or a list of segment coordinates.
+// the path without a CPU upload or a list of segment coordinates. The bottom
+// run shrinks or grows with the starting length, so the head age always equals
+// INITIAL_LENGTH.
 uint InitialAge(uint cell) {
     uint x = cell % COLS, y = cell / COLS;
-    uint bend = START_X - 4;
-    if (y == 9 && x >= bend - 3 && x <= bend) return x + 4 - bend;
-    if (y == 8 && x == bend) return 5;
-    if (y == 7 && x >= bend && x <= START_X) return x + 6 - bend;
+    uint bend = START_X - 2;
+    uint run = INITIAL_LENGTH - 4;
+    if (y == 9 && x + run >= bend && x <= bend) return x + run - bend;
+    if (y == 8 && x == bend) return run + 1;
+    if (y == 7 && x >= bend && x <= START_X) return x + run + 2 - bend;
     return 0;
 }
 
@@ -54,12 +58,16 @@ void Decide(RWStructuredBuffer<Game> game) {
     }
     uint mode = init ? READY : game[0].mode;
     if (frame.actions & (UsesSpaceKey(mode) ? ACTION_START : ACTION_ESCAPE)) space = true;
-    bool retry = (mode == WON || mode == LOST) && space && !blur;
+    // A stage clear resumes the same run; a loss retries the same stage and a
+    // reset or a fresh launch restarts the campaign.
+    bool advance = mode == WON && space && !blur;
+    bool retry = (mode == LOST || mode == ENDING) && space && !blur;
     if (init || reset || retry) {
         if (init) {
             game[0].best = 0;
             game[0].seed = frame.seed;
         }
+        if (init || reset) game[0].stage = 1;
         game[0].mode = retry && !reset ? PLAYING : READY;
         game[0].head = 7 * COLS + START_X;
         game[0].direction = RIGHT;
@@ -68,6 +76,8 @@ void Decide(RWStructuredBuffer<Game> game) {
         game[0].moving = 0;
         game[0].popupCursor = 0;
         game[0].treeSteps = 0;
+        game[0].treeTurn = 0;
+        game[0].treeCount = TreeCount(game[0].stage);
         foodSeed = game[0].seed * 1664525u + 1013904223u;
         game[0].seed = foodSeed;
         winner = 0xffffffffu;
@@ -81,6 +91,33 @@ void Decide(RWStructuredBuffer<Game> game) {
         game[0].whiteEaten = 0;
         game[0].shedCount = 0;
         EmitSound(retry && !reset ? SOUND_START : reset ? SOUND_RESET : 0, game[0].head);
+        operation = RESET;
+        return;
+    }
+    if (advance) {
+        // Clear the board, regrow from the original length and add one tree.
+        // The score, the best score and the seed carry over.
+        game[0].stage = min(game[0].stage + 1, STAGE_COUNT);
+        game[0].mode = PLAYING;
+        game[0].head = 7 * COLS + START_X;
+        game[0].direction = RIGHT;
+        game[0].length = INITIAL_LENGTH;
+        game[0].appleCount = 1;
+        game[0].moving = 0;
+        game[0].turnState = 0;
+        game[0].elapsedUnits = 0;
+        game[0].shedCount = 0;
+        game[0].whiteEaten = 0;
+        game[0].popupCursor = 0;
+        game[0].treeSteps = 0;
+        game[0].treeTurn = 0;
+        game[0].treeCount = TreeCount(game[0].stage);
+        game[0].eatenCell = CELL_COUNT;
+        game[0].eatenMs = 0;
+        foodSeed = game[0].seed * 1664525u + 1013904223u;
+        game[0].seed = foodSeed;
+        winner = 0xffffffffu;
+        EmitSound(SOUND_START, game[0].head);
         operation = RESET;
         return;
     }
@@ -165,7 +202,7 @@ void Decide(RWStructuredBuffer<Game> game) {
     if (!immediate && !frame.deltaMs) return;
     bool firstRepeat = game[0].safety && game[0].moving == 2;
     uint elapsed = immediate ? period : game[0].elapsedUnits +
-        MovementUnits(frame.deltaMs, frame.speedOffset, firstRepeat);
+        MovementUnits(frame.deltaMs, frame.speedOffset, firstRepeat, frame.pacePercent);
     bool tick = elapsed >= period;
     game[0].moving = game[0].safety && (immediate || (firstRepeat && !tick)) ? 2 : 1;
     game[0].elapsedUnits = tick ? elapsed - period : elapsed;
@@ -222,6 +259,13 @@ void Decide(RWStructuredBuffer<Game> game) {
     game[0].head = newHead;
     game[0].direction = direction;
     game[0].length = newLength;
+    if (operation == SHED) {
+        // Every fixed stage clears at level 20; the endless stage never clears.
+        if (StageCleared(game[0].stage, SnakeLevel(game[0].shedCount))) {
+            game[0].mode = WON;
+            EmitSound(SOUND_BONUS, newHead);
+        }
+    }
     if (eat) {
         game[0].eatenCell = newHead;
         game[0].eatenMs = frame.timeMs;
@@ -247,10 +291,12 @@ void Decide(RWStructuredBuffer<Game> game) {
             }
         }
     }
-    treeCenter = game[0].treeCenter;
+    // Fruit drops rotate through the orchard so every tree gets a turn.
+    treeCenter = game[0].treeCount ? game[0].trees[min(game[0].treeTurn, TREE_MAX - 1)] : 0;
     if (treeCenter && ++game[0].treeSteps == TREE_PERIOD) {
         game[0].treeSteps = 0;
         dropFruit = 1;
+        if (game[0].treeCount) game[0].treeTurn = (game[0].treeTurn + 1) % game[0].treeCount;
     }
     if (spawnNeeded || dropFruit) {
         foodSeed = game[0].seed * 1664525u + 1013904223u;
@@ -263,6 +309,18 @@ void Decide(RWStructuredBuffer<Game> game) {
 // the winning cell index, enough for the D3D12 limit of 1024 threads per group.
 uint FoodKey(uint cell) {
     uint hash = foodSeed ^ cell;
+    hash ^= hash >> 16;
+    hash *= 0x7feb352du;
+    hash ^= hash >> 15;
+    hash *= 0x846ca68bu;
+    hash ^= hash >> 16;
+    return (hash << 10) | cell;
+}
+
+// Salted variant for the per-round orchard draw. The salt goes into the hash
+// input only, so the low ten bits still carry the cell index.
+uint SaltedKey(uint cell, uint salt) {
+    uint hash = foodSeed ^ cell ^ salt;
     hash ^= hash >> 16;
     hash *= 0x7feb352du;
     hash ^= hash >> 15;
@@ -294,19 +352,32 @@ uint ShellLinks(uint cell, uint age) {
 void UpdateCell(uint cell) {
     bool freshSkin = false;
     if (operation == RESET) {
-        // Keep both fruit rings on the board and clear of the starting
-        // snake and its straight approach to the first apple.
+        // Keep the orchard clear of the starting snake and its straight
+        // approach to the first apple. Trees also keep their distance from
+        // one another so every trunk stays a separate 3x3 footprint.
         uint x = cell % COLS, y = cell / COLS;
         bool fits = x >= FRUIT_RADIUS && x < COLS - FRUIT_RADIUS &&
                     y >= FRUIT_RADIUS && y < ROWS - FRUIT_RADIUS;
         bool clear = x + FRUIT_RADIUS < START_X - 7 || x > START_X + 5 + FRUIT_RADIUS ||
                      y + FRUIT_RADIUS < 7 || y > 9 + FRUIT_RADIUS;
-        if (fits && clear) InterlockedMin(winner, FoodKey(cell));
-        GroupMemoryBarrierWithGroupSync();
-        uint center = winner & 1023u;
-        if (cell == 0) game[0].treeCenter = center;
-        cells[cell] = TreeDistance(cell, center) <= TREE_RADIUS ? TREE_CELL :
-                      cell == 7 * COLS + START_X + 5 ? APPLE_CELL : InitialAge(cell);
+        uint count = min(game[0].treeCount, TREE_MAX);
+        for (uint i = 0; i < count; ++i) {
+            bool apart = true;
+            for (uint j = 0; j < i; ++j)
+                apart = apart && TreeDistance(cell, treePicks[j]) > 2 * TREE_RADIUS;
+            if (fits && clear && apart)
+                InterlockedMin(winner, SaltedKey(cell, i * 0x9e3779b9u));
+            GroupMemoryBarrierWithGroupSync();
+            treePicks[i] = winner & 1023u;
+            if (cell == 0) game[0].trees[i] = treePicks[i];
+            GroupMemoryBarrierWithGroupSync();
+            winner = 0xffffffffu;
+        }
+        uint value = InitialAge(cell);
+        for (uint i = 0; i < count; ++i)
+            if (TreeDistance(cell, treePicks[i]) <= TREE_RADIUS) value = TREE_CELL;
+        if (cell == 7 * COLS + START_X + 5) value = APPLE_CELL;
+        cells[cell] = value;
     } else if (operation == MOVE || operation == GROW || operation == SHED) {
         // On a normal tick each age counts down, erasing the tail. Keeping
         // every age unchanged for one tick adds a segment without shifting.
@@ -370,12 +441,12 @@ void UpdateCell(uint cell) {
 
 // Store one compact description per emitter. Local offsets occupy the low
 // byte in each tile list, followed by field ID, orientation and age or tier.
-uint Emitter(uint cell, uint value, uint level) {
+uint Emitter(uint cell, uint value, bool halo) {
     uint kind = value & CELL_KIND_MASK;
     if (!value) return 0;
     if (kind == APPLE_CELL)
         return ((FIELD_APPLE + AppleFrame()) << 8) | ((value & 7) << 18);
-    if (kind != ROTTEN_CELL && (kind != 0 || level < 9 || frame.auraOffset == -100)) return 0;
+    if (kind != ROTTEN_CELL && (kind != 0 || !halo)) return 0;
     if (cell == game[0].head) {
         uint slot = HeadFrame(game[0].mode, game[0].eatenCell, game[0].eatenMs, game[0].lostMs);
         return (slot << 8) | (game[0].direction << 16) | (value << 18);
@@ -409,10 +480,11 @@ void BinFields(uint cell) {
     oldAge[cell] = cells[cell];
     GroupMemoryBarrierWithGroupSync();
     uint level = SnakeLevel(game[0].shedCount);
-    bool illuminate = level >= 10 && frame.auraOffset > -100;
+    uint stage = game[0].stage;
+    bool halo = EndlessStage(stage) && frame.auraOffset > -100;
     uint value = oldAge[cell];
-    uint emitter = Emitter(cell, value, level);
-    if (illuminate && value && value <= CELL_COUNT) {
+    uint emitter = Emitter(cell, value, halo);
+    if (halo && value && value <= CELL_COUNT) {
         float3 tint = Prism(PrismPhase(value));
         radiance[cell] = tint * tint;
     }
@@ -420,9 +492,9 @@ void BinFields(uint cell) {
     oldAge[cell] = emitter;
     GroupMemoryBarrierWithGroupSync();
     int food = int(ceil(2.0 * (100 + frame.glowOffset) / 100));
-    int live = level >= 9 && frame.auraOffset > -100 ? int(ceil(PrismRadius(level, game[0].length) / CELL_SIZE)) : 0;
+    int live = halo ? int(ceil(HaloWidth(stage, level))) : 0;
     int reach = min(int(FIELD_REACH), max(food, live));
-    if (illuminate) reach = max(reach, 2);
+    if (halo) reach = max(reach, 2);
     float3 light = 0;
     float weight = 0;
     int2 xy = int2(cell % COLS, cell / COLS);
@@ -435,7 +507,7 @@ void BinFields(uint cell) {
             if (!item) continue;
             bool snake = ((item >> 8) & 255) < FIELD_APPLE;
             // Gather broad reflected light separately from the narrow contour halo.
-            if (illuminate && snake) {
+            if (halo && snake) {
                 float w = saturate(1 - (x * x + y * y) / 8.0);
                 weight += w * w;
                 light += radiance[source] * (w * w);

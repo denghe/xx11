@@ -35,16 +35,39 @@ inline uint ShellHash(uint x, uint y, uint seed) {
     return h & 255u;
 }
 static const uint MOVE_PERIOD_MS = 150, MAX_FRAME_MS = 50;
-static const uint INITIAL_LENGTH = 10, SHED_LENGTH = 25, SKIN_DELAY = 20;
+static const uint INITIAL_LENGTH = 5, SHED_LENGTH = 10, SKIN_DELAY = 20;
 static const uint HISTORY_LIMIT = 1000;
-inline uint ShedLength(uint sheds) { return SHED_LENGTH + 5 * sheds; }
+// Each shed starts the next goal two segments higher: 10, 12, 14, ...
+inline uint ShedLength(uint sheds) { return SHED_LENGTH + 2 * sheds; }
 // Skin stores 10 bits of age, 4 links, 10 countdown bits and a 5-bit shell ID.
 static const uint CELL_KIND_MASK = 0xe0000000u, APPLE_CELL = 0x20000000u;
 static const uint SKIN_CELL = 0x40000000u, ROTTEN_CELL = 0x60000000u;
 static const uint TREE_CELL = 0x80000000u;
 static const uint WHITE = 0, GREEN = 1, BLUE = 2, PURPLE = 3, ORANGE = 4, RED = 5;
 static const uint EVOLUTION_MS = 800;
+// Level counts sheds inside the current stage. Every fixed stage clears at
+// level 20; the seventh stage is endless and never clears.
 inline uint SnakeLevel(uint sheds) { return sheds + 1; }
+static const uint STAGE_LEVEL = 20, FIXED_STAGES = 6, STAGE_COUNT = FIXED_STAGES + 1;
+inline bool EndlessStage(uint stage) { return stage >= STAGE_COUNT; }
+// Stage N wears skin N. The endless stage keeps the full spectrum skin, so
+// level ups show up as a wider, brighter and faster halo instead.
+inline uint PaintLevel(uint stage) { return EndlessStage(stage) ? 10 : (stage ? stage : 1); }
+inline bool StageCleared(uint stage, uint level) { return !EndlessStage(stage) && level >= STAGE_LEVEL; }
+// Clearing a stage adds one apple tree to the next one.
+static const uint TREE_MAX = 7;
+inline uint TreeCount(uint stage) {
+    return stage < 1 ? 1 : stage > TREE_MAX ? TREE_MAX : stage;
+}
+// The endless halo: width in cells and brightness gain both grow with the level.
+inline float HaloWidth(uint stage, uint level) {
+    if (!EndlessStage(stage)) return 0;
+    float wide = 1.0f + 0.25f * float(level > 0 ? level - 1 : 0);
+    return wide > 5.5f ? 5.5f : wide;
+}
+inline uint HaloGain(uint stage, uint level) {
+    return EndlessStage(stage) ? 9 + (level > 0 ? level : 1) : 0;
+}
 static const uint GREEN_APPLE = APPLE_CELL | GREEN;
 static const uint POPUP_COUNT = 24, POPUP_MS = 720;
 struct ScorePopup {
@@ -62,22 +85,57 @@ static const int SLIDER_X = 450, SLIDER_HALF = 144, DEFAULT_MUSIC_VOLUME = 20;
 static const int MENU_TOP = 279, MENU_STEP = 66;
 static const int SLIDER_STEP = 54, SCENE_Y = 409, SPEED_Y = SCENE_Y + SLIDER_STEP;
 static const int VOLUME_Y = SPEED_Y + SLIDER_STEP, MUSIC_Y = VOLUME_Y + SLIDER_STEP;
-static const int GRASS_Y = MUSIC_Y + SLIDER_STEP, DEFAULT_GRASS = 1000, MAX_GRASS = 100000;
-static const int GRASS_SCALE_Y = GRASS_Y + SLIDER_STEP;
-static const int GRASS_SCALE_MIN = 10, GRASS_SCALE_MAX = 3000, DEFAULT_GRASS_SCALE = 800;
+// The meadow is a fixed landscape feature now: the count never changes and only
+// the stage and level decide how large the plants grow. The frame still carries
+// offsets relative to these origins so the rendering tests can vary both.
+static const int DEFAULT_GRASS = 20000, MAX_GRASS = 100000;
+static const int DEFAULT_GRASS_SCALE = 800, GRASS_SCALE_MIN = 10, GRASS_SCALE_MAX = 3000;
+// The six fixed stages ramp the plants from 10% to 300%, about (3 - 0.1) / 6 per
+// stage, and the endless stage adds 10% for every level up to the 800% ceiling.
+static const int GRASS_SCALE_START = 10, GRASS_SCALE_STAGE_TOP = 300, GRASS_ENDLESS_STEP = 10;
+inline int GrassScaleForStage(uint stage, uint level) {
+    if (EndlessStage(stage)) {
+        int grown = GRASS_SCALE_STAGE_TOP + GRASS_ENDLESS_STEP * int(level > 0 ? level - 1 : 0);
+        return grown < DEFAULT_GRASS_SCALE ? grown : DEFAULT_GRASS_SCALE;
+    }
+    uint step = stage > 0 ? stage - 1 : 0;
+    if (step > FIXED_STAGES) step = FIXED_STAGES;
+    return GRASS_SCALE_START +
+           (GRASS_SCALE_STAGE_TOP - GRASS_SCALE_START) * int(step) / int(FIXED_STAGES);
+}
 static const int EFFECT_MAX = 200;
 // A tenth of baseline speed is one step, including fractional slider settings.
 static const uint FLOW_PERIOD = 10000 * 1000;
-inline uint PrismSteps(uint level) { return level > 10 ? level : 10; }
-inline uint AdvanceFlow(uint phase, uint ms, int offset, uint level) {
-    return (phase + ms * uint(100 + offset) * PrismSteps(level)) % FLOW_PERIOD;
+// The endless stage also speeds the spectrum up, up to six times the base rate.
+inline uint FlowSteps(uint stage, uint level) {
+    uint steps = EndlessStage(stage) ? 10 + (level > 0 ? level - 1 : 0) : 10;
+    return steps > 60 ? 60 : steps;
+}
+inline uint AdvanceFlow(uint phase, uint ms, int offset, uint steps) {
+    return (phase + ms * uint(100 + offset) * steps) % FLOW_PERIOD;
 }
 static const int VOLUME_MIN = 0, VOLUME_MAX = 100, SPEED_MIN = 10, SPEED_MAX = 300;
+// Pace follows the meadow's shape: the six fixed stages step from half speed to
+// full speed, then the endless stage adds one point per level up to the ceiling.
+// The slider stays the player's own baseline and the stage pace multiplies it,
+// so the 300% ceiling is also the fastest the fixed-tick accumulator allows.
+static const int SPEED_START = 50, SPEED_STAGE_TOP = 100, SPEED_ENDLESS_STEP = 1;
+inline int StageSpeedPercent(uint stage, uint level) {
+    if (EndlessStage(stage)) {
+        int grown = SPEED_STAGE_TOP + SPEED_ENDLESS_STEP * int(level > 0 ? level - 1 : 0);
+        return grown < SPEED_MAX ? grown : SPEED_MAX;
+    }
+    uint step = stage > 0 ? stage - 1 : 0;
+    if (step > FIXED_STAGES) step = FIXED_STAGES;
+    return SPEED_START + (SPEED_STAGE_TOP - SPEED_START) * int(step) / int(FIXED_STAGES);
+}
 static const uint MOVE_PERIOD_UNITS = MOVE_PERIOD_MS * 100;
 // Manual movement and rewind both allow at least one normal interval for release.
-inline uint MovementUnits(uint deltaMs, int speedOffset, bool firstRepeat) {
+// A zero pace keeps the slider's own percent, which is what tests and the rewind
+// repeat ask for; the game passes the stage and level pace in percent.
+inline uint MovementUnits(uint deltaMs, int speedOffset, bool firstRepeat, uint pace) {
     if (firstRepeat && speedOffset > 0) speedOffset = 0;
-    int percent = 100 + speedOffset;
+    int percent = (100 + speedOffset) * int(pace ? pace : 100u) / 100;
     percent = percent < SPEED_MIN ? SPEED_MIN : percent > SPEED_MAX ? SPEED_MAX : percent;
     return (deltaMs < MAX_FRAME_MS ? deltaMs : MAX_FRAME_MS) * uint(percent);
 }
@@ -125,9 +183,10 @@ static const int BRIGHTNESS_MIN = 10, BRIGHTNESS_MAX = 1000;
 // HDR calibration for the adjustable scene and fixed snake rim.
 static const int BASE_SCENE_PERCENT = 219, BASE_RIM_PERCENT = 20;
 static const uint READY = 0, PLAYING = 1, PAUSED = 2, LOST = 3, WON = 4, FROZEN = 5, FROZEN_MENU = 6;
+static const uint ENDING = 7;
 inline bool MenuOpen(uint mode) { return mode == PAUSED || mode == FROZEN_MENU; }
 inline bool ClockFrozen(uint mode) { return mode == FROZEN || mode == FROZEN_MENU; }
-inline bool UsesSpaceKey(uint mode) { return mode == READY || mode == LOST || mode == WON; }
+inline bool UsesSpaceKey(uint mode) { return mode == READY || mode == LOST || mode == WON || mode == ENDING; }
 static const uint TURN_CAPACITY = 14, TURN_COUNT_MASK = 15;
 static const uint RIGHT = 0, DOWN = 1, LEFT = 2, UP = 3, NONE = 4;
 static const uint ACTION_INIT = 1, ACTION_RESET = 2, ACTION_SPACE = 4, ACTION_BLUR = 8;
@@ -260,6 +319,7 @@ struct Frame {
     int grassOffset; // Plant count relative to DEFAULT_GRASS.
     int grassScaleOffset; // Percentage points relative to the default plant size.
     uint menuFocus; // Action hit ID or slider track Y, zero outside pad navigation.
+    uint pacePercent; // Stage and level pace; zero keeps the slider pace.
 };
 
 // The first structured view covers just this header.
@@ -279,8 +339,11 @@ struct Game {
     uint eatenMs;
     uint lostMs;
     uint whiteEaten;
-    uint shedCount;
-    uint treeCenter;
+    uint shedCount; // Sheds inside the current stage, so level restarts on continue.
+    uint stage; // 1 through STAGE_COUNT; the last one is endless.
+    uint treeCount;
+    uint treeTurn; // Round robin pick for the next fruit drop.
+    uint trees[TREE_MAX];
     uint treeSteps;
     // Safety stores the blocked key. Automatic play packs a 4-bit count
     // followed by 2-bit directions in arrival order, oldest first.
@@ -307,9 +370,9 @@ struct SoundEvents {
 
 static_assert(MAX_FRAME_MS * SPEED_MAX <= MOVE_PERIOD_MS * 100);
 static_assert(CELL_COUNT - 9 - INITIAL_LENGTH <= SKIN_AGE_MASK);
-static_assert(sizeof(Frame) == 31 * sizeof(uint));
-static_assert(sizeof(Game) == (22 + 3 * POPUP_COUNT + SOUND_COLUMNS) * sizeof(uint));
-static_assert(sizeof(GameState) == (22 + 3 * POPUP_COUNT + SOUND_COLUMNS + CELL_COUNT) * sizeof(uint));
+static_assert(sizeof(Frame) == 32 * sizeof(uint));
+static_assert(sizeof(Game) == (31 + 3 * POPUP_COUNT + SOUND_COLUMNS) * sizeof(uint));
+static_assert(sizeof(GameState) == (31 + 3 * POPUP_COUNT + SOUND_COLUMNS + CELL_COUNT) * sizeof(uint));
 } // namespace snake
 #else
 ConstantBuffer<Frame> frame : register(b0);
@@ -336,16 +399,6 @@ uint HeadFrame(uint mode, uint eatenCell, uint eatenMs, uint lostMs) {
     uint elapsed = frame.timeMs - eatenMs;
     if (eatenCell < CELL_COUNT && elapsed < 400) return 16 + elapsed / 50;
     return mode == READY ? Loop(8, 8) : 8 + Loop(8, 12);
-}
-float PrismRadius(uint level, uint count) {
-    float width = 0.18 * PrismSteps(level);
-    if (level >= 11) {
-        // Triple the exterior area of a capsule before overlaps and clipping.
-        float k = 12 + (count - 1) * CELL_SIZE / 3.14159265;
-        float target = 3 * width * (2 * k + width);
-        width = target / (sqrt(k * k + target) + k);
-    }
-    return width;
 }
 #endif
 

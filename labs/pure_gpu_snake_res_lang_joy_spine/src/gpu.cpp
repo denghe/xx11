@@ -850,7 +850,9 @@ GameState appleLightScene() {
     g.mode = PLAYING;
     g.direction = RIGHT;
     g.eatenCell = CELL_COUNT;
-    g.treeCenter = 7 * COLS + 21;
+    g.stage = 1;
+    g.treeCount = 1;
+    g.trees[0] = 7 * COLS + 21;
     for (uint y = 6; y <= 8; ++y)
         for (uint x = 20; x <= 22; ++x) scene.cells[y * COLS + x] = TREE_CELL;
     for (uint x = 7; x <= 19; ++x) {
@@ -873,7 +875,10 @@ GameState lightingScene() {
     g.direction = UP;
     g.shedCount = 49;
     g.eatenCell = CELL_COUNT;
-    g.treeCenter = 6 * COLS + 18;
+    // The endless stage keeps the prism skin and the halo at level 50.
+    g.stage = STAGE_COUNT;
+    g.treeCount = 1;
+    g.trees[0] = 6 * COLS + 18;
     for (uint y = 5; y <= 7; ++y)
         for (uint x = 17; x <= 19; ++x) scene.cells[y * COLS + x] = TREE_CELL;
     for (uint x = 8; x <= 20; ++x) scene.cells[8 * COLS + x] = ++g.length;
@@ -909,6 +914,7 @@ void Gpu::benchmark(bool glow) {
             auto& g = scene.header;
             g.mode = PLAYING;
             g.shedCount = 49;
+            g.stage = STAGE_COUNT;
             g.direction = RIGHT;
             g.eatenCell = CELL_COUNT;
             for (uint row = 0; row < 5; ++row)

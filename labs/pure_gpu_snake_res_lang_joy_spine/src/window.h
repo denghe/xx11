@@ -12,7 +12,7 @@
 
 namespace snake {
 
-enum class SliderScale { Centered, Logarithmic, Music, Grass };
+enum class SliderScale { Centered, Logarithmic, Music };
 struct Slider {
     // Frame offsets are relative to the shader origin, independent of the user defaults.
     int x, y, half, minimum, maximum, origin, defaultValue;
@@ -21,7 +21,7 @@ struct Slider {
     const wchar_t* key;
     SliderScale scale;
 };
-inline constexpr std::array<Slider, 6> sliders{{
+inline constexpr std::array<Slider, 4> sliders{{
     {SLIDER_X, SCENE_Y, SLIDER_HALF, BRIGHTNESS_MIN, BRIGHTNESS_MAX, 100, 100, &Frame::brightnessOffset,
      L"Display", L"ScenePercent", SliderScale::Logarithmic},
     {SLIDER_X, VOLUME_Y, SLIDER_HALF, VOLUME_MIN, EFFECTS_VOLUME_MAX, 100, 100, &Frame::volumeOffset,
@@ -30,10 +30,6 @@ inline constexpr std::array<Slider, 6> sliders{{
      L"Game", L"SpeedPercent", SliderScale::Centered},
     {SLIDER_X, MUSIC_Y, SLIDER_HALF, VOLUME_MIN, VOLUME_MAX, DEFAULT_MUSIC_VOLUME, DEFAULT_MUSIC_VOLUME, &Frame::musicOffset,
      L"Audio", L"MusicPercent", SliderScale::Music},
-    {SLIDER_X, GRASS_Y, SLIDER_HALF, 0, MAX_GRASS, DEFAULT_GRASS, DEFAULT_GRASS, &Frame::grassOffset,
-     L"Display", L"GrassCount", SliderScale::Grass},
-    {SLIDER_X, GRASS_SCALE_Y, SLIDER_HALF, GRASS_SCALE_MIN, GRASS_SCALE_MAX, DEFAULT_GRASS_SCALE, DEFAULT_GRASS_SCALE,
-     &Frame::grassScaleOffset, L"Display", L"GrassScalePercent", SliderScale::Centered},
 }};
 
 struct FrameRate {
@@ -52,12 +48,12 @@ struct FrameRate {
     }
 };
 
-inline void advanceClock(Frame& frame, uint elapsed, uint mode, uint level) {
+inline void advanceClock(Frame& frame, uint elapsed, uint mode, uint flowSteps) {
     // Keep input repeat timing independent of the frozen animation clock.
     frame.deltaMs = std::min(elapsed, MAX_FRAME_MS);
     if (ClockFrozen(mode) || (mode == PLAYING && (frame.actions & ACTION_START))) return;
     frame.timeMs += elapsed;
-    frame.flowPhase = AdvanceFlow(frame.flowPhase, frame.deltaMs, frame.flowOffset, level);
+    frame.flowPhase = AdvanceFlow(frame.flowPhase, frame.deltaMs, frame.flowOffset, flowSteps);
 }
 
 inline bool rewindGame(Progress& progress, Gpu& gpu) {
@@ -92,11 +88,11 @@ struct TurnBuffer {
 // Traverse the visible columns in reading order. Slider Y values are unique
 // and outside the hit-ID range used by the clickable actions.
 inline constexpr uint menuItems[] = {
-    RESET_HIT, 5, SCENE_Y, SPEED_Y, VOLUME_Y, MUSIC_Y, GRASS_Y, GRASS_SCALE_Y,
+    RESET_HIT, 5, SCENE_Y, SPEED_Y, VOLUME_Y, MUSIC_Y,
     11, 7, 12, 13, EXIT_HIT, DEFAULTS_HIT
 };
 
-inline constexpr size_t rightColumn = 8;
+inline constexpr size_t rightColumn = 6;
 inline constexpr size_t rightRows = std::size(menuItems) - rightColumn;
 
 // Window state and callbacks exercised directly by the display smoke tests.

@@ -97,36 +97,15 @@ static void smokeSliders(HWND window) {
             throw std::runtime_error("Cannot restore the slider default");
     }
 
-    mouse(WM_LBUTTONDOWN, -SLIDER_HALF, GRASS_Y);
-    int previousCount = 0;
-    for (int dx = -SLIDER_HALF; dx <= SLIDER_HALF; ++dx) {
-        mouse(WM_MOUSEMOVE, dx, GRASS_Y);
-        int count = DEFAULT_GRASS + input.grassOffset;
-        if (pauseView() != PAUSE_BRIGHTNESS || count < previousCount || count > MAX_GRASS ||
-            (std::abs(dx) >= 25 && std::abs(thumbPosition(sliders[4], input.grassOffset) - dx) > 1))
-            throw std::runtime_error("Grass slider preview or thumb mapping failed");
-        previousCount = count;
+    // The meadow rows are gone from the panel, so a click in the space they used
+    // to occupy must grab nothing and the plants keep their fixed size and count.
+    for (int y : {int(SCENE_Y + 4 * SLIDER_STEP), int(SCENE_Y + 5 * SLIDER_STEP)}) {
+        mouse(WM_LBUTTONDOWN, 0, y);
+        mouse(WM_MOUSEMOVE, SLIDER_HALF, y);
+        mouse(WM_LBUTTONUP, SLIDER_HALF, y);
+        if (draggedOffset || pauseView() != PAUSE_NORMAL || input.grassOffset || input.grassScaleOffset)
+            throw std::runtime_error("Removed meadow rows still respond to the mouse");
     }
-    mouse(WM_LBUTTONUP, SLIDER_HALF, GRASS_Y);
-    if (previousCount != MAX_GRASS || playSaved(4) != MAX_GRASS || pauseView() != PAUSE_NORMAL)
-        throw std::runtime_error("Grass slider did not save the maximum on release");
-    mouse(WM_LBUTTONDOWN, 0, GRASS_Y);
-    mouse(WM_LBUTTONUP, 0, GRASS_Y);
-
-    mouse(WM_LBUTTONDOWN, 0, GRASS_SCALE_Y);
-    mouse(WM_MOUSEMOVE, SLIDER_HALF / 2, GRASS_SCALE_Y);
-    if (pauseView() != PAUSE_BRIGHTNESS || input.grassScaleOffset <= 0 ||
-        playSaved(5) != DEFAULT_GRASS_SCALE || input.grassOffset)
-        throw std::runtime_error("Grass scale slider preview or isolation failed");
-    mouse(WM_LBUTTONUP, SLIDER_HALF / 2, GRASS_SCALE_Y);
-    const int scaledGrass = input.grassScaleOffset;
-    if (pauseView() != PAUSE_NORMAL || scaledGrass <= 0 || playSaved(5) != DEFAULT_GRASS_SCALE + scaledGrass ||
-        input.grassOffset || playSaved(4) != DEFAULT_GRASS)
-        throw std::runtime_error("Grass scale slider did not save on release");
-    mouse(WM_LBUTTONDOWN, 0, GRASS_SCALE_Y);
-    mouse(WM_LBUTTONUP, 0, GRASS_SCALE_Y);
-    if (input.grassScaleOffset || playSaved(5) != DEFAULT_GRASS_SCALE)
-        throw std::runtime_error("Grass scale slider did not restore its default");
 
     mouse(WM_LBUTTONDOWN, -SLIDER_HALF, MUSIC_Y);
     mouse(WM_MOUSEMOVE, -SLIDER_HALF, VOLUME_Y);
@@ -591,16 +570,12 @@ void smokeDisplay(HWND window, Gpu& gpu) {
             throw std::runtime_error("Tab lost the action row");
         if (row + 1 < rightRows) keyMenu(VK_DOWN);
     }
-    if (keyMenu(VK_DOWN).menuFocus != GRASS_Y || keyMenu(VK_RIGHT).grassOffset != 1 ||
-        navigate(LEFT).grassOffset != 0 || keyMenu(VK_TAB).menuFocus != DEFAULTS_HIT ||
-        keyMenu(VK_TAB).menuFocus != MUSIC_Y || keyMenu(VK_DOWN).menuFocus != GRASS_Y ||
-        keyMenu(VK_DOWN).menuFocus != GRASS_SCALE_Y || keyMenu(VK_RIGHT).grassScaleOffset != 1 ||
-        navigate(LEFT).grassScaleOffset != 0 || keyMenu(VK_TAB).menuFocus != DEFAULTS_HIT ||
-        keyMenu(VK_TAB).menuFocus != MUSIC_Y || keyMenu(VK_DOWN).menuFocus != GRASS_Y ||
-        keyMenu(VK_DOWN).menuFocus != GRASS_SCALE_Y || keyMenu(VK_DOWN).menuFocus != 11 ||
-        keyMenu(VK_TAB).menuFocus != RESET_HIT || keyMenu(VK_UP).menuFocus != DEFAULTS_HIT ||
-        keyMenu(VK_DOWN).menuFocus != RESET_HIT)
-        throw std::runtime_error("Grass sliders navigation failed");
+    // The last left row is now the music slider, and the right column ends with
+    // the two panel buttons.
+    if (keyMenu(VK_TAB).menuFocus != DEFAULTS_HIT || keyMenu(VK_UP).menuFocus != EXIT_HIT ||
+        keyMenu(VK_DOWN).menuFocus != DEFAULTS_HIT || keyMenu(VK_TAB).menuFocus != MUSIC_Y ||
+        keyMenu(VK_TAB).menuFocus != DEFAULTS_HIT || keyMenu(VK_DOWN).menuFocus != RESET_HIT)
+        throw std::runtime_error("Slider navigation failed");
     windowProc(window, WM_KEYDOWN, VK_TAB, 1LL << 30);
     if (gameFrame(window, {}).menuFocus != RESET_HIT)
         throw std::runtime_error("Tab repeat changed columns");
@@ -816,6 +791,8 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     WritePrivateProfileStringW(L"Display", L"SnakeGlowPercent", L"-1", temp);
 
     WritePrivateProfileStringW(L"Display", L"AppleGlowBrightnessPercent", L"201", temp);
+    // The meadow rows no longer exist, so stale keys must be ignored rather than
+    // revived as hidden controls.
     WritePrivateProfileStringW(L"Display", L"GrassCount", L"100001", temp);
     WritePrivateProfileStringW(L"Display", L"GrassScalePercent", L"3001", temp);
     Frame invalid{};
@@ -863,7 +840,7 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     smokeFooter(window);
     std::puts("Language selection passed (system, flags, settings, window and fullscreen).");
     std::puts("Footer controls passed (keyboard, clicks, hover, release, fullscreen).");
-    std::puts("Six sliders passed (window, fullscreen, bounds, mouse capture, legacy settings, independent music/effects, grass size, save and reload).");
+    std::puts("Four sliders passed (window, fullscreen, bounds, mouse capture, legacy settings, retired rows, independent music/effects, save and reload).");
     choose(13);
     if (gpu.hdrStatus() != initialHdr) throw std::runtime_error("Restoring SDR failed");
     choose(11);
