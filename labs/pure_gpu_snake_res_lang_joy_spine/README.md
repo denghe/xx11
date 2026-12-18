@@ -4,12 +4,20 @@
 
 Each run scatters four grass species and two flower species on the grid. Foliage
 is composited onto the lit tiles of every cell, including occupied cells, and
-draws below snakes, apples and trees so those occupants are never covered. Each
-plant picks a cell independently, so several plants can share a tile, and blades
-may cross cell borders to cover the seams. Setup bounds span 6% to 11% of a
-cell along the longer axis. The Grass scale slider multiplies each plant around
-its root from 10% to 300%. Placement, playback speed and phase stay fixed as the
-count or scale changes.
+each plant is depth-sorted against snakes, apples and trees by screen Y. A
+plant's Y is its rig root bone; an occupant's Y is its bottom pivot: the bottom
+of a snake cell's contiguous vertical run in the same column, the cell bottom
+for horizontal snake pieces, apples and skin, and the 3x3 block bottom for the
+tree. A root below a pivot draws in front of that occupant, and a root above it
+stays behind. Roots inside snake cells stay behind the whole snake, so grass
+under a vertical body never crosses its upper segments, while grass in empty
+cells below each horizontal section of a bent snake still covers that section's
+lower edge.
+Each plant picks a cell independently, so several plants can share a tile, and
+blades may cross cell borders to cover the seams. Setup bounds span 6% to 11% of
+a cell along the longer axis. The Grass scale slider multiplies each plant
+around its root from 10% to 3000%. Placement, playback speed and phase stay fixed
+as the count or scale changes.
 The application registers the Spine allocator before opening embedded atlases.
 The shared [binary reader](../gpu_spine38/binary.cmake) preserves the original
 Spine 3.8 keys and Bezier control points from the six idle clips. Setup bounds
@@ -19,16 +27,23 @@ Each compute thread evaluates one plant with the shared
 [Spine evaluator](../gpu_spine38/spine.hlsl). The vertex shader skins all
 meshes in draw order. Each instanced draw repeats a group of 32 plants.
 One optional draw handles the remainder. At zero plants the renderer clears
-the layer and skips both animation and drawing. A transparent layer at twice the grid resolution
-feeds the board shader in SDR and HDR. The visual clock runs independently
-of snake movement. Plants never enter the game state or save file.
+the layer and skips both animation and drawing. The foliage pass renders two
+targets at twice the grid resolution: a premultiplied color layer (t9) and an
+R16_UNORM layer holding a packed key of the front-most plant root Y and a flag
+for roots inside snake cells per pixel (t10), combined with max blending. The
+board shader uses both in SDR and HDR. The visual clock
+runs independently of snake movement. Plants never enter the game state or save
+file.
 
 Smoke tests fix the scatter seed, compare the default 1,000 plants against
 Spine C++ at three times and check motion on empty tiles. They also verify
 coverage across batch boundaries up to 100,000, confirm foliage stays visible in
-occupied cells without covering snakes, apples or trees, fills the seams at
-maximum density, rescales through the grass scale slider, and clears the layer again. Interactive play
-keeps the transforms on the GPU.
+occupied cells, check that grass rooted above an occupant's pivot stays behind
+it while grass rooted below draws over its lower edge, verify occlusion at the
+default 800% scale, confirm a vertical snake keeps upper segments clean while a
+U-shaped snake receives front grass on both horizontal rows, fills the seams at
+maximum density, rescales through the grass scale slider, and clears
+the layer again. Interactive play keeps the transforms on the GPU.
 
 ## Gamepad controls
 
@@ -131,6 +146,7 @@ from the embedded `snake.ico`, which also supplies the EXE's file icon.
 | Generated glyph atlas | 2560 x 2658 | t7 | DirectWrite glyphs and lookup rows |
 | Generated distance atlas | 1920 x 1920 | t8 | Signed sprite distances |
 | Live foliage | 2376 x 1224 | t9 | Premultiplied RGBA8 |
+| Foliage root depth | 2376 x 1224 | t10 | R16_UNORM packed root Y and snake-cell root flag |
 | [snake.ico](resources/snake.ico) | Multi-size | Win32 | Window and taskbar icon |
 
 Replace files in `resources/` and rebuild to update the embedded art.
@@ -179,7 +195,7 @@ Python nor Pillow is required to build or play.
 | --- | --- |
 | Space | Start, freeze or resume play, retry, or confirm the selected menu item |
 | Esc | Open the pause menu from play or a frozen frame, or resume from the menu |
-| Arrows or WASD | Steer while moving automatically. With safety on, hold to move and release to stop. |
+| Arrows or WASD | Steer while moving automatically. With safety on, hold to move and release to stop. Direction keys also dismiss a Space-frozen frame without adding a footer hint. |
 | Safety mode | Toggle safety. A new profile starts with safety off. |
 | Backspace, E or Q | Tap to rewind one move. Hold to repeat after at least 150 ms, then rewind at the selected speed. The same timing applies to the footer button and gamepad. |
 | Restart game menu item | Reset to the ready screen and keep the session best |
@@ -192,7 +208,7 @@ Python nor Pillow is required to build or play.
 | Effects volume slider | Adjust sound effects from 0% to 200%. Changes apply while dragging and are saved on release. |
 | Music volume slider | Adjust background music from 0% to 100%; the first 80% of the track covers 0% to 20% for fine adjustment. The default is 20%. |
 | Grass count slider | Set the total number of grasses and flowers from 0 to 100,000. The default is 1,000. |
-| Grass scale slider | Scale every plant from 10% to 300% around its root. The default is 100%. Grass always stays below snakes, apples and trees. |
+| Grass scale slider | Scale every plant from 10% to 3000% around its root. The default is 800%. Grass and occupants sort by Y, using the plant root and the occupant bottom pivot; vertical snake runs sort as a column and roots inside snake cells stay behind the snake. |
 | Speed slider | Adjust movement from 0.10x to 3.00x. Changes apply while dragging and are saved on release. |
 | Select, P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
 | Exit game | Open a confirmation dialog with Cancel selected. |
@@ -200,7 +216,8 @@ Python nor Pillow is required to build or play.
 | Loss of focus | Pause an active game |
 
 Press Space during play to freeze the board at full brightness, including
-Spine plants and sprite animations. Press Space again to continue. The
+Spine plants and sprite animations. Press Space again or any direction key to
+continue; the footer does not add a direction-key hint. The
 Space hint between Menu and Screenshot also accepts clicks. Esc opens the pause panel
 from either view. Saved frozen games reopen with the pause panel visible.
 
@@ -316,9 +333,13 @@ contour halo. The halo retains its level-dependent width and brightness.
 The left half of Grass count covers 0 to 1,000 plants. The right half uses
 a quadratic scale up to 100,000 for finer control near the default. Tap
 Left or Right to change the count by one. Zero hides all grass and flowers.
-Grass scale uses a centered **10% to 300%** range with a 100% default and
-multiplies every plant around its root in the vertex shader. Grass remains
-below the snake, apples and trees at every scale.
+Grass scale uses a centered **10% to 3000%** range with an 800% baseline and
+multiplies every plant around its root in the vertex shader. Grass and
+occupants are depth-sorted per pixel: the foliage layer stores each pixel's
+front-most root Y and a flag for roots inside snake cells, and the board shader
+compares them with the cell's bottom pivot (or the bottom of a contiguous
+vertical snake run). Roots larger than the pivot draw in front, except roots
+inside snake cells stay behind the snake; smaller roots stay behind.
 
 The game saves `Display/ScenePercent`, `Display/GrassCount` and
 `Display/GrassScalePercent` in
@@ -621,8 +642,8 @@ windowProc -> play -> Frame (31 x 32 bits) -> root constants at b0
                                          Header and grid in GPU memory
                                              | transition UAV -> pixel SRV
                        Dispatch          -> Animate evaluates live Spine poses
-                       DrawIndexedInstanced -> GrassVS and GrassPS fill the foliage layer
-                       DrawInstanced(3)  -> DrawGame reads t0 through t9
+                       DrawIndexedInstanced -> GrassVS and GrassPS fill foliage color and root depth
+                       DrawInstanced(3)  -> DrawGame reads t0 through t10
                                              |
                                       back buffer -> Present -> fence
 ```
@@ -645,9 +666,9 @@ windowProc -> play -> Frame (31 x 32 bits) -> root constants at b0
    The grid views also cover 561 temporary lists of 82 words after the
    prefix. Only the prefix participates in readback, undo and autosave.
    `Gpu::createPipelines` declares one descriptor table with a two-descriptor
-   UAV range and a ten-descriptor SRV range. Bind the heap, set the root
+   UAV range and an eleven-descriptor SRV range. Bind the heap, set the root
    signature, then bind the table for each stage. The compute shader uses
-   `u0` and `u1`. The pixel shader reads `t0` through `t9`. The compute and
+   `u0` and `u1`. The pixel shader reads `t0` through `t10`. The compute and
    graphics stages each need their own root bindings.
 3. **Simulation.** [shaders/simulate.hlsl](shaders/simulate.hlsl) launches
    one group of 561 threads. Each thread owns the cell whose index is

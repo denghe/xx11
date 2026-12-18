@@ -83,6 +83,7 @@ private:
     ComPtr<ID3D12PipelineState> grassCompute, grassPipeline;
     ComPtr<ID3D12DescriptorHeap> grassRtv;
     ComPtr<ID3D12Resource> grassVertices, grassInstances, grassBones, grassKeys, grassWeights;
+    ComPtr<ID3D12Resource> grassDepth;
     ComPtr<ID3D12Resource> grassIndices, grassPoses;
     std::vector<uint> grassPrefix;
     void createGrass(bool validate);

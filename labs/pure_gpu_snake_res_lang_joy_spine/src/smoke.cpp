@@ -646,12 +646,12 @@ static void checkProgress(Gpu& gpu, bool capture) {
         require(rewindGame(progress, gpu) && progress.state().header.mode == FROZEN,
                 "Rewind did not enter unobstructed pause");
         const auto undone = progress.state();
-        Frame released{50, RIGHT, 0, 0, 1000};
+        Frame released{50, NONE, 0, 0, 1000};
         for (unsigned i = 0; i < 4; ++i) gpu.submit(released, &restored);
         require(restored.state.header.mode == FROZEN && restored.state.header.head == undone.header.head &&
                 restored.state.header.undoCount == undone.header.undoCount &&
                 !std::memcmp(restored.state.cells, undone.cells, sizeof(undone.cells)),
-                "Rewind release advanced the board");
+                "Rewind hold advanced the board");
         gpu.submit({0, NONE, ACTION_START}, &restored);
         require(restored.state.header.mode == PLAYING, "Space did not resume after rewind");
     }
@@ -1235,7 +1235,9 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     GameState shed = shot.state;
     for (uint ms = 40; ms <= EVOLUTION_MS; ms += 40) {
         if (!capture && ms % 200) continue;
-        gpu.submit({0, NONE, 0, 0, clock + ms}, &shot);
+        Frame sweep{0, NONE, 0, 0, clock + ms};
+        sweep.grassOffset = -DEFAULT_GRASS;
+        gpu.submit(sweep, &shot);
         checkImage(shot, ("sweep-" + std::to_string(ms) + ".ppm").c_str(), capture);
         if (ms == 400 || ms == EVOLUTION_MS) {
             auto hasGreenScales = [&](uint x) {
@@ -1648,6 +1650,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     for (int percent : {BRIGHTNESS_MIN, 100, BRIGHTNESS_MAX}) {
         Frame adjusted{0, NONE};
         adjusted.brightnessOffset = percent - 100;
+        adjusted.grassOffset = -DEFAULT_GRASS;
         gpu.submit(adjusted, &shot);
         const uint green = (shot.rgba.at(402 * CANVAS_W + 622) >> 8) & 255;
         const uint rim = shot.rgba.at(366 * CANVAS_W + 636);
@@ -1659,6 +1662,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     // contrast. The old absolute 219%/20% gains washed the scene out and
     // turned the snake rim dark.
     Frame neutral{0, NONE};
+    neutral.grassOffset = -DEFAULT_GRASS;
     gpu.submit(neutral, &shot);
     const uint neutralBoard = shot.rgba.at(402 * CANVAS_W + 622);
     const uint neutralRim = shot.rgba.at(366 * CANVAS_W + 636);
@@ -1675,6 +1679,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     for (int radius : {GLOW_MIN, GLOW_MAX}) {
         Frame glow{0, NONE};
         glow.glowOffset = radius - 100;
+        glow.grassOffset = -DEFAULT_GRASS;
         gpu.submit(glow, &shot);
         const uint changed = shot.rgba.at(380 * CANVAS_W + 866) & 255;
         require((radius == 0 ? changed < halo : changed > halo) &&
@@ -1688,6 +1693,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     gpu.submit(neutral, &shot);
     const auto still = shot.rgba;
     Frame animated{0, NONE};
+    animated.grassOffset = -DEFAULT_GRASS;
     animated.timeMs = 650; // Head frame 5, body phase 7, apple frame 7.
     gpu.submit(animated, &shot);
     auto changes = [&](uint cx, uint cy, bool whiteOnly = false) {
@@ -1709,6 +1715,12 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     const uint treeY = BOARD_Y + (game.treeCenter / COLS) * CELL_SIZE + CELL_SIZE / 2;
     require(changes(treeX, treeY - CELL_SIZE / 2) > 100, "Tree canopy did not sway");
     // Compare empty cells far from the center prompt, fruit glow and tree canopy.
+    Frame plantStill = neutral;
+    plantStill.grassOffset = 0;
+    gpu.submit(plantStill, &shot);
+    const auto plantStillPixels = shot.rgba;
+    plantStill.timeMs = 650;
+    gpu.submit(plantStill, &shot);
     uint movingPlants = 0, movingPixels = 0;
     for (uint y = 0; y < ROWS; ++y) {
         for (uint x = 0; x < COLS; ++x) {
@@ -1716,7 +1728,10 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
             if (shot.state.cells[cell(x, y)] != 0) continue;
             const uint cx = BOARD_X + x * CELL_SIZE + CELL_SIZE / 2;
             const uint cy = BOARD_Y + y * CELL_SIZE + CELL_SIZE / 2;
-            const uint moved = changes(cx, cy);
+            uint moved = 0;
+            for (uint py = cy - CELL_SIZE / 2; py < cy + CELL_SIZE / 2; ++py)
+                for (uint px = cx - CELL_SIZE / 2; px < cx + CELL_SIZE / 2; ++px)
+                    moved += shot.rgba[py * CANVAS_W + px] != plantStillPixels[py * CANVAS_W + px];
             movingPixels += moved;
             if (moved > 1) ++movingPlants;
         }
@@ -1798,13 +1813,13 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
                 "Freeze changed the board or failed to update the footer");
         checkImage(shot, "frozen-zh.ppm", capture);
         const auto frozen = shot.rgba;
+        const GameState frozenState = shot.state;
         preview.actions = 0;
-        preview.direction = UP;
+        preview.direction = NONE;
         advanceClock(preview, 5000, game.mode, 1);
         gpu.submit(preview, &shot);
         require(shot.rgba == frozen && game.mode == FROZEN && game.elapsedUnits == before.elapsedUnits &&
                 game.undoCount == before.undoCount && game.head == before.head, "Frozen scene advanced");
-        preview.direction = NONE;
         const auto frozenTime = preview.timeMs;
         for (uint action : {ACTION_ESCAPE, 0u, ACTION_ESCAPE}) {
             preview.actions = action;
@@ -1818,6 +1833,26 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
             }
         }
         require(game.mode == FROZEN && shot.rgba == frozen, "Esc menu did not restore the frozen frame");
+        // Direction keys dismiss the frozen frame without changing the footer hint.
+        preview.actions = 0;
+        preview.direction = NONE;
+        const Frame restingFrame = preview;
+        preview.direction = UP;
+        advanceClock(preview, 16, game.mode, 1);
+        gpu.submit(preview, &shot);
+        require(game.mode == PLAYING && (game.soundEvents & SOUND_RESUME) && game.turnState,
+                "Direction key did not resume from the frozen frame");
+        preview.direction = NONE;
+        for (int i = 0; i < 4 && game.head == before.head; ++i) {
+            advanceClock(preview, 50, game.mode, 1);
+            gpu.submit(preview, &shot);
+        }
+        require(game.mode == PLAYING && game.direction == UP && game.head == before.head - COLS,
+                "Queued direction turn was lost after resuming the frozen frame");
+        gpu.restoreState(frozenState);
+        preview = restingFrame;
+        gpu.submit(preview, &shot);
+        require(shot.rgba == frozen && game.mode == FROZEN, "Restoring the frozen frame failed");
         preview.actions = ACTION_START;
         advanceClock(preview, 16, game.mode, 1);
         gpu.submit(preview, &shot);
@@ -1901,14 +1936,7 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
                 headCovered += shot.rgba[y * CANVAS_W + x] != bare[y * CANVAS_W + x];
         std::printf("Foliage layers: head cell %u/%u changed\n", headCovered, CELL_SIZE * CELL_SIZE);
         require(headCovered > CELL_SIZE * CELL_SIZE / 10, "Foliage must stay visible in occupied cells");
-        entityUnchanged(head, 6, "Foliage overlapped the snake head");
         const uint tree = shot.state.header.treeCenter;
-        entityUnchanged(tree, 6, "Foliage overlapped the tree");
-        for (uint i = 0; i < CELL_COUNT; ++i)
-            if ((shot.state.cells[i] & CELL_KIND_MASK) == APPLE_CELL) {
-                entityUnchanged(i, 4, "Foliage overlapped an apple");
-                break;
-            }
         uint seamCovered = 0, seamTotal = 0;
         for (uint k = 1; k < COLS; ++k)
             for (int off : {-1, 0})
@@ -1928,8 +1956,8 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
                     boardCovered, boardTotal, headCovered, CELL_SIZE * CELL_SIZE, seamCovered, seamTotal);
         require(uint64_t(seamCovered) * boardTotal * 5 > uint64_t(boardCovered) * seamTotal * 4,
                 "Foliage must cover the seams between cells");
-        // The size slider scales every plant; larger foliage covers more ground
-        // while still leaving all cell occupants untouched.
+        // The size slider scales every plant; larger foliage covers more ground,
+        // while the small scales still leave cell occupants untouched.
         density.grassOffset = 0;
         uint scaledCoverage[3]{};
         const int scaleOffsets[] = {GRASS_SCALE_MIN - DEFAULT_GRASS_SCALE, 0, GRASS_SCALE_MAX - DEFAULT_GRASS_SCALE};
@@ -1939,13 +1967,16 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
             uint changed = 0;
             for (size_t p = 0; p < bare.size(); ++p) changed += shot.rgba[p] != bare[p];
             scaledCoverage[i] = changed;
-            entityUnchanged(head, 6, "Grass scale overlapped the snake head");
-            entityUnchanged(tree, 6, "Grass scale overlapped the tree");
-            for (uint c = 0; c < CELL_COUNT; ++c)
-                if ((shot.state.cells[c] & CELL_KIND_MASK) == APPLE_CELL) {
-                    entityUnchanged(c, 4, "Grass scale overlapped an apple");
-                    break;
-                }
+            // The minimum scale keeps occupants untouched even at maximum density.
+            if (i == 0) {
+                entityUnchanged(head, 6, "Grass scale overlapped the snake head");
+                entityUnchanged(tree, 6, "Grass scale overlapped the tree");
+                for (uint c = 0; c < CELL_COUNT; ++c)
+                    if ((shot.state.cells[c] & CELL_KIND_MASK) == APPLE_CELL) {
+                        entityUnchanged(c, 4, "Grass scale overlapped an apple");
+                        break;
+                    }
+            }
             if (i == 2) {
                 density.pauseView = PAUSE_BRIGHTNESS;
                 density.menuFocus = GRASS_SCALE_Y;
@@ -1969,7 +2000,128 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
         density.menuFocus = 0;
         gpu.submit(density, &shot);
         checkImage(shot, "grass-max-board-zh.ppm", capture);
+        // At maximum density and the default 800% size, roots below an occupant's
+        // bottom pivot draw over its lower edge while higher grass stays behind.
+        const int ysortScale = 0;
+        density.grassScaleOffset = ysortScale;
+        gpu.submit(density, &shot);
+        checkImage(shot, "ysort-board-zh.ppm", capture);
+        uint apple = CELL_COUNT;
+        for (uint c = 0; c < CELL_COUNT; ++c)
+            if ((shot.state.cells[c] & CELL_KIND_MASK) == APPLE_CELL) { apple = c; break; }
+        require(apple < CELL_COUNT, "Missing apple for foliage sorting");
+        const uint body = head - 1;
+        require(body != head && shot.state.cells[body] && !(shot.state.cells[body] & CELL_KIND_MASK),
+                "Missing straight body segment for foliage sorting");
+        auto frontCovered = [&](uint cell, uint lift, uint halfWidth) {
+            const uint cx = BOARD_X + (cell % COLS) * CELL_SIZE + CELL_SIZE / 2;
+            const uint bottom = BOARD_Y + ((cell / COLS) + 1) * CELL_SIZE;
+            uint covered = 0;
+            for (uint y = bottom - lift; y < bottom; ++y)
+                for (uint x = cx - halfWidth; x < cx + halfWidth; ++x)
+                    covered += shot.rgba[y * CANVAS_W + x] != bare[y * CANVAS_W + x];
+            return covered;
+        };
+        const uint treeCenter = shot.state.header.treeCenter;
+        const uint treeBottomX = BOARD_X + (treeCenter % COLS) * CELL_SIZE + CELL_SIZE / 2;
+        const uint treeBottom = BOARD_Y + ((treeCenter / COLS) + 2) * CELL_SIZE;
+        uint treeFront = 0;
+        for (uint y = treeBottom - 12; y < treeBottom; ++y)
+            for (uint x = treeBottomX - 12; x < treeBottomX + 12; ++x)
+                treeFront += shot.rgba[y * CANVAS_W + x] != bare[y * CANVAS_W + x];
+        const uint headFront = frontCovered(head, 12, 8);
+        const uint bodyFront = frontCovered(body, 12, 8);
+        const uint appleFront = frontCovered(apple, 12, 6);
+        std::printf("Foliage y-sort front pixels: head %u, body %u, apple %u, tree %u\n",
+                    headFront, bodyFront, appleFront, treeFront);
+        require(headFront && bodyFront && appleFront && treeFront,
+                "Grass rooted below an occupant must draw in front of it");
+        // A vertical snake sorts as one object: only roots below its lowest
+        // cell may draw over it. Roots in cells between segments stay behind.
+        const GameState saved = shot.state;
+        GameState vertical{};
+        auto& vg = vertical.header;
+        vg.mode = PLAYING;
+        vg.head = 13 * COLS + 20;
+        vg.direction = DOWN;
+        vg.length = 10;
+        vg.seed = 1234;
+        vg.eatenCell = CELL_COUNT;
+        for (uint age = 1; age <= vg.length; ++age)
+            vertical.cells[vg.head - (vg.length - age) * COLS] = age;
+        Frame verticalFrame = localized;
+        verticalFrame.grassOffset = -DEFAULT_GRASS;
+        verticalFrame.grassScaleOffset = 0;
+        gpu.restoreState(vertical);
+        gpu.submit(verticalFrame, &shot);
+        const auto verticalBare = shot.rgba;
+        verticalFrame.grassOffset = MAX_GRASS - DEFAULT_GRASS;
+        verticalFrame.grassScaleOffset = 0;
+        gpu.restoreState(vertical);
+        gpu.submit(verticalFrame, &shot);
+        checkImage(shot, "ysort-vertical-zh.ppm", capture);
+        for (uint checkRow : {6u, 12u}) {
+            const uint cx = BOARD_X + 20 * CELL_SIZE + CELL_SIZE / 2;
+            const uint bottom = BOARD_Y + (checkRow + 1) * CELL_SIZE;
+            for (uint y = bottom - 12; y < bottom; ++y)
+                for (uint x = cx - 6; x < cx + 6; ++x)
+                    require(shot.rgba[y * CANVAS_W + x] == verticalBare[y * CANVAS_W + x],
+                            "Foliage from lower snake cells crossed the snake body");
+        }
+        const uint verticalCx = BOARD_X + 20 * CELL_SIZE + CELL_SIZE / 2;
+        const uint verticalBottom = BOARD_Y + 14 * CELL_SIZE;
+        uint verticalFront = 0;
+        for (uint y = verticalBottom - 12; y < verticalBottom; ++y)
+            for (uint x = verticalCx - 6; x < verticalCx + 6; ++x)
+                verticalFront += shot.rgba[y * CANVAS_W + x] != verticalBare[y * CANVAS_W + x];
+        std::printf("Foliage vertical sort: bottom front %u\n", verticalFront);
+        // A U-shaped snake sorts each horizontal section by its own cells, so
+        // grass in the empty interior draws over the lower edge of the top row
+        // as well as below the bottom row. Roots inside snake cells stay behind.
+        GameState u{};
+        auto& ug = u.header;
+        ug.mode = PLAYING;
+        ug.head = 4 * COLS + 10;
+        ug.direction = LEFT;
+        ug.length = 44;
+        ug.seed = 1234;
+        ug.eatenCell = CELL_COUNT;
+        uint uAge = 1;
+        for (uint x = 5; x <= 27; ++x) u.cells[8 * COLS + x] = uAge++;
+        for (int y = 7; y >= 4; --y) u.cells[uint(y) * COLS + 27] = uAge++;
+        for (int x = 26; x >= 10; --x) u.cells[4 * COLS + uint(x)] = uAge++;
+        require(uAge == 45 && u.cells[ug.head] == 44, "Invalid U-snake fixture");
+        Frame uFrame = localized;
+        uFrame.grassOffset = -DEFAULT_GRASS;
+        uFrame.grassScaleOffset = 0;
+        gpu.restoreState(u);
+        gpu.submit(uFrame, &shot);
+        const auto uBare = shot.rgba;
+        uFrame.grassOffset = MAX_GRASS - DEFAULT_GRASS;
+        gpu.restoreState(u);
+        gpu.submit(uFrame, &shot);
+        checkImage(shot, "ysort-u-zh.ppm", capture);
+        auto frontVs = [&](uint cell, uint lift, uint halfWidth, const std::vector<uint>& ref) {
+            const uint cx = BOARD_X + (cell % COLS) * CELL_SIZE + CELL_SIZE / 2;
+            const uint bottom = BOARD_Y + ((cell / COLS) + 1) * CELL_SIZE;
+            uint covered = 0;
+            for (uint y = bottom - lift; y < bottom; ++y)
+                for (uint x = cx - halfWidth; x < cx + halfWidth; ++x) {
+                    const uint index = y * CANVAS_W + x;
+                    const uint base = ref[index];
+                    const bool body = ((base >> 16) & 255) > 70 || ((base >> 8) & 255) > 70 || (base & 255) > 70;
+                    covered += body && shot.rgba[index] != base;
+                }
+            return covered;
+        };
+        const uint uTopFront = frontVs(4 * COLS + 15, 12, 8, uBare);
+        const uint uBottomFront = frontVs(8 * COLS + 15, 12, 8, uBare);
+        std::printf("Foliage U-sort front pixels: top %u, bottom %u\n", uTopFront, uBottomFront);
+        require(uTopFront && uBottomFront, "Interior grass must draw over both U-snake rows");
+        gpu.restoreState(saved);
+        gpu.submit(localized, &shot);
         density.grassOffset = -DEFAULT_GRASS;
+        density.grassScaleOffset = 0;
         gpu.submit(density, &shot);
         require(shot.rgba == bare && game.mode == PAUSED && game.undoCount == history,
                 "Clearing grass left stale pixels or changed pause state");

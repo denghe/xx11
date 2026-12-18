@@ -817,7 +817,7 @@ void smokeDisplay(HWND window, Gpu& gpu) {
 
     WritePrivateProfileStringW(L"Display", L"AppleGlowBrightnessPercent", L"201", temp);
     WritePrivateProfileStringW(L"Display", L"GrassCount", L"100001", temp);
-    WritePrivateProfileStringW(L"Display", L"GrassScalePercent", L"301", temp);
+    WritePrivateProfileStringW(L"Display", L"GrassScalePercent", L"3001", temp);
     Frame invalid{};
     loadPlaySettings(invalid);
     if (invalid.volumeOffset || invalid.speedOffset || invalid.musicOffset || invalid.flowOffset != 100 || invalid.auraOffset ||

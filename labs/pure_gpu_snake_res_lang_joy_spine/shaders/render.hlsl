@@ -10,6 +10,7 @@ Texture2D<float4> canvasArt : register(t4);
 Texture2D<float4> controls : register(t5);
 Texture2D<float> fields : register(t8);
 Texture2D<float4> grassLayer : register(t9);
+Texture2D<float> grassDepth : register(t10);
 SamplerState glyphSampler : register(s0);
 
 // Three vertices with clip-space positions (-1,1), (3,1), (-1,-3).
@@ -105,12 +106,13 @@ uint2 Tile(uint row, uint index, float2 local) {
     return uint2(index, row) * 64 + texel;
 }
 
-float3 Apple(float2 p, float3 bg, bool onBoard, inout bool isFood, uint level = RED) {
-    if (any(abs(p) >= cellSize * 0.5)) return bg;
+// Premultiplied color and coverage, composited over a background with Over().
+float4 ApplePaint(float2 p, bool onBoard, inout bool isFood, uint level = RED) {
+    if (any(abs(p) >= cellSize * 0.5)) return 0;
     uint fruit = onBoard ? AppleFrame() : Loop(12, 12);
     uint2 pos = Tile(7 + fruit / 12, fruit % 12, p);
     float4 art = sprites.Load(int3(pos, 0));
-    if (!art.a) return bg;
+    if (!art.a) return 0;
     isFood = onBoard;
     // Keep the original stem, leaf and glint on all six varieties.
     if (level != RED && art.r > art.g && art.b > art.g * 0.75) {
@@ -120,7 +122,15 @@ float3 Apple(float2 p, float3 bg, bool onBoard, inout bool isFood, uint level = 
     float specular = materials.Load(int3(pos, 0)).b;
     float fruitGain = frame.hdr == HDR_ON ? 1.6 : 1.0;
     float3 color = onBoard ? Palette(art.rgb, lerp(880, peakNits, specular), fruitGain) : Ui(art.rgb, 480);
-    return lerp(bg, color, art.a);
+    return float4(color * art.a, art.a);
+}
+
+float3 Over(float3 base, float4 paint) {
+    return base * (1 - paint.a) + paint.rgb;
+}
+
+float3 Apple(float2 p, float3 bg, bool onBoard, inout bool isFood, uint level = RED) {
+    return Over(bg, ApplePaint(p, onBoard, isFood, level));
 }
 
 bool Connected(int2 xy, uint age) {
@@ -243,7 +253,7 @@ float PathPosition(uint cell, uint age, float2 local) {
     return position;
 }
 
-float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, float3 bg, inout bool isRim, float3 foodLight) {
+float4 SegmentPaint(StructuredBuffer<Game> game, uint cell, uint age, float2 local, inout bool isRim, float3 foodLight) {
     uint count = game[0].length;
     float2 upright = local;
     bool head = cell == game[0].head;
@@ -262,7 +272,7 @@ float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, f
     }
     uint2 pos = Tile(row, index, local);
     float4 art = sprites.Load(int3(pos, 0));
-    if (!art.a) return bg;
+    if (!art.a) return 0;
     float4 mask = materials.Load(int3(pos, 0));
     float t = float(age) / count;
     uint level = SnakeLevel(game[0].shedCount);
@@ -308,7 +318,7 @@ float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, f
     if (mask.r > 0) {
         isRim = true;
         float white = head ? 850 : lerp(580, 690, t);
-        return lerp(bg, PaletteAtWhite(color, white * snakeRimScale * mask.r), art.a);
+        return float4(PaletteAtWhite(color, white * snakeRimScale * mask.r) * art.a, art.a);
     }
     float white = head ? 430 : lerp(300, 410, t);
     white = lerp(white, 960, flash);
@@ -318,7 +328,7 @@ float3 Segment(StructuredBuffer<Game> game, uint cell, uint age, float2 local, f
         float3 headroom = frame.hdr == HDR_ON ? 0.36 : 0.56 * saturate(1 - 0.60 * body);
         body += foodLight * headroom * (1 - flash);
     }
-    return lerp(bg, body, art.a);
+    return float4(body * art.a, art.a);
 }
 
 // Anchor the mottling to board pixels so it crosses joints without crawling.
@@ -348,16 +358,16 @@ float ResultScale() {
     return frame.hdr == HDR_ON ? 0.32 : 0.72;
 }
 
-float3 Skin(uint cell, uint value, float2 local, float3 bg, float skinScale, float3 light) {
+float4 SkinPaint(uint cell, uint value, float2 local, float skinScale, float3 light) {
     float2 upright = local;
     uint original = (value & SKIN_LINK_MASK) >> LINK_SHIFT;
     uint broken = original & ~CurrentLinks(cell, value);
     uint row = BodyRow(original, countbits(original) == 1, local);
     float depth = broken ? TornEdge(upright, broken) : cellSize;
-    if (depth < 0) return bg;
+    if (depth < 0) return 0;
     uint2 pos = Tile(row, 0, local);
     float4 art = sprites.Load(int3(pos, 0));
-    if (!art.a) return bg;
+    if (!art.a) return 0;
     float shade = dot(art.rgb, float3(0.25, 0.55, 0.20));
     if ((value & CELL_KIND_MASK) == ROTTEN_CELL) {
         // Use scene exposure just as the pause overlay does.
@@ -370,7 +380,7 @@ float3 Skin(uint cell, uint value, float2 local, float3 bg, float skinScale, flo
         // Keep the grain visible and reserve the brightest pearl highlights.
         float reflectance = pearl * (1 - pearl) * 4;
         white += light * reflectance * (frame.hdr == HDR_ON ? 0.43 : 0.32);
-        return white * skinScale;
+        return float4(white * skinScale, 1);
     }
 
     const float3 sulfur = float3(1.0, 0.94, 0.055);
@@ -397,7 +407,7 @@ float3 Skin(uint cell, uint value, float2 local, float3 bg, float skinScale, flo
     }
     if (depth < 2) color = sulfur;
     else if (depth < 4) color = tar;
-    return lerp(bg, Palette(color, 420), art.a);
+    return float4(Palette(color, 420) * art.a, art.a);
 }
 
 // A tile stores signed canvas-pixel distances in R16_UNORM. Bilinear
@@ -581,16 +591,12 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
     // Modulate the existing tile texture instead of washing out the grid.
     float3 bounce = frame.hdr == HDR_ON ? 0.064 + 1.4 * bg : 0.095 + 0.58 * bg;
     bg += (light + pearl * 0.07) * bounce + halo;
-    // Composite foliage onto the lit tile before any occupant draws. Occupied
-    // cells keep their grass visible in open areas, while snakes, apples and
-    // trees draw above it and are never covered.
-    if (grass.a > 0) {
-        float3 blade = Palette(saturate(grass.rgb / grass.a), 255);
-        float3 bladeBounce = frame.hdr == HDR_ON ? 0.064 + 1.4 * blade : 0.095 + 0.58 * blade;
-        blade += (light + pearl * 0.07) * bladeBounce + halo;
-        bg = lerp(bg, blade, grass.a * .92);
-    }
+    // Build the occupant as premultiplied paint so it can be composited either
+    // below or above the foliage. Its pivot sits at the bottom edge: the cell
+    // bottom for apples and snake pieces, the 3x3 block bottom for the tree.
     uint value = cells[cell], kind = value & CELL_KIND_MASK;
+    float4 paint = 0;
+    float pivot = 0;
     if (kind == TREE_CELL) {
         uint center = game[0].treeCenter;
         float2 offset = p - (float2(center % COLS, center / COLS) + 0.5) * cellSize;
@@ -602,13 +608,41 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
         float rim = smoothstep(22, 48, length(offset));
         float reflection = (0.18 + 0.82 * leaf) * (0.60 + 0.40 * rim);
         tree += (light + 0.20 * pearl) * reflection * (frame.hdr == HDR_ON ? 0.32 : 0.48);
-        bg = lerp(bg, tree, art.a);
+        paint = float4(tree * art.a, art.a);
+        pivot = float((center / COLS) + 2) * cellSize;
     } else if (kind == APPLE_CELL) {
-        bg = Apple(local, bg, true, isFood, value & 7u);
+        paint = ApplePaint(local, true, isFood, value & 7u);
+        pivot = float(xy.y + 1) * cellSize;
     } else if (kind == SKIN_CELL || kind == ROTTEN_CELL) {
-        bg = Skin(cell, value, local, bg, skinScale, light);
+        paint = SkinPaint(cell, value, local, skinScale, light);
+        pivot = float(xy.y + 1) * cellSize;
     } else if (value) {
-        bg = Segment(game, cell, value, local, bg, isRim, fruitLight + 0.16 * shellLight);
+        paint = SegmentPaint(game, cell, value, local, isRim, fruitLight + 0.16 * shellLight);
+        // A vertical run sorts by its lowest contiguous cell, so side grass
+        // stays behind the whole column; horizontal rows sort per cell and
+        // still take front grass below their lower edge.
+        uint bottomRow = xy.y;
+        for (uint next = xy.y + 1; next < ROWS; ++next) {
+            uint below = cells[next * COLS + xy.x];
+            if (below == 0 || (below & CELL_KIND_MASK) != 0) break;
+            bottomRow = next;
+        }
+        pivot = float(bottomRow + 1) * cellSize;
+    }
+    // Y-sort each plant by its root-bone Y against the occupant's bottom pivot.
+    // A root lower on screen (larger Y) belongs in front of the occupant.
+    if (grass.a > 0) {
+        float3 blade = Palette(saturate(grass.rgb / grass.a), 255);
+        float3 bladeBounce = frame.hdr == HDR_ON ? 0.064 + 1.4 * blade : 0.095 + 0.58 * blade;
+        blade += (light + pearl * 0.07) * bladeBounce + halo;
+        float grassA = grass.a * .92;
+        float grassRaw = floor(grassDepth.SampleLevel(glyphSampler, p / boardSize, 0) * 65535.0 + 0.5);
+        float grassY = floor(grassRaw * 0.5) / 32767.0 * boardSize.y;
+        bool rootOnSnake = frac(grassRaw * 0.5) > 0.25;
+        bool front = grassY > pivot && !(rootOnSnake && kind == 0 && value != 0);
+        bg = front ? lerp(Over(bg, paint), blade, grassA) : Over(lerp(bg, blade, grassA), paint);
+    } else {
+        bg = Over(bg, paint);
     }
     uint sinceEat = frame.timeMs - game[0].eatenMs;
     if (cell == game[0].eatenCell && sinceEat < 500) {
@@ -703,8 +737,9 @@ float3 GrassSlider(float2 p, float3 bg) {
 float3 GrassScaleSlider(float2 p, float3 bg) {
     p -= float2(SLIDER_X, GRASS_SCALE_Y);
     uint value = DEFAULT_GRASS_SCALE + frame.grassScaleOffset;
-    const uint percent[] = {value >= 100 ? '0' + value / 100 : ' ', value >= 10 ? '0' + value / 10 % 10 : ' ',
-                            '0' + value % 10, '%'};
+    const uint percent[] = {value >= 1000 ? '0' + value / 1000 % 10 : ' ',
+                            value >= 100 ? '0' + value / 100 % 10 : ' ',
+                            value >= 10 ? '0' + value / 10 % 10 : ' ', '0' + value % 10, '%'};
     float label = Caption(p + float2(SLIDER_HALF, 22), TXT_GRASS_SCALE, menuTextSize, 205);
     if (label > 0) return lerp(bg, Ui(cream), label);
     float a = SliderValue(p, percent);

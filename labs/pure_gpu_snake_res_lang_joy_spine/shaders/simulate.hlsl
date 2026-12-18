@@ -88,12 +88,21 @@ void Decide(RWStructuredBuffer<Game> game) {
     bool freezeKey = (frame.actions & ACTION_START) != 0;
     if (!game[0].safety && (blur || space || freezeKey || (frame.actions & ACTION_UNDO))) game[0].turnState = 0;
     if (mode == FROZEN) {
-        if (blur || space) game[0].mode = FROZEN_MENU;
-        else if (freezeKey) {
+        if (blur || space) {
+            game[0].mode = FROZEN_MENU;
+            return;
+        }
+        if (freezeKey) {
             game[0].mode = PLAYING;
             EmitSound(SOUND_RESUME, game[0].head);
+            return;
         }
-        return;
+        // Direction keys dismiss the frozen frame without adding a new hint.
+        if (frame.direction >= NONE) return;
+        game[0].mode = PLAYING;
+        EmitSound(SOUND_RESUME, game[0].head);
+        mode = PLAYING;
+        game[0].turnState = 0;
     }
     if (blur) {
         if (mode == PLAYING) {

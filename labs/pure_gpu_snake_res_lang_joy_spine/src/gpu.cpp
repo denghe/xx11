@@ -108,7 +108,7 @@ Gpu::Gpu(HWND window, bool validate) {
 #ifndef SNAKE_RES_BASELINE
 namespace {
 constexpr uint grassWidth = COLS * CELL_SIZE, grassHeight = ROWS * CELL_SIZE;
-enum GrassBinding : uint { Clock, Output, Bones, Keys, Vertices, Poses, Instances, Weights, Atlases, BindingCount };
+enum GrassBinding : uint { Clock, Output, Bones, Keys, Vertices, Poses, Instances, Weights, Cells, Atlases, BindingCount };
 }
 
 void Gpu::createGrass(bool validate) {
@@ -144,12 +144,24 @@ void Gpu::createGrass(bool validate) {
     auto& target = textures[textureCount - 1];
     check(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &layer,
         D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(&target)));
-    D3D12_DESCRIPTOR_HEAP_DESC hd{D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1};
+    // Second target: packed root-bone Y and snake-cell root flag per pixel.
+    D3D12_RESOURCE_DESC depthDesc = layer;
+    depthDesc.Format = DXGI_FORMAT_R16_UNORM;
+    D3D12_CLEAR_VALUE depthClear{};
+    depthClear.Format = DXGI_FORMAT_R16_UNORM;
+    check(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &depthDesc,
+        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &depthClear, IID_PPV_ARGS(&grassDepth)));
+    D3D12_DESCRIPTOR_HEAP_DESC hd{D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 2};
     check(device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&grassRtv)));
-    device->CreateRenderTargetView(target.Get(), nullptr, grassRtv->GetCPUDescriptorHandleForHeapStart());
+    auto rtv = grassRtv->GetCPUDescriptorHandleForHeapStart();
+    device->CreateRenderTargetView(target.Get(), nullptr, rtv);
+    rtv.ptr += device->GetDescriptorHandleIncrementSize(hd.Type);
+    device->CreateRenderTargetView(grassDepth.Get(), nullptr, rtv);
     auto srv = views->GetCPUDescriptorHandleForHeapStart();
     srv.ptr += (4 + textureCount - 1) * device->GetDescriptorHandleIncrementSize(views->GetDesc().Type);
     device->CreateShaderResourceView(target.Get(), nullptr, srv);
+    srv.ptr += device->GetDescriptorHandleIncrementSize(views->GetDesc().Type);
+    device->CreateShaderResourceView(grassDepth.Get(), nullptr, srv);
 
     D3D12_ROOT_PARAMETER params[BindingCount]{};
     params[Clock].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
@@ -165,6 +177,10 @@ void Gpu::createGrass(bool validate) {
     bind(Poses, 3);
     bind(Instances, 5);
     bind(Weights, 6);
+    D3D12_DESCRIPTOR_RANGE cellsRange{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 7};
+    params[Cells].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    params[Cells].DescriptorTable = {1, &cellsRange};
+    params[Cells].ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
     D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, plantCount, 8};
     params[Atlases].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     params[Atlases].DescriptorTable = {1, &range};
@@ -198,10 +214,18 @@ void Gpu::createGrass(bool validate) {
     blend.DestBlend = blend.DestBlendAlpha = D3D12_BLEND_INV_SRC_ALPHA;
     blend.BlendOp = blend.BlendOpAlpha = D3D12_BLEND_OP_ADD;
     blend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+    auto& depthBlend = p.BlendState.RenderTarget[1];
+    depthBlend.BlendEnable = TRUE;
+    depthBlend.SrcBlend = depthBlend.SrcBlendAlpha = D3D12_BLEND_ONE;
+    depthBlend.DestBlend = depthBlend.DestBlendAlpha = D3D12_BLEND_ONE;
+    depthBlend.BlendOp = depthBlend.BlendOpAlpha = D3D12_BLEND_OP_MAX;
+    depthBlend.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+    p.BlendState.IndependentBlendEnable = TRUE;
     p.SampleMask = UINT_MAX;
     p.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    p.NumRenderTargets = 1;
+    p.NumRenderTargets = 2;
     p.RTVFormats[0] = sdrFormat;
+    p.RTVFormats[1] = DXGI_FORMAT_R16_UNORM;
     p.SampleDesc.Count = 1;
     check(device->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&grassPipeline)));
     if (!validate) return;
@@ -239,11 +263,16 @@ void Gpu::createGrass(bool validate) {
 void Gpu::drawGrass(float elapsed, uint count, float scale) {
     auto* target = textures[textureCount - 1].Get();
     transition(commands.Get(), target, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    transition(commands.Get(), grassDepth.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
     auto rtv = grassRtv->GetCPUDescriptorHandleForHeapStart();
+    D3D12_CPU_DESCRIPTOR_HANDLE targets[2] = {rtv, rtv};
+    targets[1].ptr += device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     const float clear[4]{};
-    commands->ClearRenderTargetView(rtv, clear, 0, nullptr);
+    commands->ClearRenderTargetView(targets[0], clear, 0, nullptr);
+    commands->ClearRenderTargetView(targets[1], clear, 0, nullptr);
     if (!count) {
         transition(commands.Get(), target, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        transition(commands.Get(), grassDepth.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         return;
     }
     gpu38::Frame f{};
@@ -265,7 +294,7 @@ void Gpu::drawGrass(float elapsed, uint count, float scale) {
     transition(commands.Get(), grassPoses.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 
-    commands->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+    commands->OMSetRenderTargets(2, targets, FALSE, nullptr);
     const D3D12_VIEWPORT viewport{0, 0, 2 * grassWidth, 2 * grassHeight, 0, 1};
     const D3D12_RECT scissor{0, 0, 2 * grassWidth, 2 * grassHeight};
     commands->RSSetViewports(1, &viewport);
@@ -278,7 +307,11 @@ void Gpu::drawGrass(float elapsed, uint count, float scale) {
     commands->SetGraphicsRootShaderResourceView(Instances, grassInstances->GetGPUVirtualAddress());
     commands->SetGraphicsRootShaderResourceView(Weights, grassWeights->GetGPUVirtualAddress());
     auto table = views->GetGPUDescriptorHandleForHeapStart();
-    table.ptr += (4 + textureCount) * device->GetDescriptorHandleIncrementSize(views->GetDesc().Type);
+    auto step = device->GetDescriptorHandleIncrementSize(views->GetDesc().Type);
+    auto cellsTable = table;
+    cellsTable.ptr += CELLS_SRV * step;
+    commands->SetGraphicsRootDescriptorTable(Cells, cellsTable);
+    table.ptr += (4 + textureCount + 1) * step;
     commands->SetGraphicsRootDescriptorTable(Atlases, table);
     const D3D12_INDEX_BUFFER_VIEW ib{grassIndices->GetGPUVirtualAddress(), grassPrefix.back() * 4, DXGI_FORMAT_R32_UINT};
     commands->IASetIndexBuffer(&ib);
@@ -292,6 +325,7 @@ void Gpu::drawGrass(float elapsed, uint count, float scale) {
         commands->DrawIndexedInstanced(grassPrefix[tail], 1, 0, 0, 0);
     }
     transition(commands.Get(), target, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    transition(commands.Get(), grassDepth.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }
 
 std::filesystem::path executablePath() {
@@ -332,7 +366,7 @@ void Gpu::uploadTextures() {
     std::vector<BYTE> sprites;
     const auto module = GetModuleHandleW(nullptr);
     for (uint i = 0; i < std::size(files); ++i, handle.ptr += step) {
-        if (i == boardAssets) handle.ptr += step; // t9 is rendered directly on the GPU.
+        if (i == boardAssets) handle.ptr += step * 2; // t9 and t10 are rendered directly on the GPU.
         const auto [id, name, w, h] = files[i];
         ComPtr<IWICFormatConverter> rgba;
         if (id) {
@@ -502,7 +536,7 @@ void Gpu::createState() {
     state = buffer(device.Get(), sizeof(GameState) + extraWords * sizeof(uint), D3D12_HEAP_TYPE_DEFAULT,
                    D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     check(state->SetName(L"Snake game state"));
-    D3D12_DESCRIPTOR_HEAP_DESC heap{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 4 + textureCount + plantCount,
+    D3D12_DESCRIPTOR_HEAP_DESC heap{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 4 + textureCount + 1 + plantCount,
                                     D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE};
     check(device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&views)));
     auto at = [&](uint index) {
@@ -545,7 +579,7 @@ void Gpu::createPipelines() {
     ranges[0].RegisterSpace = 0;
     ranges[0].OffsetInDescriptorsFromTableStart = 0;
     ranges[1].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-    ranges[1].NumDescriptors = 2 + textureCount;
+    ranges[1].NumDescriptors = 3 + textureCount;
     ranges[1].BaseShaderRegister = 0;
     ranges[1].RegisterSpace = 0;
     ranges[1].OffsetInDescriptorsFromTableStart = 2;
