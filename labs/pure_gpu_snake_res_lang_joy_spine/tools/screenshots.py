@@ -12,7 +12,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[3]
 BUILD = ROOT / "build/snake-joy-spine"
-PANEL = (252, 164, 1028, 668)
+PANEL = (252, 164, 1028, 722)
 
 
 def export_png(image, directory, name):
@@ -50,7 +50,8 @@ def main():
     for frame in frames:
         with Image.open(frame) as image:
             export_png(image, directory, frame.stem)
-            if frame.stem.startswith(("paused", "menu-", "sound-", "defaults-")):
+            if frame.stem.startswith(("paused", "menu-", "sound-", "defaults-", "sliders-", "grass-")) and \
+                    not frame.stem.startswith("grass-max-board"):
                 export_png(image.crop(PANEL), directory, frame.stem + "-panel")
 
 

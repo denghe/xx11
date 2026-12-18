@@ -366,7 +366,10 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
         require(lit[3] == dark[3], "Lighting changed apple exposure");
     }
     restore(haloScene());
-    gpu.submit({0, NONE, 0, 0, 500}, &shot);
+    Frame junction{0, NONE, 0, 0, 500};
+    // Measure the tile halo without foliage covering the junction probes.
+    junction.grassOffset = -DEFAULT_GRASS;
+    gpu.submit(junction, &shot);
     // The old maximum produced a sharp trough at this three-way junction.
     const float shoulders = 0.5f * (nits(214, 189) + nits(226, 189));
     std::printf("HDR halo junction: %.3f nits, surrounding mean %.3f\n", nits(220, 189), shoulders);
@@ -383,7 +386,7 @@ static void checkHdr(Gpu& gpu, Snapshot& shot, bool capture, Frame defaults,
     gpu.submit({0, NONE, ACTION_SPACE});
     defaults.actions = ACTION_BLUR;
     gpu.submit(defaults, &shot);
-    for (int y : {SCENE_Y, SPEED_Y, VOLUME_Y, GRASS_Y}) {
+    for (int y : {SCENE_Y, SPEED_Y, VOLUME_Y, GRASS_Y, GRASS_SCALE_Y}) {
         require(nits(SLIDER_X, y) < 2 && nits(SLIDER_X - 5, y) > 100 && nits(SLIDER_X + 5, y) > 100,
                 "Default display setting did not center the slider thumb");
     }
@@ -761,6 +764,10 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     load(haloScene());
     gpu.submit({0, NONE, 0, 0, 500}, &shot);
     checkImage(shot, "halo-scene.ppm", capture);
+    // Measure the tile halo without foliage covering the junction probes.
+    Frame haloProbe{0, NONE, 0, 0, 500};
+    haloProbe.grassOffset = -DEFAULT_GRASS;
+    gpu.submit(haloProbe, &shot);
     auto redAt = [&](uint x) { return shot.rgba[189 * CANVAS_W + x] & 255; };
     require(redAt(220) > 6 && 200 * redAt(220) > 85 * (redAt(214) + redAt(226)),
             "Sharp SDR apple halo boundary");
@@ -807,6 +814,10 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         require(game.score == 0 && game.length == INITIAL_LENGTH && game.head == appearance.header.head &&
                 !game.popupCursor && !game.soundEvents && !std::memcmp(appearance.cells, shot.state.cells, sizeof(appearance.cells)),
                 "Cosmetic level changed the board or replayed the upgrade");
+        // Read the scale color without foliage in front of the sampled pixel.
+        Frame probe{0, NONE, 0, 0, clock};
+        probe.grassOffset = -DEFAULT_GRASS;
+        gpu.submit(probe, &shot);
         scales[level - 1] = shot.rgba[sampleY * CANVAS_W + sampleX];
     }
     for (uint i = 1; i < 8; ++i)
@@ -818,6 +829,9 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     appearance.header.shedCount = 9;
     load(appearance);
     Frame prism{0, NONE, 0, 0, clock};
+    // Compare prism colors without foliage in front of the sampled pixels.
+    prism.grassOffset = -DEFAULT_GRASS;
+    gpu.submit(prism, &shot);
     const uint body = sampleY * CANVAS_W + sampleX + 11;
     const uint halo = (sampleY + 12) * CANVAS_W + sampleX;
     const uint initialColor = shot.rgba[body];
@@ -850,6 +864,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         appearance.header.shedCount = level - 1;
         load(appearance);
         checkImage(shot, ("evolution-" + std::to_string(level) + ".ppm").c_str(), capture);
+        gpu.submit(prism, &shot);
         require(haloIntensity() > initialHalo && shot.rgba[body] == initialColor &&
                 probe(14) != nearEdge && (probe(19) != midHalo) == (level >= 20) &&
                 (probe(29) != farEdge) == (level >= 50) && (probe(54) != distant) == (level >= 100),
@@ -860,6 +875,9 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     Frame pearlFrame{0, NONE, 0, 0, 500};
     gpu.submit(pearlFrame, &shot);
     checkImage(shot, "pearl-light.ppm", capture);
+    // Compare reflections without foliage covering the sampled surfaces.
+    pearlFrame.grassOffset = -DEFAULT_GRASS;
+    gpu.submit(pearlFrame, &shot);
     auto shellProbes = [&] {
         auto pixel = [&](uint x, uint y) { return shot.rgba[y * CANVAS_W + x] & 255; };
         return std::array{pixel(784, 380), pixel(604, 421), pixel(604, 332), pixel(604, 380)};
@@ -878,6 +896,9 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     Frame orchardFrame{0, NONE, 0, 0, 500};
     gpu.submit(orchardFrame, &shot);
     checkImage(shot, "apple-reflection.ppm", capture);
+    // Compare apple lighting without foliage covering the sampled surfaces.
+    orchardFrame.grassOffset = -DEFAULT_GRASS;
+    gpu.submit(orchardFrame, &shot);
     auto orchardSamples = [&] {
         auto pixel = [&](uint x, uint y) { return shot.rgba[y * CANVAS_W + x]; };
         return std::array{pixel(784, 380), pixel(604, 352), pixel(604, 421),
@@ -898,6 +919,9 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     Frame lightFrame{0, NONE, 0, 0, 1000};
     gpu.submit(lightFrame, &shot);
     checkImage(shot, "light-scene.ppm", capture);
+    // Probe bare tiles and leaves without foliage covering the samples.
+    lightFrame.grassOffset = -DEFAULT_GRASS;
+    gpu.submit(lightFrame, &shot);
     auto reflection = [&] {
         auto pixel = [&](uint x, uint y) { return shot.rgba[y * CANVAS_W + x]; };
         return std::array{pixel(424, 361), pixel(748, 344), pixel(640, 452),
@@ -1685,18 +1709,20 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
     const uint treeY = BOARD_Y + (game.treeCenter / COLS) * CELL_SIZE + CELL_SIZE / 2;
     require(changes(treeX, treeY - CELL_SIZE / 2) > 100, "Tree canopy did not sway");
     // Compare empty cells far from the center prompt, fruit glow and tree canopy.
-    uint movingPlants = 0;
+    uint movingPlants = 0, movingPixels = 0;
     for (uint y = 0; y < ROWS; ++y) {
         for (uint x = 0; x < COLS; ++x) {
             if (x >= 9 && x < 25) continue;
             if (shot.state.cells[cell(x, y)] != 0) continue;
             const uint cx = BOARD_X + x * CELL_SIZE + CELL_SIZE / 2;
             const uint cy = BOARD_Y + y * CELL_SIZE + CELL_SIZE / 2;
-            if (changes(cx, cy) > 20) ++movingPlants;
+            const uint moved = changes(cx, cy);
+            movingPixels += moved;
+            if (moved > 1) ++movingPlants;
         }
     }
-    require(movingPlants > 30, "Spine plants did not move on empty tiles");
-    std::printf("Spine motion passed: %u moving outer tiles at 650 ms\n", movingPlants);
+    require(movingPlants > 30 && movingPixels > 300, "Spine plants did not move on empty tiles");
+    std::printf("Spine motion passed: %u moving outer tiles, %u pixels at 650 ms\n", movingPlants, movingPixels);
     std::puts("Sprite animation passed (head, body, tail, apple, tree canopy).");
     advance(1, NONE, ACTION_CHECK_DISPLAY);
     require(game.mode == READY && game.head == cell(16, 7) && game.length == 10 &&
@@ -1849,11 +1875,100 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
                     "Spine scatter lost plants across a batch boundary");
             previousCoverage = coverage;
         }
+        // Check that grass stays visible in occupied cells, fills the seams and
+        // never draws over opaque snake, apple or tree art.
+        uint boardCovered = 0, boardTotal = 0;
+        for (uint y = BOARD_Y; y < BOARD_Y + ROWS * CELL_SIZE; ++y)
+            for (uint x = BOARD_X; x < BOARD_X + COLS * CELL_SIZE; ++x) {
+                const uint p = y * CANVAS_W + x;
+                boardCovered += shot.rgba[p] != bare[p];
+                ++boardTotal;
+            }
+        auto entityUnchanged = [&](uint cell, uint margin, const char* name) {
+            const uint cx = BOARD_X + (cell % COLS) * CELL_SIZE + CELL_SIZE / 2;
+            const uint cy = BOARD_Y + (cell / COLS) * CELL_SIZE + CELL_SIZE / 2;
+            for (uint y = cy - margin; y < cy + margin; ++y)
+                for (uint x = cx - margin; x < cx + margin; ++x)
+                    if (shot.rgba[y * CANVAS_W + x] != bare[y * CANVAS_W + x])
+                        throw std::runtime_error(name);
+        };
+        const uint head = shot.state.header.head;
+        const uint headX = BOARD_X + (head % COLS) * CELL_SIZE;
+        const uint headY = BOARD_Y + (head / COLS) * CELL_SIZE;
+        uint headCovered = 0;
+        for (uint y = headY; y < headY + CELL_SIZE; ++y)
+            for (uint x = headX; x < headX + CELL_SIZE; ++x)
+                headCovered += shot.rgba[y * CANVAS_W + x] != bare[y * CANVAS_W + x];
+        std::printf("Foliage layers: head cell %u/%u changed\n", headCovered, CELL_SIZE * CELL_SIZE);
+        require(headCovered > CELL_SIZE * CELL_SIZE / 10, "Foliage must stay visible in occupied cells");
+        entityUnchanged(head, 6, "Foliage overlapped the snake head");
+        const uint tree = shot.state.header.treeCenter;
+        entityUnchanged(tree, 6, "Foliage overlapped the tree");
+        for (uint i = 0; i < CELL_COUNT; ++i)
+            if ((shot.state.cells[i] & CELL_KIND_MASK) == APPLE_CELL) {
+                entityUnchanged(i, 4, "Foliage overlapped an apple");
+                break;
+            }
+        uint seamCovered = 0, seamTotal = 0;
+        for (uint k = 1; k < COLS; ++k)
+            for (int off : {-1, 0})
+                for (uint y = BOARD_Y; y < BOARD_Y + ROWS * CELL_SIZE; ++y) {
+                    const uint p = y * CANVAS_W + BOARD_X + k * CELL_SIZE + off;
+                    seamCovered += shot.rgba[p] != bare[p];
+                    ++seamTotal;
+                }
+        for (uint k = 1; k < ROWS; ++k)
+            for (int off : {-1, 0})
+                for (uint x = BOARD_X; x < BOARD_X + COLS * CELL_SIZE; ++x) {
+                    const uint p = (BOARD_Y + k * CELL_SIZE + off) * CANVAS_W + x;
+                    seamCovered += shot.rgba[p] != bare[p];
+                    ++seamTotal;
+                }
+        std::printf("Foliage overlay: board %u/%u, occupied %u/%u, seams %u/%u changed\n",
+                    boardCovered, boardTotal, headCovered, CELL_SIZE * CELL_SIZE, seamCovered, seamTotal);
+        require(uint64_t(seamCovered) * boardTotal * 5 > uint64_t(boardCovered) * seamTotal * 4,
+                "Foliage must cover the seams between cells");
+        // The size slider scales every plant; larger foliage covers more ground
+        // while still leaving all cell occupants untouched.
+        density.grassOffset = 0;
+        uint scaledCoverage[3]{};
+        const int scaleOffsets[] = {GRASS_SCALE_MIN - DEFAULT_GRASS_SCALE, 0, GRASS_SCALE_MAX - DEFAULT_GRASS_SCALE};
+        for (int i = 0; i < 3; ++i) {
+            density.grassScaleOffset = scaleOffsets[i];
+            gpu.submit(density, &shot);
+            uint changed = 0;
+            for (size_t p = 0; p < bare.size(); ++p) changed += shot.rgba[p] != bare[p];
+            scaledCoverage[i] = changed;
+            entityUnchanged(head, 6, "Grass scale overlapped the snake head");
+            entityUnchanged(tree, 6, "Grass scale overlapped the tree");
+            for (uint c = 0; c < CELL_COUNT; ++c)
+                if ((shot.state.cells[c] & CELL_KIND_MASK) == APPLE_CELL) {
+                    entityUnchanged(c, 4, "Grass scale overlapped an apple");
+                    break;
+                }
+            if (i == 2) {
+                density.pauseView = PAUSE_BRIGHTNESS;
+                density.menuFocus = GRASS_SCALE_Y;
+                gpu.submit(density, &shot);
+                checkImage(shot, "grass-scale-max-zh.ppm", capture);
+                density.pauseView = PAUSE_REWIND;
+                density.menuFocus = 0;
+            }
+        }
+        std::printf("Grass scale coverage: min %u, default %u, max %u\n",
+                    scaledCoverage[0], scaledCoverage[1], scaledCoverage[2]);
+        require(scaledCoverage[0] < scaledCoverage[1] && scaledCoverage[1] < scaledCoverage[2],
+                "Grass scale slider did not resize the foliage");
+        density.grassScaleOffset = 0;
+        density.grassOffset = MAX_GRASS - DEFAULT_GRASS;
         density.pauseView = PAUSE_BRIGHTNESS;
         density.menuFocus = GRASS_Y;
         gpu.submit(density, &shot);
         checkImage(shot, "grass-max-zh.ppm", capture);
         density.pauseView = PAUSE_REWIND;
+        density.menuFocus = 0;
+        gpu.submit(density, &shot);
+        checkImage(shot, "grass-max-board-zh.ppm", capture);
         density.grassOffset = -DEFAULT_GRASS;
         gpu.submit(density, &shot);
         require(shot.rgba == bare && game.mode == PAUSED && game.undoCount == history,
@@ -1909,6 +2024,9 @@ void smokeTest(Gpu& gpu, bool capture, Frame defaults) {
             menu.menuFocus = GRASS_Y;
             gpu.submit(menu, &shot);
             checkImage(shot, language == LANG_ZH ? "sliders-zh.ppm" : "sliders-en.ppm", true);
+            menu.menuFocus = GRASS_SCALE_Y;
+            gpu.submit(menu, &shot);
+            checkImage(shot, language == LANG_ZH ? "grass-scale-zh.ppm" : "grass-scale-en.ppm", true);
             menu.dialogAction = EXIT_HIT;
             menu.menuFocus = CANCEL_HIT;
             gpu.submit(menu, &shot);

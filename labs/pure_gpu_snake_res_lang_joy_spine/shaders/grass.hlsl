@@ -11,10 +11,11 @@ struct GrassPixel {
 };
 
 GrassPixel GrassVS(uint code : SV_VertexID, uint batch : SV_InstanceID) {
-    // Reuse the shared frame fields for the first plant and the batch stride.
+    // Reuse the shared frame fields for the first plant, the batch stride and the scale slider.
     Instance plant = instances[clipFirst + batch * columns + (code >> 16)];
     Vertex v = vertices[code & 65535];
-    float2 xy = plant.base + skin(plant.pose, v, (State)0) * float2(plant.flip, -1) * plant.scale;
+    // Gpu::drawGrass stores the user's size multiplier in the unused fade field.
+    float2 xy = plant.base + skin(plant.pose, v, (State)0) * float2(plant.flip, -1) * (plant.scale * fade);
     GrassPixel o;
     o.position = float4(xy / float2(cellWidth, cellHeight) * float2(2, -2) + float2(-1, 1), 0, 1);
     o.uv = v.uv;

@@ -576,14 +576,20 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
     // Match white apple illumination on tiles. Rough foliage and scales
     // catch more of the pearl reflection. The shell never lights itself.
     float3 pearl = shellLight * saturate(1 - 0.60 * light);
-    // Composite the premultiplied layer below reflections, gameplay and overlays.
-    if (cells[cell] == 0) {
-        float4 grass = grassLayer.SampleLevel(glyphSampler, p / boardSize, 0);
-        if (grass.a > 0) bg = lerp(bg, Palette(saturate(grass.rgb / grass.a), 255), grass.a * .92);
-    }
+    // Sample the premultiplied foliage layer for every cell, including occupied ones.
+    float4 grass = grassLayer.SampleLevel(glyphSampler, p / boardSize, 0);
     // Modulate the existing tile texture instead of washing out the grid.
     float3 bounce = frame.hdr == HDR_ON ? 0.064 + 1.4 * bg : 0.095 + 0.58 * bg;
     bg += (light + pearl * 0.07) * bounce + halo;
+    // Composite foliage onto the lit tile before any occupant draws. Occupied
+    // cells keep their grass visible in open areas, while snakes, apples and
+    // trees draw above it and are never covered.
+    if (grass.a > 0) {
+        float3 blade = Palette(saturate(grass.rgb / grass.a), 255);
+        float3 bladeBounce = frame.hdr == HDR_ON ? 0.064 + 1.4 * blade : 0.095 + 0.58 * blade;
+        blade += (light + pearl * 0.07) * bladeBounce + halo;
+        bg = lerp(bg, blade, grass.a * .92);
+    }
     uint value = cells[cell], kind = value & CELL_KIND_MASK;
     if (kind == TREE_CELL) {
         uint center = game[0].treeCenter;
@@ -596,11 +602,14 @@ float3 Board(StructuredBuffer<Game> game, float2 p, float3 bg, float pulse, inou
         float rim = smoothstep(22, 48, length(offset));
         float reflection = (0.18 + 0.82 * leaf) * (0.60 + 0.40 * rim);
         tree += (light + 0.20 * pearl) * reflection * (frame.hdr == HDR_ON ? 0.32 : 0.48);
-        return lerp(bg, tree, art.a);
+        bg = lerp(bg, tree, art.a);
+    } else if (kind == APPLE_CELL) {
+        bg = Apple(local, bg, true, isFood, value & 7u);
+    } else if (kind == SKIN_CELL || kind == ROTTEN_CELL) {
+        bg = Skin(cell, value, local, bg, skinScale, light);
+    } else if (value) {
+        bg = Segment(game, cell, value, local, bg, isRim, fruitLight + 0.16 * shellLight);
     }
-    if (kind == APPLE_CELL) return Apple(local, bg, true, isFood, value & 7u);
-    if (kind == SKIN_CELL || kind == ROTTEN_CELL) bg = Skin(cell, value, local, bg, skinScale, light);
-    else if (value) bg = Segment(game, cell, value, local, bg, isRim, fruitLight + 0.16 * shellLight);
     uint sinceEat = frame.timeMs - game[0].eatenMs;
     if (cell == game[0].eatenCell && sinceEat < 500) {
         uint2 pos = Tile(9, sinceEat * 24 / 1000, local);
@@ -689,6 +698,19 @@ float3 GrassSlider(float2 p, float3 bg) {
     if (a > 0) return lerp(bg, ValueText(lime), a);
     float thumb = SLIDER_HALF * GrassSliderPosition(value);
     return SliderTrack(p, bg, lime, thumb, 0);
+}
+
+float3 GrassScaleSlider(float2 p, float3 bg) {
+    p -= float2(SLIDER_X, GRASS_SCALE_Y);
+    uint value = DEFAULT_GRASS_SCALE + frame.grassScaleOffset;
+    const uint percent[] = {value >= 100 ? '0' + value / 100 : ' ', value >= 10 ? '0' + value / 10 % 10 : ' ',
+                            '0' + value % 10, '%'};
+    float label = Caption(p + float2(SLIDER_HALF, 22), TXT_GRASS_SCALE, menuTextSize, 205);
+    if (label > 0) return lerp(bg, Ui(cream), label);
+    float a = SliderValue(p, percent);
+    if (a > 0) return lerp(bg, ValueText(lime), a);
+    float position = CenteredPosition(float(value), GRASS_SCALE_MIN, DEFAULT_GRASS_SCALE, GRASS_SCALE_MAX);
+    return SliderTrack(p, bg, lime, SLIDER_HALF * position, 0);
 }
 
 float3 DisplaySlider(float2 p, float3 bg) {
@@ -992,7 +1014,8 @@ float3 ConfirmationDialog(float2 p, float3 bg) {
 }
 
 float3 PausePanel(float2 p, float3 board, inout bool isRim, inout bool isFood) {
-    float2 d = abs(p - float2(640, 416)) - float2(364, 228);
+    // Keep the top edge fixed and extend the panel downward for the sixth slider.
+    float2 d = abs(p - float2(640, 443)) - float2(364, 255);
     float edge = length(max(d, 0)) + min(max(d.x, d.y), 0) - 16;
     if (edge > 0 && frame.pauseView == PAUSE_BRIGHTNESS) return board;
     isRim = false;
@@ -1051,13 +1074,14 @@ float3 PausePanel(float2 p, float3 board, inout bool isRim, inout bool isFood) {
         return lerp(bg, Ui(cream), Caption(p - float2(confirm ? 768 : 930, 208),
                     confirm ? TXT_CONFIRM : game[0].mode == FROZEN_MENU ? TXT_CLOSE_MENU : TXT_RESUME, 21, confirm ? 92 : 64));
     }
-    if (p.y < 246 || (abs(p.x - 640) < 1 && p.y < 632 && p.y > 260))
+    if (p.y < 246 || (abs(p.x - 640) < 1 && p.y < 698 && p.y > 260))
         return Ui(float3(0.14, 0.26, 0.32));
-    if (p.x < 640 && p.y >= SCENE_Y - 36 && p.y < GRASS_Y + 15) {
+    if (p.x < 640 && p.y >= SCENE_Y - 36 && p.y < GRASS_SCALE_Y + 15) {
         if (p.y < SCENE_Y + 15) return DisplaySlider(p, bg);
         if (p.y < SPEED_Y + 15) return PlaySlider(p, bg, 1);
         if (p.y < MUSIC_Y + 15) return PlaySlider(p, bg, p.y < VOLUME_Y + 15 ? 0 : 2);
-        return GrassSlider(p, bg);
+        if (p.y < GRASS_Y + 15) return GrassSlider(p, bg);
+        return GrassScaleSlider(p, bg);
     }
     uint hit = KeyHit(int(p.x), int(p.y), true);
     if (hit == DEFAULTS_HIT || hit == EXIT_HIT) {

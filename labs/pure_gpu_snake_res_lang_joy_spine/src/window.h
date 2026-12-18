@@ -21,7 +21,7 @@ struct Slider {
     const wchar_t* key;
     SliderScale scale;
 };
-inline constexpr std::array<Slider, 5> sliders{{
+inline constexpr std::array<Slider, 6> sliders{{
     {SLIDER_X, SCENE_Y, SLIDER_HALF, BRIGHTNESS_MIN, BRIGHTNESS_MAX, 100, 100, &Frame::brightnessOffset,
      L"Display", L"ScenePercent", SliderScale::Logarithmic},
     {SLIDER_X, VOLUME_Y, SLIDER_HALF, VOLUME_MIN, EFFECTS_VOLUME_MAX, 100, 100, &Frame::volumeOffset,
@@ -32,6 +32,8 @@ inline constexpr std::array<Slider, 5> sliders{{
      L"Audio", L"MusicPercent", SliderScale::Music},
     {SLIDER_X, GRASS_Y, SLIDER_HALF, 0, MAX_GRASS, DEFAULT_GRASS, DEFAULT_GRASS, &Frame::grassOffset,
      L"Display", L"GrassCount", SliderScale::Grass},
+    {SLIDER_X, GRASS_SCALE_Y, SLIDER_HALF, GRASS_SCALE_MIN, GRASS_SCALE_MAX, DEFAULT_GRASS_SCALE, DEFAULT_GRASS_SCALE,
+     &Frame::grassScaleOffset, L"Display", L"GrassScalePercent", SliderScale::Centered},
 }};
 
 struct FrameRate {
@@ -90,11 +92,11 @@ struct TurnBuffer {
 // Traverse the visible columns in reading order. Slider Y values are unique
 // and outside the hit-ID range used by the clickable actions.
 inline constexpr uint menuItems[] = {
-    RESET_HIT, 5, SCENE_Y, SPEED_Y, VOLUME_Y, MUSIC_Y, GRASS_Y,
+    RESET_HIT, 5, SCENE_Y, SPEED_Y, VOLUME_Y, MUSIC_Y, GRASS_Y, GRASS_SCALE_Y,
     11, 7, 12, 13, EXIT_HIT, DEFAULTS_HIT
 };
 
-inline constexpr size_t rightColumn = 7;
+inline constexpr size_t rightColumn = 8;
 inline constexpr size_t rightRows = std::size(menuItems) - rightColumn;
 
 // Window state and callbacks exercised directly by the display smoke tests.

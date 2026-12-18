@@ -239,7 +239,8 @@ bool undoHeld() {
 // These views affect rendering only. The simulation remains paused.
 uint pauseView() {
     if (undoHeld()) return PAUSE_REWIND;
-    bool exposure = draggedOffset == &input.brightnessOffset || draggedOffset == &input.grassOffset;
+    bool exposure = draggedOffset == &input.brightnessOffset || draggedOffset == &input.grassOffset ||
+                    draggedOffset == &input.grassScaleOffset;
     return exposure ? PAUSE_BRIGHTNESS : PAUSE_NORMAL;
 }
 

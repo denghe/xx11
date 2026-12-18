@@ -217,7 +217,7 @@ void Gpu::createGrass(bool validate) {
         check(commands->Reset(allocator, nullptr));
         ID3D12DescriptorHeap* heaps[] = {views.Get()};
         commands->SetDescriptorHeaps(1, heaps);
-        drawGrass(elapsed, DEFAULT_GRASS);
+        drawGrass(elapsed, DEFAULT_GRASS, 1.f);
         transition(commands.Get(), grassPoses.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
                    D3D12_RESOURCE_STATE_COPY_SOURCE);
         commands->CopyBufferRegion(probe.Get(), 0, grassPoses.Get(), 0, bytes);
@@ -236,7 +236,7 @@ void Gpu::createGrass(bool validate) {
     }
 }
 
-void Gpu::drawGrass(float elapsed, uint count) {
+void Gpu::drawGrass(float elapsed, uint count, float scale) {
     auto* target = textures[textureCount - 1].Get();
     transition(commands.Get(), target, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
     auto rtv = grassRtv->GetCPUDescriptorHandleForHeapStart();
@@ -250,6 +250,8 @@ void Gpu::drawGrass(float elapsed, uint count) {
     f.count = count;
     f.columns = GrassData::batch;
     f.elapsed = elapsed;
+    // The grass shaders read the size multiplier from the otherwise unused fade field.
+    f.fade = scale;
     f.cw = float(grassWidth);
     f.ch = float(grassHeight);
     commands->SetComputeRootSignature(grassRoot.Get());
@@ -666,7 +668,8 @@ void Gpu::submit(Frame frame, Snapshot* snapshot) {
     transition(commands.Get(), image, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
 
 #ifndef SNAKE_RES_BASELINE
-    drawGrass(frame.timeMs * .001f, std::clamp(DEFAULT_GRASS + frame.grassOffset, 0, MAX_GRASS));
+    const float grassScale = std::clamp(DEFAULT_GRASS_SCALE + frame.grassScaleOffset, GRASS_SCALE_MIN, GRASS_SCALE_MAX) * .01f;
+    drawGrass(frame.timeMs * .001f, std::clamp(DEFAULT_GRASS + frame.grassOffset, 0, MAX_GRASS), grassScale);
 #endif
 
     // 3. Graphics and compute keep separate root bindings, even when the

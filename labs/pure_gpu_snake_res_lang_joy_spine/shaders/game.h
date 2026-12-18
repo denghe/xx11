@@ -60,6 +60,8 @@ static const int MENU_TOP = 279, MENU_STEP = 66;
 static const int SLIDER_STEP = 54, SCENE_Y = 409, SPEED_Y = SCENE_Y + SLIDER_STEP;
 static const int VOLUME_Y = SPEED_Y + SLIDER_STEP, MUSIC_Y = VOLUME_Y + SLIDER_STEP;
 static const int GRASS_Y = MUSIC_Y + SLIDER_STEP, DEFAULT_GRASS = 1000, MAX_GRASS = 100000;
+static const int GRASS_SCALE_Y = GRASS_Y + SLIDER_STEP;
+static const int GRASS_SCALE_MIN = 10, GRASS_SCALE_MAX = 300, DEFAULT_GRASS_SCALE = 100;
 static const int EFFECT_MAX = 200;
 // A tenth of baseline speed is one step, including fractional slider settings.
 static const uint FLOW_PERIOD = 10000 * 1000;
@@ -253,6 +255,7 @@ struct Frame {
     uint padHints;
     uint dialogAction; // Pending confirmation hit ID or zero.
     int grassOffset; // Plant count relative to DEFAULT_GRASS.
+    int grassScaleOffset; // Percentage points relative to the default plant size.
     uint menuFocus; // Action hit ID or slider track Y, zero outside pad navigation.
 };
 
@@ -301,7 +304,7 @@ struct SoundEvents {
 
 static_assert(MAX_FRAME_MS * SPEED_MAX <= MOVE_PERIOD_MS * 100);
 static_assert(CELL_COUNT - 9 - INITIAL_LENGTH <= SKIN_AGE_MASK);
-static_assert(sizeof(Frame) == 30 * sizeof(uint));
+static_assert(sizeof(Frame) == 31 * sizeof(uint));
 static_assert(sizeof(Game) == (22 + 3 * POPUP_COUNT + SOUND_COLUMNS) * sizeof(uint));
 static_assert(sizeof(GameState) == (22 + 3 * POPUP_COUNT + SOUND_COLUMNS + CELL_COUNT) * sizeof(uint));
 } // namespace snake

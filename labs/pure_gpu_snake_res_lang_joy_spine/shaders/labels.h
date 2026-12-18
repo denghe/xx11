@@ -60,13 +60,14 @@ LABEL(47, ENTER, "Enter", "Enter")
 LABEL(48, RESET_QUESTION, "Restart the game?", "\u786e\u5b9a\u91cd\u65b0\u5f00\u59cb\u6e38\u620f\uff1f")
 LABEL(49, RESET_NOTE, "This clears your progress and rewind history.", "本局进度和时光倒流记录将被清空。")
 LABEL(50, DEFAULTS_QUESTION, "Restore defaults?", "\u786e\u5b9a\u6062\u590d\u9ed8\u8ba4\u503c\uff1f")
-LABEL(51, DEFAULTS_NOTE, "Reset all five sliders to their defaults.", "\u5c06\u5168\u90e8\u4e94\u4e2a\u6ed1\u5757\u6062\u590d\u4e3a\u9ed8\u8ba4\u503c\u3002")
+LABEL(51, DEFAULTS_NOTE, "Reset all six sliders to their defaults.", "\u5c06\u5168\u90e8\u516d\u4e2a\u6ed1\u5757\u6062\u590d\u4e3a\u9ed8\u8ba4\u503c\u3002")
 LABEL(52, RESTORE, "Restore", "\u6062\u590d")
 LABEL(53, SPACE_KEY, "Space", "Space")
 LABEL(54, GRASS, "Grass count", "\u82b1\u8349\u6570\u91cf")
 LABEL(55, MENU, "Menu", "\u83dc\u5355")
 LABEL(56, FREEZE, "Freeze", "\u7eaf\u6682\u505c")
 LABEL(57, CLOSE_MENU, "Back", "\u5173\u95ed")
+LABEL(58, GRASS_SCALE, "Grass scale", "\u82b1\u8349\u7f29\u653e")
 #undef LABEL
 #ifdef __cplusplus
 };
@@ -75,7 +76,7 @@ LABEL(57, CLOSE_MENU, "Back", "\u5173\u95ed")
 static const unsigned int GLYPH_SCALE = 4, TILE_UNITS = 40;
 static const unsigned int TILE_PX = TILE_UNITS * GLYPH_SCALE, ATLAS_COLS = 16;
 static const unsigned int ATLAS_WIDTH = TILE_PX * ATLAS_COLS, LOOKUP_Y = TILE_PX * 16;
-static const unsigned int ATLAS_HEIGHT = LOOKUP_Y + 118, ASCII_ROW = ATLAS_HEIGHT - 1;
+static const unsigned int ATLAS_HEIGHT = LOOKUP_Y + 120, ASCII_ROW = ATLAS_HEIGHT - 1;
 #ifdef __cplusplus
 } // namespace snake
 #endif

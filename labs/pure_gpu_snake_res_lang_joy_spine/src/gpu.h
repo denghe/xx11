@@ -86,7 +86,7 @@ private:
     ComPtr<ID3D12Resource> grassIndices, grassPoses;
     std::vector<uint> grassPrefix;
     void createGrass(bool validate);
-    void drawGrass(float elapsed, uint count);
+    void drawGrass(float elapsed, uint count, float scale);
     ComPtr<ID3D12Resource> textures[textureCount];
 #endif
     ComPtr<ID3D12RootSignature> root;

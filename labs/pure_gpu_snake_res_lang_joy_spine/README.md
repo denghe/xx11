@@ -2,10 +2,14 @@
 
 ## Live Spine foliage
 
-Each run scatters four grass species and two flower species on the grid. Occupied
-cells hide foliage. Each plant picks a cell independently, so several plants
-can share a tile. Setup bounds span 30% to 55% of a cell along the longer
-axis. Placement, playback speed and phase stay fixed as the count changes.
+Each run scatters four grass species and two flower species on the grid. Foliage
+is composited onto the lit tiles of every cell, including occupied cells, and
+draws below snakes, apples and trees so those occupants are never covered. Each
+plant picks a cell independently, so several plants can share a tile, and blades
+may cross cell borders to cover the seams. Setup bounds span 6% to 11% of a
+cell along the longer axis. The Grass scale slider multiplies each plant around
+its root from 10% to 300%. Placement, playback speed and phase stay fixed as the
+count or scale changes.
 The application registers the Spine allocator before opening embedded atlases.
 The shared [binary reader](../gpu_spine38/binary.cmake) preserves the original
 Spine 3.8 keys and Bezier control points from the six idle clips. Setup bounds
@@ -21,7 +25,9 @@ of snake movement. Plants never enter the game state or save file.
 
 Smoke tests fix the scatter seed, compare the default 1,000 plants against
 Spine C++ at three times and check motion on empty tiles. They also verify
-coverage across batch boundaries up to 100,000 and clear the layer again. Interactive play
+coverage across batch boundaries up to 100,000, confirm foliage stays visible in
+occupied cells without covering snakes, apples or trees, fills the seams at
+maximum density, rescales through the grass scale slider, and clears the layer again. Interactive play
 keeps the transforms on the GPU.
 
 ## Gamepad controls
@@ -34,7 +40,7 @@ pad or returning to the game window to enable input.
 Pause focus starts on Restart game. Use the D-pad, left stick, WASD or
 arrow keys to navigate. Up and Down cycle through both columns. LB and RB
 jump to the corresponding row in the left and right columns. Tab switches
-columns. From Grass count, switching right selects Restore defaults. Left and Right switch columns on non-slider items
+columns. From either grass slider, switching right selects Restore defaults. Left and Right switch columns on non-slider items
 and adjust the selected slider. Hold to accelerate. Changes apply immediately and
 save on release. A, Enter or Space confirms the current item without moving focus.
 B, Start or Esc resumes play. Select (Back/View) takes a screenshot.
@@ -181,11 +187,12 @@ Python nor Pillow is required to build or play.
 | VSync menu item | Toggle VSync (on by default). The pause panel shows the current setting. |
 | HDR menu item | Toggle HDR output for the game (on by default when available). The pause panel shows On, Off or N/A. |
 | Sound menu item | Mute or unmute music and sound effects together. The pause panel shows Sound On or Off. |
-| Restore defaults | Apply and save all five slider defaults while paused. Game progress, language and toggles stay unchanged. |
+| Restore defaults | Apply and save all six slider defaults while paused. Game progress, language and toggles stay unchanged. |
 | Brightness slider | Adjust the board, interface and all game elements except the snake's upper highlights. |
 | Effects volume slider | Adjust sound effects from 0% to 200%. Changes apply while dragging and are saved on release. |
 | Music volume slider | Adjust background music from 0% to 100%; the first 80% of the track covers 0% to 20% for fine adjustment. The default is 20%. |
 | Grass count slider | Set the total number of grasses and flowers from 0 to 100,000. The default is 1,000. |
+| Grass scale slider | Scale every plant from 10% to 300% around its root. The default is 100%. Grass always stays below snakes, apples and trees. |
 | Speed slider | Adjust movement from 0.10x to 3.00x. Changes apply while dragging and are saved on release. |
 | Select, P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
 | Exit game | Open a confirmation dialog with Cancel selected. |
@@ -198,10 +205,10 @@ Space hint between Menu and Screenshot also accepts clicks. Esc opens the pause 
 from either view. Saved frozen games reopen with the pause panel visible.
 
 Press Esc during play to open the pause panel. The left column contains
-Restart game, Safety mode and five sliders. The right column contains
+Restart game, Safety mode and six sliders. The right column contains
 Fullscreen, Sound, VSync, HDR, Exit game and Restore defaults. The footer shows Space before play and both Esc and Space during play, alongside P and the Backspace, E and Q shortcuts
 or B, Select and A for pause/resume, screenshot and undo, including while paused.
-Focus cycles through the thirteen panel items. The dimmed header and footer ignore mouse clicks and hover.
+Focus cycles through the fourteen panel items. The dimmed header and footer ignore mouse clicks and hover.
 Enter, Space or A confirms
 the current item and Esc or B leaves the panel.
 
@@ -213,7 +220,7 @@ window close path so the game can flush pending progress.
 
 Holding Backspace, E, Q or the undo button temporarily hides the panel and shows
 the board at playing brightness. Release to restore the panel while staying
-paused. Dragging brightness or grass count keeps the panel visible and
+paused. Dragging brightness, grass count or grass scale keeps the panel visible and
 removes the pause dimming from the exposed board, header and footer until release.
 Outside the pause menu, each footer key and its label share a clickable area that lights up on hover.
 Direction buttons work like the arrow keys. The number in the upper-left corner shows
@@ -225,7 +232,7 @@ FP16 scRGB, the game starts in HDR. It falls back to RGBA8 SDR on other
 displays and remembers your HDR preference across monitors for the session.
 The game leaves system display settings unchanged.
 
-Brightness, effects volume, speed and grass count have centered defaults.
+Brightness, effects volume, speed, grass count and grass scale have centered defaults.
 Music keeps its fine adjustment range. A triangle below each track marks its default.
 Dragging within five logical pixels snaps the slider to that value.
 Clicking or adjusting Effects volume previews the white apple sound at
@@ -309,8 +316,12 @@ contour halo. The halo retains its level-dependent width and brightness.
 The left half of Grass count covers 0 to 1,000 plants. The right half uses
 a quadratic scale up to 100,000 for finer control near the default. Tap
 Left or Right to change the count by one. Zero hides all grass and flowers.
+Grass scale uses a centered **10% to 300%** range with a 100% default and
+multiplies every plant around its root in the vertex shader. Grass remains
+below the snake, apples and trees at every scale.
 
-The game saves `Display/ScenePercent` and `Display/GrassCount` in
+The game saves `Display/ScenePercent`, `Display/GrassCount` and
+`Display/GrassScalePercent` in
 `%LOCALAPPDATA%\PureGpuSnakeResLang\settings.ini`. Existing glow and prism
 speed settings are still read. Restoring slider defaults
 leaves those settings unchanged. The game converts older `Brightness` values to relative
@@ -603,7 +614,7 @@ Start at `Gpu::submit` in [src/gpu.cpp](src/gpu.cpp). Keep
 the same definitions of `Frame` and `Game`.
 
 ```text
-windowProc -> play -> Frame (30 x 32 bits) -> root constants at b0
+windowProc -> play -> Frame (31 x 32 bits) -> root constants at b0
                                              |
                        Dispatch(1, 1, 1) -> Simulate
                                              | write via u0 and u1 (UAV)
@@ -734,7 +745,7 @@ gradual decay, solid and edible collisions, repeated sheds, pause, reset and
 apple placement on a full board. The tests also exercise safety blocks, progressive shedding, autosave recovery and the 1,000-step history boundary.
 Speed tests cover the full multiplier range, submillisecond accumulation,
 fixed intervals after eating, manual turns, pause, collision and shedding at 3.00x.
-The display tests exercise the footer, pause panel and all five sliders, including exact setting reloads,
+The display tests exercise the footer, pause panel and all six sliders, including exact setting reloads,
 limits, unchanged thumb clicks, delayed saving and dragging across other tracks.
 The two audio tracks also verify that adjusting music preserves the effect volume.
 The optional `--capture` flag writes `ready.ppm`, `playing.ppm`, `paused.ppm`,

@@ -89,12 +89,19 @@ GrassData::GrassData(unsigned seed) {
         const unsigned layer = layers[i % batch];
         const auto& r = rigs[layer];
         const unsigned cell = rng() % CELL_COUNT;
-        const float size = CELL_SIZE * (.30f + .25f * unit()) / std::max(r.width, r.height);
+        const float size = CELL_SIZE * (.06f + .05f * unit()) / std::max(r.width, r.height);
         const float flip = unit() < .5f ? -1.f : 1.f;
-        const float inset = 1.5f;
-        const float x = (cell % COLS) * CELL_SIZE + inset + unit() * (CELL_SIZE - 2 * inset - r.width * size);
-        const float y = (cell / COLS) * CELL_SIZE + inset + unit() * (CELL_SIZE - 2 * inset - r.height * size);
-        const float baseX = x + (flip < 0 ? r.width : 0.f) * size - r.x * size * flip;
+        // Allow each plant to cross its cell borders so foliage covers the seams.
+        const float plantW = r.width * size, plantH = r.height * size;
+        const float spill = CELL_SIZE * .5f;
+        auto place = [&](float cellOrigin, float plantSpan, float boardSpan) {
+            const float lo = cellOrigin - spill;
+            const float hi = cellOrigin + CELL_SIZE + spill - plantSpan;
+            return std::clamp(lo + unit() * (hi - lo), 0.f, boardSpan - plantSpan);
+        };
+        const float x = place(float((cell % COLS) * CELL_SIZE), plantW, float(COLS * CELL_SIZE));
+        const float y = place(float((cell / COLS) * CELL_SIZE), plantH, float(ROWS * CELL_SIZE));
+        const float baseX = x + (flip < 0 ? plantW : 0.f) - r.x * size * flip;
         const float baseY = y + (r.y + r.height) * size;
         instances.push_back({baseX, baseY, size, unit(), .65f + .55f * unit(), .98f + .19f * unit(),
                              r.first, r.count, poseCount, layer, r.duration, flip});

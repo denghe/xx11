@@ -14,7 +14,7 @@ static void smokeSliders(HWND window) {
         windowProc(window, message, message == WM_LBUTTONUP ? 0 : MK_LBUTTON, MAKELPARAM(x, y));
     };
     const auto checkDefaults = [](const Frame& frame) {
-        const int expected[] = {100, 100, 100, 20, DEFAULT_GRASS};
+        const int expected[] = {100, 100, 100, 20, DEFAULT_GRASS, DEFAULT_GRASS_SCALE};
         for (size_t i = 0; i < sliders.size(); ++i)
             if (frame.*sliders[i].offset + sliders[i].origin != expected[i])
                 throw std::runtime_error("Incorrect slider defaults");
@@ -112,6 +112,21 @@ static void smokeSliders(HWND window) {
         throw std::runtime_error("Grass slider did not save the maximum on release");
     mouse(WM_LBUTTONDOWN, 0, GRASS_Y);
     mouse(WM_LBUTTONUP, 0, GRASS_Y);
+
+    mouse(WM_LBUTTONDOWN, 0, GRASS_SCALE_Y);
+    mouse(WM_MOUSEMOVE, SLIDER_HALF / 2, GRASS_SCALE_Y);
+    if (pauseView() != PAUSE_BRIGHTNESS || input.grassScaleOffset <= 0 ||
+        playSaved(5) != DEFAULT_GRASS_SCALE || input.grassOffset)
+        throw std::runtime_error("Grass scale slider preview or isolation failed");
+    mouse(WM_LBUTTONUP, SLIDER_HALF / 2, GRASS_SCALE_Y);
+    const int scaledGrass = input.grassScaleOffset;
+    if (pauseView() != PAUSE_NORMAL || scaledGrass <= 0 || playSaved(5) != DEFAULT_GRASS_SCALE + scaledGrass ||
+        input.grassOffset || playSaved(4) != DEFAULT_GRASS)
+        throw std::runtime_error("Grass scale slider did not save on release");
+    mouse(WM_LBUTTONDOWN, 0, GRASS_SCALE_Y);
+    mouse(WM_LBUTTONUP, 0, GRASS_SCALE_Y);
+    if (input.grassScaleOffset || playSaved(5) != DEFAULT_GRASS_SCALE)
+        throw std::runtime_error("Grass scale slider did not restore its default");
 
     mouse(WM_LBUTTONDOWN, -SLIDER_HALF, MUSIC_Y);
     mouse(WM_MOUSEMOVE, -SLIDER_HALF, VOLUME_Y);
@@ -578,11 +593,14 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     }
     if (keyMenu(VK_DOWN).menuFocus != GRASS_Y || keyMenu(VK_RIGHT).grassOffset != 1 ||
         navigate(LEFT).grassOffset != 0 || keyMenu(VK_TAB).menuFocus != DEFAULTS_HIT ||
-        keyMenu(VK_TAB).menuFocus != MUSIC_Y || keyMenu(VK_DOWN).menuFocus != GRASS_Y)
-        throw std::runtime_error("Grass slider navigation failed");
-    if (keyMenu(VK_DOWN).menuFocus != 11 || keyMenu(VK_TAB).menuFocus != RESET_HIT ||
-        keyMenu(VK_UP).menuFocus != DEFAULTS_HIT || keyMenu(VK_DOWN).menuFocus != RESET_HIT)
-        throw std::runtime_error("Keyboard focus left the pause panel");
+        keyMenu(VK_TAB).menuFocus != MUSIC_Y || keyMenu(VK_DOWN).menuFocus != GRASS_Y ||
+        keyMenu(VK_DOWN).menuFocus != GRASS_SCALE_Y || keyMenu(VK_RIGHT).grassScaleOffset != 1 ||
+        navigate(LEFT).grassScaleOffset != 0 || keyMenu(VK_TAB).menuFocus != DEFAULTS_HIT ||
+        keyMenu(VK_TAB).menuFocus != MUSIC_Y || keyMenu(VK_DOWN).menuFocus != GRASS_Y ||
+        keyMenu(VK_DOWN).menuFocus != GRASS_SCALE_Y || keyMenu(VK_DOWN).menuFocus != 11 ||
+        keyMenu(VK_TAB).menuFocus != RESET_HIT || keyMenu(VK_UP).menuFocus != DEFAULTS_HIT ||
+        keyMenu(VK_DOWN).menuFocus != RESET_HIT)
+        throw std::runtime_error("Grass sliders navigation failed");
     windowProc(window, WM_KEYDOWN, VK_TAB, 1LL << 30);
     if (gameFrame(window, {}).menuFocus != RESET_HIT)
         throw std::runtime_error("Tab repeat changed columns");
@@ -788,7 +806,8 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     if (!DeleteFileW(temp)) throw std::runtime_error("Cannot clear temporary settings file");
     loadDisplaySettings(input);
     loadPlaySettings(input);
-    if (input.volumeOffset || input.speedOffset || input.musicOffset || input.soundOff || std::filesystem::exists(settingsPath))
+    if (input.volumeOffset || input.speedOffset || input.musicOffset || input.soundOff ||
+        input.grassScaleOffset || std::filesystem::exists(settingsPath))
         throw std::runtime_error("Expected default play settings without creating a file");
     WritePrivateProfileStringW(L"Audio", L"VolumePercent", L"-1", temp);
     WritePrivateProfileStringW(L"Game", L"SpeedPercent", L"301", temp);
@@ -798,10 +817,11 @@ void smokeDisplay(HWND window, Gpu& gpu) {
 
     WritePrivateProfileStringW(L"Display", L"AppleGlowBrightnessPercent", L"201", temp);
     WritePrivateProfileStringW(L"Display", L"GrassCount", L"100001", temp);
+    WritePrivateProfileStringW(L"Display", L"GrassScalePercent", L"301", temp);
     Frame invalid{};
     loadPlaySettings(invalid);
     if (invalid.volumeOffset || invalid.speedOffset || invalid.musicOffset || invalid.flowOffset != 100 || invalid.auraOffset ||
-        invalid.grassOffset || invalid.glowPowerOffset != -83)
+        invalid.grassOffset || invalid.grassScaleOffset || invalid.glowPowerOffset != -83)
         throw std::runtime_error("Invalid volume or speed setting was accepted");
     if (!DeleteFileW(temp)) throw std::runtime_error("Cannot clear invalid settings fixture");
     if (input.brightnessOffset || input.glowOffset != -29 || std::filesystem::exists(settingsPath))
@@ -843,7 +863,7 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     smokeFooter(window);
     std::puts("Language selection passed (system, flags, settings, window and fullscreen).");
     std::puts("Footer controls passed (keyboard, clicks, hover, release, fullscreen).");
-    std::puts("Five sliders passed (window, fullscreen, bounds, mouse capture, legacy settings, independent music/effects, save and reload).");
+    std::puts("Six sliders passed (window, fullscreen, bounds, mouse capture, legacy settings, independent music/effects, grass size, save and reload).");
     choose(13);
     if (gpu.hdrStatus() != initialHdr) throw std::runtime_error("Restoring SDR failed");
     choose(11);
