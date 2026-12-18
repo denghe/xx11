@@ -395,7 +395,7 @@ void smokeAudio() {
     checkEffect(audio.impl->rewindTap);
     checkEffect(audio.impl->rewindRepeat);
     require(audio.impl->rewindTap.size() < sampleRate * MOVE_PERIOD_MS / 1000 &&
-            audio.impl->rewindRepeat.size() < sampleRate * MOVE_PERIOD_UNITS / (1000 * SPEED_MAX),
+            audio.impl->rewindRepeat.size() < sampleRate * MOVE_PERIOD_UNITS / (1000 * PACE_MAX),
             "Rewind cues overlap the next scheduled step");
     size_t previousLength = 0;
     double previousPitch = 0;

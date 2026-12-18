@@ -45,15 +45,20 @@ static const uint SKIN_CELL = 0x40000000u, ROTTEN_CELL = 0x60000000u;
 static const uint TREE_CELL = 0x80000000u;
 static const uint WHITE = 0, GREEN = 1, BLUE = 2, PURPLE = 3, ORANGE = 4, RED = 5;
 static const uint EVOLUTION_MS = 800;
-// Level counts sheds inside the current stage. Every fixed stage clears at
-// level 20; the seventh stage is endless and never clears.
+// Level counts sheds inside the current stage. Every fixed stage clears at its
+// own shed goal; the seventh stage is endless and never clears.
 inline uint SnakeLevel(uint sheds) { return sheds + 1; }
-static const uint STAGE_LEVEL = 20, FIXED_STAGES = 6, STAGE_COUNT = FIXED_STAGES + 1;
+// A fixed stage clears after one more shed than the stage before it: 2, 3, 4,
+// 5, 6 and 7 sheds, which is level 3 through 8. The seventh stage is endless.
+inline uint StageSheds(uint stage) { return stage < 1 ? 2 : stage + 1; }
+static const uint FIXED_STAGES = 6, STAGE_COUNT = FIXED_STAGES + 1;
 inline bool EndlessStage(uint stage) { return stage >= STAGE_COUNT; }
 // Stage N wears skin N. The endless stage keeps the full spectrum skin, so
 // level ups show up as a wider, brighter and faster halo instead.
 inline uint PaintLevel(uint stage) { return EndlessStage(stage) ? 10 : (stage ? stage : 1); }
-inline bool StageCleared(uint stage, uint level) { return !EndlessStage(stage) && level >= STAGE_LEVEL; }
+inline bool StageCleared(uint stage, uint level) {
+    return !EndlessStage(stage) && level > StageSheds(stage);
+}
 // Clearing a stage adds one apple tree to the next one.
 static const uint TREE_MAX = 7;
 inline uint TreeCount(uint stage) {
@@ -114,16 +119,17 @@ inline uint FlowSteps(uint stage, uint level) {
 inline uint AdvanceFlow(uint phase, uint ms, int offset, uint steps) {
     return (phase + ms * uint(100 + offset) * steps) % FLOW_PERIOD;
 }
-static const int VOLUME_MIN = 0, VOLUME_MAX = 100, SPEED_MIN = 10, SPEED_MAX = 300;
+static const int VOLUME_MIN = 0, VOLUME_MAX = 100, SPEED_MIN = 10, SPEED_MAX = 200;
 // Pace follows the meadow's shape: the six fixed stages step from half speed to
 // full speed, then the endless stage adds one point per level up to the ceiling.
-// The slider stays the player's own baseline and the stage pace multiplies it,
-// so the 300% ceiling is also the fastest the fixed-tick accumulator allows.
+// The slider is a multiplier from 0.10x to 2.00x on top of that pace, and the
+// combined result stops at PACE_MAX, the fastest the fixed-tick accumulator allows.
+static const int PACE_MAX = 300;
 static const int SPEED_START = 50, SPEED_STAGE_TOP = 100, SPEED_ENDLESS_STEP = 1;
 inline int StageSpeedPercent(uint stage, uint level) {
     if (EndlessStage(stage)) {
         int grown = SPEED_STAGE_TOP + SPEED_ENDLESS_STEP * int(level > 0 ? level - 1 : 0);
-        return grown < SPEED_MAX ? grown : SPEED_MAX;
+        return grown < PACE_MAX ? grown : PACE_MAX;
     }
     uint step = stage > 0 ? stage - 1 : 0;
     if (step > FIXED_STAGES) step = FIXED_STAGES;
@@ -136,7 +142,7 @@ static const uint MOVE_PERIOD_UNITS = MOVE_PERIOD_MS * 100;
 inline uint MovementUnits(uint deltaMs, int speedOffset, bool firstRepeat, uint pace) {
     if (firstRepeat && speedOffset > 0) speedOffset = 0;
     int percent = (100 + speedOffset) * int(pace ? pace : 100u) / 100;
-    percent = percent < SPEED_MIN ? SPEED_MIN : percent > SPEED_MAX ? SPEED_MAX : percent;
+    percent = percent < SPEED_MIN ? SPEED_MIN : percent > PACE_MAX ? PACE_MAX : percent;
     return (deltaMs < MAX_FRAME_MS ? deltaMs : MAX_FRAME_MS) * uint(percent);
 }
 static const float MUSIC_FINE_MAX = 20.0f, MUSIC_FINE_TRACK = 0.8f;
@@ -368,7 +374,7 @@ struct SoundEvents {
     float pans[SOUND_COUNT]{};
 };
 
-static_assert(MAX_FRAME_MS * SPEED_MAX <= MOVE_PERIOD_MS * 100);
+static_assert(MAX_FRAME_MS * PACE_MAX <= MOVE_PERIOD_MS * 100);
 static_assert(CELL_COUNT - 9 - INITIAL_LENGTH <= SKIN_AGE_MASK);
 static_assert(sizeof(Frame) == 32 * sizeof(uint));
 static_assert(sizeof(Game) == (31 + 3 * POPUP_COUNT + SOUND_COLUMNS) * sizeof(uint));

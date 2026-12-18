@@ -601,7 +601,7 @@ static void checkProgress(Gpu& gpu, bool capture) {
 
     gpu.submit({0, NONE, ACTION_INIT, 1234});
     Frame forward{50, RIGHT};
-    forward.speedOffset = SPEED_MAX - 100;
+    forward.speedOffset = PACE_MAX - 100;
     forward.heldDirection = RIGHT + 1;
     for (uint i = 0; i < 5; ++i) gpu.submit(forward);
     gpu.drainProgress(frames, true);
@@ -725,7 +725,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     auto step = [&](uint direction = NONE) {
         Frame movement{50, direction, 0, 0, clock += 50};
         movement.heldDirection = 1 + (direction == NONE ? game.direction : direction);
-        movement.speedOffset = SPEED_MAX - 100;
+        movement.speedOffset = PACE_MAX - 100;
         gpu.submit(movement, &shot);
         checkBoard(shot.state);
         const auto sounds = gpu.takeSoundEvents();
@@ -863,7 +863,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     require(StageSpeedPercent(1, 1) == 50 && StageSpeedPercent(2, 20) == 58 &&
             StageSpeedPercent(3, 7) == 66 && StageSpeedPercent(FIXED_STAGES, 20) == 91 &&
             StageSpeedPercent(STAGE_COUNT, 1) == 100 && StageSpeedPercent(STAGE_COUNT, 201) == 300 &&
-            StageSpeedPercent(STAGE_COUNT, 900) == SPEED_MAX, "Stage pace curve is wrong");
+            StageSpeedPercent(STAGE_COUNT, 900) == PACE_MAX, "Stage pace curve is wrong");
     require(MovementUnits(50, 0, false, 50) == 2500 && MovementUnits(50, 0, false, 100) == 5000 &&
             MovementUnits(50, 200, false, 300) == 15000 && MovementUnits(50, 200, false, 0) == 15000 &&
             MovementUnits(50, 50, true, 50) == 2500, "Stage pace did not scale the slider percent");
@@ -882,7 +882,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
     require(game.head == paced.header.head + 1, "Half pace never advanced the snake");
     // Fixed stages never draw the halo, even right before the clear.
     appearance.header.stage = 1;
-    appearance.header.shedCount = STAGE_LEVEL - 2;
+    appearance.header.shedCount = StageSheds(1) - 1;
     load(appearance);
     Frame prism{0, NONE, 0, 0, clock};
     // Compare prism colors without foliage in front of the sampled pixels.
@@ -1613,7 +1613,7 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         for (uint age = 1; age <= length; ++age) state.cells[position(age)] = age;
         state.cells[2 * COLS + 6] = APPLE_CELL;
         state.header.stage = stage;
-        state.header.shedCount = STAGE_LEVEL - 1;
+        state.header.shedCount = StageSheds(stage);
         state.header.length = length;
         state.header.head = position(length);
         state.header.direction = RIGHT;
@@ -1649,10 +1649,11 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
         }
         require(game.mode == WON && game.stage == stage, "Stage clear did not open its result screen");
         // Preview the panel over a readable snake instead of the test serpent.
-        stageBoard(stage, 28, game.mode, 42);
+        // The clear screen shows the regrown snake and the next shed goal.
+        stageBoard(stage, INITIAL_LENGTH, game.mode, 42);
         Frame preview{0, NONE, 0, 0, clock};
         preview.language = LANG_ZH;
-        preview.grassScaleOffset = GrassScaleForStage(stage, STAGE_LEVEL - 1) - DEFAULT_GRASS_SCALE;
+        preview.grassScaleOffset = GrassScaleForStage(stage, SnakeLevel(game.shedCount)) - DEFAULT_GRASS_SCALE;
         gpu.submit(preview, &shot);
         checkImage(shot, stage == 1 ? "stage-clear-zh.ppm" : "stage-mid-zh.ppm", capture);
         const uint score = game.score;
@@ -1677,11 +1678,11 @@ static void checkRules(Gpu& gpu, bool capture, const std::function<void(const Ga
                 countKind(TREE_CELL) == 9 * game.treeCount,
                 "Continue must clear the board, regrow the snake and add a tree");
     };
-    for (uint stage = 1; stage < STAGE_COUNT; ++stage) milestone(stage, STAGE_LEVEL - 2, true);
-    milestone(2, 5, false);
-    milestone(STAGE_COUNT, STAGE_LEVEL - 2, false);
-    milestone(STAGE_COUNT, STAGE_LEVEL + 20, false);
-    std::puts("Stage campaign passed (level 20 per stage, continue clears, extra tree, endless).");
+    for (uint stage = 1; stage < STAGE_COUNT; ++stage) milestone(stage, StageSheds(stage), true);
+    milestone(2, 1, false);
+    milestone(STAGE_COUNT, 2, false);
+    milestone(STAGE_COUNT, 60, false);
+    std::puts("Stage campaign passed (2..7 sheds per stage, continue clears, extra tree, endless).");
     // The live game drives the foliage with the stage; the first stage runs at 10%.
     load(fixture(INITIAL_LENGTH, 0));
     Frame sprout{0, NONE, 0, 0, clock};

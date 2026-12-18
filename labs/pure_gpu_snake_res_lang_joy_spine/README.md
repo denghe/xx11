@@ -224,7 +224,7 @@ Python nor Pillow is required to build or play.
 | Brightness slider | Adjust the board, interface and all game elements except the snake's upper highlights. |
 | Effects volume slider | Adjust sound effects from 0% to 200%. Changes apply while dragging and are saved on release. |
 | Music volume slider | Adjust background music from 0% to 100%; the first 80% of the track covers 0% to 20% for fine adjustment. The default is 20%. |
-| Speed slider | Adjust movement from 0.10x to 3.00x. Changes apply while dragging and are saved on release. |
+| Speed slider | Scale movement from 0.10x to 2.00x on the stage and level pace. Changes apply while dragging and are saved on release. |
 | Select, P or Shift+P | Copy the game area and Windows pointer and save the same frame beside the executable as JPEG XR in HDR or PNG in SDR. |
 | Exit game | Open a confirmation dialog with Cancel selected. |
 | Window close button or Alt+F4 | Exit |
@@ -364,11 +364,11 @@ its blades enter the board.
 Movement pace uses the same shape: `StageSpeedPercent` returns 50% plus 50/6
 percentage points per fixed stage (50%, 58%, 66%, 75%, 83%, 91%) and, in the
 endless stage, 100% plus one point per level, capped at 300% from level 201.
-The slider stays the player's own baseline and the pace multiplies it, so the
-two multiply into the shared 300% ceiling that keeps the fixed-tick accumulator
-at one step per frame. The diamond under the speed thumb marks where the stage
-and level put the actual pace; the value text keeps the baseline. Rewind repeats
-follow the slider alone.
+The speed slider is a multiplier from 0.10x to 2.00x on that pace, so both
+multiply into the shared `PACE_MAX` of 300%, the fastest the fixed-tick
+accumulator allows at one step per frame. The diamond under the speed thumb
+marks where the stage and level put the actual pace; the value text keeps the
+slider's own setting. Rewind repeats follow the slider alone.
 
 The game saves `Display/ScenePercent` in
 `%LOCALAPPDATA%\PureGpuSnakeResLang\settings.ini`. Legacy
@@ -385,7 +385,8 @@ and the remaining **20%** covers **20% to 100%**. This reserves most of the
 travel for quiet music levels. The midpoint selects 13%; Music volume still starts
 at 20%. Displayed and saved percentages remain the actual playback gain,
 so existing settings keep their volume. The Speed track in the center
-uses a **0.10x to 3.00x** range, starting at 1.00x.
+uses a **0.10x to 2.00x** range, starting at 1.00x, and multiplies the pace the
+current stage and level set.
 With safety off, the snake advances automatically at the selected speed
 during play. Rapid taps are queued in order, one turn per step. For example, while
 moving right, tap Up then Left to turn up on the next step and left on
@@ -401,9 +402,10 @@ sounds once until released or changed. A blocked move consumes no history,
 leaves the board unchanged and does not advance decay or fruit production.
 With safety off a fatal move ends the round.
 
-At 1.00x the interval between moves stays at 150 ms regardless of score,
-length or food. Only the Speed slider changes the movement rate. It does
-not change sprite animation or audio pitch. Skin still ages once per
+At 1.00x the interval between moves follows the stage and level pace rather than
+the score, length or food: 300 ms on the first stage up to 150 ms from the
+seventh. Only the Speed slider and the pace change the movement rate. Neither
+changes sprite animation or audio pitch. Skin still ages once per
 successful movement, and pausing freezes the movement clock at every speed.
 
 All three controls apply immediately while dragging. Releasing a changed
@@ -425,9 +427,10 @@ brightness. In SDR, the scene slider scales the calibrated look. High values can
 
 ## Stages and the endless seventh
 
-The run is a six-stage campaign plus an endless seventh stage. Every fixed stage
-clears when the snake reaches level 20, so a clear always costs nineteen sheds.
-A clear opens a panel over the board with the cleared title, seven stage
+The run is a six-stage campaign plus an endless seventh stage. Each fixed stage
+asks for one more shed than the stage before it: two, three, four, five, six and
+seven sheds, which is level 3 through 8. A clear opens a panel over the board
+with the cleared title, seven stage
 diamonds and a Space prompt. Space then clears the screen: the snake regrows
 from its five starting segments at the start cell, the score and best score
 carry over, and the orchard gains one more apple tree, so stage N runs with N
@@ -439,9 +442,10 @@ there shows up as a wider, brighter halo and a faster spectrum flow instead of a
 new palette. The header shows the current stage as "Stage" plus its number and
 seven diamonds under the wordmark.
 
-A fixed stage needs nineteen sheds and ends with a 46-segment snake, about 440
-apples per stage. The endless stage has no ceiling, so the halo width caps at
-5.5 cells and the flow at six times the base rate.
+The last fixed stage needs seven sheds and ends with a 24-segment snake, about
+110 apples, and the whole campaign costs about 340 apples. The endless stage has
+no ceiling, so the halo width caps at 5.5 cells and the flow at six times the
+base rate.
 
 ## Autosave and rewind
 
@@ -709,10 +713,12 @@ windowProc -> play -> Frame (31 x 32 bits) -> root constants at b0
    The shader accumulates
    time between frames.
    Each frame contributes at most 50 ms of real time. The shader multiplies
-   that delta by the selected speed and accumulates simulation time in
-   hundredths of a millisecond, preserving fractional time even at 0.10x.
-   At 3.00x a capped 50 ms frame advances the clock by 150 ms, so each frame
-   needs at most one movement tick. Sprite animation uses the independent
+   that delta by the slider setting and the stage pace and accumulates
+   simulation time in hundredths of a millisecond, preserving fractional time
+   even at 0.10x.
+   At the 300% ceiling a capped 50 ms frame advances the clock by 150 ms, so
+   each frame needs at most one movement tick. Sprite animation uses the
+   independent
    visual clock.
 2. **Binding.** `Gpu::createState` creates one buffer with a 2,672-byte saved prefix. The 428-byte
    header and the 561 tagged cells each have a UAV and a matching SRV.
@@ -817,8 +823,10 @@ smoke test, then exercise the actual compute shader. They check the third,
 sixth and ninth white apple bonuses, the 10-to-5 shed, the 20-movement delay,
 gradual decay, solid and edible collisions, repeated sheds, pause, reset and
 apple placement on a full board. The tests also exercise safety blocks, progressive shedding, autosave recovery and the 1,000-step history boundary.
-Speed tests cover the full multiplier range, submillisecond accumulation,
-fixed intervals after eating, manual turns, pause, collision and shedding at 3.00x.
+Speed tests cover the slider's 0.10x to 2.00x range, the stage pace multiplier,
+submillisecond accumulation,
+fixed intervals after eating, manual turns, pause, collision and shedding at the
+300% pace ceiling.
 The display tests exercise the footer, pause panel and all four sliders, including exact setting reloads,
 limits, unchanged thumb clicks, delayed saving and dragging across other tracks. They also
 check that the retired foliage rows respond to neither clicks nor keys and that stale

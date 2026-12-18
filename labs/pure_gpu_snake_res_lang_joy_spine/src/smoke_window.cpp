@@ -721,7 +721,7 @@ void smokeDisplay(HWND window, Gpu& gpu) {
     }
     for (uint i = 0; i < 20; ++i) {
         Frame tick{50, NONE};
-        tick.speedOffset = SPEED_MAX - 100;
+        tick.speedOffset = PACE_MAX - 100;
         submitTurn(tick);
         head = i % 2 ? head + 1 : head - COLS;
         if (controls.state.header.head != head) throw std::runtime_error("Rapid key sequence lost a turn");

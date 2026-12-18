@@ -723,11 +723,13 @@ float3 PlaySlider(float2 p, float3 bg, uint kind) {
     float position = music ? 2 * MusicSliderPosition(float(value)) - 1 :
         speed ? CenteredPosition(value, SPEED_MIN, DEFAULT_SPEED, SPEED_MAX) :
         CenteredPosition(value, 0, 100, EFFECTS_VOLUME_MAX);
-    // The diamond marks the pace the stage and level add to the slider baseline.
+    // The diamond marks the pace the stage and level add to the slider setting.
+    // The pace can pass the slider's own range, so the mark pins to the track end.
     int pace = (100 + frame.speedOffset) * int(frame.pacePercent ? frame.pacePercent : 100u) / 100;
-    pace = pace < SPEED_MIN ? SPEED_MIN : pace > SPEED_MAX ? SPEED_MAX : pace;
+    pace = pace < SPEED_MIN ? SPEED_MIN : pace > PACE_MAX ? PACE_MAX : pace;
+    float reach = min(CenteredPosition(float(pace), SPEED_MIN, DEFAULT_SPEED, SPEED_MAX), 1.0);
     float mark = music ? SLIDER_HALF * (2 * MusicSliderPosition(DEFAULT_MUSIC_VOLUME) - 1) :
-        speed ? SLIDER_HALF * CenteredPosition(float(pace), SPEED_MIN, DEFAULT_SPEED, SPEED_MAX) : 0;
+        speed ? SLIDER_HALF * reach : 0;
     return SliderTrack(p, bg, accent, SLIDER_HALF * position, mark);
 }
 
